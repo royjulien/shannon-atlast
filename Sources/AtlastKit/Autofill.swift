@@ -1,0 +1,870 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+/// A card saved on this Mac (imported from Chrome). Kept in the keychain with the passwords.
+struct SavedCard: Codable, Sendable, Hashable {
+    var id = UUID().uuidString
+    let name: String
+    let number: String
+    let month: Int
+    let year: Int
+    let nickname: String
+    let lastUsed: Date?
+
+    var summary: CardSummary {
+        CardSummary(id: id, name: name, last4: String(number.suffix(4)), network: CardSummary.network(of: number),
+                    month: month, year: year, nickname: nickname, lastUsed: lastUsed)
+    }
+}
+
+/// What the field menu shows of a card, without its number: kept in a plain file so the menu can show it
+/// before Touch ID, the way Chrome and Safari do.
+struct CardSummary: Codable, Sendable, Hashable {
+    let id: String
+    let name: String
+    let last4: String
+    let network: String
+    let month: Int
+    let year: Int
+    let nickname: String
+    let lastUsed: Date?
+
+    static func network(of number: String) -> String {
+        switch number {
+        case let n where n.hasPrefix("4"): "Visa"
+        case let n where ["51", "52", "53", "54", "55", "22", "23", "24", "25", "26", "27"].contains(String(n.prefix(2))): "Mastercard"
+        case let n where n.hasPrefix("34") || n.hasPrefix("37"): "Amex"
+        case let n where n.hasPrefix("6011") || n.hasPrefix("65"): "Discover"
+        default: "Card"
+        }
+    }
+}
+
+/// A saved password's site and username, without the password: the menu under a sign-in field lists
+/// these before Touch ID, as Chrome does (Chrome keeps usernames unencrypted too).
+struct SavedLogin: Codable, Sendable, Hashable {
+    let site: String
+    let username: String
+    let lastUsed: Date?
+    var host: String { URL(string: site)?.host() ?? site }
+}
+
+enum SavedLogins {
+    private static func file(_ profile: String) -> URL { Atlast.directory(for: profile).appending(path: "logins.json") }
+
+    /// nil when the profile's passwords were imported before this list existed.
+    static func read(profile: String) -> [SavedLogin]? {
+        (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([SavedLogin].self, from: $0) }
+    }
+
+    static func write(_ logins: [SavedLogin], profile: String) {
+        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(logins).write(to: file(profile), options: .atomic)
+    }
+}
+
+enum CardVault {
+    private static func file(_ profile: String) -> URL { Atlast.directory(for: profile).appending(path: "cards.json") }
+
+    static func save(_ cards: [SavedCard], profile: String) throws {
+        try PasswordVault.store(cards, service: PasswordVault.cards, profile: profile)
+        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(cards.map(\.summary)).write(to: file(profile), options: .atomic)
+    }
+
+    static func load(profile: String) -> [SavedCard] {
+        (try? PasswordVault.read(service: PasswordVault.cards, profile: profile)) ?? []
+    }
+
+    static func summaries(profile: String) -> [CardSummary] {
+        (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([CardSummary].self, from: $0) } ?? []
+    }
+}
+
+/// Clicking a sign-in or card field shows the saved accounts or cards for it in a small menu under the
+/// field; choosing one asks for Touch ID (or the Mac password), then fills the form.
+///
+/// The page never sees any of it: the script runs in its own content world, and nothing is filled until
+/// the user has chosen and confirmed. In Claude's tabs only while Claude waits for you (to sign in, say),
+/// never for cards, and a password filled there is taken out again when Claude goes on, so Claude never
+/// reads one.
+@MainActor
+final class Autofill: NSObject, WKScriptMessageHandler {
+    static let shared = Autofill()
+    static let world = WKContentWorld.world(name: "atlast-autofill")
+
+    static func install(in content: WKUserContentController) {
+        content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world))
+        content.add(shared, contentWorld: world, name: "atlastAutofill")
+    }
+
+    enum Option: Hashable {
+        case login(SavedLogin)
+        /// Only Chrome has it: its password is read from there when chosen.
+        case chrome(SavedLogin)
+        case card(CardSummary)
+        /// Nothing saved here or in Chrome: the Mac's own Passwords app may have it.
+        case passwordsApp(String)
+        /// Passwords imported before the list of usernames existed: one Touch ID writes it.
+        case unlock(String)
+        /// Something typed in a field of that name before: filled as it is, no Touch ID.
+        case entry(FormEntry)
+
+        var isEntry: Bool { if case .entry = self { true } else { false } }
+    }
+
+    private struct Field {
+        let id = UUID()
+        weak var webView: WKWebView?
+        let frame: WKFrameInfo
+        let card: Bool
+        let profile: String
+        let host: String
+        let anchor: NSRect
+        var password: Bool
+        /// Its name, which what was typed in it is kept under.
+        var key = ""
+    }
+
+    private var field: Field?
+    private var all: [Option] = []
+    /// What was typed in this field before (see `FormEntries`), offered after the accounts.
+    private var entries: [FormEntry] = []
+    private var typed = ""
+    private(set) var options: [Option] = []
+    private(set) var highlighted = -1
+    var menuVisible: Bool { menu.visible }
+    private let menu = AutofillMenu()
+    /// Frames that said they hold card fields, by web view: payment forms often split the number, the
+    /// date and the code across frames.
+    private var cardFrames: [ObjectIdentifier: [WKFrameInfo]] = [:]
+    private var verifiedAt: Date?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String,
+              let webView = message.webView else { return }
+        // A Claude tab: only while Claude is waiting for you there, and only sign-ins.
+        if let session = Self.session(of: webView) {
+            guard session.state == .needsYou, type != "cards-here", type != "entries", body["kind"] as? String != "card" else { return }
+        }
+        switch type {
+        case "cards-here":
+            var frames = cardFrames[ObjectIdentifier(webView), default: []]
+            frames.append(message.frameInfo)
+            cardFrames[ObjectIdentifier(webView)] = Array(frames.suffix(12))
+        case "show": show(body, frame: message.frameInfo, in: webView)
+        case "input":
+            guard let field, field.webView === webView else { return }
+            filter(body["value"] as? String ?? "", password: field.password)
+        case "key": key(body["key"] as? String ?? "")
+        case "hide": if field?.webView === webView { hide() }
+        // Signing in: what was typed, and whether it worked (see PasswordSaver).
+        case "credentials":
+            if let profile = Self.profile(of: webView) {
+                PasswordSaver.shared.captured(body, frame: message.frameInfo, in: webView, profile: profile)
+            }
+        case "username": PasswordSaver.shared.username(body["username"] as? String ?? "", frame: message.frameInfo)
+        // A form was sent: what was typed in it, to offer again (see FormEntries).
+        case "entries":
+            guard let profile = Self.profile(of: webView), let fields = body["fields"] as? [[String]] else { return }
+            let host = message.frameInfo.securityOrigin.host
+            guard !host.isEmpty else { return }
+            let typed = fields.compactMap { $0.count == 2 ? (field: $0[0], value: $0[1]) : nil }
+            let site = FormEntries.site(of: host)
+            Task.detached { FormEntries.record(typed, site: site, profile: profile) }
+        case "gone": PasswordSaver.shared.formGone(webView)
+        case "page":
+            if message.frameInfo.isMainFrame {
+                PasswordSaver.shared.pageLoaded(webView, asksForPassword: body["password"] as? Bool ?? false)
+            }
+        default: break
+        }
+    }
+
+    // MARK: Showing
+
+    private func show(_ body: [String: Any], frame: WKFrameInfo, in webView: WKWebView) {
+        guard let window = webView.window, window.isKeyWindow || Atlast.isTestCopy,
+              let profile = Self.profile(of: webView) else { return }
+        let host = frame.securityOrigin.host
+        let card = body["kind"] as? String == "card"
+        let entryOnly = body["kind"] as? String == "entry"
+        guard !host.isEmpty, let anchor = anchor(body, frame: frame, in: webView) else { return }
+        // Card numbers only go to secure pages.
+        if card && frame.securityOrigin.protocol != "https" && !Atlast.isTestCopy { return }
+
+        let key = body["key"] as? String ?? ""
+        let password = body["field"] as? String == "password"
+        if card || password || key.isEmpty {
+            entries = []
+        } else {
+            FormEntries.importChromeOnce(profile: profile, chromeID: AppState.shared.profiles.first { $0.id == profile }?.chromeID)
+            entries = FormEntries.all(profile: profile)
+        }
+        if entryOnly {
+            all = []
+        } else if card {
+            all = CardVault.summaries(profile: profile)
+                .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+                .map(Option.card)
+        } else if let logins = SavedLogins.read(profile: profile) {
+            let site = PasswordVault.site(of: host)
+            all = logins.filter { PasswordVault.site(of: $0.host) == site }
+                .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+                .map(Option.login)
+        } else {
+            all = PasswordVault.exists(profile: profile) ? [.unlock(host)] : []
+        }
+        field = Field(webView: webView, frame: frame, card: card, profile: profile, host: host, anchor: anchor,
+                      password: password, key: key)
+        filter(body["value"] as? String ?? "", password: password)
+        if !card && !entryOnly { addFromChrome() }
+    }
+
+    /// Adds the accounts only Chrome has, after Atlast's own. With none anywhere, a password field offers
+    /// the Passwords app (other fields don't: many an email field isn't for signing in).
+    private func addFromChrome() {
+        guard let field, let profile = AppState.shared.profiles.first(where: { $0.id == field.profile }) else { return }
+        Task {
+            let site = PasswordVault.site(of: field.host)
+            let saved = SavedLogins.read(profile: field.profile) ?? []
+            let chrome = await ChromePasswords.shared.logins(profile: profile, site: site, except: saved)
+            guard self.field?.id == field.id else { return } // another field by now
+            all += chrome.map(Option.chrome)
+            if all.isEmpty, field.password { all = [.passwordsApp(field.host)] }
+            guard !all.isEmpty || !entries.isEmpty else { return }
+            filter(typed, password: field.password)
+        }
+    }
+
+    /// Narrows the accounts to the ones starting with what's typed in the username field.
+    private func filter(_ typed: String, password: Bool) {
+        guard let field, let window = field.webView?.window else { return hide() }
+        self.typed = typed
+        let text = typed.lowercased()
+        options = all.filter { option in
+            let login: SavedLogin
+            switch option {
+            case .login(let saved), .chrome(let saved): login = saved
+            default: return true
+            }
+            guard !password, !text.isEmpty else { return true }
+            return login.username.lowercased().hasPrefix(text) && login.username.lowercased() != text
+        }
+        let usernames = Set(options.compactMap { if case .login(let l) = $0 { l.username } else if case .chrome(let l) = $0 { l.username } else { nil } })
+        options += FormEntries.suggestions(entries, field: field.key, site: FormEntries.site(of: field.host), typed: typed)
+            .filter { !usernames.contains($0.value) }.map(Option.entry)
+        // Typing in the password field puts the menu away.
+        if options.isEmpty || (password && !typed.isEmpty) { return hide(keepField: true) }
+        highlighted = min(highlighted, options.count - 1)
+        menu.show(self, below: field.anchor, in: window)
+        sync()
+    }
+
+    /// The field's bottom-left corner and width on screen.
+    private func anchor(_ body: [String: Any], frame: WKFrameInfo, in webView: WKWebView) -> NSRect? {
+        guard let window = webView.window else { return nil }
+        let scale = webView.pageZoom * webView.magnification
+        let width = (body["width"] as? Double ?? 240) * scale
+        if frame.isMainFrame, let left = body["left"] as? Double, let bottom = body["bottom"] as? Double {
+            let point = NSPoint(x: left * scale, y: webView.isFlipped ? bottom * scale : webView.bounds.height - bottom * scale)
+            let screen = window.convertPoint(toScreen: webView.convert(point, to: nil))
+            return NSRect(x: screen.x, y: screen.y, width: width, height: 0)
+        }
+        // In a frame, the field's place is worked out from the click on it.
+        guard let dx = body["dx"] as? Double, let dy = body["dy"] as? Double else { return nil }
+        let mouse = NSEvent.mouseLocation
+        return NSRect(x: mouse.x + dx * scale, y: mouse.y - dy * scale, width: width, height: 0)
+    }
+
+    func hide() { hide(keepField: false) }
+
+    private func hide(keepField: Bool) {
+        menu.hide()
+        if !keepField { field = nil }
+        highlighted = -1
+        sync()
+    }
+
+    /// Tells the page script whether the menu is up, so it passes arrows and Return here.
+    private func sync() {
+        guard let field, let webView = field.webView else { return }
+        let shown = menu.visible
+        Task {
+            _ = try? await webView.callAsyncJavaScript("window.__atlastAutofill && window.__atlastAutofill.state(shown, highlighted)",
+                                                       arguments: ["shown": shown, "highlighted": highlighted],
+                                                       in: field.frame, contentWorld: Self.world)
+        }
+    }
+
+    private func key(_ key: String) {
+        guard menu.visible, !options.isEmpty else { return }
+        switch key {
+        case "ArrowDown": highlighted = (highlighted + 1) % options.count
+        case "ArrowUp": highlighted = highlighted <= 0 ? options.count - 1 : highlighted - 1
+        case "Enter": if highlighted >= 0 { choose(highlighted) }; return
+        case "Escape": hide(keepField: true); return
+        default: return
+        }
+        menu.refresh(self)
+        sync()
+    }
+
+    /// The page moved on, or another tab is showing: the menu goes.
+    func navigated(_ webView: WKWebView) {
+        cardFrames[ObjectIdentifier(webView)] = nil
+        if field?.webView === webView || field?.webView == nil { hide() }
+    }
+
+    func hover(_ index: Int) {
+        guard highlighted != index else { return }
+        highlighted = index
+        menu.refresh(self)
+        sync()
+    }
+
+    /// The × on an entry: forgotten, here and wherever it was typed.
+    func forget(_ index: Int) {
+        guard let field, options.indices.contains(index), case .entry(let entry) = options[index] else { return }
+        FormEntries.remove(entry, profile: field.profile)
+        entries = FormEntries.all(profile: field.profile)
+        filter(typed, password: field.password)
+    }
+
+    // MARK: Filling
+
+    func choose(_ index: Int) {
+        guard let field, let webView = field.webView, options.indices.contains(index) else { return }
+        let option = options[index]
+        hide()
+        Task {
+            let profile = field.profile
+            switch option {
+            case .unlock:
+                guard await verify("see your saved passwords for \(field.host)") else { return }
+                do {
+                    let passwords = try await Task.detached { try PasswordVault.load(profile: profile) }.value
+                    SavedLogins.write(passwords.map(\.login), profile: profile)
+                } catch {
+                    return PasswordVault.report(error)
+                }
+                verifiedAt = Date()
+                // Back to the field, now with its accounts.
+                reshow(field)
+
+            case .login(let login):
+                guard await verify("fill your password on \(field.host)") else { return }
+                do {
+                    let passwords = try await Task.detached { try PasswordVault.load(profile: profile) }.value
+                    guard let saved = passwords.first(where: { $0.site == login.site && $0.username == login.username }) else { return }
+                    await fill(saved.username, saved.password, in: webView, frame: field.frame)
+                } catch {
+                    PasswordVault.report(error)
+                }
+
+            case .chrome(let login):
+                guard await verify("fill your password on \(field.host)"),
+                      let source = AppState.shared.profiles.first(where: { $0.id == profile }) else { return }
+                do {
+                    guard let password = try await ChromePasswords.shared.password(for: login, profile: source) else { return }
+                    await fill(login.username, password, in: webView, frame: field.frame)
+                } catch {
+                    PasswordVault.report(error)
+                }
+
+            case .passwordsApp:
+                MacPasswords.open()
+
+            case .entry(let entry):
+                let site = FormEntries.site(of: field.host)
+                Task.detached { FormEntries.record([(entry.field, entry.value)], site: site, profile: profile) }
+                _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillEntry(value)",
+                                                           arguments: ["value": entry.value], in: field.frame, contentWorld: Self.world)
+
+            case .card(let summary):
+                guard await verify("fill your \(summary.network) ending in \(summary.last4)") else { return }
+                let cards = await Task.detached { CardVault.load(profile: profile) }.value
+                guard let card = cards.first(where: { $0.id == summary.id }) else { return }
+                let values: [String: Any] = ["name": card.name, "number": card.number, "month": card.month, "year": card.year]
+                // The field's frame, and frames from the same place that hold the rest of the card form.
+                let origin = field.frame.securityOrigin
+                var frames = [field.frame]
+                frames += (cardFrames[ObjectIdentifier(webView)] ?? []).filter {
+                    $0.securityOrigin.host == origin.host && $0.securityOrigin.protocol == origin.protocol && $0.securityOrigin.port == origin.port
+                }
+                for frame in frames {
+                    _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillCard(card)",
+                                                               arguments: ["card": values], in: frame, contentWorld: Self.world)
+                }
+            }
+        }
+    }
+
+    private func fill(_ username: String, _ password: String, in webView: WKWebView, frame: WKFrameInfo) async {
+        if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: frame)) }
+        _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillLogin(username, password)",
+                                                   arguments: ["username": username, "password": password],
+                                                   in: frame, contentWorld: Self.world)
+    }
+
+    /// After unlocking, the menu comes back under the same field.
+    private func reshow(_ old: Field) {
+        guard let webView = old.webView, let logins = SavedLogins.read(profile: old.profile) else { return }
+        let site = PasswordVault.site(of: old.host)
+        all = logins.filter { PasswordVault.site(of: $0.host) == site }
+            .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+            .map(Option.login)
+        field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host,
+                      anchor: old.anchor, password: old.password)
+        filter("", password: false)
+        addFromChrome()
+    }
+
+    /// Touch ID or the Mac password; right after unlocking the list, choosing doesn't ask again.
+    private func verify(_ reason: String) async -> Bool {
+        if let verifiedAt, Date().timeIntervalSince(verifiedAt) < 30 {
+            self.verifiedAt = nil
+            return true
+        }
+        #if DEBUG
+        if Atlast.isTestCopy, ProcessInfo.processInfo.environment["ATLAST_AUTOFILL_NOAUTH"] != nil { return true }
+        #endif
+        return await PasswordVault.verify(reason)
+    }
+
+    /// The Claude session a tab belongs to, if it's one of Claude's.
+    private static func session(of webView: WKWebView) -> Session? { (webView.navigationDelegate as? TabDelegate)?.session }
+
+    /// Passwords you filled in Claude's tabs while it waited for you.
+    private struct Filled { weak var webView: WKWebView?; let frame: WKFrameInfo }
+    private var filledForClaude: [Filled] = []
+
+    /// Claude goes on: any password filled for it that's still in a field (the sign-in didn't go through, or
+    /// wasn't sent) is emptied, so Claude can't read it.
+    func claudeGoesOn(_ session: Session) {
+        hide()
+        let mine = filledForClaude.filter { $0.webView.flatMap(Self.session(of:)) === session }
+        filledForClaude.removeAll { entry in entry.webView == nil || mine.contains { $0.frame === entry.frame } }
+        for entry in mine {
+            guard let webView = entry.webView else { continue }
+            webView.callAsyncJavaScript("window.__atlastAutofill && window.__atlastAutofill.clearPasswords()",
+                                        arguments: [:], in: entry.frame, in: Self.world) { _ in }
+        }
+    }
+
+    private static func profile(of webView: WKWebView) -> String? {
+        let store = webView.configuration.websiteDataStore
+        return AppState.shared.profiles.first { $0.dataStore === store || $0.dataStore.identifier == store.identifier }?.id
+    }
+
+    // MARK: Page script
+
+    private static let script = """
+    (() => {
+      if (window.__atlastAutofill) return;
+      const post = m => { try { webkit.messageHandlers.atlastAutofill.postMessage(m); } catch (e) {} };
+      const hint = el => [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.getAttribute('data-testid')]
+        .filter(Boolean).join(' ').toLowerCase();
+      const shown_ = el => el.getClientRects().length > 0;
+      const usable = el => el instanceof HTMLInputElement && !el.disabled && !el.readOnly && shown_(el);
+      const cardKind = el => {
+        const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+        const m = ac.match(/cc-(number|name|given-name|family-name|exp-month|exp-year|exp|csc|type)/);
+        if (m) return m[1];
+        const h = hint(el);
+        if (/card.?num|cardnum|ccnum|cc-?number/.test(h)) return 'number';
+        if (/name.?on.?card|card.?holder|cc-?name/.test(h)) return 'name';
+        if (/exp\\w*.?month|cc-?exp-?m|card.?month/.test(h)) return 'exp-month';
+        if (/exp\\w*.?year|cc-?exp-?y|card.?year/.test(h)) return 'exp-year';
+        if (/expir|exp.?date|cc-?exp|mm ?\\/ ?yy/.test(h)) return 'exp';
+        if (/cvc|cvv|csc|security.?code/.test(h)) return 'csc';
+        return null;
+      };
+      // What's typed in a field is kept under its name, as Chrome does: not passwords, cards, or codes.
+      const entryKey = el => (el.getAttribute('name') || el.id || '').trim();
+      const entryField = el => {
+        if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly) return false;
+        if (!['text', 'email', 'tel', 'number', 'search', 'url'].includes(el.type) || cardKind(el)) return false;
+        const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+        if (/off|one-time-code|password|cc-/.test(ac) || /otp|one.?time|verification.?code|2fa|totp|captcha|cvv|cvc/.test(hint(el))) return false;
+        return entryKey(el) !== '';
+      };
+      const kind = el => {
+        if (!usable(el)) return null;
+        const ck = cardKind(el);
+        if (ck) return ['csc', 'type'].includes(ck) ? null : 'card';
+        const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+        if (el.type === 'password') return /new-password/.test(ac) ? null : 'login';
+        const entry = entryField(el) ? 'entry' : null;
+        if (!['text', 'email', 'tel'].includes(el.type)) return entry;
+        if (/username|email/.test(ac) || el.type === 'email') return 'login';
+        const form = el.form;
+        if (form && form.querySelector('input[type=password]')) return 'login';
+        if (/user|login|e-?mail|identifier/.test(hint(el))) return 'login';
+        return entry;
+      };
+
+      let current = null, last = null, shown = false, highlighted = -1, clicked = 0, tabbed = 0;
+      const report = (el, ev) => {
+        const k = kind(el);
+        if (!k) { if (shown) post({ type: 'hide' }); return; }
+        current = last = el;
+        const r = el.getBoundingClientRect();
+        post({ type: 'show', kind: k, field: el.type === 'password' ? 'password' : 'username', value: el.value,
+               key: el.type === 'password' ? '' : entryKey(el),
+               left: r.left, bottom: r.bottom, width: r.width,
+               dx: ev ? r.left - ev.clientX : null, dy: ev ? r.bottom - ev.clientY : null });
+      };
+      document.addEventListener('mousedown', e => {
+        clicked = Date.now();
+        const el = e.target;
+        if (el instanceof HTMLInputElement) setTimeout(() => { if (document.activeElement === el) report(el, e); }, 0);
+        else if (shown) post({ type: 'hide' });
+      }, true);
+      document.addEventListener('focusin', e => {
+        // Shown for a click or Tab into the field, not when a page focuses it by itself.
+        if (Date.now() - tabbed < 500 && Date.now() - clicked > 500) report(e.target, null);
+      }, true);
+      document.addEventListener('focusout', e => {
+        if (e.target !== current) return;
+        setTimeout(() => {
+          if (document.activeElement === current) return;
+          current = null;
+          if (shown) post({ type: 'hide' });
+        }, 200);
+      }, true);
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Tab') tabbed = Date.now();
+        if (e.target !== current && !(e.key === 'ArrowDown' && kind(e.target))) return;
+        if (!shown) { if (e.key === 'ArrowDown' && kind(e.target)) { e.preventDefault(); report(e.target, null); } return; }
+        if (['ArrowDown', 'ArrowUp', 'Escape'].includes(e.key) || (e.key === 'Enter' && highlighted >= 0)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          post({ type: 'key', key: e.key });
+        }
+      }, true);
+      document.addEventListener('input', e => {
+        if (e.target === current) post({ type: 'input', value: current.value });
+      }, true);
+      addEventListener('scroll', () => { if (shown) post({ type: 'hide' }); }, true);
+      addEventListener('pagehide', () => { if (shown) post({ type: 'hide' }); });
+
+      // A frame holding card fields says so, for card forms split across frames.
+      // Busy pages (feeds, mail) change all the time: each field is looked at once it shows, not on every change,
+      // and fields that can't hold a card number aren't measured at all.
+      let told = false;
+      const looked = new WeakSet();
+      const never = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file', 'image', 'reset', 'range', 'color', 'password'];
+      const look = () => {
+        if (told || !document.body) return;
+        for (const el of document.getElementsByTagName('input')) {
+          if (looked.has(el) || never.includes(el.type) || !usable(el)) continue;
+          looked.add(el);
+          if (kind(el) === 'card') { told = true; post({ type: 'cards-here' }); return; }
+        }
+      };
+      addEventListener('DOMContentLoaded', () => {
+        look();
+        let timer = null;
+        new MutationObserver(() => { if (!told && !timer) timer = setTimeout(() => { timer = null; look(); }, 500); })
+          .observe(document.documentElement, { childList: true, subtree: true });
+      });
+
+      // Signing in: when a form with a password is sent, say what was typed, then whether the form went
+      // away (a sign-in that doesn't load a new page). Atlast offers to save it once it worked.
+      const visiblePassword = () => [...document.querySelectorAll('input[type=password]')].some(el => el.getClientRects().length > 0);
+      let sentKey = '', sentAt = 0;
+      const collect = origin => {
+        const form = origin && origin.closest ? origin.closest('form') : null;
+        const scope = form && form.querySelector('input[type=password]') ? form : document;
+        const all = [...scope.querySelectorAll('input')];
+        const seen = all.filter(el => !el.disabled && el.getClientRects().length > 0);
+        const userish = el => ['text', 'email', 'tel'].includes(el.type) && el.value.trim() && !cardKind(el);
+        const filled = seen.filter(el => el.type === 'password' && el.value);
+        if (!filled.length) {
+          const user = seen.find(el => userish(el) && kind(el) === 'login');
+          if (user) post({ type: 'username', username: user.value.trim() });
+          return;
+        }
+        const fresh = filled.filter(el => /new-password/.test(el.autocomplete || ''));
+        const n = filled.length;
+        const pass = fresh[0] || (n >= 2 && filled[n - 1].value === filled[n - 2].value ? filled[n - 1] : filled[0]);
+        const before = seen.slice(0, seen.indexOf(filled[0])).filter(userish);
+        const named = all.find(el => el.type !== 'password' && /username|email/.test(el.autocomplete || '') && el.value.trim());
+        const username = ((before.pop() || named || {}).value || '').trim();
+        const key = username + '\\n' + pass.value;
+        if (key === sentKey && Date.now() - sentAt < 3000) return;
+        sentKey = key;
+        sentAt = Date.now();
+        post({ type: 'credentials', username, password: pass.value });
+        for (const wait of [1500, 4000]) setTimeout(() => { if (!visiblePassword()) post({ type: 'gone' }); }, wait);
+      };
+      // Sending a form: what's in its fields, to offer again next time.
+      let entriesSent = '', entriesAt = 0;
+      const keep = origin => {
+        const form = origin && origin.closest ? origin.closest('form') : null;
+        const fields = [...(form || document).querySelectorAll('input')]
+          .filter(el => entryField(el) && el.getClientRects().length > 0 && el.value.trim())
+          .map(el => [entryKey(el), el.value.trim()]);
+        if (!fields.length) return;
+        const key = JSON.stringify(fields);
+        if (key === entriesSent && Date.now() - entriesAt < 3000) return;
+        entriesSent = key; entriesAt = Date.now();
+        post({ type: 'entries', fields });
+      };
+      document.addEventListener('submit', e => { collect(e.target); keep(e.target); }, true);
+      document.addEventListener('click', e => {
+        const button = e.target.closest && e.target.closest('button, input[type=submit], input[type=button], [role=button]');
+        if (button) { collect(button); keep(button); }
+      }, true);
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { collect(e.target); keep(e.target); }
+      }, true);
+      if (window === window.top) {
+        addEventListener('load', () => setTimeout(() => post({ type: 'page', password: visiblePassword() }), 800));
+      }
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      const set = (el, value) => {
+        el.focus();
+        if (el instanceof HTMLSelectElement) el.value = value; else setter.call(el, value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.blur();
+      };
+      const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+      const pick = (select, test) => { const o = [...select.options].find(test); return o ? o.value : null; };
+
+      const filledPasswords = new Set();
+      window.__atlastAutofill = {
+        state(isShown, index) { shown = isShown; highlighted = index; },
+        clearPasswords() {
+          for (const el of filledPasswords) if (el.isConnected && el.value) set(el, '');
+          filledPasswords.clear();
+        },
+        fillLogin(username, password) {
+          const anchor = last && last.isConnected ? last : null;
+          const scope = (anchor && anchor.form) || document;
+          const inputs = [...scope.querySelectorAll('input')].filter(usable);
+          const pass = inputs.find(el => el.type === 'password' && !/new-password/.test(el.autocomplete || ''));
+          let user = anchor && anchor.type !== 'password' ? anchor : null;
+          if (!user) {
+            const before = pass ? inputs.slice(0, inputs.indexOf(pass)) : inputs;
+            user = before.filter(el => ['text', 'email', 'tel'].includes(el.type)).pop() || null;
+          }
+          if (user && username) set(user, username);
+          if (pass) { set(pass, password); filledPasswords.add(pass); }
+          const end = pass || user;
+          if (end) end.focus();
+          return !!end;
+        },
+        fillEntry(value) {
+          const el = last && last.isConnected ? last : null;
+          if (!el) return false;
+          setter.call(el, value);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.focus();
+          return true;
+        },
+        fillCard(card) {
+          const mm = String(card.month).padStart(2, '0'), yyyy = String(card.year), yy = yyyy.slice(-2);
+          const parts = (card.name || '').trim().split(/\\s+/);
+          let filled = 0;
+          for (const el of document.querySelectorAll('input, select')) {
+            if (el.disabled || !shown_(el)) continue;
+            const k = cardKind(el);
+            let value = null;
+            if (el instanceof HTMLSelectElement) {
+              if (k === 'exp-month') value = pick(el, o => Number(o.value) === card.month || Number(o.text) === card.month
+                || o.text.trim().toLowerCase().startsWith(months[card.month - 1]));
+              else if (k === 'exp-year') value = pick(el, o => [yyyy, yy].includes(o.value.trim()) || [yyyy, yy].includes(o.text.trim()));
+            } else if (k === 'number') value = card.number;
+            else if (k === 'name') value = card.name;
+            else if (k === 'given-name') value = parts[0];
+            else if (k === 'family-name') value = parts.slice(1).join(' ');
+            else if (k === 'exp-month') value = mm;
+            else if (k === 'exp-year') value = el.maxLength === 2 ? yy : yyyy;
+            else if (k === 'exp') {
+              const ph = (el.placeholder || '').toLowerCase();
+              value = mm + (ph.includes(' / ') ? ' / ' : '/') + (/yyyy|aaaa/.test(ph) ? yyyy : yy);
+            }
+            if (!value) continue;
+            set(el, value);
+            filled++;
+          }
+          return filled;
+        },
+      };
+    })();
+    """
+}
+
+// MARK: - The menu under the field
+
+/// A panel that never takes focus from the page, so the field keeps the cursor while the menu is up.
+private final class MenuPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+private final class ClickThroughHost<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+private final class AutofillMenu {
+    private var panel: MenuPanel?
+    private var anchor = NSRect.zero
+    var visible: Bool { panel?.isVisible ?? false }
+
+    func show(_ autofill: Autofill, below anchor: NSRect, in window: NSWindow) {
+        self.anchor = anchor
+        let panel = self.panel ?? {
+            let panel = MenuPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.hidesOnDeactivate = true
+            panel.becomesKeyOnlyIfNeeded = true
+            self.panel = panel
+            return panel
+        }()
+        if panel.parent !== window {
+            panel.parent?.removeChildWindow(panel)
+            window.addChildWindow(panel, ordered: .above)
+        }
+        refresh(autofill)
+        panel.orderFront(nil)
+    }
+
+    func refresh(_ autofill: Autofill) {
+        guard let panel else { return }
+        let width = min(max(anchor.width, 280), 380)
+        let view = ClickThroughHost(rootView: AutofillMenuView(options: autofill.options, highlighted: autofill.highlighted,
+                                                                 choose: { autofill.choose($0) }, hover: { autofill.hover($0) },
+                                                                 forget: { autofill.forget($0) })
+            .frame(width: width))
+        let size = view.fittingSize
+        panel.contentView = view
+        var frame = NSRect(x: anchor.minX, y: anchor.minY - 6 - size.height, width: size.width, height: size.height)
+        // Not enough room below the field: keep it on screen.
+        if let screen = panel.parent?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            frame.origin.y = max(frame.origin.y, screen.minY + 4)
+            frame.origin.x = min(max(frame.origin.x, screen.minX + 4), screen.maxX - frame.width - 4)
+        }
+        panel.setFrame(frame, display: true)
+    }
+
+    func hide() {
+        guard let panel else { return }
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+    }
+}
+
+private struct AutofillMenuView: View {
+    let options: [Autofill.Option]
+    let highlighted: Int
+    let choose: (Int) -> Void
+    let hover: (Int) -> Void
+    let forget: (Int) -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                Button { choose(index) } label: { row(option, selected: index == highlighted) }
+                    .buttonStyle(.plain)
+                    .onHover { if $0 { hover(index) } }
+                    .overlay(alignment: .trailing) {
+                        if option.isEntry, index == highlighted {
+                            Button { forget(index) } label: {
+                                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 22)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("Forget this entry")
+                            .padding(.trailing, 8)
+                        }
+                    }
+            }
+            if options.contains(where: { !$0.isEntry }) { footer }
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+    }
+
+    private var footer: some View {
+        VStack(spacing: 2) {
+            Divider().padding(.horizontal, 8).padding(.vertical, 2)
+            HStack(spacing: 6) {
+                Image(systemName: "touchid").font(.system(size: 11))
+                Text("Touch ID confirms it's you before filling")
+                    .font(.system(size: 11))
+                Spacer(minLength: 4)
+                Button("Manage…") { SettingsView.open(options.contains { if case .card = $0 { true } else { false } } ? "cards" : "passwords") }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func row(_ option: Autofill.Option, selected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol(option))
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.primary.opacity(0.07)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title(option)).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(subtitle(option)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.look(Look.done).opacity(0.22) : .clear))
+        .contentShape(.rect)
+    }
+
+    private func symbol(_ option: Autofill.Option) -> String {
+        switch option {
+        case .login, .chrome: "person.fill"
+        case .passwordsApp: "key.fill"
+        case .card: "creditcard.fill"
+        case .unlock: "key.fill"
+        case .entry: "clock.arrow.circlepath"
+        }
+    }
+
+    private func title(_ option: Autofill.Option) -> String {
+        switch option {
+        case .passwordsApp: "Open Passwords…"
+        case .login(let login), .chrome(let login): login.username.isEmpty ? "(no username)" : login.username
+        case .card(let card): "\(card.nickname.isEmpty ? card.network : card.nickname) •••• \(card.last4)"
+        case .unlock: "Saved passwords"
+        case .entry(let entry): entry.value
+        }
+    }
+
+    private func subtitle(_ option: Autofill.Option) -> String {
+        switch option {
+        case .login: "••••••••••"
+        case .chrome: "•••••••••• from Chrome"
+        case .passwordsApp(let host): "Nothing saved here or in Chrome for \(host)"
+        case .card(let card):
+            [String(format: "Expires %02d/%02d", card.month, card.year % 100), card.name].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .unlock(let host): "Unlock to see your accounts for \(host)"
+        case .entry(let entry): entry.site.map { "Typed on \($0)" } ?? "From Chrome"
+        }
+    }
+}

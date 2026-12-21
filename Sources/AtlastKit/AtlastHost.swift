@@ -1,0 +1,641 @@
+import SwiftUI
+import WebKit
+
+/// What Shannon sees of Atlast: one `AtlastWindow` per Shannon window, and the views that draw
+/// Atlast's toolbar, tab strip and page inside it. Everything else stays inside AtlastKit.
+@MainActor
+public enum AtlastHost {
+    /// Posted with a window whose keyboard went nowhere when something over it closed.
+    public static let keyboardLost = Notification.Name("AtlastKeyboardLost")
+    /// The first window's browser loads the profiles and runs the Claude server; the others share them.
+    private static var primary: Browser?
+    private static var keyMonitor: Any?
+
+    /// Atlast's window state for one Shannon window.
+    /// In `profileID` (the one the window was in last time), when that profile still exists.
+    public static func makeWindow(profileID: String? = nil) -> AtlastWindow {
+        let window: AtlastWindow
+        if primary == nil {
+            Moving.prepare()
+            let browser = Browser()
+            primary = browser
+            installKeyMonitor()
+            window = AtlastWindow(browser: browser)
+        } else if let primary, !primary.claimed {
+            window = AtlastWindow(browser: primary)
+        } else {
+            window = AtlastWindow(browser: Browser(profileID: primary?.currentProfileID))
+        }
+        if let profileID, window.browser.currentProfile.home.id != profileID,
+           let profile = AppState.shared.profiles.first(where: { $0.id == profileID }) {
+            window.browser.switchProfile(profile, remember: false)
+        }
+        return window
+    }
+
+    /// One of the browser's pages (general, passwords, cards, history, privacy), for Shannon's Settings.
+    public static func settingsView(_ pane: String) -> AnyView {
+        guard let browser = primary else { return AnyView(Text("The browser hasn’t started yet.").foregroundStyle(.secondary)) }
+        // Atlast reads its settings (the downloads folder, the pane to open) from its own defaults, not Shannon's.
+        return AnyView(SettingsView(pane: pane).environment(browser).defaultAppStorage(Atlast.defaults))
+    }
+
+    /// Shannon: starts a chat with this as its first message, in the window that asks.
+    public static func onAskClaude(_ ask: @escaping (String, AtlastWindow) -> Void) {
+        AppState.shared.askClaude = { text, browser in ask(text, AtlastWindow(existing: browser)) }
+    }
+
+    /// Shannon: opens a page a program in one of its chats asked for. False: it couldn't.
+    public static func onOpenPage(_ open: @escaping (URL, ClaudeCaller) -> Bool) { AppState.shared.openPage = open }
+
+    /// What Claudes are asking you in the browser, oldest first.
+    public static var questions: [BrowserQuestion] { AppState.shared.sessions.compactMap(BrowserQuestion.init) }
+
+    /// Whether a chat's Claude asks you something in the browser.
+    public static func isAsking(chat: UUID) -> Bool {
+        AppState.shared.sessions.contains { $0.question != nil && $0.chat?.id == chat }
+    }
+
+    /// The Claudes doing something in the browser right now.
+    public static var work: [BrowserWork] {
+        AppState.shared.sessions.compactMap { session in
+            guard session.state == .working, session.question == nil, let tab = session.activeTab else { return nil }
+            return BrowserWork(id: session.id, chat: session.chat?.id, title: session.title, doing: session.status, tab: tab.id)
+        }
+    }
+
+    /// How many profiles were brought over from Chrome.
+    /// Chrome is on this Mac, with at least one profile.
+    public static var hasChrome: Bool { !ChromeProfile.all().isEmpty }
+    public static var importedProfiles: Int { AppState.shared.profiles.filter { $0.chromeID != nil }.count }
+
+    /// The user's tabs open now, to tell later which are new.
+    public static var openTabs: Set<UUID> { Set(AppState.shared.profiles.flatMap(\.tabs).map(\.id)) }
+
+    /// Closes the pages Claude's sign-in opened since: their job is done.
+    public static func closeSignInTabs(notIn before: Set<UUID>) {
+        for profile in AppState.shared.profiles {
+            for tab in profile.tabs where !before.contains(tab.id) && isSignInPage(tab.url) { primary?.close(tab, in: profile) }
+        }
+    }
+
+    /// A view that belongs to the browser's half: the page or the address.
+    public static func isPage(_ view: NSView) -> Bool { view is WKWebView || view is WebContainer || view is FocusingTextField }
+
+    static func isSignInPage(_ url: URL?) -> Bool {
+        guard let url, let host = url.host() else { return false }
+        if host == "localhost" || host == "127.0.0.1" { return url.path().hasPrefix("/callback") }
+        let claude = ["claude.ai", "claude.com", "anthropic.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+        return claude && url.path().contains("/oauth/")
+    }
+
+    /// How Atlast opens its settings ("Manage…" under a password box): Shannon shows its own panel.
+    public static func onOpenSettings(_ open: @escaping (_ pane: String) -> Void) { AppState.shared.openSettings = open }
+
+    /// Saves every profile's tabs; call when the app quits.
+    public static func willTerminate() {
+        MediaResume.flush()
+        AppState.shared.saveOpenWindows()
+        AppState.shared.history.flush()
+        AppState.shared.terminating = true
+    }
+
+    /// Makes sign-ins outlast the app: wait for it (within reason) after `willTerminate`, before the app goes.
+    public static func keepSignIns() async {
+        guard primary != nil else { return }
+        await SignIns.keep()
+    }
+
+    /// The window's own shortcuts come before the page, as in Chrome: a page that takes ⌘R or ⌘T for itself
+    /// would otherwise leave them doing nothing. ⌘K stays the page's while you type in one that has it.
+    private static func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { isBrowserShortcut(event) && NSApp.mainMenu?.performKeyEquivalent(with: event) == true } ? nil : event
+        }
+    }
+
+    private static func isBrowserShortcut(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard flags == .command || flags == [.command, .shift],
+              let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1 else { return false }
+        let reserved = flags == .command ? "twnrljy\\123456789" : "tr"
+        guard reserved.contains(key) else { return false }
+        var view = NSApp.keyWindow?.firstResponder as? NSView
+        while let current = view {
+            if current is WKWebView { return true }
+            view = current.superview
+        }
+        return false
+    }
+}
+
+/// Atlast inside one Shannon window.
+@MainActor
+public final class AtlastWindow {
+    let browser: Browser
+
+    init(browser: Browser) {
+        self.browser = browser
+        browser.claimed = true
+    }
+
+    /// The same window's, seen from inside the browser.
+    init(existing browser: Browser) { self.browser = browser }
+
+    /// Whether two are the same window's.
+    public func isSame(as other: AtlastWindow) -> Bool { browser === other.browser }
+
+    /// Whether this window shows the tab a Claude works in.
+    public func isWatching(_ work: BrowserWork) -> Bool { browser.focusedClaudeTabID == work.tab }
+
+    public func watch(_ work: BrowserWork) { watch(tab: work.tab) }
+    public func showPage(of question: BrowserQuestion, at index: Int = 0) {
+        if question.pages.indices.contains(index) { watch(tab: question.pages[index].id) }
+    }
+    private func watch(tab id: UUID) {
+        if let tab = browser.sessions.lazy.flatMap(\.tabs).first(where: { $0.id == id }) { return browser.focusClaudeTab(tab) }
+        showTab(id)
+    }
+
+    /// One of your tabs, by id, in whichever profile holds it.
+    public func showTab(_ id: UUID) {
+        guard let tab = browser.profile(holding: id)?.tabs.first(where: { $0.id == id }) else { return }
+        browser.reveal(tab)
+    }
+
+    /// A page a chat opened while you were elsewhere: in its profile, out of your way (in the window showing
+    /// that profile if there is one, else among that profile's tabs for later). Returns the tab.
+    public func openAside(_ url: URL, for opener: PageOpener, profile id: String?) -> UUID? {
+        let profile = AppState.shared.profiles.first { $0.id == id } ?? browser.currentProfile.home
+        if let other = browser.app.openBrowsers.first(where: { $0.currentProfile === profile }) {
+            let tab = other.newTab(url: url, in: profile, select: false)
+            tab.opener = opener
+            return tab.id
+        }
+        let tab = browser.newTab(url: url, in: profile, select: false)
+        tab.opener = opener
+        return tab.id
+    }
+
+    /// Called when the user picks a tab to look at (a click in the tab strip, a new tab, Claude's tab),
+    /// so Shannon can bring the page forward.
+    /// The window went to another profile (its home profile's id), to open in it next time.
+    public var onProfileChange: ((String) -> Void)? {
+        get { browser.onProfileChange }
+        set { browser.onProfileChange = newValue }
+    }
+
+    public var onShowPage: (() -> Void)? {
+        get { browser.onShowPage }
+        set { browser.onShowPage = newValue }
+    }
+
+    /// The window it's in, once it's on screen.
+    public func attach(to window: NSWindow) {
+        browser.window = window
+        for tab in browser.currentProfile.tabs { tab.delegate?.home = browser }
+    }
+
+    public func detach() {
+        browser.claimed = false
+        browser.windowClosed()
+    }
+
+    // MARK: Views
+
+    /// The profile this window is in, with a menu of the others.
+    public func profilePill(short: Bool = false) -> some View { ProfileSwitcher(short: short).environment(browser) }
+    /// Back, forward, the address and the rest of what acts on the page.
+    public func pageTools(_ room: ToolbarRoom) -> some View { PageTools(room: room).environment(browser) }
+    public var tabStrip: some View { TabStrip().environment(browser) }
+    /// Chrome's way: the tabs along the top of the window.
+    public var chromeTabStrip: some View { ChromeTabStrip().environment(browser) }
+    /// Whether a point (from the window's top left) is on a row of tabs that can be dragged: the window
+    /// must hold still for that drag, even where the row sits in its title bar.
+    public func tabRowContains(_ point: CGPoint) -> Bool {
+        browser.dragLists.values.contains { $0.frame.insetBy(dx: -2, dy: -2).contains(point) }
+    }
+    /// The page, its corners this round, and carried on `reach` points to the left of its frame, under the
+    /// sidebar (Safari full browser).
+    public func page(radius: CGFloat = 0, reach: CGFloat = 0) -> some View { AtlastPage(browser: browser, radius: radius, reach: reach) }
+    /// What opens over the window whatever it shows: the Library, and the forms for profiles, groups and
+    /// bringing profiles over from Chrome.
+    public var layers: some View { BrowserLayers().environment(browser) }
+    public static var chromeFrame: Color { ChromeColors.frame }
+    public static var chromeToolbarColor: Color { ChromeColors.toolbar }
+
+    // MARK: What Shannon's menus and chat need
+
+    /// Whether the page shown is one of Claude's tabs.
+    public var showingClaudeTab: Bool { browser.focusedClaudeTabID != nil }
+    /// The address of the page shown, if any.
+    public var address: URL? { browser.navTab?.address }
+    public var title: String? { browser.navTab?.displayTitle }
+
+    public func newTab() { browser.newTab() }
+    public func closeTab() { browser.closeCurrentTab() }
+    public func reopenClosedTab() { browser.reopenClosedTab() }
+    public func focusAddress() { browser.focusAddress() }
+    /// The keyboard to the page itself.
+    public func focusPage() { if let page = browser.currentTab?.webView, page.window != nil { page.window?.makeFirstResponder(page) } }
+    /// The page on show in this window, if it's in the window.
+    public var shownPage: NSView? {
+        guard let page = browser.currentTab?.webView, page.window != nil, !page.isHiddenOrHasHiddenAncestor else { return nil }
+        return page
+    }
+    public func reload() { browser.reload() }
+    #if DEBUG
+    /// The page's own process, to end it as macOS does under memory pressure and see the page come back.
+    public func debugStoreCheck() -> String {
+        guard let page = browser.currentTab?.webView else { return "no page" }
+        let store = page.configuration.websiteDataStore
+        let itp = store.responds(to: NSSelectorFromString("_resourceLoadStatisticsEnabled")) ? "\(store.value(forKey: "resourceLoadStatisticsEnabled") ?? "?")" : "n/a"
+        let quirks = page.configuration.preferences.responds(to: NSSelectorFromString("_needsSiteSpecificQuirks"))
+            ? "\(page.configuration.preferences.value(forKey: "needsSiteSpecificQuirks") ?? "?")" : "n/a"
+        return "tracking prevention \(itp), site fixes \(quirks)"
+    }
+    public func debugPagePID() -> String {
+        (browser.currentTab?.webView.value(forKey: "_webProcessIdentifier") as? Int32).map(String.init) ?? "?"
+    }
+    #endif
+    public func hardReload() { browser.hardReload() }
+    public func goBack() { browser.goBack() }
+    public func goForward() { browser.goForward() }
+    public func find() { browser.findVisible = true }
+    public func zoom(_ step: Double?) { browser.zoom(step) }
+    public func selectTab(number: Int) { browser.selectTab(number: number) }
+    public func selectAdjacentTab(_ offset: Int) { browser.selectAdjacentTab(offset) }
+    /// Opens the Library on a list, or closes it if it shows that one.
+    public func showLibrary(_ list: LibraryList) { browser.library = browser.library == list ? nil : list }
+    public var libraryIsOpen: Bool { browser.library != nil }
+    public func hideLibrary() { browser.library = nil }
+    public func toggleDevices() { browser.toggleDevices() }
+    /// The sheet that brings profiles over from Chrome.
+    public func importFromChrome() { browser.importRequest = ImportRequest() }
+    /// Safari's bookmarks, history and passwords, from the file Safari exports, into the profile on screen.
+    public func importFromSafari() { Task { await SafariImport.run(into: browser.currentProfile, browser: browser) } }
+    public func showClaudeTab() { browser.showClaudeTab() }
+    public func open(_ url: URL) { browser.newTab(url: url) }
+    public static func isAddress(_ text: String) -> Bool { Atlast.isAddress(text) }
+    /// Searches the web (or goes to the address) in a new tab.
+    public func search(_ text: String) { if let url = Atlast.url(from: text) { browser.newTab(url: url) } }
+    /// Opens a page for a chat, in the profile its project browses as: the page says which chat, and how
+    /// to get back.
+    public func open(_ url: URL, for opener: PageOpener?, profile id: String?) {
+        if let profile = AppState.shared.profiles.first(where: { $0.id == id }), browser.currentProfile.home !== profile {
+            browser.switchProfile(profile, remember: false)
+        }
+        _ = browser.openPage(url, for: opener)
+    }
+    public var profileID: String { browser.currentProfileID }
+    /// The profile this window is in; for a window of its own, the profile it came from.
+    public var homeProfileID: String { browser.currentProfile.home.id }
+    /// That profile's name and picture, to say which one something is in.
+    public var homeProfileName: String { browser.currentProfile.home.name }
+    public func homeProfileBadge(_ size: CGFloat) -> some View { browser.currentProfile.home.badge(size) }
+
+    // MARK: A page kept beside a chat
+
+    /// The page on screen is still loading.
+    public var pageLoading: Bool { browser.navTab?.isLoading ?? false }
+
+    /// The web tab shown now, and its address: they change together when you pick another tab.
+    public var shownTab: (id: UUID, address: URL?)? {
+        guard browser.focusedClaudeTab == nil, let tab = browser.currentProfile.selectedTab else { return nil }
+        return (tab.id, tab.address)
+    }
+
+    /// Two addresses for the same page: the same site and path; the query and the anchor don't matter.
+    public static func samePage(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b else { return false }
+        func trim(_ path: String) -> String { path.hasSuffix("/") ? String(path.dropLast()) : path }
+        // A file on this Mac (a page Claude made): the same file.
+        if a.isFileURL || b.isFileURL { return a.isFileURL && b.isFileURL && trim(a.standardizedFileURL.path) == trim(b.standardizedFileURL.path) }
+        guard let hostA = a.host()?.lowercased(), let hostB = b.host()?.lowercased() else { return false }
+        return hostA.replacingOccurrences(of: "www.", with: "") == hostB.replacingOccurrences(of: "www.", with: "")
+            && trim(a.path()) == trim(b.path())
+    }
+
+    /// Puts the page in the browser's front tab: its tab if one is open in this profile, else a new one. The
+    /// view stays as it is: shown beside the chat if the page shows, ready behind it if not.
+    public func bringUp(_ url: URL) {
+        let keep = browser.onShowPage
+        browser.onShowPage = nil
+        defer { browser.onShowPage = keep }
+        if browser.focusedClaudeTabID != nil { browser.focusedClaudeTabID = nil }
+        let profile = browser.currentProfile
+        if let tab = profile.tabs.first(where: { Self.samePage($0.address, url) }) {
+            if profile.selectedTabID != tab.id { browser.select(tab) }
+        } else {
+            browser.newTab(url: url)
+        }
+    }
+
+    /// Reloads the page if it's the one shown: a chat about it just changed it.
+    public func reloadIfShown(_ url: URL) {
+        guard let tab = browser.currentProfile.selectedTab, browser.focusedClaudeTab == nil, Self.samePage(tab.address, url) else { return }
+        tab.webView.reload()
+    }
+    public func show(profile id: String) {
+        if let profile = AppState.shared.profiles.first(where: { $0.id == id }) ?? AppState.shared.spaces.first(where: { $0.id == id }) {
+            browser.switchProfile(profile, remember: false)
+        }
+    }
+    /// Back to your own tab from one of Claude's.
+    public func stopWatchingClaude() { browser.focusedClaudeTabID = nil }
+    public var canReopenClosedTab: Bool { browser.canReopenClosedTab }
+
+    /// This window's tabs, for search: yours, then Claude's in this profile.
+    public var openPages: [OpenPage] {
+        browser.currentProfile.tabs.compactMap { tab in
+            tab.address.map { OpenPage(id: tab.id, title: tab.displayTitle, address: $0.absoluteString, chat: nil) }
+        } + browser.claudeGroups.flatMap { session in
+            browser.claudeTabs(of: session).map {
+                OpenPage(id: $0.id, title: $0.displayTitle, address: $0.address?.absoluteString ?? "", chat: session.title)
+            }
+        }
+    }
+
+    public func show(page: OpenPage) {
+        if page.chat == nil, let tab = browser.currentProfile.tabs.first(where: { $0.id == page.id }) { browser.select(tab) }
+        else if let tab = browser.sessions.lazy.flatMap(\.tabs).first(where: { $0.id == page.id }) { browser.focusClaudeTab(tab) }
+    }
+
+    /// Pages you've been to or kept that match, most recent first, without those already open.
+    public func places(matching text: String, limit: Int = 5) -> [OpenPage] {
+        let profile = browser.currentProfile.home, needle = text.lowercased()
+        var seen = Set(openPages.map(\.address)), out: [OpenPage] = []
+        func add(_ title: String, _ address: String) {
+            guard out.count < limit, seen.insert(address).inserted else { return }
+            out.append(OpenPage(id: UUID(), title: title.isEmpty ? LibraryView.host(address) : title, address: address, chat: nil))
+        }
+        for link in profile.bookmarks.flatMap(\.links) where link.title.lowercased().contains(needle) || (link.url ?? "").lowercased().contains(needle) {
+            add(link.title, link.url ?? "")
+        }
+        for visit in browser.history.search(text, profile: profile.id).prefix(40) { add(visit.title, visit.url) }
+        return out
+    }
+
+    #if DEBUG
+    /// For Shannon's debug channel: a web tab picked up, moved over another and let go.
+    public func debugTearOff(_ index: Int) {
+        let items = browser.topItems(browser.currentProfile)
+        guard let list = browser.dragLists["top"], items.indices.contains(index), let window = browser.window else { return }
+        let at = list.layout.origin(index), frame = CGRect(origin: at, size: list.layout.size).offsetBy(dx: list.frame.minX, dy: list.frame.minY)
+        let start = CGPoint(x: frame.midX, y: frame.midY)
+        for y in [start.y + 20, window.frame.height + 60] {
+            browser.dragChanged(item: items[index].id, list: "top", index: index, frame: frame, start: start, location: CGPoint(x: start.x, y: y))
+        }
+        browser.dragEnded()
+    }
+
+    public func debugDrag(from: Int, to: Int) {
+        let items = browser.topItems(browser.currentProfile)
+        guard let list = browser.dragLists["top"], items.indices.contains(from) else { return }
+        func frame(_ i: Int) -> CGRect { CGRect(origin: list.layout.origin(i), size: list.layout.size).offsetBy(dx: list.frame.minX, dy: list.frame.minY) }
+        let start = CGPoint(x: frame(from).midX, y: frame(from).midY), end = CGPoint(x: frame(to).midX, y: frame(to).midY)
+        for step in 1...10 {
+            let at = CGPoint(x: start.x + (end.x - start.x) * Double(step) / 10, y: start.y)
+            browser.dragChanged(item: items[from].id, list: "top", index: from, frame: frame(from), start: start, location: at)
+        }
+        browser.dragEnded()
+    }
+    #endif
+
+    /// For Shannon's debug channel: the page as WebKit draws it, saved as a PNG.
+    public func snapshotPage(to path: String) {
+        browser.currentTab?.webView.takeSnapshot(with: nil) { image, _ in
+            guard let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { return }
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    private var hitAtCentre: String {
+        guard let view = browser.currentTab?.webView, let window = view.window, let content = window.contentView else { return "-" }
+        let centre = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        guard let hit = content.superview?.hitTest(centre) ?? content.hitTest(centre) else { return "nothing" }
+        var chain: [String] = []
+        var v: NSView? = hit
+        while let current = v, chain.count < 6 { chain.append(String(describing: type(of: current))); v = current.superview }
+        return chain.joined(separator: " < ")
+    }
+
+    /// For Shannon's debug channel: what the page is doing.
+    /// Runs a script in the shown tab, as a click would (with a user gesture), for the debug channel.
+    public func debugEval(_ script: String) { browser.currentTab?.webView.evaluateJavaScript(script) }
+
+    /// Runs a script in the shown page and writes what it returns.
+    public func debugEval(_ script: String, to path: String) {
+        browser.currentTab?.webView.evaluateJavaScript(script) { value, error in
+            try? String(describing: value ?? error ?? "nil").write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Answers the shown page's microphone or camera question, as its card's buttons do.
+    public func debugSiteAccess(_ yes: Bool) {
+        if let page = browser.currentTab?.webView { SiteAccess.shared.answer(yes, on: page) }
+    }
+
+    /// Goes to the nth tab, as a click on it does.
+    public func debugSelect(_ index: Int) {
+        let tabs = browser.currentProfile.tabs
+        let n = index < 0 ? tabs.count + index : index
+        if tabs.indices.contains(n) { browser.select(tabs[n]) }
+    }
+
+    /// Where the keyboard is: the shown page (and the element in it), the address bar, or elsewhere.
+    /// What the menu under a field offers now (debug: `autofillMenu`): its rows, and whether it's up.
+    public func debugAutofill(to path: String) {
+        let rows = Autofill.shared.options.map { option -> String in
+            switch option {
+            case .entry(let e): "entry \(e.value) · \(e.site ?? "Chrome")"
+            default: "\(option)"
+            }
+        }
+        try? (["visible \(Autofill.shared.menuVisible)"] + rows).joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+    }
+
+    public func debugFocus(to path: String) {
+        let page = browser.currentTab?.webView
+        let responder = page?.window?.firstResponder
+        let inPage = (responder as? NSView).map { $0 === page || ($0.isDescendant(of: page ?? NSView())) } ?? false
+        let head = "tab \(browser.currentTab?.displayTitle ?? "-") keyboard \(inPage ? "page" : responder.map { String(describing: type(of: $0)) } ?? "nil")"
+        guard let page else { try? head.write(toFile: path, atomically: true, encoding: .utf8); return }
+        page.evaluateJavaScript("(document.activeElement && (document.activeElement.id || document.activeElement.tagName)) + ' hasFocus ' + document.hasFocus()") { value, _ in
+            try? (head + " element " + String(describing: value ?? "-")).write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
+    public var debugState: String {
+        let tab = browser.currentTab
+        let view = tab?.webView
+        return [
+            "tab: \(tab?.displayTitle ?? "none") url: \(tab?.address?.absoluteString ?? "-") loading: \(tab?.isLoading ?? false)",
+            "webView window: \(view?.window.map { String(describing: type(of: $0)) } ?? "nil") frame: \(view.map { NSStringFromRect($0.frame) } ?? "-")",
+            "superview: \(view?.superview.map { String(describing: type(of: $0)) } ?? "nil") hidden: \(view?.isHidden ?? false)",
+            "hit at centre: \(hitAtCentre)",
+            "window visible on screen: \(view?.window?.occlusionState.contains(.visible) ?? false)",
+            "sound: \(tab?.playingSound ?? false) muted: \(tab?.muted ?? false) media: \(tab.map { "\($0.media)" } ?? "-") tabs with media: \(browser.mediaTabs.count)",
+        ].joined(separator: "\n")
+    }
+
+    #if DEBUG
+    /// Page-load benchmark (AtlastBench): sites one per line, a WebKit block list (JSON) or nil.
+    public static func debugBench(sites: [URL], rounds: Int, blockList: String?, output: URL, compareOnly: Bool = false) {
+        AtlastBench.run(sites: sites, rounds: rounds, blockList: blockList, output: output,
+                        variants: compareOnly ? [.plain, .blocked] : AtlastBench.Variant.allCases)
+    }
+    #endif
+
+    #if DEBUG
+    /// A new tab, the address typed (loading ahead or not) for `typing` seconds, then Return: how long until
+    /// the page is in, written to `output`.
+    public func debugAhead(_ text: String, ahead: Bool, typing: Double, output: URL) {
+        Task { @MainActor in
+            _ = browser.newTab()
+            if ahead { browser.preview(text) }
+            try? await Task.sleep(for: .seconds(typing))
+            let start = Date()
+            browser.go(text)
+            let tab = browser.currentProfile.selectedTab
+            while let tab, tab.isLoading || tab.url == nil, Date().timeIntervalSince(start) < 20 {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            try? String(format: "%.0f", Date().timeIntervalSince(start) * 1000).write(to: output, atomically: true, encoding: .utf8)
+        }
+    }
+    #endif
+
+    /// mute, pause or play the current tab's media, as its speaker and the toolbar's player do.
+    public func debugMedia(_ action: String) {
+        guard let tab = browser.currentTab else { return }
+        switch action {
+        case "mute": tab.toggleMuted()
+        case "pause": tab.pauseMedia()
+        case "play": tab.playMedia()
+        default: break
+        }
+    }
+}
+
+/// A page that's open, or one to go to.
+public struct OpenPage: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let title: String
+    public let address: String
+    /// The chat whose tab it is, if it's Claude's.
+    public let chat: String?
+    public var host: String { LibraryView.host(address) }
+}
+
+/// A site's icon, for a page.
+public struct PageIcon: View {
+    let page: OpenPage
+    public init(_ page: OpenPage) { self.page = page }
+    public var body: some View { Favicon(url: URL(string: page.address), title: page.title) }
+}
+
+/// The page itself, and tab dragging.
+struct AtlastPage: View {
+    let browser: Browser
+    var radius: CGFloat = 16
+    var reach: CGFloat = 0
+
+    var body: some View {
+        BrowserPage()
+            .environment(browser)
+            .environment(\.atlastPageRadius, radius)
+            .environment(\.atlastPageReach, reach)
+    }
+}
+
+/// Over the window: one thing at a time, on a dimmed window, closed by esc or a click beside it.
+struct BrowserLayers: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let open = browser.library != nil || browser.profileEditor != nil || browser.groupEditor != nil || browser.importRequest != nil
+        ZStack {
+            if open {
+                Color.black.opacity(0.45).contentShape(.rect).onTapGesture { close() }
+                    .accessibilityHidden(true)
+                    .background(EscapeKey { close() })
+                Group {
+                    if let request = browser.importRequest { ChromeImportSheet(request: request) { browser.importRequest = nil }.id(request.id) }
+                    else if let request = browser.profileEditor { ProfileEditorSheet(request: request) { browser.profileEditor = nil }.id(request.id) }
+                    else if let request = browser.groupEditor { GroupEditorSheet(request: request) { browser.groupEditor = nil }.id(request.id) }
+                    else if let list = browser.library {
+                        LibraryView(list: list).frame(maxWidth: 780, maxHeight: 600).padding(24)
+                    }
+                }
+                .transition(.scale(scale: 0.98).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.snappy(duration: 0.18), value: open)
+        .overlay { DragGhostLayer() }
+        .allowsHitTesting(open)
+        .ignoresSafeArea()
+    }
+
+    /// A Chrome import that's running isn't something to lose to a stray click.
+    private func close() {
+        if browser.importRequest != nil { return }
+        browser.library = nil
+        browser.profileEditor = nil
+        browser.groupEditor = nil
+    }
+}
+
+/// Esc while it's on screen.
+public struct EscapeKey: NSViewRepresentable {
+    let action: () -> Void
+    public init(_ action: @escaping () -> Void) { self.action = action }
+    public func makeNSView(context: Context) -> NSView { Catcher() }
+    public func updateNSView(_ view: NSView, context: Context) { (view as? Catcher)?.action = action }
+
+    private final class Catcher: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+        /// What had the keyboard before this came up, with a field of its own: it's back there afterwards,
+        /// instead of nowhere.
+        private weak var before: NSView?
+
+        override func viewWillMove(toWindow new: NSWindow?) {
+            super.viewWillMove(toWindow: new)
+            if let new {
+                let now = new.firstResponder
+                // A field types through the window's shared editor: it's the field to go back to.
+                before = (now as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 } ?? now as? NSView
+            } else if let window {
+                DispatchQueue.main.async { [weak window, weak before] in
+                    guard let window else { return }
+                    func lost() -> Bool { let now = window.firstResponder; return now == nil || now === window || (now as? NSView)?.window == nil }
+                    guard lost() else { return }
+                    if let before, before.window === window, !before.isHiddenOrHasHiddenAncestor { window.makeFirstResponder(before) }
+                    // Gone, or it wouldn't take it: the app puts it where you are.
+                    if lost() { NotificationCenter.default.post(name: AtlastHost.keyboardLost, object: window) }
+                }
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let code = event.keyCode, number = event.windowNumber
+                return MainActor.assumeIsolated {
+                    guard let self, code == 53, number == self.window?.windowNumber, Dialogs.shared.current(in: self.window) == nil else { return false }
+                    self.action()
+                    return true
+                } ? nil : event
+            }
+        }
+        isolated deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}

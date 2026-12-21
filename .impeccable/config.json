@@ -1,0 +1,53 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-18T22:50:32.399Z",
+        "reason": "agent: full-width colour sections inset their text through the inner .wrap; measured at least 18px at 320, 390 and 1280 wide"
+      },
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-18T22:50:32.414Z",
+        "reason": "agent: the intro text is set to line-height 1.4 in style.css; the 1.24 reported doesn't match the browser's computed value"
+      },
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-18T23:14:38.263Z",
+        "reason": "agent: the row of candles drawn in an invented poster in the demo; not page decoration"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-18T23:14:43.884Z",
+        "reason": "agent: flagged #052d14 is the app window's ordinary drop shadow, 40px down, on a light mint ground; not a glow"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-18T23:14:43.901Z",
+        "reason": "agent: flagged #fff6da is a set of hard-edged rings drawn inside an invented poster in the demo; not a page background"
+      }
+    ]
+  }
+}

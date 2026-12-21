@@ -1,0 +1,532 @@
+import AppKit
+import SwiftUI
+import WebKit
+import Observation
+
+/// Holds Claude's web views in a hidden window so they keep a real size and keep working
+/// while you look at something else. Your own background tabs are simply detached, which lets
+/// WebKit throttle them the way Safari does.
+@MainActor
+enum Offscreen {
+    private static var claudeViews = Set<ObjectIdentifier>()
+
+    static func adopt(_ webView: WKWebView) {
+        claudeViews.insert(ObjectIdentifier(webView))
+        setAwake(webView, true)
+        park(webView)
+    }
+
+    /// No longer one of Claude's (you took it over, or it closed): it rests out of sight like your own tabs.
+    static func release(_ webView: WKWebView) {
+        claudeViews.remove(ObjectIdentifier(webView))
+        rest(webView)
+        resting.remove(ObjectIdentifier(webView))
+    }
+
+    /// One of Claude's tabs while its chat is idle: it stops running as if on screen, as your own tabs do out of
+    /// sight (no animation frames, timers slowed, then suspended), until Claude uses the browser again. Awake,
+    /// a dashboard or video in a tab Claude was done with kept a whole CPU core busy for nothing.
+    static func rest(_ webView: WKWebView) {
+        resting.insert(ObjectIdentifier(webView))
+        // Out of the window that keeps it going, as your own tabs leave the screen; unless you're looking at it.
+        if isParked(webView) { webView.removeFromSuperview() }
+        setAwake(webView, false)
+        let preferences = webView.configuration.preferences
+        preferences.inactiveSchedulingPolicy = .suspend
+        for key in ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"] {
+            let setter = "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
+            if preferences.responds(to: NSSelectorFromString(setter)) { preferences.setValue(true, forKey: key) }
+        }
+    }
+
+    /// Back to work: Claude is using the browser again.
+    static func wake(_ webView: WKWebView) {
+        resting.remove(ObjectIdentifier(webView))
+        keepAwake(webView.configuration.preferences)
+        setAwake(webView, true)
+        if webView.superview == nil { park(webView) }
+    }
+
+    private static var resting = Set<ObjectIdentifier>()
+
+    /// Claude's tabs run as if on screen even when nobody is looking: the page sees itself as visible
+    /// (document.visibilityState, requestAnimationFrame, full-speed timers), so sites that wait for a
+    /// visible tab (QuickBooks reports, lazy dashboards) load in the background. Without this, a parked
+    /// view counts as hidden: no animation frames and timers slowed to a few a second.
+    /// WebKit has no public switch for the occlusion part; the private one is used only if it exists.
+    static func setAwake(_ webView: WKWebView, _ awake: Bool) {
+        if webView.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
+            webView.setValue(!awake, forKey: "windowOcclusionDetectionEnabled")
+        }
+    }
+
+    /// The same for a Claude tab's settings, before its web view is made.
+    static func keepAwake(_ preferences: WKPreferences) {
+        preferences.inactiveSchedulingPolicy = .none
+        for key in ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"] {
+            let setter = "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
+            if preferences.responds(to: NSSelectorFromString(setter)) { preferences.setValue(false, forKey: key) }
+        }
+    }
+
+    /// Called when a web view leaves the screen.
+    static func stash(_ webView: WKWebView) {
+        let id = ObjectIdentifier(webView)
+        if claudeViews.contains(id), !resting.contains(id) { park(webView) } else { webView.removeFromSuperview() }
+    }
+
+    private static let window: NSWindow = {
+        let window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 1280, height: 860),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        // Never a window you see or go to: Mission Control laid out this one, far off every screen, and showed
+        // nothing at all; ⌘` and the Window menu skip it too.
+        window.collectionBehavior = [.transient, .ignoresCycle, .fullScreenNone]
+        window.isExcludedFromWindowsMenu = true
+        window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 1280, height: 860))
+        window.orderBack(nil)
+        // macOS can bring a window like this back on screen (after Mission Control, a display change): there
+        // it sat over your own window, under the pointer, so the page beneath didn't scroll. Always back out.
+        for name in [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { _ in
+                MainActor.assumeIsolated { keepOffScreen() }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { keepOffScreen() }
+        }
+        return window
+    }()
+
+    private static let away = NSPoint(x: -30000, y: -30000)
+
+    private static func keepOffScreen() {
+        if window.frame.origin != away { window.setFrameOrigin(away) }
+    }
+
+    /// Kept going behind the scenes (one of Claude's tabs), not shown.
+    static func isParked(_ webView: WKWebView) -> Bool { webView.superview === window.contentView }
+
+    static func park(_ webView: WKWebView) {
+        keepOffScreen()
+        guard let content = window.contentView, webView.superview !== content else { return }
+        webView.removeFromSuperview()
+        webView.frame = content.bounds
+        webView.autoresizingMask = [.width, .height]
+        content.addSubview(webView)
+    }
+}
+
+// MARK: History
+
+struct Visit: Codable, Identifiable, Hashable, Sendable {
+    var id: String { url + "\(date.timeIntervalSince1970)" }
+    let url: String
+    let title: String
+    let date: Date
+}
+
+/// Each profile keeps its own history, in Profiles/<id>/history.json, loaded the first time it's needed.
+@MainActor @Observable
+final class HistoryStore {
+    nonisolated static let limit = 20_000
+    /// Bumped on every change so views showing history refresh.
+    private(set) var revision = 0
+    @ObservationIgnored private var visits: [String: [Visit]] = [:]
+    @ObservationIgnored private var saveTasks: [String: Task<Void, Never>] = [:]
+
+    func record(_ url: URL, title: String, profile: String) {
+        guard let scheme = url.scheme, scheme.hasPrefix("http") else { return }
+        let string = url.absoluteString
+        var list = load(profile)
+        if list.first?.url == string { return }
+        list.insert(Visit(url: string, title: title, date: .now), at: 0)
+        store(list, profile: profile)
+    }
+
+    /// A page's title often comes after the page.
+    func retitle(_ url: URL, _ title: String, profile: String) {
+        guard !title.isEmpty else { return }
+        var list = load(profile)
+        guard let i = list.prefix(20).firstIndex(where: { $0.url == url.absoluteString }), list[i].title != title else { return }
+        list[i] = Visit(url: list[i].url, title: title, date: list[i].date)
+        // Titles that tick ("(3) Inbox", a timer) changed it every few seconds: what you've visited is the same,
+        // so the address bar's completions and the start page aren't worked out again.
+        store(list, profile: profile, changed: false)
+    }
+
+    /// Adds imported visits, newest first, without duplicating ones already there.
+    func merge(_ imported: [Visit], profile: String) {
+        let existing = load(profile)
+        let known = Set(existing.map(\.id))
+        store((existing + imported.filter { !known.contains($0.id) }).sorted { $0.date > $1.date }, profile: profile)
+    }
+
+    func search(_ text: String, profile: String) -> [Visit] {
+        _ = revision
+        let list = load(profile)
+        guard !text.isEmpty else { return Array(list.prefix(300)) }
+        let query = text.lowercased()
+        return Array(list.lazy.filter { $0.url.lowercased().contains(query) || $0.title.lowercased().contains(query) }.prefix(300))
+    }
+
+    /// What typing in the address bar completes to: the most visited site starting with what's typed
+    /// ("yo" → "youtube.com"), or once there's a "/", the most visited address starting with it.
+    func completion(for typed: String, profile: String) -> String? {
+        var query = typed.lowercased()
+        for prefix in ["https://", "http://"] where query.hasPrefix(prefix) { query.removeFirst(prefix.count) }
+        if query.hasPrefix("www.") { query.removeFirst(4) }
+        guard !query.isEmpty, !query.contains(" ") else { return nil }
+        let index = completionIndex(profile)
+        let pool = query.contains("/") ? index.addresses : index.sites
+        guard let best = pool.first(where: { $0.hasPrefix(query) && $0 != query }) else { return nil }
+        // Keep what was typed as it was typed; add the rest.
+        return typed + best.dropFirst(query.count)
+    }
+
+    @ObservationIgnored private var completionIndexes: [String: (revision: Int, sites: [String], addresses: [String])] = [:]
+
+    /// Sites and addresses (without scheme or "www."), most visited first.
+    private func completionIndex(_ profile: String) -> (sites: [String], addresses: [String]) {
+        if let cached = completionIndexes[profile], cached.revision == revision { return (cached.sites, cached.addresses) }
+        var sites: [String: (count: Int, order: Int)] = [:]
+        var addresses: [String: (count: Int, order: Int)] = [:]
+        for (order, visit) in load(profile).enumerated() {
+            guard let url = URL(string: visit.url), var host = url.host()?.lowercased() else { continue }
+            if host.hasPrefix("www.") { host.removeFirst(4) }
+            sites[host, default: (0, order)].count += 1
+            var address = host + url.path()
+            if address.hasSuffix("/") { address.removeLast() }
+            if address != host { addresses[address, default: (0, order)].count += 1 }
+        }
+        func ranked(_ table: [String: (count: Int, order: Int)]) -> [String] {
+            table.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.value.order < $1.value.order }.map(\.key)
+        }
+        let result = (sites: ranked(sites), addresses: ranked(addresses))
+        completionIndexes[profile] = (revision, result.sites, result.addresses)
+        return result
+    }
+
+    /// The sites you go to most in a profile, most first.
+    func topSites(profile: String, limit: Int) -> [String] {
+        _ = revision
+        return Array(completionIndex(profile).sites.prefix(limit))
+    }
+
+    func remove(_ visit: Visit, profile: String) {
+        store(load(profile).filter { $0.id != visit.id }, profile: profile)
+    }
+
+    /// Clears history from a date on (distantPast clears it all).
+    func clear(since date: Date, profile: String) {
+        store(load(profile).filter { $0.date < date }, profile: profile)
+    }
+
+    func count(profile: String) -> Int {
+        _ = revision
+        return load(profile).count
+    }
+
+    func forget(profile: String) {
+        visits[profile] = nil
+        saveTasks.removeValue(forKey: profile)?.cancel()
+    }
+
+    private func load(_ profile: String) -> [Visit] {
+        if let list = visits[profile] { return list }
+        var file = Atlast.directory(for: profile).appending(path: "history.json")
+        // History from before profiles had their own goes to Personal.
+        let shared = Atlast.support.appending(path: "history.json")
+        if profile == "personal", !FileManager.default.fileExists(atPath: file.path),
+           FileManager.default.fileExists(atPath: shared.path) {
+            file = shared
+        }
+        let list = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Visit].self, from: $0) } ?? []
+        visits[profile] = list
+        return list
+    }
+
+    private func store(_ list: [Visit], profile: String, changed: Bool = true) {
+        visits[profile] = Array(list.prefix(Self.limit))
+        if changed { revision += 1 }
+        // One already on its way takes this along: a page whose title ticks would put it off for ever.
+        guard saveTasks[profile] == nil else { return }
+        saveTasks[profile] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !Task.isCancelled, let list = self.visits[profile] else { return }
+            self.saveTasks[profile] = nil
+            await Task.detached { Self.write(list, profile: profile) }.value
+        }
+    }
+
+    private nonisolated static func write(_ list: [Visit], profile: String) {
+        let folder = Atlast.directory(for: profile)
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appending(path: "history.json"), options: .atomic)
+        if profile == "personal" { try? FileManager.default.removeItem(at: Atlast.support.appending(path: "history.json")) }
+    }
+
+    /// The app is quitting: what hasn't been written yet is, now.
+    func flush() {
+        for (profile, task) in saveTasks {
+            task.cancel()
+            if let list = visits[profile] { Self.write(list, profile: profile) }
+        }
+        saveTasks = [:]
+    }
+}
+
+// MARK: Find in page
+
+struct FindBar: View {
+    @Environment(Browser.self) private var browser
+    @State private var query = ""
+    @State private var found = true
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Find on page", text: $query)
+                .textFieldStyle(.plain)
+                .frame(width: 200)
+                .focused($focused)
+                .onChange(of: query) { find(backwards: false, asTyped: true) }
+                .onSubmit { find(backwards: NSEvent.modifierFlags.contains(.shift)) }
+            if !found && !query.isEmpty { Text("Not found").font(Look.label).foregroundStyle(.secondary) }
+            LookIcon("chevron.up", "Previous match", keys: "⇧↩", size: 11) { find(backwards: true) }
+            LookIcon("chevron.down", "Next match", keys: "↩", size: 11) { find(backwards: false) }
+            LookIcon("xmark", "Close", keys: "esc", size: 11) { browser.findVisible = false }
+        }
+        .font(Look.body)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .frame(height: 40)
+        .pageCard()
+        .background(EscapeKey { browser.findVisible = false })
+        .onAppear { focused = true }
+    }
+
+    private func find(backwards: Bool, asTyped: Bool = false) {
+        guard !query.isEmpty, let webView = browser.currentTab?.webView else { return }
+        let config = WKFindConfiguration()
+        config.backwards = backwards
+        config.wraps = true
+        Task {
+            // Typing on stays at the match you're on, while it still is one.
+            if asTyped { _ = try? await webView.evaluateJavaScript("getSelection().rangeCount && getSelection().collapseToStart(), 0") }
+            let result = try? await webView.find(query, configuration: config)
+            found = result?.matchFound ?? false
+        }
+    }
+}
+
+// MARK: Address field (AppKit, so it always takes the keyboard)
+
+struct AddressField: NSViewRepresentable {
+    @Binding var text: String
+    var focusTick: Int
+    /// The tab whose address it shows; switching tabs ends any editing.
+    var tabID: UUID?
+    var fullURL: () -> String
+    /// What the typed text completes to, from history ("yo" → "youtube.com").
+    var complete: (String) -> String? = { _ in nil }
+    /// Where what's typed would go, as it's typed: the page can start loading ahead (LoadingAhead).
+    var onPreview: (String) -> Void = { _ in }
+    var onCommit: (String) -> Void
+    var onEditingChanged: (Bool) -> Void
+    var alignment: NSTextAlignment = .center
+    var placeholder = "Search or enter website"
+    var size: CGFloat = 13
+    /// Takes the keyboard as it appears (the new tab's field).
+    var startsFocused = false
+    /// ⇧Return, with what was typed and not what it completed to.
+    var onShiftCommit: ((String) -> Void)?
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> FocusingTextField {
+        let field = FocusingTextField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: size)
+        field.placeholderString = placeholder
+        field.alignment = alignment
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.cell?.lineBreakMode = .byTruncatingTail
+        field.delegate = context.coordinator
+        // AppKit gives the first text field the keyboard when the window opens; hand it back to the page.
+        let coordinator = context.coordinator
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak field, weak coordinator] in
+            if let field, coordinator?.asked != true, field.currentEditor() != nil { field.window?.makeFirstResponder(nil) }
+        }
+        field.willFocus = { [weak field] in
+            guard let field, field.currentEditor() == nil else { return }
+            field.alignment = .left
+            field.stringValue = context.coordinator.parent.fullURL()
+            context.coordinator.typed = ""
+        }
+        if startsFocused { context.coordinator.focus(field) }
+        field.onFocus = { context.coordinator.parent.onEditingChanged(true) }
+        field.onBlur = { context.coordinator.parent.onEditingChanged(false) }
+        return field
+    }
+
+    func updateNSView(_ field: FocusingTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.currentEditor() == nil {
+            if field.stringValue != text { field.stringValue = text }
+            field.alignment = alignment
+        }
+        let tabChanged = tabID != context.coordinator.lastTabID
+        context.coordinator.lastTabID = tabID
+        if focusTick != context.coordinator.lastTick {
+            context.coordinator.lastTick = focusTick
+            context.coordinator.focus(field)
+        } else if tabChanged, field.currentEditor() != nil {
+            context.coordinator.stopGuarding()
+            field.window?.makeFirstResponder(nil)
+            field.stringValue = text
+            field.alignment = alignment
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: AddressField
+        var lastTick: Int
+        var lastTabID: UUID?
+
+        init(_ parent: AddressField) {
+            self.parent = parent
+            self.lastTick = parent.focusTick
+            self.lastTabID = parent.tabID
+        }
+
+        private var guarding: Task<Void, Never>?
+        /// It was asked to take the keyboard, so it isn't handed back.
+        private(set) var asked = false
+        private var clickMonitor: Any?
+
+        /// Asked for the keyboard (⌘T, ⌘L). Taken at once, then held for a moment: putting the new tab's
+        /// page in place, or SwiftUI handing focus to a button (with keyboard navigation turned on in
+        /// System Settings), can otherwise take it away before the first key is typed. A click anywhere,
+        /// Return or Escape lets go.
+        func focus(_ field: FocusingTextField) {
+            stopGuarding()
+            asked = true
+            clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated { self?.stopGuarding() }
+                return event
+            }
+            guarding = Task { @MainActor [weak self, weak field] in
+                for _ in 0..<30 {
+                    guard let field else { break }
+                    // A new tab's field isn't in the window yet at first.
+                    if let window = field.window, field.currentEditor() == nil {
+                        if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+                        window.makeFirstResponder(field)
+                    }
+                    try? await Task.sleep(for: .milliseconds(40))
+                    if Task.isCancelled { return }
+                }
+                self?.stopGuarding()
+            }
+        }
+
+        func stopGuarding() {
+            guarding?.cancel()
+            guarding = nil
+            if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+            clickMonitor = nil
+        }
+
+        /// What was typed, without the completion shown after it.
+        var typed = ""
+
+        /// Typing at the end completes from history, the added part selected so typing on replaces it and
+        /// Return goes there. Deleting doesn't complete again.
+        func controlTextDidChange(_ note: Notification) {
+            guard let field = note.object as? NSTextField else { return }
+            defer { parent.text = field.stringValue }
+            guard let editor = field.currentEditor() as? NSTextView else { return }
+            let text = editor.string
+            let length = (text as NSString).length
+            let deleting = length <= (typed as NSString).length
+            typed = text
+            let selection = editor.selectedRange()
+            guard !deleting, selection.location == length, selection.length == 0, !editor.hasMarkedText(),
+                  let full = parent.complete(text), full.count > text.count else {
+                if !deleting, !editor.hasMarkedText() { parent.onPreview(text) }
+                return
+            }
+            parent.onPreview(full)
+            editor.string = full
+            editor.setSelectedRange(NSRange(location: length, length: (full as NSString).length - length))
+        }
+
+        func controlTextDidEndEditing(_ note: Notification) {
+            parent.onEditingChanged(false)
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            let returns = [#selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))]
+            if let ask = parent.onShiftCommit, returns.contains(selector), NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                stopGuarding()
+                let task = typed.isEmpty ? control.stringValue : typed
+                control.window?.makeFirstResponder(nil) // first: the new chat's message field takes it next
+                typed = ""
+                ask(task)
+                return true
+            }
+            if selector == #selector(NSResponder.insertNewline(_:)) {
+                stopGuarding()
+                parent.onCommit(control.stringValue)
+                control.window?.makeFirstResponder(nil)
+                return true
+            }
+            if selector == #selector(NSResponder.cancelOperation(_:)) {
+                // Escape first takes back a completion, then leaves the field.
+                if textView.string != typed, textView.selectedRange().length > 0, textView.string.hasPrefix(typed) {
+                    textView.string = typed
+                    parent.text = typed
+                    return true
+                }
+                stopGuarding()
+                control.window?.makeFirstResponder(nil)
+                return true
+            }
+            return false
+        }
+    }
+}
+
+final class FocusingTextField: NSTextField {
+    var onFocus: (() -> Void)?
+    var onBlur: (() -> Void)?
+
+    /// Called whenever the field editor goes away, even if nothing was typed (AppKit only sends
+    /// controlTextDidEndEditing after a change, which left the bar thinking it was still being edited).
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        onBlur?()
+    }
+
+    /// Puts the full address in before editing starts: changing the text once the field editor is up
+    /// cancels the editing (a click starts it again, which is why clicking worked and ⌘T didn't).
+    var willFocus: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        willFocus?()
+        let accepted = super.becomeFirstResponder()
+        if accepted {
+            onFocus?()
+            DispatchQueue.main.async { [weak self] in self?.currentEditor()?.selectAll(nil) }
+        }
+        return accepted
+    }
+}

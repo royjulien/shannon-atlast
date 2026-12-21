@@ -1,0 +1,513 @@
+import Foundation
+
+/// Another AI's session, written the way Claude Code writes its own: Shannon's Chat reads Claude Code's
+/// transcripts, so every other AI's session file is turned into one (a mirror kept beside it), and Chat,
+/// the sidebar, notifications and the usage meter work the same for all of them.
+///
+/// Each app writes its own format: Codex a JSONL "rollout", Grok the ACP updates it sends its UI, Gemini a
+/// JSON file it rewrites. `AIMirror` takes them line by line (Gemini's messages one by one) and returns the
+/// Claude Code lines that say the same: your prompt, the AI's text, each tool call and its result, and where
+/// a turn ends.
+public struct AIMirror: Sendable {
+    public let ai: AIProvider
+    /// The model the session answers with, as its app last said.
+    public private(set) var model: String?
+    public private(set) var effort: String?
+    /// What it may do without asking (`AIProvider.permissions`), as its file last said.
+    public private(set) var permission: String?
+    /// A turn is going: you sent a message and the AI hasn't finished.
+    public private(set) var turnOpen = false
+    /// When the session file last said something.
+    public private(set) var lastActivity: Date?
+    /// The session's id, from its file.
+    public private(set) var sessionID: String?
+    public private(set) var cwd: String?
+
+    /// Answer text that came in pieces (Grok's chunks), written out as one once something else comes.
+    private var pendingText = ""
+    private var pendingThought = ""
+    private var turnStart: Date?
+    private var count = 0
+    /// Tool calls started and not yet given a result, by id.
+    private var openTools: Set<String> = []
+    /// Gemini rewrites its whole file: how many of its messages, and of the last one's tool calls, are in.
+    /// What of Gemini's messages is written already: "u"/"t"/"k"/"e" + message id, "c"/"r" + tool call id.
+    var geminiDone: Set<String> = []
+    /// Gemini's messages so far, by id, in order (each the last line written for it).
+    var geminiOrder: [String] = []
+    var geminiJSON: [String: String] = [:]
+
+    public init(ai: AIProvider) { self.ai = ai }
+
+    // MARK: Writing Claude Code lines
+
+    static func iso(_ date: Date) -> String { date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+
+    static func json(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    mutating func prompt(_ text: String, at time: Date) -> [String] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        var lines = flush(at: time)
+        if turnOpen { lines += endTurn(at: time) }
+        turnOpen = true
+        turnStart = time
+        lines.append(Self.json(["type": "user", "timestamp": Self.iso(time), "message": ["role": "user", "content": trimmed]]))
+        return lines
+    }
+
+    /// Something came after the turn was taken as done (the AI only paused): it's going again.
+    private mutating func reopen() {
+        if !turnOpen, turnStart != nil { turnOpen = true }
+    }
+
+    /// Answer text still waiting for the rest of it.
+    public var hasPending: Bool { !pendingText.isEmpty }
+
+    mutating func text(_ text: String, at time: Date, usage: [String: Int]? = nil) -> [String] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        reopen()
+        return [assistant([["type": "text", "text": trimmed]], at: time, usage: usage)]
+    }
+
+    /// A tool call, named the way Chat knows (Bash, Read, Edit…) when it's one of those.
+    mutating func tool(id: String, name: String, input: [String: Any], at time: Date) -> [String] {
+        reopen()
+        var lines = flush(at: time)
+        openTools.insert(id)
+        lines.append(assistant([["type": "tool_use", "id": id, "name": name, "input": input]], at: time, stop: "tool_use"))
+        return lines
+    }
+
+    mutating func result(id: String, output: String, isError: Bool = false, at time: Date) -> [String] {
+        guard openTools.remove(id) != nil else { return [] }
+        return [Self.json(["type": "user", "timestamp": Self.iso(time),
+                           "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": output, "is_error": isError]]]])]
+    }
+
+    /// Token counts for the usage meter: what the last call took in (the context) and gave out.
+    mutating func usage(input: Int, cached: Int = 0, output: Int, at time: Date) -> [String] {
+        [assistant([], at: time, usage: ["input_tokens": max(0, input - cached), "cache_read_input_tokens": cached, "output_tokens": output])]
+    }
+
+    mutating func endTurn(at time: Date) -> [String] {
+        guard turnOpen else { return [] }
+        var lines = flush(at: time)
+        turnOpen = false
+        // Tools left without a result (the turn was stopped) stop being "running".
+        for id in openTools { lines += result(id: id, output: "(stopped)", isError: true, at: time) }
+        let ms = turnStart.map { time.timeIntervalSince($0) * 1000 } ?? 0
+        lines.append(Self.json(["type": "system", "subtype": "turn_duration", "durationMs": ms, "timestamp": Self.iso(time)]))
+        return lines
+    }
+
+    /// Text that came in pieces, written out.
+    public mutating func flush(at time: Date) -> [String] {
+        let text = pendingText
+        pendingText = ""
+        pendingThought = ""
+        return self.text(text, at: time)
+    }
+
+    private mutating func assistant(_ content: [[String: Any]], at time: Date, usage: [String: Int]? = nil, stop: String? = nil) -> String {
+        count += 1
+        var message: [String: Any] = ["id": "\(ai.rawValue)-\(count)", "role": "assistant", "content": content]
+        if let model { message["model"] = model }
+        if let usage { message["usage"] = usage }
+        if let stop { message["stop_reason"] = stop }
+        var line: [String: Any] = ["type": "assistant", "timestamp": Self.iso(time), "message": message]
+        // As Claude Code writes it: the effort this answer was made at.
+        if let effort { line["effort"] = effort }
+        return Self.json(line)
+    }
+
+    mutating func noteModel(_ model: String?, effort: String? = nil) {
+        if let model, !model.isEmpty { self.model = model }
+        if let effort, !effort.isEmpty { self.effort = effort }
+    }
+
+    static func date(_ value: Any?) -> Date? {
+        if let s = value as? String {
+            return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(s)) ?? (try? Date.ISO8601FormatStyle().parse(s))
+        }
+        if let n = value as? Double { return Date(timeIntervalSince1970: n > 1e12 ? n / 1000 : n) }
+        if let n = value as? Int { return Date(timeIntervalSince1970: n > 1_000_000_000_000 ? Double(n) / 1000 : Double(n)) }
+        return nil
+    }
+
+    // MARK: Reading the other apps' lines
+
+    /// One line of a JSONL session file (Codex, Grok). Gemini's file is whole: see `gemini(_:)`.
+    public mutating func lines(from line: some StringProtocol, now: Date = Date()) -> [String] {
+        guard let data = String(line).data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        switch ai {
+        case .openai: return codex(obj, now: now)
+        case .grok: return grok(obj, now: now)
+        case .google: return geminiLine(obj)
+        case .claude: return []
+        }
+    }
+
+    // MARK: Grok: the ACP session updates it keeps in updates.jsonl
+
+    /// Each line holds one ACP `session/update` (`sessionUpdate` says which), alone or inside the
+    /// notification that carried it.
+    mutating func grok(_ obj: [String: Any], now: Date) -> [String] {
+        let update = (obj["update"] as? [String: Any]) ?? ((obj["params"] as? [String: Any])?["update"] as? [String: Any]) ?? obj
+        let time = Self.date(obj["timestamp"] ?? obj["ts"] ?? update["timestamp"]) ?? now
+        lastActivity = time
+        if let id = obj["sessionId"] as? String ?? (obj["params"] as? [String: Any])?["sessionId"] as? String { sessionID = id }
+        func text(_ content: Any?) -> String {
+            if let c = content as? [String: Any] { return c["text"] as? String ?? "" }
+            if let list = content as? [[String: Any]] { return list.compactMap { ($0["text"] as? String) ?? (($0["content"] as? [String: Any])?["text"] as? String) }.joined() }
+            return content as? String ?? ""
+        }
+        switch update["sessionUpdate"] as? String ?? update["type"] as? String {
+        case "user_message_chunk", "user_message":
+            return prompt(text(update["content"]), at: time)
+        case "agent_message_chunk", "agent_message", "text":
+            reopen()
+            pendingText += text(update["content"] ?? update["data"])
+            return []
+        case "agent_thought_chunk", "thought":
+            return []
+        case "tool_call":
+            guard let id = update["toolCallId"] as? String else { return [] }
+            let (name, input) = Self.grokTool(update)
+            var lines = tool(id: id, name: name, input: input, at: time)
+            if let status = update["status"] as? String, status == "completed" || status == "failed" {
+                lines += result(id: id, output: Self.acpOutput(update), isError: status == "failed", at: time)
+            }
+            return lines
+        case "tool_call_update":
+            guard let id = update["toolCallId"] as? String, let status = update["status"] as? String,
+                  status == "completed" || status == "failed" else { return [] }
+            return flush(at: time) + result(id: id, output: Self.acpOutput(update), isError: status == "failed", at: time)
+        case "usage":
+            var lines = flush(at: time)
+            if let u = update["usage"] as? [String: Any] {
+                let input = (u["input_tokens"] as? Int ?? 0) + (u["cache_read_input_tokens"] as? Int ?? 0)
+                lines += usage(input: input, cached: u["cache_read_input_tokens"] as? Int ?? 0, output: u["output_tokens"] as? Int ?? 0, at: time)
+            }
+            if update["stopReason"] as? String == "end_turn" { lines += endTurn(at: time) }
+            return lines
+        case "end", "turn_end", "prompt_response":
+            return endTurn(at: time)
+        case "current_model_update", "model":
+            noteModel(update["modelId"] as? String ?? update["model"] as? String)
+            return []
+        default:
+            if let stop = update["stopReason"] as? String, !stop.isEmpty { return endTurn(at: time) }
+            return []
+        }
+    }
+
+    /// An ACP tool call as one Chat knows: a shell command, a read, an edit, a search, a fetch.
+    static func grokTool(_ update: [String: Any]) -> (String, [String: Any]) {
+        let raw = update["rawInput"] as? [String: Any] ?? [:]
+        let title = update["title"] as? String ?? ""
+        let tool = update["toolName"] as? String ?? title
+        func first(_ keys: String...) -> String? { keys.lazy.compactMap { raw[$0] as? String }.first }
+        let path = first("path", "file_path", "target_file", "file") ?? (update["locations"] as? [[String: Any]])?.first?["path"] as? String
+        switch update["kind"] as? String {
+        case "execute": return ("Bash", ["command": first("command", "cmd") ?? title])
+        case "read": return ("Read", ["file_path": path ?? title])
+        case "edit", "delete", "move": return ("Edit", ["file_path": path ?? title])
+        case "search": return ("Grep", ["pattern": first("pattern", "query", "glob") ?? title])
+        case "fetch": return (first("url") != nil ? "WebFetch" : "WebSearch", ["url": first("url") ?? "", "query": first("query") ?? title])
+        default: return (tool.isEmpty ? "Tool" : tool, raw.isEmpty ? ["description": title] : raw)
+        }
+    }
+
+    static func acpOutput(_ update: [String: Any]) -> String {
+        if let out = update["rawOutput"] {
+            if let s = out as? String { return s }
+            if let d = out as? [String: Any] {
+                for key in ["output", "stdout", "content", "text", "result", "error"] { if let s = d[key] as? String { return s } }
+                return json(d)
+            }
+        }
+        let parts = (update["content"] as? [[String: Any]] ?? []).compactMap { item -> String? in
+            if let c = item["content"] as? [String: Any] { return c["text"] as? String }
+            return item["text"] as? String
+        }
+        return parts.joined(separator: "\n")
+    }
+
+    // MARK: Codex: its rollout file
+
+    /// Each line is `{"timestamp", "type", "payload"}`: the session's meta, each turn's context (model,
+    /// effort), the items the model saw and made (`response_item`), and events (`event_msg`). Your prompt is
+    /// taken from its `user_message` event (the model's own `user` items carry context Codex adds); the
+    /// answer and tool calls from the response items.
+    mutating func codex(_ obj: [String: Any], now: Date) -> [String] {
+        let time = Self.date(obj["timestamp"]) ?? now
+        lastActivity = time
+        let payload = obj["payload"] as? [String: Any] ?? [:]
+        switch obj["type"] as? String {
+        case "session_meta":
+            sessionID = payload["id"] as? String ?? (payload["meta"] as? [String: Any])?["id"] as? String ?? sessionID
+            cwd = payload["cwd"] as? String ?? cwd
+            return []
+        case "turn_context":
+            noteModel(payload["model"] as? String, effort: payload["effort"] as? String ?? payload["reasoning_effort"] as? String)
+            cwd = payload["cwd"] as? String ?? cwd
+            return codexPermission(payload)
+        case "event_msg":
+            switch payload["type"] as? String {
+            case "token_count":
+                guard let info = payload["info"] as? [String: Any],
+                      let last = info["last_token_usage"] as? [String: Any] else { return [] }
+                return usage(input: last["input_tokens"] as? Int ?? 0, cached: last["cached_input_tokens"] as? Int ?? 0,
+                             output: last["output_tokens"] as? Int ?? 0, at: time)
+            case "task_complete", "turn_complete", "turn_aborted":
+                return endTurn(at: time)
+            case "thread_settings_applied":
+                // A /model change, the moment Codex takes it.
+                let settings = payload["thread_settings"] as? [String: Any] ?? [:]
+                noteModel(settings["model"] as? String, effort: settings["reasoning_effort"] as? String)
+                return codexPermission(settings)
+            default:
+                return []
+            }
+        case "response_item":
+            return codexItem(payload, at: time)
+        default:
+            return []
+        }
+    }
+
+    /// Its permissions changed: a line as Claude Code writes when its mode does, which Chat reads.
+    private mutating func codexPermission(_ settings: [String: Any]) -> [String] {
+        let profile = (settings["active_permission_profile"] as? [String: Any])?["id"] as? String
+        guard let mode = AIProvider.codexPermission(profile: profile, reviewer: settings["approvals_reviewer"] as? String),
+              mode != permission else { return [] }
+        permission = mode
+        return [Self.json(["type": "permission-mode", "permissionMode": mode])]
+    }
+
+    private mutating func codexItem(_ item: [String: Any], at time: Date) -> [String] {
+        switch item["type"] as? String {
+        case "message":
+            let text = (item["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            switch item["role"] as? String {
+            case "assistant": return self.text(Self.codexCitations(text, cwd: cwd), at: time)
+            // Your prompt; not what Codex adds as the user (its environment, AGENTS.md, its modes).
+            case "user": return Self.codexAdded(text) ? [] : prompt(text, at: time)
+            default: return []
+            }
+        case "function_call", "custom_tool_call", "local_shell_call":
+            let id = item["call_id"] as? String ?? item["id"] as? String ?? UUID().uuidString
+            let name = item["name"] as? String ?? (item["type"] as? String == "local_shell_call" ? "shell" : "tool")
+            var arguments: [String: Any] = [:]
+            if let raw = item["arguments"] as? String, let data = raw.data(using: .utf8) {
+                arguments = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? ["input": raw]
+            } else if let raw = item["input"] as? String {
+                arguments = ["input": raw]
+            } else if let action = item["action"] as? [String: Any] {
+                arguments = action
+            }
+            let (tool, input) = Self.codexTool(name, arguments)
+            return self.tool(id: id, name: tool, input: input, at: time)
+        case "function_call_output", "custom_tool_call_output":
+            guard let id = item["call_id"] as? String else { return [] }
+            var output = item["output"] as? String
+                ?? (item["output"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            var failed = false
+            if let data = output.data(using: .utf8), let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                output = decoded["output"] as? String ?? output
+                failed = ((decoded["metadata"] as? [String: Any])?["exit_code"] as? Int).map { $0 != 0 } ?? false
+            }
+            return result(id: id, output: output, isError: failed, at: time)
+        case "web_search_call":
+            let id = item["id"] as? String ?? UUID().uuidString
+            let query = (item["action"] as? [String: Any])?["query"] as? String ?? ""
+            return self.tool(id: id, name: "WebSearch", input: ["query": query], at: time) + result(id: id, output: "", at: time)
+        default:
+            return []
+        }
+    }
+
+    /// Codex points at files it made or read with `:codex-file-citation{path="…" purpose="…"}`, which its
+    /// terminal shows as the file's path: here a link to it, named by its path from the session's folder.
+    static func codexCitations(_ text: String, cwd: String?) -> String {
+        guard text.contains(":codex-file-citation{") else { return text }
+        let pattern = #/:codex-file-citation\{([^}]*)\}/#
+        return text.replacing(pattern) { match in
+            let attributes = String(match.output.1)
+            guard let path = attributes.firstMatch(of: #/path="([^"]+)"/#).map({ String($0.output.1) }) else { return "" }
+            var name = (path as NSString).lastPathComponent
+            if let cwd, path.hasPrefix(cwd.hasSuffix("/") ? cwd : cwd + "/") { name = String(path.dropFirst(cwd.count).drop { $0 == "/" }) }
+            let target = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+            return "[\(name)](\(target))"
+        }
+    }
+
+    /// Text Codex itself puts in the user's place: tagged blocks (<environment_context>…) and AGENTS.md.
+    static func codexAdded(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("<") || t.hasPrefix("# AGENTS.md") || t.hasPrefix("# Context from my IDE")
+    }
+
+    /// Codex's tools as Chat knows them: its shell, its patches, its reads.
+    static func codexTool(_ name: String, _ args: [String: Any]) -> (String, [String: Any]) {
+        func command() -> String? {
+            if let list = args["command"] as? [String] {
+                // ["bash", "-lc", "ls"]: the script is what was run.
+                if list.count >= 3, ["bash", "zsh", "sh"].contains((list[0] as NSString).lastPathComponent), list[1].hasPrefix("-") { return list[2] }
+                return list.joined(separator: " ")
+            }
+            return args["command"] as? String ?? args["cmd"] as? String
+        }
+        switch name {
+        case "shell", "exec_command", "local_shell", "container.exec", "unified_exec":
+            return ("Bash", ["command": command() ?? ""])
+        case "apply_patch":
+            let patch = args["input"] as? String ?? args["patch"] as? String ?? ""
+            let file = patch.split(separator: "\n").lazy.compactMap { line -> String? in
+                for marker in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] where line.hasPrefix(marker) {
+                    return String(line.dropFirst(marker.count))
+                }
+                return nil
+            }.first
+            return ("Edit", ["file_path": file ?? "files"])
+        case "read_file", "view_image":
+            return ("Read", ["file_path": args["path"] as? String ?? args["file_path"] as? String ?? ""])
+        case "search":
+            return ("WebSearch", ["query": args["query"] as? String ?? ""])
+        default:
+            return (name, args)
+        }
+    }
+
+    // MARK: Gemini: its whole session file
+
+    /// Gemini CLI keeps a session as one JSON file it rewrites: `messages` in order, each `user`, `gemini`
+    /// (its text, `toolCalls` with their results, `tokens`, `model`), `info` or `error`. Only what's new
+    /// since the last read is written out; a message still being written (its tools running) is read again.
+    public mutating func gemini(_ data: Data) -> [String] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let messages = root["messages"] as? [[String: Any]] else { return [] }
+        sessionID = root["sessionId"] as? String ?? sessionID
+        return gemini(messages: messages)
+    }
+
+    /// Gemini CLI's session log (`session-….jsonl`): a metadata line, then each message as a line with its
+    /// `id`, written again whenever it changes (its tools' status, its tokens): the last one counts.
+    /// `$set` changes the metadata (or, with `messages`, the whole list); `$patch` updates messages.
+    mutating func geminiLine(_ obj: [String: Any]) -> [String] {
+        if let id = obj["id"] as? String {
+            if geminiJSON[id] == nil { geminiOrder.append(id) }
+            geminiJSON[id] = Self.json(obj)
+        } else if let set = obj["$set"] as? [String: Any] {
+            if let list = set["messages"] as? [[String: Any]] {
+                geminiOrder = []; geminiJSON = [:]
+                for m in list { if let id = m["id"] as? String { geminiOrder.append(id); geminiJSON[id] = Self.json(m) } }
+            }
+            return []
+        } else if let patch = obj["$patch"] as? [String: Any], let id = patch["id"] as? String,
+                  let raw = geminiJSON[id], var message = Self.object(raw) {
+            if let content = patch["content"] { message["content"] = content }
+            if let results = patch["toolCalls"] as? [[String: Any]], var calls = message["toolCalls"] as? [[String: Any]] {
+                for r in results { if let i = calls.firstIndex(where: { $0["id"] as? String == r["id"] as? String }) { calls[i].merge(r) { $1 } } }
+                message["toolCalls"] = calls
+            }
+            geminiJSON[id] = Self.json(message)
+        } else {
+            sessionID = obj["sessionId"] as? String ?? sessionID
+            return []
+        }
+        return gemini(messages: geminiOrder.compactMap { geminiJSON[$0].flatMap(Self.object) })
+    }
+
+    static func object(_ json: String) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+    }
+
+    /// Walks the messages, writing what's new: a prompt once, each tool call once and its result once it has
+    /// one, the answer once it has text, the tokens once counted. A message rewritten as it grows (Gemini's
+    /// way) adds what it gained since.
+    mutating func gemini(messages: [[String: Any]]) -> [String] {
+        var out: [String] = []
+        for (index, message) in messages.enumerated() {
+            let time = Self.date(message["timestamp"]) ?? Date()
+            let key = message["id"] as? String ?? "\(index)"
+            switch message["type"] as? String {
+            case "user":
+                guard geminiDone.insert("u" + key).inserted else { continue }
+                lastActivity = time
+                out += prompt(Self.geminiText(message["content"]), at: time)
+            case "gemini", "model", "assistant":
+                noteModel(message["model"] as? String)
+                let calls = message["toolCalls"] as? [[String: Any]] ?? []
+                for (i, call) in calls.enumerated() {
+                    let id = call["id"] as? String ?? "\(key)-\(i)"
+                    if geminiDone.insert("c" + id).inserted { out += geminiCall(call, index: i, message: key, at: time); lastActivity = time }
+                    if let status = call["status"] as? String, ["success", "error", "cancelled"].contains(status),
+                       geminiDone.insert("r" + id).inserted {
+                        out += result(id: id, output: Self.geminiResult(call), isError: status != "success", at: time)
+                        lastActivity = time
+                    }
+                }
+                let text = Self.geminiText(message["content"])
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, geminiDone.insert("t" + key).inserted {
+                    out += self.text(text, at: time)
+                    lastActivity = time
+                }
+                if let tokens = message["tokens"] as? [String: Any], geminiDone.insert("k" + key).inserted {
+                    out += usage(input: tokens["input"] as? Int ?? 0, cached: tokens["cached"] as? Int ?? 0, output: tokens["output"] as? Int ?? 0, at: time)
+                }
+            case "error":
+                if geminiDone.insert("e" + key).inserted { out += text("⚠︎ " + Self.geminiText(message["content"]), at: time) }
+            default:
+                break
+            }
+        }
+        return out
+    }
+
+    private mutating func geminiCall(_ call: [String: Any], index: Int, message: String, at time: Date) -> [String] {
+        let id = call["id"] as? String ?? "\(message)-\(index)"
+        let args = call["args"] as? [String: Any] ?? [:]
+        let name = call["name"] as? String ?? "tool"
+        func s(_ keys: String...) -> String { keys.lazy.compactMap { args[$0] as? String }.first ?? "" }
+        let (tool, input): (String, [String: Any]) = switch name {
+        case "run_shell_command": ("Bash", ["command": s("command")])
+        case "read_file", "read_many_files": ("Read", ["file_path": s("absolute_path", "file_path", "path")])
+        case "write_file": ("Write", ["file_path": s("file_path", "absolute_path"), "content": s("content")])
+        case "replace", "edit": ("Edit", ["file_path": s("file_path", "absolute_path"), "old_string": s("old_string"), "new_string": s("new_string")])
+        case "glob": ("Glob", ["pattern": s("pattern")])
+        case "search_file_content", "grep": ("Grep", ["pattern": s("pattern")])
+        case "web_fetch": ("WebFetch", ["url": s("url", "prompt")])
+        case "google_web_search": ("WebSearch", ["query": s("query")])
+        default: (call["displayName"] as? String ?? name, args)
+        }
+        return self.tool(id: id, name: tool, input: input, at: time)
+    }
+
+    static func geminiText(_ content: Any?) -> String {
+        if let s = content as? String { return s }
+        return (content as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+    }
+
+    static func geminiResult(_ call: [String: Any]) -> String {
+        if let display = call["resultDisplay"] as? String, !display.isEmpty { return display }
+        for part in call["result"] as? [[String: Any]] ?? [] {
+            if let response = (part["functionResponse"] as? [String: Any])?["response"] as? [String: Any] {
+                if let output = response["output"] as? String { return output }
+                if let error = response["error"] as? String { return error }
+            }
+        }
+        return ""
+    }
+
+    // MARK: Turns its file doesn't end
+
+    /// The AI stopped working (its screen no longer says so) with a turn its file left open.
+    public mutating func finishTurn(at time: Date = Date()) -> [String] { endTurn(at: time) }
+}

@@ -1,0 +1,332 @@
+import AppKit
+import SwiftUI
+import AtlastKit
+import ShannonCore
+
+/// The browser in each window, and what the window shows: the chat, a page, or both (WindowStage).
+extension AppModel {
+    func atlast(_ windowID: UUID) -> AtlastWindow {
+        if let existing = atlastWindows[windowID] { return existing }
+        let made = AtlastHost.makeWindow(profileID: window(windowID)?.browserProfile)
+        made.onShowPage = { [weak self] in self?.showPage(in: windowID) }
+        made.onProfileChange = { [weak self] id in
+            guard let self, self.window(windowID)?.browserProfile != id else { return }
+            self.update(windowID) { $0.browserProfile = id }
+        }
+        // A new window: the profile it's in once it's set up is the one it comes back in. Read then, not now:
+        // a window opened for a profile is switched to it right after it's made.
+        if window(windowID)?.browserProfile == nil {
+            DispatchQueue.main.async { [weak self, weak made] in
+                guard let self, let made, self.window(windowID)?.browserProfile == nil else { return }
+                let id = made.homeProfileID
+                self.update(windowID) { $0.browserProfile = id }
+            }
+        }
+        atlastWindows[windowID] = made
+        return made
+    }
+
+    /// Until it changes, the view the window had when Shannon last closed.
+    func stage(_ windowID: UUID) -> WindowStage {
+        stages[windowID] ?? WindowStage(window(windowID)?.view.flatMap(WindowStage.View.init(rawValue:)) ?? .chat)
+    }
+
+    private func stage(_ windowID: UUID, _ change: (inout WindowStage) -> Void) {
+        var stage = stage(windowID)
+        let before = stage
+        change(&stage)
+        guard stage != before else { return }
+        stages[windowID] = stage
+        if window(windowID)?.view != stage.wanted.rawValue { update(windowID) { $0.view = stage.wanted.rawValue } }
+        // The chat went behind the page: what you type goes to the page, not to a terminal you can't see.
+        if !stage.showsChat, before.showsChat {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self, !self.stage(windowID).showsChat, !self.pageHasKeyboard(in: windowID) else { return }
+                self.atlast(windowID).focusPage()
+            }
+        }
+        // The chat came into view: what it finished meanwhile is there to read.
+        if stage.chatOnScreen, !before.chatOnScreen, let tab = window(windowID)?.activeTab { clearIndicators(tab.id, reason: "chat shown") }
+        // A place covers the chat and the page: nothing under it keeps the keyboard. Out of it, the keyboard
+        // goes back where you are.
+        if stage.place != nil, before.place == nil {
+            atlast(windowID).hideLibrary()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.stage(windowID).place != nil, let window = self.nsWindow(windowID) else { return }
+                if !Self.isInPlace(window.firstResponder) { window.makeFirstResponder(nil) }
+            }
+        }
+        // What the Library had open closes with it, or with a move to another place.
+        if stage.place != before.place, viewing[windowID] != nil { closeViewer(in: windowID) }
+        // A routine's dialog belongs to Scheduled.
+        if stage.place != .scheduled, RoutineBook.shared.editing?.windowID == windowID { RoutineBook.shared.editing = nil }
+        if stage.place == nil, before.place != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self, self.stage(windowID).place == nil else { return }
+                self.putKeyboardBack(in: windowID)
+            }
+        }
+    }
+
+    /// A field of the place itself (its search) may keep the keyboard; a terminal or page under it may not.
+    private static func isInPlace(_ responder: NSResponder?) -> Bool {
+        var view = responder as? NSView
+        if let editor = view as? NSTextView, editor.isFieldEditor { view = editor.delegate as? NSView ?? editor }
+        while let now = view {
+            if now.identifier?.rawValue == PlaceKeys.identifier { return true }
+            view = now.superview
+        }
+        return false
+    }
+
+    func place(of windowID: UUID) -> WindowStage.Place? { stage(windowID).place }
+
+    /// Library, Design, Scheduled or Plugins, over the window.
+    func go(to place: WindowStage.Place, in windowID: UUID) {
+        stage(windowID) { $0.go(to: place) }
+        switch place {
+        case .library, .design, .scheduled: ClaudeLibrary.shared.refresh()
+        case .plugins: if !PluginShelf.shared.loadedOnce { PluginShelf.shared.load() }
+        }
+    }
+
+    func leavePlace(in windowID: UUID) { stage(windowID) { $0.leavePlace() } }
+
+    /// A design or page Claude made, inside the Library (or Design), not among the web tabs.
+    func view(_ thing: MadeThing, in windowID: UUID) {
+        if place(of: windowID) == nil { go(to: thing.kind == .design ? .design : .library, in: windowID) }
+        viewing[windowID]?.page.close()
+        viewing[windowID] = nil
+        let browser = atlast(windowID)
+        Task { @MainActor in
+            let page = await EmbeddedPage.open(thing.url, in: browser)
+            // Gone elsewhere meanwhile: not wanted any more.
+            guard let place = self.place(of: windowID), place == .library || place == .design, self.viewing[windowID] == nil else { return page.close() }
+            withAnimation(.snappy(duration: 0.18)) { self.viewing[windowID] = Viewed(thing: thing, page: page) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { page.focus() }
+        }
+    }
+
+    /// Back to the list.
+    func closeViewer(in windowID: UUID) {
+        viewing.removeValue(forKey: windowID)?.page.close()
+        // The keyboard was on the page that went: back to the place itself.
+        if let window = nsWindow(windowID), place(of: windowID) != nil { window.makeFirstResponder(nil) }
+    }
+
+    /// "Open in browser": the page as it is, into the web tabs.
+    func moveViewerToTabs(in windowID: UUID) {
+        guard let viewed = viewing.removeValue(forKey: windowID) else { return }
+        viewed.page.moveToTabs()
+    }
+
+    /// Back to a view saved before (Go back on a page a chat opened).
+    func restore(_ saved: WindowStage, in windowID: UUID) {
+        stage(windowID) { now in
+            let width = now.narrow
+            now = saved
+            now.resize(width: width ? 0 : WindowStage.roomForTwo)
+        }
+    }
+
+    /// You're typing on a page, in its address bar or another small field: only you move the keyboard from there.
+    func pageHasKeyboard(in windowID: UUID) -> Bool {
+        var view = nsWindow(windowID)?.firstResponder as? NSView
+        if let editor = view as? NSTextView, editor.isFieldEditor { return true }
+        while let now = view {
+            if AtlastHost.isPage(now) { return true }
+            view = now.superview
+        }
+        return false
+    }
+
+    /// The keyboard where you are in a window: the page, or the chat's message field, or its terminal.
+    func putKeyboardBack(in windowID: UUID) {
+        guard let window = nsWindow(windowID), stage(windowID).place == nil else { return }
+        if stage(windowID).onPage { return atlast(windowID).focusPage() }
+        guard let pane = self.window(windowID)?.activeTab?.focusedPaneID, let terminal = sessions.existing(pane)?.view else { return }
+        func field(in view: NSView) -> NSView? {
+            if view is BlockCursorTextView, !view.isHiddenOrHasHiddenAncestor { return view }
+            return view.subviews.lazy.compactMap(field).first
+        }
+        if isReading(pane), let content = window.contentView, let field = field(in: content) { window.makeFirstResponder(field) }
+        else { window.makeFirstResponder(terminal) }
+    }
+
+    func view(of windowID: UUID) -> WindowStage.View { stage(windowID).view }
+    func pick(_ view: WindowStage.View, in windowID: UUID) {
+        let hadPage = stage(windowID).showsPage
+        stage(windowID) { $0.pick(view) }
+        // The page comes up for a chat kept with one: that one.
+        if !hadPage, stage(windowID).showsPage, let chat = window(windowID)?.activeTab { followLink(ofChat: chat.id) }
+    }
+    /// ⌘\: back to the view before, as ⌘Tab does with apps.
+    func flipView(in windowID: UUID) { stage(windowID) { $0.flip() } }
+    func resized(_ windowID: UUID, width: Double) { stage(windowID) { $0.resize(width: width) } }
+    /// The half you clicked or typed in, where ⌘W, ⌘1…9 and zoom go.
+    func use(_ side: WindowStage.Side, in windowID: UUID) {
+        let before = stage(windowID).side
+        stage(windowID) { $0.use(side) }
+        // Back in a chat kept with a page, from another page you looked at: its page comes back beside it.
+        if side == .chat, before == .page, stage(windowID).side == .chat, stage(windowID).showsPage, let chat = window(windowID)?.activeTab {
+            followLink(ofChat: chat.id)
+        }
+    }
+    func showPage(in windowID: UUID) {
+        // Brought up while you're typing in the chat beside it (Claude's page as it works): the chat stays
+        // the half you're in, so nothing sends your keys to the page.
+        let typing = Date.now.timeIntervalSince(lastTypedAt) < 3 && !pageHasKeyboard(in: windowID)
+            && nsWindow(windowID)?.isKeyWindow == true
+        stage(windowID) { $0.openPage() }
+        if typing, stage(windowID).showsChat { stage(windowID) { $0.use(.chat) } }
+    }
+    func showChat(in windowID: UUID) { stage(windowID) { $0.openChat() } }
+    /// A session or terminal you just made: beside the page, if one shows.
+    func showNewChat(in windowID: UUID) { stage(windowID) { $0.newChat() } }
+
+    /// ⌘J.
+    func toggleChat(in windowID: UUID) {
+        var hidden = pageChat == .hidden
+        stage(windowID) { hidden = $0.toggleChat(hidden: hidden) }
+        if hidden != (pageChat == .hidden) { togglePageChat() }
+    }
+
+    /// The window's browser goes with it.
+    func closeAtlast(_ windowID: UUID) {
+        atlastWindows.removeValue(forKey: windowID)?.detach()
+        stages[windowID] = nil
+    }
+
+    /// Opens a page for the chat whose program asked (`pane`), in the profile its project browses as. The
+    /// chat comes forward with it, so the sidebar, the chat beside the page and the page's own label all say
+    /// which one it's for. Going back returns to the view, chat and profile you were in.
+    /// False: the chat is gone.
+    @discardableResult
+    func openPage(_ url: URL, askedBy pane: UUID, in windowID: UUID) -> Bool {
+        let browser = atlast(windowID)
+        guard let (home, tab) = layout.location(ofPane: pane) else { return false }
+        let chat = ClaudeChat(id: pane, title: title(ofPane: pane, in: tab), project: project(ofTab: tab)?.name)
+        let before = (stage: stage(windowID), tab: window(windowID)?.activeTabID, profile: browser.profileID)
+        let opener = PageOpener(chat: chat) { [weak self] in
+            guard let self, self.window(windowID) != nil else { return }
+            self.atlast(windowID).show(profile: before.profile)
+            // The session first (picking it leaves a place), then the view as it was, a place too, through
+            // the same door as any change, so the keyboard follows.
+            if let id = before.tab, self.window(windowID)?.tab(id) != nil { self.select(id) }
+            self.restore(before.stage, in: windowID)
+        }
+        let profile = tab.browserProfile ?? project(ofTab: tab)?.browserProfile
+        // You're elsewhere (another chat, another window): the page waits in its chat's profile, out of your
+        // way, and comes up when you go to that chat or pick "Show the page".
+        if home != windowID || window(windowID)?.activeTabID != tab.id || !stage(windowID).chatOnScreen {
+            if let page = browser.openAside(url, for: opener, profile: profile) { pagesWaiting[pane] = page }
+            return true
+        }
+        browser.open(url, for: opener, profile: profile)
+        return true
+    }
+
+    /// A page a chat opened while you were elsewhere, shown now that you're on that chat.
+    func showWaitingPage(ofChat tabID: UUID) {
+        guard !pagesWaiting.isEmpty, let wid = windowID(containingTab: tabID),
+              let tab = window(wid)?.tabs.first(where: { $0.id == tabID }) else { return }
+        for pane in tab.paneIDs {
+            guard let page = pagesWaiting.removeValue(forKey: pane) else { continue }
+            atlast(wid).showTab(page)
+            showPage(in: wid)
+        }
+    }
+
+    /// The chat a link most likely came from, when the program that opened it is already gone: the working
+    /// Claude that wrote the link, else the only Claude working, else the only session running something.
+    /// Nil rather than a guess between several.
+    func likelyOpener(of url: URL) -> UUID? {
+        let working = agents.filter { $0.value.status == .busy }
+        let wrote = working.filter { _, agent in
+            guard let path = agent.transcriptPath, let file = FileHandle(forReadingAtPath: path), let end = try? file.seekToEnd() else { return false }
+            defer { try? file.close() }
+            try? file.seek(toOffset: end > 65_536 ? end - 65_536 : 0)
+            let tail = String(decoding: (try? file.readToEnd()) ?? Data(), as: UTF8.self)
+            return tail.contains(url.absoluteString) || tail.replacingOccurrences(of: "\\/", with: "/").contains(url.absoluteString)
+        }
+        if wrote.count == 1 { return wrote.first?.key }
+        if working.count == 1 { return working.first?.key }
+        guard working.isEmpty else { return nil }
+        let running = layout.windows.flatMap(\.tabs).flatMap(\.paneIDs).filter { agents[$0] == nil && sessions.runningCommand(of: $0) != nil }
+        return running.count == 1 ? running[0] : nil
+    }
+}
+
+/// Each project has a browser profile: its Claudes' tabs open there. A tab can have its own instead.
+extension AppModel: ProfileKeeper {
+    /// The tab a Claude runs in, and its project. Under tmux, or outside Shannon, the project is the one
+    /// whose folder it works in.
+    private func home(of caller: ClaudeCaller) -> (tab: TerminalTab?, project: Project?) {
+        if let pane = sessions.pane(ofProcess: caller.pid), let tab = layout.location(ofPane: pane)?.tab {
+            return (tab, project(ofTab: tab))
+        }
+        return (nil, caller.folder.flatMap { Project.holding(folder: $0, in: projects) })
+    }
+
+    /// The project of the chat that called, if it's in one.
+    func project(of caller: ClaudeCaller) -> Project? { home(of: caller).project }
+
+    func profileRules(for caller: ClaudeCaller) -> ProfileRules? {
+        let (tab, project) = home(of: caller)
+        guard tab != nil || project != nil else { return nil }
+        let others = (project?.otherBrowserProfiles ?? []) + [project?.browserProfile].compactMap { $0 }
+        return ProfileRules(name: project?.name ?? tab?.displayTitle ?? "Claude",
+                            profile: tab?.browserProfile ?? project?.browserProfile, also: others)
+    }
+
+    /// Your answer to "which profile?": kept on the project, or on the tab if it's in none.
+    func bind(profile: String, for caller: ClaudeCaller) {
+        let (tab, project) = home(of: caller)
+        if let project { setBrowserProfile(profile, project: project.id) }
+        else if let tab { setBrowserProfile(profile, tab: tab.id) }
+    }
+
+    func alsoAllow(profile: String, for caller: ClaudeCaller) {
+        guard let project = home(of: caller).project else { return }
+        updateProject(project.id) { $0.otherBrowserProfiles = ($0.otherBrowserProfiles ?? []).filter { $0 != profile } + [profile] }
+    }
+
+    func chat(of caller: ClaudeCaller) -> ClaudeChat? {
+        guard let pane = sessions.pane(ofProcess: caller.pid), let tab = layout.location(ofPane: pane)?.tab else { return nil }
+        // In a split, the pane's own name says which of its chats it is.
+        return ClaudeChat(id: pane, title: title(ofPane: pane, in: tab), project: project(ofTab: tab)?.name)
+    }
+
+    func title(of chat: ClaudeChat) -> String? { layout.location(ofPane: chat.id).map { title(ofPane: chat.id, in: $0.tab) } }
+
+    func show(_ chat: ClaudeChat) {
+        guard let (windowID, tab) = layout.location(ofPane: chat.id) else { return }
+        if tab.isSplit { focusPane(chat.id) }
+        open(tab.id)
+        windows?.focusWindow(for: windowID)
+    }
+
+    func isWorking(_ caller: ClaudeCaller) -> Bool? {
+        guard let pane = sessions.pane(ofProcess: caller.pid), let agent = agents[pane] else { return nil }
+        return agent.status != .idle
+    }
+
+    func setBrowserProfile(_ profile: String?, project id: UUID) {
+        updateProject(id) {
+            $0.browserProfile = profile
+            $0.otherBrowserProfiles?.removeAll { $0 == profile }
+        }
+    }
+
+    func setBrowserProfile(_ profile: String?, tab id: UUID) {
+        guard let wid = windowID(containingTab: id) else { return }
+        update(wid) { $0.updateTab(id) { $0.browserProfile = profile } }
+    }
+
+    /// A window of its own for a browser profile, showing the page.
+    func openProfileWindow() -> AtlastWindow? {
+        let id = newWindow()
+        pick(.web, in: id)
+        return atlast(id)
+    }
+}

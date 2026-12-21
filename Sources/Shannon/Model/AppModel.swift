@@ -1,0 +1,1300 @@
+import AppKit
+import UniformTypeIdentifiers
+import Observation
+import ShannonCore
+import AtlastKit
+
+/// Opens and closes real windows on behalf of the model.
+@MainActor
+protocol WindowManaging: AnyObject {
+    func openWindow(for windowID: UUID)
+    func closeWindow(for windowID: UUID)
+    func focusWindow(for windowID: UUID)
+    func moveWindow(for windowID: UUID, to frame: WindowFrame)
+    func isOpen(_ windowID: UUID) -> Bool
+    /// Opens it behind the other apps' windows, without the keyboard: a routine's run, while you do something else.
+    func openBehind(_ windowID: UUID)
+}
+
+enum DragPayload: Equatable {
+    case tab(UUID)
+    case group(UUID)
+}
+
+/// Inputs for a Terminal.app-style window title.
+struct TitleBarInfo: Equatable {
+    /// Verbatim OSC 0/2 title, e.g. "◐ Fix drag bug" (animates with Claude's spinner).
+    var programTitle: String?
+    var command: String?
+    var cols: Int
+    var rows: Int
+}
+
+struct ProjectDropHint: Equatable {
+    let project: UUID
+    let after: Bool
+}
+
+struct DropHint: Equatable {
+    let windowID: UUID
+    let target: DropTarget
+}
+
+/// Single source of truth for the UI. Every layout mutation goes through
+/// `mutate`, which also schedules a debounced save.
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var layout: AppLayout
+
+    // Transient UI state (not persisted).
+    /// What each window shows: the chat, a page, or both.
+    var stages: [UUID: WindowStage] = [:]
+    /// Shannon is opening: the wordmark shows until what was open is back (Launching.swift).
+    var launching = true
+    /// The window showing the welcome, the first time Shannon opens (Welcome.swift).
+    var welcoming: UUID?
+    /// The chats resumed as Shannon opened, which the opening waits for.
+    @ObservationIgnored var resumingAtLaunch: [UUID] = []
+    /// The chats out of sight as Shannon opened, waiting their turn to resume behind the ones you see.
+    @ObservationIgnored var resumingLater: [UUID] = []
+    /// Pages chats opened while you were elsewhere, by the chat's pane: they come up when you go to it.
+    @ObservationIgnored var pagesWaiting: [UUID: UUID] = [:]
+    /// A design or page from the Library, open inside it.
+    struct Viewed { let thing: MadeThing; let page: EmbeddedPage }
+    var viewing: [UUID: Viewed] = [:]
+    /// The browser in each window, made the first time the window shows.
+    @ObservationIgnored var atlastWindows: [UUID: AtlastWindow] = [:]
+    /// Where the tabs and the address sit (Settings → Appearance).
+    var browserVibe: BrowserVibe = BrowserVibe(rawValue: UserDefaults.standard.string(forKey: BrowserVibe.key) ?? "") ?? .safariFull {
+        didSet {
+            UserDefaults.standard.set(browserVibe.rawValue, forKey: BrowserVibe.key)
+            NotificationCenter.default.post(name: BrowserVibe.changed, object: nil)
+        }
+    }
+    /// Chat's Focus (only Claude's answers), per pane, once you've switched it there.
+    var chatFocus: [UUID: Bool] = [:]
+    /// The chat while you're on a web page: floating on it, in a bar below it, or not there.
+    enum PageChat: String, CaseIterable {
+        case floating, below, hidden
+
+        var title: String {
+            switch self {
+            case .floating: "Floating on the page"
+            case .below: "Below the page"
+            case .hidden: "Hidden"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .floating: "dock.rectangle"
+            case .below: "rectangle.bottomthird.inset.filled"
+            case .hidden: "rectangle"
+            }
+        }
+    }
+    var pageChat = PageChat(rawValue: UserDefaults.standard.string(forKey: "pageChat") ?? "") ?? .floating {
+        didSet {
+            UserDefaults.standard.set(pageChat.rawValue, forKey: "pageChat")
+            if pageChat != .hidden { UserDefaults.standard.set(pageChat.rawValue, forKey: "pageChatShown") }
+        }
+    }
+    /// ⌘J: away, and back where it was.
+    func togglePageChat() {
+        pageChat = pageChat == .hidden ? PageChat(rawValue: UserDefaults.standard.string(forKey: "pageChatShown") ?? "") ?? .floating : .hidden
+    }
+    /// Below the page: how tall the conversation is; 0 shows only the message field.
+    var pageChatHeight = UserDefaults.standard.double(forKey: "pageChatHeight") {
+        didSet { UserDefaults.standard.set(pageChatHeight, forKey: "pageChatHeight") }
+    }
+    /// Terminal.app's tabs you can bring over, and the window that asks.
+    var importing: (candidates: [ImportCandidate], windowID: UUID)?
+    /// The window whose search (⌘K) is open.
+    var searching: UUID?
+    /// Windows whose floating chat shows Claude's full answer.
+    var seamlessAnswerOpen: Set<UUID> = []
+    var renamingTabID: UUID?
+    var editingGroupID: UUID?
+    /// The project whose editor is open (in the sidebar of the window it was opened from).
+    var editingProject: (id: UUID, windowID: UUID)?
+    var currentDrag: DragPayload?
+    var dropHint: DropHint?
+    /// A project being dragged to a new place in the sidebar, and where it would land.
+    /// Apart from `currentDrag`: a project never goes into a tab strip or its own window.
+    var projectDrag: UUID?
+    var projectDropHint: ProjectDropHint?
+    var activeProjectDropHint: ProjectDropHint? { projectDrag == nil ? nil : projectDropHint }
+    /// What views draw: a hint only counts while a drag is actually in flight.
+    var activeDropHint: DropHint? { currentDrag == nil ? nil : dropHint }
+    /// Panes that rang the bell, or whose Claude finished or asked something, while you
+    /// weren't looking at them. In a split tab only the focused pane counts as looked at.
+    private(set) var attentionPanes: Set<UUID> = []
+    /// Until when a pane's Claude is still starting up: loading a resumed session.
+    /// Work begun before then isn't an answer (`agentStatusChanged`).
+    @ObservationIgnored private var startupUntil: [UUID: Date] = [:]
+    /// Panes whose Claude was started with a message (a routine, Design, "Ask Claude"): its first turn,
+    /// however quick, is the answer you're waiting for.
+    @ObservationIgnored var askedAtStart: Set<UUID> = []
+    /// Panes whose AI was sent a Return (typed, or from Chat) since it started. A reopened conversation
+    /// asked nothing since then has nothing new to say: the turns it ends (Claude loading, a transcript that
+    /// stopped mid-turn) aren't answers, so a relaunch leaves every conversation gray.
+    @ObservationIgnored var promptedPanes: Set<UUID> = []
+    /// Messages for another AI that came while it worked, in order (`send`).
+    @ObservationIgnored private var heldMessages: [UUID: [(text: String, focus: Bool)]] = [:]
+    /// When another AI was last given a message.
+    @ObservationIgnored private var handedOver: [UUID: Date] = [:]
+    /// When each pane's Claude last went busy.
+    @ObservationIgnored private var busySince: [UUID: Date] = [:]
+    /// Tabs you marked unread yourself (their panes are in `attentionPanes` too).
+    var markedUnread: Set<UUID> = []
+    /// Tabs with a pane waiting for you.
+    var attention: Set<UUID> { Set(attentionPanes.compactMap { layout.location(ofPane: $0)?.tab.id }) }
+    /// Per pane, the name its shell or Claude gives it (the tab's own name follows the focused pane).
+    private(set) var paneTitles: [UUID: String] = [:]
+    /// Tabs that printed output while in the background.
+    private(set) var activity: Set<UUID> = []
+    /// Per pane: what Terminal.app would show in the title bar (not persisted).
+    private(set) var titleBars: [UUID: TitleBarInfo] = [:]
+    /// Claude Code sessions running in panes (a tab's own pane has the tab's id).
+    private(set) var agents: [UUID: AgentSnapshot] = [:]
+
+    /// Tabs in a sidebar on the left (the default), or in a strip along the top.
+    var tabsOnLeft = UserDefaults.standard.object(forKey: "tabsOnLeft") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(tabsOnLeft, forKey: "tabsOnLeft") }
+    }
+
+    /// The agents strip under panes whose Claude started subagents.
+    var showAgentStrip = UserDefaults.standard.object(forKey: "showAgentStrip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showAgentStrip, forKey: "showAgentStrip") }
+    }
+
+    /// A pane split off downward (⇧⌘D, or the terminal a Run button opens under Claude):
+    /// its share of the height.
+    var bottomPaneHeight = UserDefaults.standard.object(forKey: "bottomPaneHeight") as? Double ?? 0.3 {
+        didSet { UserDefaults.standard.set(bottomPaneHeight, forKey: "bottomPaneHeight") }
+    }
+    static let bottomPaneHeights: [Double] = [0.2, 0.3, 0.4, 0.5]
+
+    /// New Claude sessions show Chat, with Claude's Focus view on.
+    var startInGodMode = UserDefaults.standard.object(forKey: "startInGodMode") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(startInGodMode, forKey: "startInGodMode") }
+    }
+
+    /// Selecting text in Chat copies it, as in the terminal.
+    var copyOnSelect = UserDefaults.standard.object(forKey: "readerCopyOnSelect") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(copyOnSelect, forKey: "readerCopyOnSelect") }
+    }
+
+    /// Claude's dialogs (/permissions, /model, its questions…) show inside Chat and take
+    /// its keys; off switches the pane to the terminal while one is open.
+    var dialogsInGodMode = UserDefaults.standard.object(forKey: "dialogsInGodMode") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(dialogsInGodMode, forKey: "dialogsInGodMode") }
+    }
+
+    /// On launch, resume every pane's Claude session (and tmux) without waiting for a click.
+    var resumeOnLaunch = UserDefaults.standard.object(forKey: "resumeOnLaunch") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(resumeOnLaunch, forKey: "resumeOnLaunch") }
+    }
+
+    /// Per-window sidebar state; windows never toggled follow the last toggle anywhere.
+    private var sidebarOpen: [UUID: Bool] = [:]
+    private var sidebarDefault = UserDefaults.standard.bool(forKey: "sidebarOpen")
+
+    @ObservationIgnored let sessions = SessionRegistry()
+    @ObservationIgnored let clipboard = ClipboardHistory()
+    @ObservationIgnored let commands = QuickCommands()
+    /// Chat's window on each Claude session's transcript, kept while the session runs:
+    /// a tab you come back to shows its conversation at once instead of reading it again.
+    @ObservationIgnored private var feeds: [String: ConversationFeed] = [:]
+    @ObservationIgnored weak var windows: WindowManaging?
+    @ObservationIgnored var notifier: Notifier?
+    @ObservationIgnored private let store: LayoutStore
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Where Shannon keeps its files: the layout, the routines, what Claude made.
+    var supportFolder: URL { store.url.deletingLastPathComponent() }
+
+    init(store: LayoutStore = .default()) {
+        self.store = store
+        var loaded = store.load() ?? AppLayout()
+        let migrating = loaded.projects == nil
+        if migrating {
+            loaded.projects = Self.projectsFromFolders(of: &loaded)
+        }
+        self.layout = loaded
+        sessions.model = self
+        sessions.syncReaderZoom() // a zoom saved from last time
+        clipboard.localSource = { [weak self] in
+            guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
+            return self.window(wid)?.activeTab?.displayTitle
+        }
+        clipboard.start()
+        if migrating { scheduleSave() }
+    }
+
+    // MARK: - Sidebar
+
+    func isSidebarOpen(_ windowID: UUID) -> Bool { sidebarOpen[windowID] ?? sidebarDefault }
+
+    func setSidebar(_ windowID: UUID, open: Bool) {
+        sidebarOpen[windowID] = open
+        sidebarDefault = open
+        UserDefaults.standard.set(open, forKey: "sidebarOpen")
+    }
+
+    func toggleSidebar(_ windowID: UUID) { setSidebar(windowID, open: !isSidebarOpen(windowID)) }
+
+    /// The left sidebar folded to its rail, kept per browser profile: folding it in one
+    /// profile's window leaves the others as they were.
+    private var railByProfile = UserDefaults.standard.dictionary(forKey: "sidebarRailByProfile") as? [String: Bool] ?? [:]
+
+    func isRail(_ windowID: UUID) -> Bool { railByProfile[atlast(windowID).homeProfileID] ?? false }
+
+    func setRail(_ windowID: UUID, _ rail: Bool) {
+        railByProfile[atlast(windowID).homeProfileID] = rail
+        UserDefaults.standard.set(railByProfile, forKey: "sidebarRailByProfile")
+    }
+
+    /// Types `text` into the window's focused pane as a paste (bracketed when the
+    /// program asked for it, so shells and Claude Code don't run it line by line).
+    func paste(_ text: String, inWindow windowID: UUID) {
+        guard let t = window(windowID)?.activeTab else { return }
+        send(text, toPane: t.focusedPaneID, pressReturn: false)
+    }
+
+    /// Types a saved command into the window's focused pane, then presses Return if it asks to.
+    func run(_ command: QuickCommand, inWindow windowID: UUID, pressReturn: Bool? = nil) {
+        guard let t = window(windowID)?.activeTab else { return }
+        send(command.text, toPane: t.focusedPaneID, pressReturn: pressReturn ?? command.pressReturn)
+    }
+
+    /// Types `text` into a pane as a paste, then presses Return if asked. Return goes a
+    /// beat later, so a program reading the paste as one chunk (Claude Code's prompt)
+    /// sees it as its own key press, not pasted text. A pane showing its Reader keeps
+    /// the keyboard in the Reader.
+    ///
+    /// While Claude's question is open it waits until that's answered: typed at the box, the Return would
+    /// pick its first option, "Yes". `answering`: this is the answer.
+    func send(_ text: String, toPane paneID: UUID, pressReturn: Bool, focus: Bool = true, answering: Bool = false,
+              held: Bool = false) {
+        guard let s = sessions.existing(paneID) else { return }
+        if !answering, pressReturn, asksSomething(paneID) {
+            whenAnswered(paneID) { $0.send(text, toPane: paneID, pressReturn: true, focus: focus) }
+            return
+        }
+        // ChatGPT, Grok and Gemini lose a message typed while they work (Codex took it and never ran it): it
+        // waits here, in order, and goes in once they're done. Claude reads one mid-turn, so it goes at once.
+        if !answering, !held, pressReturn, agents[paneID]?.ai != nil,
+           !readyForMessage(paneID) || heldMessages[paneID]?.isEmpty == false {
+            hold(text, toPane: paneID, focus: focus)
+            return
+        }
+        if pressReturn, agents[paneID]?.ai != nil { handedOver[paneID] = Date() }
+        let bracketed = s.view.getTerminal().bracketedPasteMode
+        if bracketed { s.view.send(txt: "\u{1b}[200~") }
+        s.view.send(txt: text)
+        if bracketed { s.view.send(txt: "\u{1b}[201~") }
+        // Never into a terminal you can't see: one under a place, behind the page, or in another session.
+        if focus, !isReading(paneID), let (wid, tab) = layout.location(ofPane: paneID), stage(wid).chatInUse,
+           window(wid)?.activeTabID == tab.id { s.view.window?.makeFirstResponder(s.view) }
+        guard pressReturn else { return }
+        // A long paste takes the program a moment to take in; Return before that is lost in it.
+        let delay = min(0.6, 0.08 + Double(text.count) / 8000)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak view = s.view] in
+            // A question can come up in that moment; the text waits in Claude's message box meanwhile.
+            if !answering, let self, self.asksSomething(paneID) { self.whenAnswered(paneID) { _ in view?.send(txt: "\r") } }
+            else { view?.send(txt: "\r") }
+        }
+    }
+
+    /// Another AI can take a message: not working, and not still taking in the last one (it shows it's
+    /// working a moment after Return, and Shannon sees that at its next look).
+    private func readyForMessage(_ paneID: UUID) -> Bool {
+        guard let agent = agents[paneID] else { return true }
+        return agent.status != .busy && Date().timeIntervalSince(handedOver[paneID] ?? .distantPast) > Self.handOverTime
+    }
+
+    static let handOverTime: TimeInterval = 5
+
+    private func hold(_ text: String, toPane paneID: UUID, focus: Bool) {
+        heldMessages[paneID, default: []].append((text, focus))
+        guard heldMessages[paneID]?.count == 1 else { return } // one at work already
+        Task { @MainActor [weak self] in
+            while let self, self.sessions.existing(paneID) != nil, let next = self.heldMessages[paneID]?.first {
+                // The AI quit: its shell would take the words as a command.
+                guard self.agents[paneID] != nil else { self.heldMessages[paneID] = nil; return }
+                if self.readyForMessage(paneID) {
+                    self.heldMessages[paneID]?.removeFirst()
+                    self.send(next.text, toPane: paneID, pressReturn: true, focus: next.focus, held: true)
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            self?.heldMessages[paneID] = nil
+        }
+    }
+
+    /// Claude's box with options to pick is open in a pane, read off its screen, so it's true at once.
+    func asksSomething(_ paneID: UUID) -> Bool {
+        guard agents[paneID] != nil, let session = sessions.existing(paneID), !session.showsClaudePrompt else { return false }
+        return session.claudeDialog(waiting: true).flatMap { ClaudeAsk(rows: $0.map { String($0.characters) }) } != nil
+    }
+
+    private func whenAnswered(_ paneID: UUID, _ then: @escaping (AppModel) -> Void) {
+        Task { @MainActor [weak self] in
+            while let self, self.sessions.existing(paneID) != nil, self.agents[paneID] != nil {
+                if !self.asksSomething(paneID) {
+                    // Another one can follow right behind it.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if !self.asksSomething(paneID) { return then(self) }
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    /// Sends a message with files to Claude. Each image goes in as its own pasted path,
+    /// which Claude Code turns into an attached image (as when you drop one); other
+    /// files (PDFs, text…) are listed by path for Claude to read. Then the text, then Return.
+    func send(_ text: String, attaching files: [URL], toPane paneID: UUID, focus: Bool = true) {
+        guard !asksSomething(paneID) else {
+            return whenAnswered(paneID) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
+        }
+        let images = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
+        let others = files.filter { !images.contains($0) }
+        var message = text
+        if !others.isEmpty {
+            message += (message.isEmpty ? "" : "\n\n") + "Attached files:\n" + others.map { "- " + $0.path }.joined(separator: "\n")
+        }
+        guard !images.isEmpty else { send(message, toPane: paneID, pressReturn: true, focus: focus); return }
+        // Claude reads each pasted path's file before it shows "[Image #N]". Return before
+        // that sent the text alone, and the image turned up with your next message: so each
+        // image waits for its marker (up to a few seconds) before the next, then the text.
+        Task { @MainActor [weak self] in
+            for image in images {
+                guard let self, let session = self.sessions.existing(paneID) else { return }
+                let before = session.pastedImageCount()
+                self.send(ShannonTerminalView.shellEscaped(image.path) + " ", toPane: paneID, pressReturn: false, focus: focus)
+                // No box to read: a fixed second instead.
+                var waited = 0
+                for _ in 0..<(before == nil ? 10 : 40) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    waited += 100
+                    if let before, let now = session.pastedImageCount(), now > before { break }
+                }
+                DebugLog.write("image \(image.lastPathComponent): box had \(before.map(String.init) ?? "nil"), now \(session.pastedImageCount().map(String.init) ?? "nil") after \(waited) ms")
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+            self?.send(message, toPane: paneID, pressReturn: true, focus: focus)
+        }
+    }
+
+    /// Esc, as Claude Code's "esc to interrupt".
+    func interrupt(pane paneID: UUID) {
+        sessions.existing(paneID)?.view.send(txt: "\u{1b}")
+    }
+
+    // MARK: - Running Claude's commands (AppModel+Commands.swift)
+
+    /// Runs of commands Claude gave you, by `runKey`, for their buttons in the Reader.
+    var commandRuns: [String: CommandRun] = [:]
+    /// The terminal each Claude pane's commands run in, and the ones Shannon opened for it.
+    @ObservationIgnored var runnerPanes: [UUID: UUID] = [:]
+    @ObservationIgnored var openedRunnerPanes: Set<UUID> = []
+
+    /// Projects whose Scheduled (routine runs) is open in the sidebar, by id ("" for no project). Folded by default.
+    /// How big the sidebar and the web tabs are drawn: ⌘+ and ⌘− with the pointer over them, as the page and Chat
+    /// zoom with it over them. Kept across launches.
+    var interfaceScale: CGFloat = UserDefaults.standard.object(forKey: "interfaceScale") as? CGFloat ?? 1 {
+        didSet { UserDefaults.standard.set(interfaceScale == 1 ? nil : interfaceScale, forKey: "interfaceScale") }
+    }
+    /// Where the pointer is among the sidebar and the tab strips (each says when it comes and goes).
+    @ObservationIgnored var pointerOver: Set<String> = []
+    var pointerOnChrome: Bool { !pointerOver.isEmpty }
+
+    /// One step bigger or smaller (nil: back to as designed), from 80% to 160%.
+    func zoomInterface(by step: CGFloat?) {
+        guard let step else { interfaceScale = 1; return }
+        interfaceScale = min(1.6, max(0.8, ((interfaceScale + step) * 10).rounded() / 10))
+    }
+
+    var scheduledOpen = Set(UserDefaults.standard.stringArray(forKey: "scheduledOpen") ?? []) {
+        didSet { UserDefaults.standard.set(Array(scheduledOpen), forKey: "scheduledOpen") }
+    }
+
+    // MARK: - Reader
+
+    /// Panes set to show their Claude conversation in the Reader instead of the terminal.
+    private(set) var readerPanes: Set<UUID> = []
+
+    /// The Reader is up: the pane asked for it and Claude runs there.
+    func isReading(_ paneID: UUID) -> Bool { readerPanes.contains(paneID) && agents[paneID] != nil }
+
+    /// Panes Chat switched to the terminal for one of Claude's dialogs (AppModel+Dialogs.swift).
+    @ObservationIgnored var dialogPanes: Set<UUID> = []
+    /// Focus view you just toggled, until Claude's transcript says so (AppModel+Dialogs.swift).
+    var focusRequests: [UUID: Bool] = [:]
+
+    /// Editors of panes that show a file (AppModel+Files.swift).
+    @ObservationIgnored var fileEditors: [UUID: FileEditorView] = [:]
+
+    /// What you typed in a pane's Chat field and the files you attached, not sent yet.
+    /// Kept here: the view goes away when you switch to another tab.
+    @ObservationIgnored var readerDrafts: [UUID: ReaderDraft] = [:]
+    /// Goes up when an answer came too late and is back among the drafts.
+    var draftsGivenBack = 0
+    /// When you last answered each Claude's question: a double click is one answer.
+    @ObservationIgnored var lastPick: [UUID: Date] = [:]
+    /// Where you'd scrolled up to in each pane's Chat, to find it there when you come back.
+    @ObservationIgnored var readerPlaces: [UUID: ReaderPlace] = [:]
+
+    /// Files handed to a pane's Reader from outside it (the debug channel), picked up by its view.
+    var readerAttachRequest: (pane: UUID, files: [URL], id: UUID)?
+    func conversationFeed(_ path: String) -> ConversationFeed {
+        let live = Set(agents.values.compactMap(\.transcriptPath))
+        feeds = feeds.filter { live.contains($0.key) || $0.key == path }
+        if let feed = feeds[path] { return feed }
+        let feed = ConversationFeed(path: path)
+        feeds[path] = feed
+        return feed
+    }
+
+    /// Debug only (`readerTranscript`): Chat reads this transcript instead of its Claude's.
+    var debugTranscript: String?
+    /// Debug only (`readerScroll`): where Chat should jump ("top", "bottom", "latest" or a y).
+    var debugScroll: (to: String, id: UUID)?
+
+    func toggleReader(_ paneID: UUID) {
+        if readerPanes.remove(paneID) == nil { readerPanes.insert(paneID); dialogPanes.remove(paneID) }
+    }
+
+    // MARK: - Lookup
+
+    func window(_ id: UUID) -> WindowLayout? { layout.window(id) }
+
+    func windowID(containingTab tabID: UUID) -> UUID? { layout.windowID(containingTab: tabID) }
+
+    /// The folder of the tab's focused pane, live from its shell when it has one.
+    func currentDirectory(of tab: TerminalTab) -> String? {
+        sessions.currentDirectory(of: tab.focusedPaneID) ?? tab.pane(tab.focusedPaneID)?.cwd
+    }
+
+    /// The Claude session a tab shows: the most urgent of its panes' (needs you, then
+    /// working, then idle), the focused pane's on a tie.
+    func agent(inTab tab: TerminalTab) -> AgentSnapshot? {
+        func rank(_ a: AgentSnapshot) -> Int {
+            switch a.status { case .waiting: 2; case .busy: 1; case .idle: 0 }
+        }
+        let focused = tab.focusedPaneID
+        return tab.paneIDs.compactMap { id in agents[id].map { (id, $0) } }
+            .max { (rank($0.1), $0.0 == focused ? 1 : 0) < (rank($1.1), $1.0 == focused ? 1 : 0) }?.1
+    }
+
+    // MARK: - Mutation plumbing
+
+    func mutate(_ change: (inout AppLayout) -> Void) {
+        change(&layout)
+        scheduleSave()
+    }
+
+    func update(_ windowID: UUID, _ change: (inout WindowLayout) -> Void) {
+        mutate { $0.update(windowID, change) }
+    }
+
+    func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    func saveNow() {
+        saveTask?.cancel()
+        do { try store.save(layout) } catch { NSLog("Shannon: save failed: \(error)") }
+    }
+
+    // MARK: - Windows
+
+    /// Makes sure there is at least one window with one tab; opens all windows.
+    /// With none left open at quit, the last one closed comes back.
+    func restoreOrCreate() {
+        if layout.windows.isEmpty, layout.closedWindows.isEmpty == false {
+            mutate { _ = $0.reopenClosedWindow() }
+        }
+        if layout.windows.isEmpty { _ = newWindow(open: false) }
+        // Back to front, as you left them: the one you were in opens last, in front with the keyboard.
+        let order = Self.savedWindowOrder
+        let ids = layout.windows.map(\.id).sorted { (order.firstIndex(of: $0) ?? .max) > (order.firstIndex(of: $1) ?? .max) }
+        restoringWindows = true
+        for id in ids { windows?.openWindow(for: id) }
+        if let front = ids.last {
+            // Whatever else comes up while Shannon opens (a page, a session starting) leaves it in front.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.restoringWindows = false
+                if self?.layout.windows.contains(where: { $0.id == front }) == true { self?.windows?.focusWindow(for: front) }
+            }
+        } else {
+            restoringWindows = false
+        }
+        if resumeOnLaunch { resumeAtLaunch() }
+    }
+
+    private static let windowOrderKey = "windowOrder"
+    /// The windows front to back, as you last used them.
+    static var savedWindowOrder: [UUID] {
+        (UserDefaults.standard.stringArray(forKey: windowOrderKey) ?? []).compactMap(UUID.init)
+    }
+
+    /// As they're stacked when you quit, front first.
+    func saveWindowOrder(_ ids: [UUID]) {
+        restoringWindows = true // what closes from here on doesn't change it
+        guard !ids.isEmpty else { return }
+        UserDefaults.standard.set(ids.map(\.uuidString), forKey: Self.windowOrderKey)
+    }
+
+    /// A window came to the front with the keyboard: it's the one to come back in front.
+    func windowBecameKey(_ windowID: UUID) {
+        guard !restoringWindows else { return }
+        var order = Self.savedWindowOrder.filter { id in id != windowID && layout.windows.contains { $0.id == id } }
+        order.insert(windowID, at: 0)
+        UserDefaults.standard.set(order.map(\.uuidString), forKey: Self.windowOrderKey)
+    }
+
+    @discardableResult
+    func newWindow(cwd: String? = nil, frame: WindowFrame? = nil, open: Bool = true) -> UUID {
+        var w = WindowLayout(frame: frame)
+        w.addTab(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory))
+        mutate { $0.windows.append(w) }
+        if open { windows?.openWindow(for: w.id) }
+        return w.id
+    }
+
+    /// The user closed a window: kill its sessions and keep it for Reopen Closed Window.
+    func windowClosedByUser(_ windowID: UUID) {
+        guard let w = window(windowID) else { return }
+        w.tabs.flatMap(\.paneIDs).forEach(sessions.terminate)
+        mutate { $0.closeWindow(windowID) }
+    }
+
+    var canReopenClosedWindow: Bool { !layout.closedWindows.isEmpty }
+
+    func reopenClosedWindow() {
+        var id: UUID?
+        mutate { id = $0.reopenClosedWindow() }
+        if let id { windows?.openWindow(for: id) }
+    }
+
+    func setFrame(_ frame: WindowFrame, for windowID: UUID) {
+        guard window(windowID)?.frame != frame else { return }
+        update(windowID) { $0.frame = frame }
+    }
+
+    private func closeIfEmptied(_ emptied: UUID?) {
+        guard let emptied else { return }
+        mutate { $0.removeWindow(emptied) }
+        windows?.closeWindow(for: emptied)
+    }
+
+    // MARK: - Tabs
+
+    func newTab(in windowID: UUID, nextToActive: Bool = true) {
+        let cwd = window(windowID)?.activeTab.flatMap(currentDirectory(of:))
+        update(windowID) { $0.addTab(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), nextToActive: nextToActive) }
+        showNewChat(in: windowID)
+    }
+
+    /// New tab at the end of a group, starting in the folder of the group's last tab.
+    func newTab(inGroup groupID: UUID) {
+        guard let wid = layout.windowID(containingGroup: groupID) else { return }
+        let cwd = window(wid)?.tabs(in: groupID).last.flatMap(currentDirectory(of:))
+        update(wid) { $0.insert(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), at: .intoGroup(groupID)) }
+        showNewChat(in: wid)
+    }
+
+    func select(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.select(tabID) }
+        // A session you pick is what you see: out of Library, Scheduled and the like. Its page comes with it.
+        leavePlace(in: wid)
+        resumeNow(tabID)
+        followLink(ofChat: tabID)
+        showWaitingPage(ofChat: tabID)
+        // Behind a page it isn't read yet: the line above the message field says it's done.
+        if stage(wid).chatOnScreen { clearIndicators(tabID) }
+    }
+
+    /// Clicking a session: shows it, beside the page if both show, in its place if only the page does.
+    func open(_ tabID: UUID) {
+        select(tabID)
+        if let wid = windowID(containingTab: tabID) { showChat(in: wid) }
+    }
+
+    /// Clicking a pane's segment in the strip: show its tab and go to the pane.
+    func select(pane paneID: UUID) {
+        guard let tab = layout.location(ofPane: paneID)?.tab else { return }
+        focusPane(paneID)
+        select(tab.id)
+    }
+
+    func closeTab(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return }
+        tab.paneIDs.forEach(forgetPane)
+        clearIndicators(tabID, allPanes: true)
+        update(wid) { $0.removeTab(tabID) }
+        // The window stays, with its web tabs and its profile: closing a window is the window's own button.
+    }
+
+    /// Kills a pane's shell and drops what was known about it.
+    private func forgetPane(_ paneID: UUID) {
+        sessions.terminate(paneID)
+        agents[paneID] = nil
+        startupUntil[paneID] = nil
+        askedAtStart.remove(paneID)
+        promptedPanes.remove(paneID)
+        heldMessages[paneID] = nil
+        handedOver[paneID] = nil
+        busySince[paneID] = nil
+        liveTmux[paneID] = nil
+        tmuxAlive[paneID] = nil
+        titleBars[paneID] = nil
+        paneTitles[paneID] = nil
+        resumeLaunched.remove(paneID)
+        readerDrafts[paneID] = nil
+        readerPlaces[paneID] = nil
+        fileEditors.removeValue(forKey: paneID)?.stop()
+        if attentionPanes.remove(paneID) != nil { updateBadge() }
+    }
+
+    /// User-initiated close: asks first when a command (vim, ssh…) is running.
+    func requestCloseTab(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return }
+        Task {
+            guard await confirmUnsaved(in: [tab], window: nsWindow(wid)),
+                  await confirmClosing(tab.paneIDs, title: "Close “\(tab.displayTitle)”?", window: nsWindow(wid)) else { return }
+            closeTab(tabID)
+        }
+    }
+
+    func closeOtherTabs(keeping tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID), let w = window(wid) else { return }
+        let others = w.tabs.filter { $0.id != tabID }
+        Task {
+            guard await confirmUnsaved(in: others, window: nsWindow(wid)),
+                  await confirmClosing(others.flatMap(\.paneIDs), title: "Close the other \(others.count) sessions?", window: nsWindow(wid)) else { return }
+            others.forEach { closeTab($0.id) }
+        }
+    }
+
+    func rename(tab tabID: UUID, to title: String?) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.rename(tab: tabID, to: title) }
+    }
+
+    /// Called by sessions when the shell reports a title or cwd. The tab's name
+    /// follows its focused pane.
+    func sessionUpdated(paneID: UUID, autoTitle: String?, cwd: String?) {
+        // A file pane's shell is hidden: its title and folder are the file's.
+        guard let (wid, t) = layout.location(ofPane: paneID), let pane = t.pane(paneID), pane.filePath == nil else { return }
+        if let autoTitle, paneTitles[paneID] != autoTitle { paneTitles[paneID] = autoTitle }
+        let newTitle = paneID == t.focusedPaneID ? autoTitle ?? t.autoTitle : t.autoTitle
+        let newCwd = cwd ?? pane.cwd
+        guard newTitle != t.autoTitle || newCwd != pane.cwd else { return }
+        update(wid) { $0.updateTab(t.id) { $0.autoTitle = newTitle; $0.updatePane(paneID) { $0.cwd = newCwd } } }
+    }
+
+    // MARK: - Panes
+
+    /// Splits the window's focused pane (right, or down).
+    func splitPane(inWindow windowID: UUID, axis: SplitAxis) {
+        guard let tab = window(windowID)?.activeTab else { return }
+        splitPane(tab.focusedPaneID, toward: axis == .horizontal ? .right : .down)
+    }
+
+    /// Splits a pane toward a side; the new shell starts in that pane's folder and takes focus.
+    @discardableResult
+    func splitPane(_ paneID: UUID, toward direction: PaneDirection) -> UUID? {
+        guard let (wid, tab) = layout.location(ofPane: paneID) else { return nil }
+        let cwd = sessions.currentDirectory(of: paneID) ?? tab.pane(paneID)?.cwd
+        let new = TerminalPane(cwd: cwd ?? TerminalSession.homeDirectory)
+        let (axis, before) = direction.split
+        update(wid) {
+            $0.select(tab.id)
+            $0.updateTab(tab.id) {
+                $0.splitPane(paneID, axis: axis, newPane: new, before: before)
+                if direction == .down, let path = $0.paneTree.pathToSplit(holding: new.id) {
+                    $0.setPaneRatio(1 - bottomPaneHeight, at: path)
+                }
+            }
+        }
+        return new.id
+    }
+
+    /// Closes a pane without asking (its shell exited, or the user confirmed).
+    /// The tab's last pane closes the tab.
+    func closePane(_ paneID: UUID) {
+        guard let (wid, tab) = layout.location(ofPane: paneID) else { return }
+        guard tab.isSplit else { closeTab(tab.id); return }
+        forgetPane(paneID)
+        var result = PaneClosing.notFound
+        update(wid) { $0.updateTab(tab.id) { result = $0.closePane(paneID) } }
+        if case .promoted(let heir) = result { rekeyPane(heir, to: tab.id) }
+        refreshTabTitle(tab.id)
+    }
+
+    /// User-initiated: asks first when a command is running in it.
+    func requestClosePane(_ paneID: UUID) {
+        // A file pane's shell is hidden: only its unsaved edits matter.
+        guard let (wid, tab) = layout.location(ofPane: paneID) else { return }
+        let file = tab.pane(paneID)?.filePath != nil
+        Task {
+            guard await confirmUnsaved(in: [paneID], window: nsWindow(wid)),
+                  file ? true : await confirmClosing([paneID], title: "Close “\(title(ofPane: paneID, in: tab))”?", window: nsWindow(wid)) else { return }
+            closePane(paneID)
+        }
+    }
+
+    /// A pane took over its tab's id: move its shell and live state to the new key.
+    private func rekeyPane(_ old: UUID, to new: UUID) {
+        sessions.rekey(old, to: new)
+        agents[new] = agents.removeValue(forKey: old)
+        liveTmux[new] = liveTmux.removeValue(forKey: old)
+        tmuxAlive[new] = tmuxAlive.removeValue(forKey: old)
+        titleBars[new] = titleBars.removeValue(forKey: old)
+        paneTitles[new] = paneTitles.removeValue(forKey: old)
+        readerDrafts[new] = readerDrafts.removeValue(forKey: old)
+        readerPlaces[new] = readerPlaces.removeValue(forKey: old)
+        fileEditors[new] = fileEditors.removeValue(forKey: old)
+        if attentionPanes.remove(old) != nil { attentionPanes.insert(new) }
+        if resumeLaunched.remove(old) != nil { resumeLaunched.insert(new) }
+    }
+
+    /// Called when a pane's terminal takes keyboard focus (click or keyboard).
+    func focusPane(_ paneID: UUID) {
+        guard let (wid, tab) = layout.location(ofPane: paneID), tab.isSplit, tab.focusedPaneID != paneID else { return }
+        update(wid) { $0.updateTab(tab.id) { $0.focusPane(paneID) } }
+        refreshTabTitle(tab.id)
+        clearAttention(pane: paneID, reason: "pane focused")
+    }
+
+    func focusPane(inWindow windowID: UUID, toward direction: PaneDirection) {
+        guard let tab = window(windowID)?.activeTab,
+              let next = tab.pane(from: tab.focusedPaneID, toward: direction) else { NSSound.beep(); return }
+        focusPane(next)
+    }
+
+    func focusPane(inWindow windowID: UUID, by offset: Int) {
+        guard let tab = window(windowID)?.activeTab, let next = tab.pane(after: tab.focusedPaneID, by: offset) else { return }
+        focusPane(next)
+    }
+
+    func setPaneRatio(_ ratio: Double, at path: [Int], inTab tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.updateTab(tabID) { $0.setPaneRatio(ratio, at: path) } }
+    }
+
+    /// The tab's automatic name comes from its focused pane's shell.
+    private func refreshTabTitle(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID),
+              tab.pane(tab.focusedPaneID)?.filePath == nil, // a file pane's shell is hidden
+              let title = sessions.existing(tab.focusedPaneID)?.autoTitle, title != tab.autoTitle else { return }
+        update(wid) { $0.updateTab(tabID) { $0.autoTitle = title } }
+    }
+
+    func moveTabToNewWindow(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        if window(wid)?.tabs.count == 1 { return }
+        var result: (newWindow: UUID, emptied: UUID?)?
+        let frame = cascadedFrame(from: wid) // read before mutate: no access to layout while it is inout
+        mutate { result = $0.detachTab(tabID, frame: frame) }
+        if let result { windows?.openWindow(for: result.newWindow); closeIfEmptied(result.emptied) }
+    }
+
+    // MARK: - Groups
+
+    func createGroup(with tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        var group: TabGroup?
+        update(wid) { group = $0.createGroup(with: tabID) }
+        editingGroupID = group?.id // open the editor so it can be named right away
+    }
+
+    func addTab(_ tabID: UUID, toGroup groupID: UUID) {
+        guard let wid = layout.windowID(containingGroup: groupID) else { return }
+        closeIfEmptied(mutateReturning { $0.moveTab(tabID, toWindow: wid, at: .intoGroup(groupID)) })
+    }
+
+    func removeFromGroup(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.removeFromGroup(tab: tabID) }
+    }
+
+    func updateGroup(_ groupID: UUID, _ change: (inout TabGroup) -> Void) {
+        guard let wid = layout.windowID(containingGroup: groupID) else { return }
+        update(wid) { $0.updateGroup(groupID, change) }
+    }
+
+    func toggleCollapsed(_ groupID: UUID) {
+        guard let wid = layout.windowID(containingGroup: groupID) else { return }
+        update(wid) { $0.toggleCollapsed(groupID) }
+    }
+
+    func ungroup(_ groupID: UUID) {
+        guard let wid = layout.windowID(containingGroup: groupID) else { return }
+        update(wid) { $0.ungroup(groupID) }
+    }
+
+    func closeGroup(_ groupID: UUID) {
+        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else { return }
+        let members = w.tabs(in: groupID)
+        Task {
+            guard await confirmUnsaved(in: members, window: nsWindow(wid)),
+                  await confirmClosing(members.flatMap(\.paneIDs), title: "Close these \(members.count) sessions?", window: nsWindow(wid)) else { return }
+            members.forEach { closeTab($0.id) }
+        }
+    }
+
+    func moveGroupToNewWindow(_ groupID: UUID) {
+        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else { return }
+        if w.tabs.allSatisfy({ $0.groupID == groupID }) { return } // already alone
+        var result: (newWindow: UUID, emptied: UUID?)?
+        let frame = cascadedFrame(from: wid)
+        mutate { result = $0.detachGroup(groupID, frame: frame) }
+        if let result { windows?.openWindow(for: result.newWindow); closeIfEmptied(result.emptied) }
+    }
+
+    // MARK: - Drag and drop
+
+    @ObservationIgnored private var dragWatcher: Timer?
+    @ObservationIgnored private var projectDragWatcher: Timer?
+
+    /// Called from onDrag. SwiftUI has no drag-ended callback, so we watch the
+    /// mouse button: released with no accepted drop means cancelled, or, when
+    /// the pointer is outside every window of ours, a tear-off.
+    func beginDrag(_ payload: DragPayload) {
+        currentDrag = payload
+        dragWatcher?.invalidate()
+        dragWatcher = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                self?.dragWatcher?.invalidate()
+                self?.dragWatcher = nil
+                // Give performDrop (which clears currentDrag) a moment to run first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.dragEnded(at: NSEvent.mouseLocation) }
+            }
+        }
+    }
+
+    func beginProjectDrag(_ id: UUID) {
+        projectDrag = id
+        projectDragWatcher?.invalidate()
+        projectDragWatcher = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                self?.projectDragWatcher?.invalidate()
+                self?.projectDragWatcher = nil
+                // Released outside a project: nothing moves.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    self?.projectDrag = nil
+                    self?.projectDropHint = nil
+                }
+            }
+        }
+    }
+
+    func dropProject(on target: UUID, after: Bool) {
+        guard let id = projectDrag else { return }
+        projectDrag = nil
+        projectDropHint = nil
+        moveProject(id, nextTo: target, after: after)
+    }
+
+    private func dragEnded(at point: NSPoint) {
+        dropHint = nil
+        guard let payload = currentDrag else { return } // a drop target handled it
+        currentDrag = nil
+        let overOurWindow = NSApp.windows.contains { $0.isVisible && $0.frame.contains(point) }
+        guard !overOurWindow else { return }
+        tearOff(payload, at: point)
+    }
+
+    /// Chrome-style: the dragged tab/group becomes a new window under the pointer.
+    /// Dragging a window's only content just moves that window.
+    func tearOff(_ payload: DragPayload, at point: NSPoint) {
+        let sourceID: UUID?
+        switch payload {
+        case .tab(let id): sourceID = windowID(containingTab: id)
+        case .group(let id): sourceID = layout.windowID(containingGroup: id)
+        }
+        guard let sourceID, let source = window(sourceID) else { return }
+        let size = source.frame.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: 820, height: 520)
+        let frame = WindowFrame(x: point.x - 80, y: point.y - size.height + 30, width: size.width, height: size.height)
+
+        let movesEverything: Bool
+        switch payload {
+        case .tab: movesEverything = source.tabs.count == 1
+        case .group(let g): movesEverything = source.tabs.allSatisfy { $0.groupID == g }
+        }
+        if movesEverything {
+            update(sourceID) { $0.frame = frame }
+            windows?.moveWindow(for: sourceID, to: frame)
+            return
+        }
+        var result: (newWindow: UUID, emptied: UUID?)?
+        switch payload {
+        case .tab(let id): mutate { result = $0.detachTab(id, frame: frame) }
+        case .group(let id): mutate { result = $0.detachGroup(id, frame: frame) }
+        }
+        if let result { windows?.openWindow(for: result.newWindow); closeIfEmptied(result.emptied) }
+    }
+
+    func performDrop(_ payload: DragPayload, into windowID: UUID, at target: DropTarget) {
+        dropHint = nil
+        currentDrag = nil
+        switch payload {
+        case .tab(let id):
+            closeIfEmptied(mutateReturning { $0.moveTab(id, toWindow: windowID, at: target) })
+        case .group(let id):
+            closeIfEmptied(mutateReturning { $0.moveGroup(id, toWindow: windowID, at: target) })
+        }
+        windows?.focusWindow(for: windowID)
+    }
+
+    private func mutateReturning<T>(_ change: (inout AppLayout) -> T) -> T {
+        let result = change(&layout)
+        scheduleSave()
+        return result
+    }
+
+    // MARK: - Indicators
+
+    func titleBarChanged(paneID: UUID, info: TitleBarInfo) {
+        if titleBars[paneID] != info { titleBars[paneID] = info }
+    }
+
+    func agentUpdated(paneID: UUID, agent: AgentSnapshot?, ref: AgentSessionRef?,
+                      agentStillRunning: Bool = false, tmux: TmuxSessionRef? = nil) {
+        let previous = agents[paneID]
+        if previous != agent {
+            if previous?.status != agent?.status {
+                DebugLog.write("agent \(paneID.uuidString.prefix(4)) \(previous?.status.rawValue ?? "nil") -> \(agent?.status.rawValue ?? "nil") visible=\(isVisibleToUser(pane: paneID)) active=\(NSApp.isActive)")
+            }
+            agents[paneID] = agent
+            if agent?.usage?.signedOut == true, previous?.usage?.signedOut != true { ClaudeAccount.shared.chatSignedOut() }
+            if let want = focusRequests[paneID], agent?.usage?.focusView == want { focusRequests[paneID] = nil }
+            // A session answered long ago with a shell left running reads as working until its
+            // transcript is scanned; that flip to idle isn't a new answer.
+            let firstRead = agent?.backgroundWork == true && previous?.usage == nil
+            if previous == nil, let agent {
+                promptedPanes.remove(paneID)
+                startupUntil[paneID] = Date().addingTimeInterval(agent.resumed ? Self.startupGrace : Self.newSessionGrace)
+                DebugLog.write("agent \(paneID.uuidString.prefix(4)) appeared, resumed=\(agent.resumed)")
+            }
+            if agent?.status == .busy, previous?.status != .busy {
+                busySince[paneID] = Date()
+                // On to the next thing: what it finished before isn't news any more.
+                if attentionPanes.contains(paneID) { clearAttention(pane: paneID, reason: "working again") }
+            }
+            if let agent, previous?.status != agent.status, !firstRead { agentStatusChanged(paneID, from: previous?.status, to: agent) }
+            if agent?.status == .idle, previous?.status != .idle { applyQueuedPick(paneID); applyQueuedPermission(paneID) }
+            if previous == nil, agent != nil { claudeStarted(paneID) }
+        }
+        let previousTmux = liveTmux[paneID]
+        if previousTmux != tmux { liveTmux[paneID] = tmux }
+        guard let (wid, tab) = layout.location(ofPane: paneID), let pane = tab.pane(paneID) else { return }
+        var agentSession = pane.agentSession
+        var tmuxSession = pane.tmuxSession
+        if let tmux {
+            tmuxSession = tmux
+        } else if previousTmux != nil {
+            // Detached, or tmux exited, while we watched. A Claude inside lives on in
+            // the tmux server (or is gone with it): either way not this tab's to resume.
+            tmuxSession = nil
+            agentSession = nil
+        }
+        if let ref, ref.ai != nil, ref.sessionID != pane.agentSession?.sessionID,
+           layout.windows.contains(where: { $0.tabs.contains { $0.panes.contains { $0.id != paneID && $0.agentSession?.sessionID == ref.sessionID } } }) {
+            // Another tab's conversation (ChatGPT, Grok, Gemini find theirs by looking): never saved over this
+            // tab's own, or reopening would bring back the other one here and lose this one.
+        } else if let ref {
+            agentSession = ref
+        } else if agent == nil, previous != nil, !agentStillRunning {
+            // Claude exited while we watched (/exit, ^C): nothing left to resume.
+            // A quit or crash never gets here, so the reference survives for the next launch.
+            agentSession = nil
+        }
+        if agentSession != pane.agentSession || tmuxSession != pane.tmuxSession {
+            update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID) { $0.agentSession = agentSession; $0.tmuxSession = tmuxSession } } }
+        }
+    }
+
+    /// Claude finished a turn, or hit a permission prompt/question, while you could not see it.
+    private func agentStatusChanged(_ paneID: UUID, from old: AgentStatus?, to agent: AgentSnapshot) {
+        var finished = old == .busy && agent.status == .idle
+        // Claude starting up (a resumed session loading) works
+        // and goes idle, sometimes twice, slowly when many sessions resume at once: that's
+        // not an answer. After a relaunch every resumed session did this, and each one came
+        // back as new under the bell, with a notification. Work you start later counts.
+        if finished { reloadLinkedPage(ofPane: paneID) }
+        if finished, askedAtStart.remove(paneID) != nil {
+            DebugLog.write("agent \(paneID.uuidString.prefix(4)) answered what it was started with")
+        } else if finished, let until = startupUntil[paneID], let began = busySince[paneID], began < until {
+            DebugLog.write("agent \(paneID.uuidString.prefix(4)) startup turn, not a finish")
+            finished = false
+        } else if finished, agent.resumed, !promptedPanes.contains(paneID) {
+            DebugLog.write("agent \(paneID.uuidString.prefix(4)) reopened and asked nothing, not a finish")
+            finished = false
+        }
+        let needsInput = agent.status == .waiting
+        guard finished || needsInput, !isVisibleToUser(pane: paneID),
+              let (wid, tab) = layout.location(ofPane: paneID), let w = window(wid) else { return }
+        markAttention(pane: paneID, force: true)
+        // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
+        // above the message field, says enough. No banner.
+        guard !isInFront(tab.id) else { return }
+        let group = tab.groupID.flatMap { w.group($0)?.name }
+        // In a split tab, name the pane's own session so you know which one it is.
+        let title = tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle
+        notifier?.post(needsInput ? .needsInput : .finished, tabID: tab.id, title: title, group: group,
+                       detail: needsInput ? (agent.waitingFor.map { agent.ai == nil ? "Waiting: \($0)" : $0 } ?? agent.lastPrompt) : agent.lastPrompt,
+                       ai: (agent.ai ?? .claude).name)
+    }
+
+    /// How long after a resumed Claude shows up it's still starting up (loading, and slow
+    /// when a relaunch resumes every session at once); a new one is up in a moment.
+    static let startupGrace: TimeInterval = 30
+    static let newSessionGrace: TimeInterval = 8
+
+    /// You're looking at this pane: its tab is in front of you and, when split, it's the focused pane.
+    func isVisibleToUser(pane paneID: UUID) -> Bool {
+        guard let tab = layout.location(ofPane: paneID)?.tab else { return false }
+        return isTabVisible(tab.id) && tab.focusedPaneID == paneID
+    }
+
+    /// The chat is on screen in front of you: app active, its window key, its tab the active one, and the
+    /// window showing the chat, not only a page.
+    func isTabVisible(_ tabID: UUID) -> Bool {
+        guard NSApp.isActive, let wid = windowID(containingTab: tabID), stage(wid).chatOnScreen,
+              window(wid)?.activeTabID == tabID else { return false }
+        return (NSApp.keyWindow as? TerminalWindow)?.windowID == wid
+    }
+
+    /// Its window is the one you're in and it's the tab you're on, whatever shows there.
+    func isInFront(_ tabID: UUID) -> Bool {
+        guard NSApp.isActive, let wid = windowID(containingTab: tabID), window(wid)?.activeTabID == tabID else { return false }
+        return (NSApp.keyWindow as? TerminalWindow)?.windowID == wid
+    }
+
+    /// Coming back to a window counts as seeing the chat it shows.
+    func seen(windowID: UUID, reason: String) {
+        if stage(windowID).chatOnScreen, let tab = window(windowID)?.activeTabID { clearIndicators(tab, reason: reason) }
+    }
+
+    /// You read what a pane's Claude finished, or went on without.
+    func markSeen(pane paneID: UUID) { clearAttention(pane: paneID, reason: "read on the page") }
+
+    /// Brings a tab to the front (notification click).
+    func reveal(tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        DebugLog.write("notification click \(tabID.uuidString.prefix(4))")
+        open(tabID)
+        windows?.focusWindow(for: wid)
+        NSApp.activate()
+    }
+
+    // MARK: - Agent strips
+
+    /// Panes whose agents strip is folded to its header line (for this run only).
+    private(set) var collapsedAgentStrips: Set<UUID> = []
+
+    func toggleAgentStrip(_ paneID: UUID) {
+        if collapsedAgentStrips.remove(paneID) == nil { collapsedAgentStrips.insert(paneID) }
+    }
+
+    /// Per pane, the savvy-progress flow whose band you closed in Chat (by title); a new flow shows again.
+    var dismissedSavvyFlows: [UUID: String] = [:]
+
+    /// Per pane, the model or effort just picked in Chat, shown until Claude's next reply says it itself.
+    var pickedModel: [UUID: (alias: String, at: Date)] = [:]
+    var pickedEffort: [UUID: (level: String, at: Date)] = [:]
+    /// Per pane, a model or effort picked while it answered, sent once it's done.
+    var queuedPick: [UUID: QueuedPick] = [:]
+    /// While Shannon puts last time's windows back, their coming to the front isn't you choosing one.
+    @ObservationIgnored var restoringWindows = false
+    /// When you last typed a key (not a shortcut), anywhere in Shannon.
+    @ObservationIgnored var lastTypedAt = Date.distantPast
+    /// Per pane, the permissions picked: waiting to be sent, or sent and shown until the session says.
+    var queuedPermission: [UUID: (ai: AIProvider, id: String)] = [:]
+    var pickedPermission: [UUID: (id: String, at: Date)] = [:]
+    /// Per pane, why the last permissions pick didn't take.
+    var permissionTrouble: [UUID: String] = [:]
+
+    // MARK: - Resume
+
+    /// Panes where a resume was just typed; hides the offer until Claude shows up.
+    private(set) var resumeLaunched: Set<UUID> = []
+    /// Per pane, the tmux session its client is showing right now.
+    private(set) var liveTmux: [UUID: TmuxSessionRef] = [:]
+    /// `tmux has-session`, asked once per pane while its offer is up (views read it while drawing).
+    @ObservationIgnored private var tmuxAlive: [UUID: Bool] = [:]
+    /// Whether each pane's saved Claude session has a conversation to resume, looked up once.
+    @ObservationIgnored private var keptConversation: [UUID: Bool] = [:]
+
+    /// What this pane was running before the app restarted: a Claude session to resume,
+    /// or a tmux session to re-attach (or recreate, with Claude resumed inside).
+    func recovery(_ paneID: UUID) -> TabRecovery? {
+        guard agents[paneID] == nil, liveTmux[paneID] == nil, !resumeLaunched.contains(paneID),
+              let pane = layout.location(ofPane: paneID)?.tab.pane(paneID) else { return nil }
+        // A Claude that never got a message left no conversation behind: start it afresh instead.
+        var agent = pane.agentSession
+        if agent != nil, agent?.ai == nil, pane.tmuxSession == nil {
+            if let known = keptConversation[paneID] { agent?.empty = !known }
+            else {
+                let kept = agent?.hasTranscript(in: ClaudeLibrary.chats) ?? true
+                keptConversation[paneID] = kept
+                agent?.empty = !kept
+            }
+        }
+        return TabRecovery.make(agent: agent, tmux: pane.tmuxSession) { ref in
+            if let known = tmuxAlive[paneID] { return known }
+            let alive = TmuxProbe.hasSession(ref)
+            tmuxAlive[paneID] = alive
+            return alive
+        }
+    }
+
+    func resumeAgent(_ paneID: UUID) {
+        guard let recovery = recovery(paneID), let pane = layout.location(ofPane: paneID)?.tab.pane(paneID) else { return }
+        resumeLaunched.insert(paneID)
+        tmuxAlive[paneID] = nil
+        keptConversation[paneID] = nil
+        let session = sessions.session(for: paneID, cwd: pane.cwd)
+        session.view.send(txt: recovery.command(cwd: pane.cwd) + "\r") // the shell buffers it until its prompt is up
+    }
+
+    /// Every pane, in every window, that offers to resume or reattach.
+    var recoverablePanes: [UUID] { layout.windows.flatMap(\.tabs).flatMap(\.paneIDs).filter { recovery($0) != nil } }
+
+    func resumeAll() { recoverablePanes.forEach(resumeAgent) }
+
+    func dismissResume(_ paneID: UUID) {
+        guard let (wid, tab) = layout.location(ofPane: paneID) else { return }
+        update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID) { $0.agentSession = nil; $0.tmuxSession = nil } } }
+    }
+
+    /// A bell (unless you're looking at the pane), or Claude finishing or asking (`force`).
+    func markAttention(pane paneID: UUID, force: Bool = false) {
+        guard let tab = layout.location(ofPane: paneID)?.tab,
+              force || !(isFrontmost(tab.id) && tab.focusedPaneID == paneID),
+              !attentionPanes.contains(paneID) else { return }
+        attentionPanes.insert(paneID)
+        updateBadge()
+        if !isInFront(tab.id) { NSApp.requestUserAttention(.informationalRequest) }
+    }
+
+    private func clearAttention(pane paneID: UUID, reason: String) {
+        guard attentionPanes.remove(paneID) != nil else { return }
+        updateBadge()
+        DebugLog.write("clear attention \(paneID.uuidString.prefix(4)) (\(reason))")
+    }
+
+    func markActivity(pane paneID: UUID) {
+        // Claude's spinner redraws constantly; its status glyph already says "working".
+        guard agents[paneID] == nil, let tabID = layout.location(ofPane: paneID)?.tab.id,
+              !isFrontmost(tabID), !activity.contains(tabID) else { return }
+        activity.insert(tabID)
+    }
+
+    /// You looked at the tab: its focused pane (every pane, if `allPanes`) is seen.
+    /// The other panes of a split tab keep their color until you go to them.
+    func clearIndicators(_ tabID: UUID, allPanes: Bool = false, reason: String = "select") {
+        guard let tab = layout.location(ofPane: tabID)?.tab else { return }
+        for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] { clearAttention(pane: pane, reason: reason) }
+        if activity.contains(tabID) { activity.remove(tabID) }
+        if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }
+        if !tab.paneIDs.contains(where: attentionPanes.contains) { notifier?.clear(tabID: tabID) }
+    }
+
+    /// Dock badge: how many panes are waiting for you.
+    private func updateBadge() {
+        notifier?.setBadge(attentionPanes.count)
+    }
+
+    // MARK: - Status
+
+    /// What a pane's (or tab's) dot and color say, most urgent first.
+    enum PaneStatus: Int, Comparable {
+        case none, idle, activity, working, finished, needsYou
+        static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    func status(ofPane paneID: UUID, in tab: TerminalTab) -> PaneStatus {
+        let agent = agents[paneID]
+        if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) { return .needsYou }
+        if attentionPanes.contains(paneID) { return agent == nil ? .needsYou : .finished } // bell, or Claude done
+        if agent?.status == .busy { return .working }
+        // Claude's own status says it all: what it printed while loading isn't news.
+        if agent != nil { return .idle }
+        return !tab.isSplit && activity.contains(tab.id) ? .activity : .none
+    }
+
+    /// Claude answered in this pane, but a shell it started still runs in the background.
+    func hasBackgroundWork(pane paneID: UUID) -> Bool { agents[paneID]?.backgroundWork == true }
+
+    func hasBackgroundWork(_ tab: TerminalTab) -> Bool { tab.paneIDs.contains { hasBackgroundWork(pane: $0) } }
+
+    func status(ofTab tab: TerminalTab) -> PaneStatus {
+        var s = tab.paneIDs.map { status(ofPane: $0, in: tab) }.max() ?? .none
+        if s < .activity, activity.contains(tab.id), self.agent(inTab: tab) == nil { s = .activity }
+        return s
+    }
+
+    /// A pane's name in its tab's segment: its shell's or Claude's, else its folder.
+    /// The tab's own pane shows the tab's custom name when it has one.
+    func title(ofPane paneID: UUID, in tab: TerminalTab) -> String {
+        if let file = tab.pane(paneID)?.filePath { return (file as NSString).lastPathComponent }
+        if paneID == tab.id, let custom = tab.customTitle, !custom.isEmpty { return custom }
+        if let agent = agents[paneID], let t = agent.title { return t }
+        return paneTitles[paneID] ?? tab.pane(paneID)?.cwd.map(TerminalSession.prettyFolder) ?? "Terminal"
+    }
+
+    /// The tab is the active tab of its window (what the user is looking at).
+    private func isFrontmost(_ tabID: UUID) -> Bool {
+        guard let wid = windowID(containingTab: tabID) else { return false }
+        return window(wid)?.activeTabID == tabID
+    }
+
+    // MARK: - Helpers
+
+    private func cascadedFrame(from windowID: UUID) -> WindowFrame? {
+        guard var f = window(windowID)?.frame else { return nil }
+        f.x += 28; f.y -= 28
+        return f
+    }
+}
+
+/// Appends to $SHANNON_SUPPORT_DIR/debug.log when SHANNON_DEBUG=1.
+/// A message being written in Chat: its text and attached files.
+/// A scroll position in Chat, away from the end of the conversation.
+struct ReaderPlace {
+    let path: String
+    let y: CGFloat
+}
+
+struct ReaderDraft {
+    var text = ""
+    var files: [URL] = []
+    /// Sent or queued messages Claude's files don't show yet, kept while you're on another tab.
+    var pending: [ReaderView.PendingMessage] = []
+}
+
+enum DebugLog {
+    static func write(_ line: String) {
+        let env = ProcessInfo.processInfo.environment
+        guard env["SHANNON_DEBUG"] == "1", let dir = env["SHANNON_SUPPORT_DIR"] else { return }
+        let path = dir + "/debug.log"
+        let stamp = String(format: "%.2f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))
+        let data = Data("\(stamp) \(line)\n".utf8)
+        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(data); try? h.close() }
+        else { FileManager.default.createFile(atPath: path, contents: data) }
+    }
+}

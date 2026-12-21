@@ -1,0 +1,727 @@
+import AppKit
+import SwiftTerm
+import SwiftUI
+import ShannonCore
+
+/// SwiftTerm view with hooks for bell, output activity and appearance changes.
+final class ShannonTerminalView: LocalProcessTerminalView {
+    var onBell: (() -> Void)?
+    var onOutput: (() -> Void)?
+    /// Took the keyboard (clicked, or focused by us): its pane is now the tab's focused one.
+    /// Called by `TerminalWindow`.
+    var onFocus: (() -> Void)?
+
+    override func bell(source: Terminal) {
+        onBell?()
+    }
+
+    /// Return went to its program: typed, or sent from Chat. What its AI does next is an answer to someone.
+    var onReturn: (() -> Void)?
+
+    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        if data.contains(13) { onReturn?() }
+        super.send(source: source, data: data)
+    }
+
+    /// A link to a file, clicked or picked from its menu: opened as Chat opens one (`AppModel.openFile`).
+    var onFileLink: ((String, AppModel.FileOpening) -> Void)?
+    /// The folder its program runs in, for links relative to it.
+    var currentFolder: (() -> String?)?
+
+    /// Web links open in Shannon (see `WebBrowser`), links to files as in Chat: opened, not edited.
+    override func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        if let url = URL(string: link), WebBrowser.isWeb(url) {
+            WebBrowser.open(url)
+        } else if let file = Self.filePath(link), let onFileLink {
+            onFileLink(file, .open)
+        } else {
+            super.requestOpenLink(source: source, link: link, params: params)
+        }
+    }
+
+    /// "file:///x/y.html", "/x/y.html", "~/y.html" or "out/y.html" (from the folder it runs in): the file it names.
+    static func filePath(_ link: String) -> String? {
+        if let url = URL(string: link), url.isFileURL { return url.path }
+        if link.hasPrefix("/") || link.hasPrefix("~/") { return link }
+        if !link.isEmpty, URL(string: link)?.scheme == nil { return link.removingPercentEncoding ?? link }
+        return nil
+    }
+
+    // MARK: Links a program shows (OSC 8), with its mouse on
+
+    /// A program that takes the mouse (Codex, Claude Code) gets every click, so a click on a link it shows
+    /// opened its own viewer (a web page as code to edit, an app as "not a file"). A plain click on a link
+    /// is Shannon's: it opens it; right-click gives the other ways.
+    private var pressedLink: String?
+
+    private func link(at event: NSEvent) -> String? {
+        let terminal = getTerminal()
+        // The cell size as SwiftTerm measures it: the font's line height, the width of a "W".
+        let height = ceil(CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font))
+        let width = font.advancement(forGlyph: font.glyph(withName: "W")).width
+        guard height > 0, width > 0 else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        let col = Int(point.x / width), row = Int((frame.height - point.y) / height)
+        guard (0..<terminal.cols).contains(col), (0..<terminal.rows).contains(row) else { return nil }
+        return terminal.link(at: .screen(Position(col: col, row: row)), mode: .explicitOnly)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressedLink = nil
+        if event.clickCount == 1, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
+           let link = link(at: event) {
+            pressedLink = link
+            window?.makeFirstResponder(self)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if pressedLink != nil { return }
+        super.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let pressed = pressedLink {
+            pressedLink = nil
+            if link(at: event) == pressed { requestOpenLink(source: self, link: pressed, params: [:]) }
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if let link = link(at: event), let file = Self.filePath(link), let onFileLink {
+            NSMenu.popUpContextMenu(FileLinkMenu.make(file, path: AppModel.resolveFile(file, in: currentFolder?())?.0, act: onFileLink),
+                                    with: event, for: self)
+            return
+        }
+        super.rightMouseDown(with: event)
+    }
+
+    /// SwiftTerm paints the default background through `layer.backgroundColor`,
+    /// which is a no-op if set before the layer exists; re-apply once hosted.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let bg = nativeBackgroundColor
+        nativeBackgroundColor = bg
+    }
+
+    private var lastOutputSignal = Date.distantPast
+
+    /// Every chunk from the pty. Only output that contains a line break counts as
+    /// activity: full-screen redraws (tmux's status-line clock, a TUI repainting a
+    /// cell) are cursor-addressed and carry none, so they no longer re-mark a tab
+    /// moments after you left it. Measured: idle tmux redraw 133 B / 0 LF, a
+    /// printed line inside tmux 31 B / 1 LF. Throttled, since chunks can arrive
+    /// thousands of times a second.
+    override func dataReceived(slice: ArraySlice<UInt8>) {
+        super.dataReceived(slice: slice)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SHANNON_LOG_OUTPUT"] == "1" {
+            let lf = slice.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
+            DebugLog.write("output \(slice.count)B lf=\(lf)")
+        }
+        #endif
+        guard slice.contains(10) else { return }
+        let now = Date()
+        if now.timeIntervalSince(lastOutputSignal) > 0.5 {
+            lastOutputSignal = now
+            onOutput?()
+        }
+    }
+
+    // MARK: - Dropping files
+
+    /// Files dragged in from Finder are typed as shell-escaped paths, like Terminal.app.
+    /// Sent as a bracketed paste when the app asked for one, so Claude Code attaches
+    /// a dropped image instead of reading its path as keystrokes.
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    private func droppedURLs(_ info: NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                            options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        droppedURLs(sender).isEmpty ? [] : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = droppedURLs(sender)
+        guard !urls.isEmpty else { return false }
+        let base = dropBaseDirectory?()
+        let text = urls.map { Self.shellEscaped(Self.shortPath($0.path, relativeTo: base)) }.joined(separator: " ") + " "
+        let bracketed = terminal.bracketedPasteMode
+        if bracketed { send(txt: "\u{1b}[200~") }
+        send(txt: text)
+        if bracketed { send(txt: "\u{1b}[201~") }
+        window?.makeFirstResponder(self)
+        return true
+    }
+
+    /// The folder the program in front works in (Claude's, else the shell's), so a file
+    /// dropped from inside it is typed as `src/main.swift` rather than its full path.
+    var dropBaseDirectory: (() -> String?)?
+
+    static func shortPath(_ path: String, relativeTo base: String?) -> String {
+        guard let base, base != "/" else { return path }
+        let prefix = base.hasSuffix("/") ? base : base + "/"
+        return path.hasPrefix(prefix) && path.count > prefix.count ? String(path.dropFirst(prefix.count)) : path
+    }
+
+    /// Backslash-escapes everything but a safe set, so `My File (1).png` stays one word.
+    static func shellEscaped(_ path: String) -> String {
+        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "/._-+,:@%"))
+        return path.unicodeScalars.map { safe.contains($0) ? String($0) : "\\" + String($0) }.joined()
+    }
+
+    // MARK: - Mac text-editing keys
+
+    /// What a text field does on these keys, as the bytes shells, readline and Claude
+    /// Code understand (iTerm2's "Natural Text Editing"). SwiftTerm leaves most of them
+    /// unhandled when Option isn't Meta, and sends ⌘← as a word jump. Called by
+    /// `TerminalWindow` (SwiftTerm's `keyDown` can't be overridden).
+    func handleTextEditingKey(_ event: NSEvent) -> Bool {
+        guard let bytes = Self.textEditingBytes(for: event) else { return false }
+        selection.active = false
+        send(bytes)
+        return true
+    }
+
+    /// Types a key from another view (Chat showing Claude's dialog) as the bytes a
+    /// terminal sends for it. Not through `keyDown`: that interprets keys with the
+    /// first responder's input context, which isn't this view.
+    func sendKey(_ event: NSEvent) {
+        let app = getTerminal().applicationCursor
+        let arrows: [UInt16: String] = [126: "A", 125: "B", 124: "C", 123: "D"]
+        if let a = arrows[event.keyCode] { send(txt: (app ? "\u{1b}O" : "\u{1b}[") + a); return }
+        switch event.keyCode {
+        case 36, 76: send(txt: "\r")
+        case 53: send(txt: "\u{1b}")
+        case 48: send(txt: event.modifierFlags.contains(.shift) ? "\u{1b}[Z" : "\t")
+        case 51: send(txt: "\u{7f}")
+        case 117: send(txt: "\u{1b}[3~")
+        case 115: send(txt: "\u{1b}[H")
+        case 119: send(txt: "\u{1b}[F")
+        case 116: send(txt: "\u{1b}[5~")
+        case 121: send(txt: "\u{1b}[6~")
+        default:
+            if let chars = event.characters, !chars.isEmpty { send(txt: chars) }
+        }
+    }
+
+    static func textEditingBytes(for event: NSEvent) -> [UInt8]? {
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard let key = event.charactersIgnoringModifiers?.unicodeScalars.first.map({ Int($0.value) }) else { return nil }
+        let esc: UInt8 = 0x1b
+        let csi: [UInt8] = [esc, 0x5b]
+        switch (mods, key) {
+        case (.option, NSLeftArrowFunctionKey): return [esc, 0x62]                     // ESC b: word left
+        case (.option, NSRightArrowFunctionKey): return [esc, 0x66]                    // ESC f: word right
+        case (.command, NSLeftArrowFunctionKey): return [0x01]                         // ^A: line start
+        case (.command, NSRightArrowFunctionKey): return [0x05]                        // ^E: line end
+        case (.option, 0x7f): return [esc, 0x7f]                                       // ESC DEL: delete word left
+        case (.command, 0x7f): return [0x15]                                           // ^U: delete to line start
+        case (.option, NSDeleteFunctionKey): return [esc, 0x64]                        // ESC d: delete word right
+        case (.command, NSDeleteFunctionKey): return [0x0b]                            // ^K: delete to line end
+        // Selecting: xterm's modified arrows, for programs that select text (shells ignore them).
+        case ([.option, .shift], NSLeftArrowFunctionKey): return csi + Array("1;4D".utf8)
+        case ([.option, .shift], NSRightArrowFunctionKey): return csi + Array("1;4C".utf8)
+        case ([.command, .shift], NSLeftArrowFunctionKey): return csi + Array("1;2H".utf8)
+        case ([.command, .shift], NSRightArrowFunctionKey): return csi + Array("1;2F".utf8)
+        default: return nil
+        }
+    }
+}
+
+/// One shell in one pane of a tab. Owns the view for the pane's whole life so it
+/// survives tab switches and moves between windows.
+@MainActor
+final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
+    /// The tab's id for its own pane. Changes when this pane inherits the tab's id
+    /// because the tab's own pane was closed (see `SessionRegistry.rekey`).
+    var paneID: UUID
+    let view: ShannonTerminalView
+    private(set) var shellTitle: String?
+    private(set) var currentDirectory: String?
+    private(set) var foregroundProcess: String?
+    private(set) var isRunning = false
+    /// Claude Code session in the foreground, if any.
+    private(set) var agent: AgentSnapshot?
+    /// What to persist so this Claude session can be resumed after a restart.
+    var agentRef: AgentSessionRef? {
+        guard let agent, let id = agent.sessionID else { return nil }
+        if let ai = agent.ai {
+            var ref = AgentSessionRef(sessionID: id, title: agent.title, arguments: [], cwd: agent.cwd)
+            ref.ai = ai
+            ref.launch = AIAccounts.shared.command(ai)
+            return ref
+        }
+        return AgentSessionRef(sessionID: id, title: agent.title, arguments: claude.arguments, cwd: agent.cwd)
+    }
+    private let claude = ClaudeWatcher()
+    /// ChatGPT's Codex, Grok or Gemini, when one of them runs here instead of Claude.
+    private let otherAI = OtherAIWatcher()
+    /// Set while a tmux client is in front: the session it shows (persisted for after a restart).
+    private(set) var tmuxSession: TmuxSessionRef?
+    private let tmux = TmuxProbe()
+    /// The Claude process last seen here. Gone from the front isn't gone: it may be
+    /// suspended or in another tmux window, and then it can still be resumed.
+    private var lastAgentPID: pid_t = 0
+    var agentStillRunning: Bool { lastAgentPID > 0 && kill(lastAgentPID, 0) == 0 }
+
+    var onChange: ((TerminalSession) -> Void)?
+    /// Title-bar inputs changed: program title (every spinner frame), command, grid size.
+    var onTerminalTitle: ((TerminalSession) -> Void)?
+    /// Terminal.app-style process part: "caffeinate ◂ claude --dangerously-skip-permissions", or "-zsh".
+    private(set) var commandLine: String?
+    var gridSize: (cols: Int, rows: Int) {
+        let t = view.getTerminal()
+        return (t.cols, t.rows)
+    }
+    private var lastGlyphStatus: AgentStatus?
+    var onExit: ((TerminalSession, Int32?) -> Void)?
+    var onBell: ((TerminalSession) -> Void)?
+    var onOutput: ((TerminalSession) -> Void)?
+    var onReturn: ((TerminalSession) -> Void)?
+    var onFocus: ((TerminalSession) -> Void)?
+    /// A link to a file in its output, clicked or picked from its menu.
+    var onFileLink: ((TerminalSession, String, AppModel.FileOpening) -> Void)?
+
+    private var pollTimer: Timer?
+    private var reportedOnce = false
+    private let shellPath: String
+
+    init(paneID: UUID, profile: TerminalProfile, fontSize: CGFloat?) {
+        self.paneID = paneID
+        self.shellPath = Self.userShell()
+        self.view = ShannonTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        super.init()
+        view.processDelegate = self
+        view.wantsLayer = true
+        profile.apply(to: view, fontSize: fontSize)
+        view.onBell = { [weak self] in self.map { $0.onBell?($0) } }
+        view.onOutput = { [weak self] in self.map { $0.onOutput?($0) } }
+        view.onFocus = { [weak self] in self.map { $0.onFocus?($0) } }
+        view.onReturn = { [weak self] in self.map { $0.onReturn?($0) } }
+        view.onFileLink = { [weak self] link, how in self.map { $0.onFileLink?($0, link, how) } }
+        view.currentFolder = { [weak self] in self?.agent?.cwd ?? self?.currentDirectory }
+        // Only the shell's or Claude's folder is known. Under tmux the shell's folder is the
+        // client's, not the pane's; ssh or a REPL may be elsewhere entirely: full paths there.
+        view.dropBaseDirectory = { [weak self] in
+            guard let self else { return nil }
+            if let cwd = agent?.cwd { return cwd }
+            return tmuxSession == nil && runningCommand == nil ? currentDirectory : nil
+        }
+        tmux.onAnswer = { [weak self] in self?.poll() }
+    }
+
+    func start(cwd: String?) {
+        guard !isRunning else { return }
+        var isDir: ObjCBool = false
+        let dir = cwd.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
+            ?? Self.homeDirectory
+        currentDirectory = dir
+        let shellName = (shellPath as NSString).lastPathComponent
+        view.startProcess(executable: shellPath, args: [], environment: Self.environment(shell: shellPath),
+                          execName: "-" + shellName, // leading dash = login shell, like Terminal.app
+                          currentDirectory: dir)
+        isRunning = true
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        // Not synchronously: start() runs inside SwiftUI's updateNSView.
+        DispatchQueue.main.async { [weak self] in self?.poll() }
+    }
+
+    /// Kills the shell. Callbacks are dropped first: an exit we caused must not
+    /// feed back into the model (e.g. closing tabs while the app quits).
+    func terminate() {
+        onExit = nil
+        onChange = nil
+        onTerminalTitle = nil
+        onFocus = nil
+        pollTimer?.invalidate()
+        pollTimer = nil
+        if isRunning { view.terminate() }
+        isRunning = false
+    }
+
+    var shellPid: pid_t { view.process?.shellPid ?? 0 }
+
+    /// Name of a non-shell command running in the foreground, e.g. "vim".
+    /// What's on Claude Code's prompt line (the "❯" row under its top rule) when nothing
+    /// was typed there: the grey suggestion Claude offers, read off the screen.
+    /// How many "[Image #N]" Claude Code's input box holds: a pasted image's path becomes one
+    /// once Claude has read the file. Nil when the box isn't on screen.
+    /// The screen as text, top to bottom.
+    func screenRows() -> [String] {
+        let t = view.getTerminal()
+        return (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+    }
+
+    func pastedImageCount() -> Int? {
+        let t = view.getTerminal()
+        let lines = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        // The box: from the "❯" line under a rule, to the next rule.
+        guard let start = lines.indices.reversed().first(where: { i in
+            i > 0 && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯") && lines[i - 1].contains("──")
+        }) else { return nil }
+        let end = lines[start...].firstIndex { $0.contains("──") } ?? lines.count
+        // Claude moves the cursor over the gap in "[Image #3]": that cell reads as a NUL, not a space.
+        return lines[start..<end].joined(separator: "\n").components(separatedBy: "[Image").count - 1
+    }
+
+    func promptSuggestion() -> String? {
+        let t = view.getTerminal()
+        for row in stride(from: t.rows - 1, through: max(1, t.rows - 30), by: -1) {
+            guard let line = t.getLine(row: row)?.translateToString(trimRight: true) else { continue }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("❯"),
+                  t.getLine(row: row - 1)?.translateToString(trimRight: true).contains("──") == true else { continue }
+            let text = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+            return text.isEmpty ? nil : text
+        }
+        return nil
+    }
+
+    /// Whether Claude Code's message box (the "❯" row under its top rule) is on screen.
+    /// Its dialogs (pickers, panels, `/btw`'s answer) take its place.
+    var showsClaudePrompt: Bool {
+        // Another AI's screen has no such box: it's "back" once it no longer waits for you.
+        if let agent, agent.ai != nil { return agent.status != .waiting }
+        let t = view.getTerminal()
+        for row in stride(from: t.rows - 1, through: max(1, t.rows - 30), by: -1) {
+            guard let line = t.getLine(row: row)?.translateToString(trimRight: true),
+                  line.trimmingCharacters(in: .whitespaces).hasPrefix("❯") else { continue }
+            if t.getLine(row: row - 1)?.translateToString(trimRight: true).contains("──") == true { return true }
+        }
+        return false
+    }
+
+    /// The word Claude Code's spinner shows while it works ("Cogitating…"), read off the
+    /// screen above its message box, so Chat knows it started before its files say so.
+    func claudeActivity() -> String? {
+        if agent?.ai != nil { return nil }
+        let t = view.getTerminal()
+        let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "∗"]
+        // The message box's top rule: the spinner sits a few rows above it.
+        guard let box = stride(from: t.rows - 1, through: max(1, t.rows - 30), by: -1).first(where: { row in
+            t.getLine(row: row)?.translateToString(trimRight: true).trimmingCharacters(in: .whitespaces).hasPrefix("❯") == true
+                && t.getLine(row: row - 1)?.translateToString(trimRight: true).contains("──") == true
+        }) else { return nil }
+        for row in stride(from: box - 2, through: max(0, box - 14), by: -1) {
+            guard let line = t.getLine(row: row)?.translateToString(trimRight: true) else { continue }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let first = trimmed.first, spinners.contains(first),
+                  let dots = trimmed.firstIndex(of: "…") else { continue }
+            let word = trimmed[trimmed.index(after: trimmed.startIndex)...dots].trimmingCharacters(in: .whitespaces)
+            guard !word.isEmpty, word.count < 40 else { continue }
+            return word
+        }
+        return nil
+    }
+
+    /// The line Claude Code leaves when a turn ends ("✻ Baked for 43s · done 7:37 PM"),
+    /// without its mark and clock: "Baked for 43s".
+    func claudeDoneLine() -> String? {
+        let t = view.getTerminal()
+        let marks: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "∗"]
+        for row in stride(from: t.rows - 1, through: max(0, t.rows - 30), by: -1) {
+            guard let line = t.getLine(row: row)?.translateToString(trimRight: true) else { continue }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let first = trimmed.first, marks.contains(first), trimmed.contains(" for ") else { continue }
+            let body = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+            let text = body.components(separatedBy: " · ").first ?? body
+            let words = text.split(separator: " ")
+            guard words.count >= 3, words.count <= 6, words[1] == "for" else { continue }
+            return text
+        }
+        return nil
+    }
+
+    /// Claude Code's open dialog, with its colors: the rows under the "▔▔▔" edge it draws
+    /// in place of its message box (pickers, panels, `/btw`), or, while it waits for you,
+    /// the screen's last rows. Nil while the message box shows.
+    func claudeDialog(waiting: Bool) -> [AttributedString]? {
+        // Only Claude Code's dialogs are read; another AI is answered in its own terminal.
+        if agent?.ai != nil { return nil }
+        guard !showsClaudePrompt else { return nil }
+        let t = view.getTerminal()
+        let rows = (0..<t.rows).map { t.getLine(row: $0) }
+        let text = rows.map { $0?.translateToString(trimRight: true) ?? "" }
+        var top: Int
+        if let edge = text.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("▔▔▔") }) {
+            top = edge + 1
+        } else if waiting {
+            // A question's box: from its top rule, else the last screenful. AskUserQuestion
+            // draws a second rule over its last option ("4. Chat about this"): not the top.
+            top = (Self.boxTop(text) ?? text.lastIndex(where: Self.isRule)).map { $0 + 1 } ?? max(0, t.rows - 24)
+        } else {
+            return nil
+        }
+        var bottom = t.rows - 1
+        while bottom >= top, text[bottom].trimmingCharacters(in: .whitespaces).isEmpty { bottom -= 1 }
+        while top <= bottom, text[top].trimmingCharacters(in: .whitespaces).isEmpty { top += 1 }
+        guard top <= bottom else { return nil }
+        return (top...bottom).map { rows[$0].map(Self.attributed) ?? AttributedString() }
+    }
+
+    /// A row that is only a rule, as Claude draws over its boxes.
+    nonisolated static func isRule(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.count >= 20 && t.allSatisfy { $0 == "─" || $0 == "╌" }
+    }
+
+    /// The last rule that opens a box: one not followed by a numbered option.
+    nonisolated static func boxTop(_ text: [String]) -> Int? {
+        // A box opens with a solid rule; the dashed ones inside it frame a command or a diff.
+        let solid = text.contains { isRule($0) && $0.contains("─") }
+        for i in text.indices.reversed() where isRule(text[i]) && (!solid || text[i].contains("─")) {
+            guard let next = text[(i + 1)...].first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { continue }
+            var t = next.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("❯") { t = t.dropFirst().trimmingCharacters(in: .whitespaces) }
+            if t.range(of: #"^\d+\.\s"#, options: .regularExpression) == nil { return i }
+        }
+        return nil
+    }
+
+    private static func attributed(_ line: BufferLine) -> AttributedString {
+        var out = AttributedString()
+        var run = ""
+        var runAttribute: Attribute?
+        func flush() {
+            guard let a = runAttribute, !run.isEmpty else { return }
+            var piece = AttributedString(run)
+            let inverse = a.style.contains(.inverse)
+            var fg = color(inverse ? a.bg : a.fg) ?? (inverse ? Theme.terminal : Theme.text)
+            if a.style.contains(.dim) { fg = fg.withAlphaComponent(0.6) }
+            piece.swiftUI.foregroundColor = SwiftUI.Color(nsColor: fg)
+            if let bg = color(inverse ? a.fg : a.bg) ?? (inverse ? Theme.text : nil) {
+                piece.swiftUI.backgroundColor = SwiftUI.Color(nsColor: bg)
+            }
+            if a.style.contains(.bold) { piece.inlinePresentationIntent = .stronglyEmphasized }
+            out += piece
+            run = ""
+        }
+        let width = line.getTrimmedLength()
+        for i in 0..<width {
+            let cell = line[i]
+            guard cell.width > 0 else { continue } // the second half of a wide character
+            if cell.attribute != runAttribute { flush(); runAttribute = cell.attribute }
+            let c = cell.getCharacter()
+            run.append(c == "\u{0}" ? " " : c)
+        }
+        flush()
+        return out
+    }
+
+    /// A cell color as an NSColor; nil for the terminal's own default.
+    private static func color(_ c: Attribute.Color) -> NSColor? {
+        switch c {
+        case .trueColor(let r, let g, let b):
+            return NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+        case .ansi256(let code):
+            return xterm(Int(code))
+        case .defaultColor, .defaultInvertedColor:
+            return nil
+        }
+    }
+
+    /// The standard xterm 256-color palette.
+    private static func xterm(_ code: Int) -> NSColor {
+        let basic: [UInt32] = [0x000000, 0xCD3131, 0x0DBC79, 0xE5E510, 0x2472C8, 0xBC3FBC, 0x11A8CD, 0xE5E5E5,
+                               0x666666, 0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xFFFFFF]
+        if code < 16 { return NSColor(hex: basic[code]) }
+        if code >= 232 { let v = CGFloat(8 + (code - 232) * 10) / 255; return NSColor(srgbRed: v, green: v, blue: v, alpha: 1) }
+        let i = code - 16
+        func level(_ n: Int) -> CGFloat { n == 0 ? 0 : CGFloat(55 + n * 40) / 255 }
+        return NSColor(srgbRed: level(i / 36), green: level(i / 6 % 6), blue: level(i % 6), alpha: 1)
+    }
+
+    /// The terminal's text, scrollback included, one string per row.
+    func bufferLines() -> [String] {
+        String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self).components(separatedBy: "\n")
+    }
+
+    var runningCommand: String? {
+        guard isRunning, let pgid = ProcessInspector.foregroundGroup(ptyFD: view.process.childfd),
+              pgid != shellPid else { return nil }
+        return ProcessInspector.commandName(of: pgid)
+    }
+
+    /// Title shown when the user has not renamed the tab.
+    var autoTitle: String {
+        let folder = currentDirectory.map(Self.prettyFolder) ?? "Terminal"
+        if let agent {
+            return agent.title ?? "\((agent.ai ?? .claude).name) · \(folder)"
+        }
+        let base: String
+        switch shellTitle.flatMap({ ShellTitle.classify($0, localHostNames: Self.localHostNames) }) {
+        case .remote(let host, let path)?: base = "\(host): \(Self.prettyFolder(path))"
+        case .custom(let t)?: base = t
+        case .localPrompt?, nil: base = folder
+        }
+        if let cmd = foregroundProcess, !base.contains(cmd) { return "\(base) · \(cmd)" }
+        return base
+    }
+
+    private static let localHostNames = [ProcessInfo.processInfo.hostName, Host.current().localizedName ?? ""]
+
+    private func poll() {
+        guard isRunning else { return }
+        let cwd = ProcessInspector.cwd(of: shellPid) ?? currentDirectory
+        let fg = runningCommand
+        let pgid = ProcessInspector.foregroundGroup(ptyFD: view.process.childfd).flatMap { $0 == shellPid ? nil : $0 }
+        // A tmux client in front: follow the pane it shows instead (its own foreground
+        // group and the title its program set), and remember the session.
+        var claudeGroup = pgid
+        var title = shellTitle
+        var newTmux: TmuxSessionRef?
+        if let pgid, ProcessInspector.name(of: pgid) == "tmux",
+           let tty = ProcessInspector.ttyName(ptyMaster: view.process.childfd) {
+            tmux.refresh(clientPID: pgid, clientTTY: tty)
+            claudeGroup = nil
+            if let pane = tmux.pane {
+                newTmux = TmuxSessionRef(session: pane.session, socketArgs: tmux.socketArgs)
+                claudeGroup = ProcessInspector.terminalForegroundGroup(of: pane.panePID) ?? pane.panePID
+                title = pane.title
+            }
+        } else {
+            tmux.reset()
+        }
+        var newAgent = claude.update(foregroundPGID: claudeGroup, terminalTitle: title, titleNeedsRecord: claudeGroup != pgid)
+        if newAgent != nil { lastAgentPID = claude.pid }
+        if newAgent == nil {
+            newAgent = otherAI.update(foregroundPGID: claudeGroup, cwd: cwd) { [view] in
+                let t = view.getTerminal()
+                return (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+            }
+            if newAgent != nil { lastAgentPID = otherAI.pid }
+        }
+        let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
+        if newCommand != commandLine {
+            commandLine = newCommand
+            onTerminalTitle?(self)
+        }
+        // Always report the first poll: a tab that starts in its folder and whose shell
+        // never sets a title would otherwise keep the placeholder name.
+        if !reportedOnce || cwd != currentDirectory || fg != foregroundProcess || newAgent != agent || newTmux != tmuxSession {
+            reportedOnce = true
+            currentDirectory = cwd
+            foregroundProcess = fg
+            agent = newAgent
+            tmuxSession = newTmux
+            onChange?(self)
+        }
+    }
+
+    // MARK: - LocalProcessTerminalViewDelegate
+
+    nonisolated func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {
+        MainActor.assumeIsolated { onTerminalTitle?(self) }
+    }
+
+    nonisolated func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
+        MainActor.assumeIsolated {
+            let glyphStatus = ClaudeTitle.parse(title)?.status
+            let statusFlipped = glyphStatus != lastGlyphStatus
+            shellTitle = title
+            lastGlyphStatus = glyphStatus
+            onTerminalTitle?(self) // every frame, so the window title animates like Terminal.app's
+            // Spinner frames arrive several times a second; only a busy/idle flip needs a re-read.
+            if statusFlipped, glyphStatus != nil { poll() }
+            onChange?(self)
+        }
+    }
+
+    nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        MainActor.assumeIsolated {
+            // OSC 7 sends a file:// URL.
+            guard let directory else { return }
+            let path = URL(string: directory)?.path ?? directory
+            guard !path.isEmpty, path != currentDirectory else { return }
+            currentDirectory = path
+            onChange?(self)
+        }
+    }
+
+    nonisolated func processTerminated(source: TerminalView, exitCode: Int32?) {
+        MainActor.assumeIsolated {
+            isRunning = false
+            pollTimer?.invalidate()
+            onExit?(self, exitCode)
+        }
+    }
+
+    /// "newest-child ◂ leader args…" for a foreground job, "-zsh" when the shell is in front.
+    static func describeCommand(leader: pid_t?, shell: String) -> String {
+        guard let leader, let args = ProcessInspector.arguments(of: leader) else {
+            return "-" + (shell as NSString).lastPathComponent
+        }
+        var line = args.joined(separator: " ")
+        if line.count > 90 { line = String(line.prefix(89)) + "…" }
+        if let child = ProcessInspector.newestChild(ofLeader: leader), let name = ProcessInspector.commandName(of: child) {
+            return "\(name) ◂ \(line)"
+        }
+        return line
+    }
+
+    // MARK: - Environment
+
+    static func userShell() -> String {
+        if let pw = getpwuid(getuid()), let sh = pw.pointee.pw_shell {
+            let s = String(cString: sh)
+            if FileManager.default.isExecutableFile(atPath: s) { return s }
+        }
+        return ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+    }
+
+    static func environment(shell: String) -> [String] {
+        let inherited = ProcessInfo.processInfo.environment
+        var env: [String: String] = [:]
+        // CLAUDE_CONFIG_DIR: the app watches Claude's files there, so the shells' `claude` must use it too.
+        for key in ["HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "SHANNON_BACKGROUND",
+                    "ATLAST_SUPPORT_DIR"] { // the last, so a dev copy's tools talk to its own browser
+            if let v = inherited[key] { env[key] = v }
+        }
+        env["HOME"] = Self.homeDirectory
+        env["USER"] = env["USER"] ?? NSUserName()
+        env["LOGNAME"] = env["LOGNAME"] ?? NSUserName()
+        env["PATH"] = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        env["SHELL"] = shell
+        env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env["LANG"] = inherited["LANG"] ?? "en_US.UTF-8"
+        // Claude browses in Atlast: without this, "Claude in Chrome" joins every session when it's on by
+        // default in Claude Code. (`claude --chrome` still turns it on, if you ask for it.)
+        env["CLAUDE_CODE_ENABLE_CFC"] = "false"
+        env["BROWSER"] = ClaudeAccount.browserCommand // pages the tools open, and Claude's sign-in
+        env["TERM_PROGRAM"] = "Shannon"
+        env["TERM_PROGRAM_VERSION"] = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+        return env.map { "\($0.key)=\($0.value)" }
+    }
+
+    /// `$HOME` when set, like a shell, else the account's home. (`NSHomeDirectory()`
+    /// ignores `$HOME`; honouring it lets the README demo run in a clean home folder.)
+    static var homeDirectory: String {
+        if let h = ProcessInfo.processInfo.environment["HOME"], !h.isEmpty { return h }
+        return NSHomeDirectory()
+    }
+
+    static func prettyFolder(_ path: String) -> String {
+        if path == homeDirectory || path == "~" { return "~" }
+        if path == "/" { return "/" }
+        return (path as NSString).lastPathComponent
+    }
+}

@@ -1,0 +1,255 @@
+import AppKit
+import WebKit
+
+/// Handles one tab's navigation, pop-ups, dialogs, uploads and downloads.
+@MainActor
+final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
+    /// The window it was opened in, or any open one once that's gone (a tab dragged to another window
+    /// keeps working).
+    weak var home: Browser?
+    var browser: Browser? { home ?? AppState.shared.windows.lazy.compactMap(\.browser).first }
+    weak var profile: Profile?
+    weak var tab: BrowserTab?
+    /// Set when this tab belongs to a Claude session.
+    weak var session: Session?
+
+    init(browser: Browser, profile: Profile, tab: BrowserTab) {
+        self.home = browser
+        self.profile = profile
+        self.tab = tab
+    }
+
+    // MARK: Navigation
+
+    /// When the page last came back by itself after its process ended.
+    private var revived: Date?
+
+    /// The page's own process ended: a crash, or macOS taking memory back while another page (a huge design,
+    /// say) needed it. Left alone the tab stays blank. On screen, or one of Claude's, it reloads now; otherwise
+    /// it reloads when you go back to it. Once a minute at most, so a page that keeps failing doesn't loop.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard let tab, let url = tab.url ?? asked else { return }
+        if let revived, Date().timeIntervalSince(revived) < 60 {
+            tab.failure = PageFailure(url: url, reason: "This page stopped working.")
+            return
+        }
+        revived = Date()
+        let onScreen = webView.window != nil && webView.window?.isVisible == true && !Offscreen.isParked(webView)
+        // Claude's tab comes back at once while Claude works; resting (its chat idle), when Claude next uses it.
+        if onScreen || session.map({ !$0.resting }) == true { webView.load(URLRequest(url: url)) }
+        else if session != nil { tab.pendingURL = url; pendingReload = true }
+        else { tab.pendingURL = url }
+    }
+
+    /// A resting Claude tab whose page stopped: loaded again when Claude wakes it (`reloadIfStopped`).
+    var pendingReload = false
+
+    /// Where it was last sent.
+    private var asked: URL?
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if navigationAction.shouldPerformDownload { return .download }
+        if navigationAction.targetFrame?.isMainFrame == true { asked = navigationAction.request.url }
+        if navigationAction.navigationType == .linkActivated,
+           navigationAction.modifierFlags.contains(.command),
+           let url = navigationAction.request.url, let browser, let profile, session == nil {
+            browser.newTab(url: url, in: profile, select: false, after: tab)
+            return .cancel
+        }
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        navigationResponse.canShowMIMEType ? .allow : .download
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { tab?.failure = nil }
+
+    /// It never arrived (no internet, no such site): the tab keeps its address, says why, and can try again.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let error = error as NSError
+        // Stopped, or turned into a download.
+        guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled), !(error.domain == "WebKitErrorDomain" && error.code == 102),
+              let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+                ?? (error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String).flatMap(URL.init(string:)) ?? asked else { return }
+        tab?.failure = PageFailure(url: url, reason: error.localizedDescription)
+        if let profile, session == nil { browser?.save(profile) }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        Autofill.shared.navigated(webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let profile, session == nil { browser?.save(profile) }
+        if let url = webView.url, let profile, tab?.loadingAhead != true { browser?.history.record(url, title: webView.title ?? "", profile: profile.home.id) }
+        loadFavicon(webView)
+    }
+
+    private func loadFavicon(_ webView: WKWebView) {
+        guard let host = webView.url.flatMap(FaviconStore.key) else { return }
+        let script = """
+        const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
+        const best = links.find(l => /png|svg/.test(l.type || l.href)) || links[0];
+        return best ? best.href : location.origin + '/favicon.ico';
+        """
+        Task {
+            guard let href = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient) as? String,
+                  let icon = URL(string: href) else { return }
+            FaviconStore.shared.load(host: host, from: icon)
+        }
+    }
+
+    // Downloads go to ~/Downloads without asking; DownloadCenter shows their progress.
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        DownloadCenter.shared.track(download, from: tab, in: browser)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        DownloadCenter.shared.track(download, from: tab, in: browser)
+    }
+
+    // MARK: Windows, dialogs and uploads
+
+    /// Pop-ups (OAuth sign-in windows, target=_blank) open as a new tab that keeps its link to the opener.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let browser, let profile else { return nil }
+        let newTab = browser.makeTab(in: profile, session: session, configuration: configuration)
+        if let session {
+            session.add(newTab)
+            session.record("A pop-up opened as \(newTab.claudeRef ?? "a new tab")")
+        } else if windowFeatures.width != nil || windowFeatures.height != nil {
+            // A sized window (Google or Apple sign-in, payment popups): a small window over this one, as in
+            // Chrome, so the tab you're on stays put; it closes itself when done.
+            PopupWindow.open(newTab, features: windowFeatures, over: webView.window)
+        } else {
+            // A link opening a new tab: closing it comes back here.
+            newTab.returnTo = tab?.id
+            browser.insert(newTab, in: profile, after: tab, select: true)
+        }
+        return newTab.webView
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        if PopupWindow.close(webView) { return }
+        if let tab { browser?.close(tab, in: profile) }
+    }
+
+    /// What a page asks is one of the app's own dialogs, titled with the site that asks.
+    private func site(_ frame: WKFrameInfo) -> String { frame.request.url?.host().map { "\($0) says" } ?? "This page says" }
+
+    /// Not the page in front of you: one of Claude's tabs, or yours in the background.
+    private func unseen(_ webView: WKWebView) -> Bool { !AppState.shared.openBrowsers.contains { $0.currentTab?.webView === webView && $0.window === webView.window } }
+
+    // MARK: Microphone and camera
+
+    /// A call, a voice note: the card on the page asks you (`SiteAccess`).
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        SiteAccess.shared.request(.init(type), site: SiteAccess.site(origin), on: webView, profile: profile?.id ?? "") {
+            decisionHandler($0 ? .grant : .deny)
+        }
+    }
+
+    /// Dictation in the page (the Web Speech API): it listens through the microphone, so it asks for that.
+    /// WebKit asks its delegate with this, not the method above.
+    @objc(_webView:requestSpeechRecognitionPermissionForOrigin:decisionHandler:)
+    func webView(_ webView: WKWebView, requestSpeechRecognitionPermissionFor origin: WKSecurityOrigin, decisionHandler: @escaping (Bool) -> Void) {
+        SiteAccess.shared.request(.microphone, site: SiteAccess.site(origin), on: webView, profile: profile?.id ?? "", decide: decisionHandler)
+    }
+
+    /// Where you are, for a map or a store finder: WebKit asks its delegate with this.
+    @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
+    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo,
+                 decisionHandler: @escaping (Bool) -> Void) {
+        SiteAccess.shared.request(.location, site: SiteAccess.site(origin), on: webView, profile: profile?.id ?? "", decide: decisionHandler)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
+        await Dialogs.shared.tell(site(frame), message, quiet: unseen(webView), in: webView.window)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        await Dialogs.shared.confirm(site(frame), message, action: "OK", quiet: unseen(webView), in: webView.window)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo) async -> String? {
+        await Dialogs.shared.prompt(site(frame), prompt, initial: defaultText ?? "", quiet: unseen(webView), in: webView.window)
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        let response: NSApplication.ModalResponse
+        if let window = webView.window {
+            response = await panel.beginSheetModal(for: window)
+        } else {
+            response = panel.runModal()
+        }
+        return response == .OK ? panel.urls : nil
+    }
+}
+
+/// A page's pop-up window (sign-in, payment): its own small window over the browser, titled with the
+/// site it's on so you can see who's asking.
+@MainActor
+final class PopupWindow: NSObject, NSWindowDelegate {
+    private static var windows: [PopupWindow] = []
+    private let window: NSWindow
+    private let tab: BrowserTab
+    private var observation: NSKeyValueObservation?
+
+    static func open(_ tab: BrowserTab, features: WKWindowFeatures, over parent: NSWindow?) {
+        windows.append(PopupWindow(tab: tab, features: features, over: parent))
+    }
+
+    /// The page closed its own window (sign-in done). Returns whether it was a pop-up.
+    static func close(_ webView: WKWebView) -> Bool {
+        guard let popup = windows.first(where: { $0.tab.webView === webView }) else { return false }
+        popup.window.close()
+        return true
+    }
+
+    /// The window it was opened over.
+    private weak var parent: NSWindow?
+
+    /// For a page in a sign-in pop-up: the window the pop-up came from.
+    static func opener(of webView: WKWebView) -> NSWindow? { windows.first { $0.tab.webView === webView }?.parent }
+
+    private init(tab: BrowserTab, features: WKWindowFeatures, over parent: NSWindow?) {
+        self.tab = tab
+        self.parent = parent
+        let size = NSSize(width: max(features.width?.doubleValue ?? 520, 320), height: max(features.height?.doubleValue ?? 640, 240))
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        tab.webView.frame = NSRect(origin: .zero, size: size)
+        tab.webView.autoresizingMask = [.width, .height]
+        window.contentView = tab.webView
+        if let parent {
+            window.setFrameOrigin(NSPoint(x: parent.frame.midX - size.width / 2, y: parent.frame.midY - size.height / 2 + 40))
+        } else {
+            window.center()
+        }
+        window.delegate = self
+        observation = tab.webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
+            MainActor.assumeIsolated { self?.window.title = webView.url?.host() ?? "" }
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        observation = nil
+        PasswordSaver.shared.closed(tab.webView)
+        tab.webView.shutDown()
+        Self.windows.removeAll { $0 === self }
+    }
+}

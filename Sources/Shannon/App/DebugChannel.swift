@@ -1,0 +1,1061 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import UserNotifications
+import ShannonCore
+import AtlastKit
+
+/// Dev-only remote control, enabled with SHANNON_DEBUG=1. Lets scripts
+/// drive the app and snapshot windows without Screen Recording permission:
+///
+///   scripts/debug.sh snapshot /tmp/out.png
+///   scripts/debug.sh newTab [end] | newTabInGroup | sidebar | restoreClip N | pasteClip N | group Name color | rename Title | collapse | select N
+///   scripts/debug.sh type 'ls -la\n' | dump /tmp/layout.json | moveTabToNewWindow
+///   scripts/debug.sh split [down] | closePane | focusPane next|prev|left|right|up|down
+/// UI state only the debug channel drives (a script can't hover).
+@MainActor
+@Observable
+final class DebugUI {
+    static let shared = DebugUI()
+    var subagentPopover: String?
+    /// Seamless: as if the pointer were over the floating chat.
+    var dockHover = false
+    /// Every edge you can drag, as if the pointer were on it.
+    var edges = false
+}
+
+@MainActor
+final class DebugChannel {
+    /// The clipboard before a `drag`, put back by `pasteboard`.
+    private static var savedClipboard: String?
+    /// One channel per instance, so a test instance never receives commands meant for another.
+    static var name: Notification.Name {
+        let id = ProcessInfo.processInfo.environment["SHANNON_DEBUG_ID"] ?? "dev"
+        return Notification.Name("com.julienroy.shannon.debug.\(id)")
+    }
+    private let model: AppModel
+    private var debugWindows: [NSWindow] = []
+    private weak var app: AppDelegate?
+
+    init?(model: AppModel, app: AppDelegate) {
+        guard ProcessInfo.processInfo.environment["SHANNON_DEBUG"] == "1" else { return nil }
+        self.model = model
+        self.app = app
+        DistributedNotificationCenter.default().addObserver(
+            forName: Self.name, object: nil, queue: .main
+        ) { [weak self] note in
+            let args = (note.object as? String ?? "").components(separatedBy: "\u{1F}")
+            MainActor.assumeIsolated { self?.run(args) }
+        }
+        NSLog("Shannon: debug channel enabled")
+    }
+
+    private var keyWindowID: UUID? {
+        (NSApp.keyWindow as? TerminalWindow)?.windowID ?? model.layout.windows.last?.id
+    }
+
+    private var activeTab: TerminalTab? { keyWindowID.flatMap { model.window($0)?.activeTab } }
+
+    private func run(_ args: [String]) {
+        guard let cmd = args.first else { return }
+        let a1 = args.count > 1 ? args[1] : ""
+        let a2 = args.count > 2 ? args[2] : ""
+        switch cmd {
+        case "snapshot":
+            snapshot(to: a1)
+        case "capture":
+            capture(to: a1, window: Int(a2) ?? 0)
+        case "click", "move":
+            // click|move <x> <y>: the mouse in the first window, in points from its top left.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }), let x = Double(a1), let y = Double(a2) {
+                let point = NSPoint(x: x, y: window.frame.height - y)
+                for type in cmd == "click" ? [NSEvent.EventType.leftMouseDown, .leftMouseUp] : [.mouseMoved] {
+                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                }
+            }
+        case "hit":
+            // hit <x> <y> <path>: the views under a point of the first window.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }), let x = Double(a1), let y = Double(a2), args.count > 3 {
+                var chain: [String] = []
+                var view = window.contentView?.superview?.hitTest(NSPoint(x: x, y: window.frame.height - y))
+                while let v = view, chain.count < 8 { chain.append("\(type(of: v)) \(v.frame) moves:\(v.mouseDownCanMoveWindow)"); view = v.superview }
+                try? chain.joined(separator: "\n").write(toFile: args[3], atomically: true, encoding: .utf8)
+            }
+        case "wheel":
+            // wheel <x> <y> <dy> [steps] [mouse]: scrolls at a point of the first window, in points from its top
+            // left, as a trackpad does (a gesture in phases), or a mouse's wheel.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }), let x = Double(a1), let y = Double(a2),
+               let dy = Int32(args.count > 3 ? args[3] : "-40") {
+                let steps = args.count > 4 ? Int(args[4]) ?? 10 : 10, mouse = args.count > 5 && args[5] == "mouse"
+                let screen = window.convertPoint(toScreen: NSPoint(x: x, y: window.frame.height - y))
+                let global = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
+                for i in 0..<steps {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.016) {
+                        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: mouse ? .line : .pixel, wheelCount: 1,
+                                                  wheel1: mouse ? (dy < 0 ? -1 : 1) : dy, wheel2: 0, wheel3: 0) else { return }
+                        event.location = global
+                        if !mouse {
+                            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == steps - 1 ? 4 : 2)
+                        }
+                        for field: UInt32 in [91, 92] { event.setIntegerValueField(CGEventField(rawValue: field)!, value: Int64(window.windowNumber)) }
+                        if let ns = NSEvent(cgEvent: event) { window.sendEvent(ns) }
+                    }
+                }
+            }
+        case "dragMouse":
+            // dragMouse <x1> <y1> <x2> <y2>: from one point to another, in steps, from the top left.
+            let at = args.dropFirst().compactMap(Double.init)
+            guard at.count == 4, let window = NSApp.windows.first(where: { $0 is TerminalWindow }) else { return }
+            let steps = 12
+            // Straight to the view there: a window that's never in front swallows the press itself.
+            let view = window.contentView?.superview?.hitTest(NSPoint(x: at[0], y: window.frame.height - at[1]))
+            for i in -1...(steps + 1) {
+                let t = Double(min(max(i, 0), steps)) / Double(steps)
+                let point = NSPoint(x: at[0] + (at[2] - at[0]) * t, y: window.frame.height - (at[1] + (at[3] - at[1]) * t))
+                let type: NSEvent.EventType = i == -1 ? .leftMouseDown : i > steps ? .leftMouseUp : .leftMouseDragged
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i + 1) * 0.03) {
+                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                        switch type {
+                        case .leftMouseDown: view?.mouseDown(with: event)
+                        case .leftMouseUp: view?.mouseUp(with: event)
+                        default: view?.mouseDragged(with: event)
+                        }
+                    }
+                }
+            }
+        case "tearWebTab":
+            // tearWebTab <n>: a web tab dropped outside the window.
+            if let w = model.layout.windows.first?.id, let n = Int(a1) { model.atlast(w).debugTearOff(n) }
+        case "dragWebTab":
+            // dragWebTab <from> <to>: drags a web tab over another, as the pointer would.
+            if let w = model.layout.windows.first?.id, let a = Int(a1), let b = Int(a2) { model.atlast(w).debugDrag(from: a, to: b) }
+        case "mode?":
+            // mode? <path>: whether the first window shows the page or the chat, and its tabs.
+            if let w = model.layout.windows.first {
+                try? "\(model.view(of: w.id).rawValue) active \(w.activeTab?.displayTitle ?? "-") of \(w.tabs.count) place \(model.place(of: w.id)?.rawValue ?? "-") profile \(model.atlast(w.id).homeProfileID)".write(toFile: a1, atomically: true, encoding: .utf8)
+            }
+        case "do":
+            // do <selector>: a menu command, as if picked (a copy that's never in front has no key window, so
+            // its menu stays grey).
+            if let app, app.responds(to: Selector(a1)) { app.perform(Selector(a1), with: nil) }
+            else if a1 == "terminate:" { DispatchQueue.main.async { NSApp.terminate(nil) } }
+        case "enabled?":
+            // enabled? <path>: every menu command, and whether it's on now.
+            var lines: [String] = []
+            for top in NSApp.mainMenu?.items ?? [] {
+                for item in top.submenu?.items ?? [] where !item.isSeparatorItem && !item.isHidden {
+                    let on = item.target.map { ($0 as? NSMenuItemValidation)?.validateMenuItem(item) ?? true }
+                    lines.append("\(top.title)\t\(item.title)\t\(on.map { $0 ? "on" : "off" } ?? "-")")
+                }
+            }
+            try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "front?":
+            // front? <path>: the window in front of the others, and how many there are.
+            let open = NSApp.orderedWindows.filter { $0 is TerminalWindow }
+            let ids = open.compactMap { ($0 as? TerminalWindow)?.windowID.uuidString.prefix(4) }.joined(separator: " ")
+            try? "\(open.first?.windowNumber ?? 0) of \(open.map(\.windowNumber).sorted()) front-to-back \(ids) saved \(AppModel.savedWindowOrder.map { $0.uuidString.prefix(4) }.joined(separator: " "))".write(toFile: a1, atomically: true, encoding: .utf8)
+        case "pageChat":
+            // pageChat floating|below|hidden [height]
+            model.pageChat = AppModel.PageChat(rawValue: a1) ?? .floating
+            if let h = Double(a2) { model.pageChatHeight = h }
+        case "captureAll":
+            // captureAll <png>: the first window with everything over it (Settings and its backdrop), composited.
+            typealias CreateAll = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+            guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray"),
+                  let main = NSApp.windows.first(where: { $0 is TerminalWindow && $0.isVisible }) else { return }
+            func family(_ w: NSWindow) -> [NSWindow] { [w] + (w.childWindows ?? []).flatMap(family) }
+            var ids = family(main).reversed().map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+            guard let list = CFArrayCreate(nil, &ids, ids.count, nil),
+                  let image = unsafeBitCast(symbol, to: CreateAll.self)(.null, list, 1 << 0)?.takeRetainedValue() else { return }
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
+        case "edges":
+            DebugUI.shared.edges = a1 != "off"
+        case "controls":
+            NSApp.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
+            // controls <path> [window index]: every control of a window as assistive apps see it, one per line:
+            // role, label, help, value, enabled, frame from the top left of its window. Sheets and panels too.
+            var lines: [String] = []
+            for window in NSApp.windows where window.isVisible && window.frame.width > 1 {
+                lines.append("== \(type(of: window)) \(Int(window.frame.width))x\(Int(window.frame.height)) \(window.title)")
+                Self.walk(window, in: window, depth: 0) { element, role, depth in
+                    let frame = element.frame
+                    guard frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite else { return }
+                    let x = frame.minX - window.frame.minX, y = window.frame.maxY - frame.maxY
+                    lines.append([role, element.string("accessibilityLabel") ?? element.string("accessibilityTitle") ?? "", element.string("accessibilityHelp") ?? "",
+                                  String(describing: element.value("accessibilityValue") ?? "").prefix(40).description, element.bool("isAccessibilityEnabled") ? "on" : "off",
+                                  "\(Int(x)),\(Int(y)),\(Int(frame.width)),\(Int(frame.height))"]
+                        .map { $0.replacingOccurrences(of: "\n", with: " ⏎ ").replacingOccurrences(of: "\t", with: " ") }.joined(separator: "\t"))
+                }
+            }
+            try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "press":
+            // press <label or help, or its start> [n]: presses the nth control with that name, as VoiceOver would.
+            NSApp.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
+            var left = Int(a2) ?? 0
+            for window in NSApp.windows where window.isVisible {
+                var done = false
+                Self.walk(window, in: window, depth: 0) { element, _, _ in
+                    guard !done else { return }
+                    let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityHelp"].compactMap(element.string).compactMap { $0 }
+                    guard names.contains(where: { $0.hasPrefix(a1) }) else { return }
+                    if left > 0 { left -= 1; return }
+                    done = element.bool("accessibilityPerformPress")
+                    DebugLog.write("press \(names) -> \(done)")
+                }
+                if done { return }
+            }
+            NSLog("debug press: nothing called %@", a1)
+        case "buttons":
+            // buttons <path>: where the first window's close button and title bar are.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }), let close = window.standardWindowButton(.closeButton) {
+                var lines = ["window \(window.frame) full screen \(window.styleMask.contains(.fullScreen)) vibe \(BrowserVibe.current)"]
+                var view: NSView? = close
+                while let v = view { lines.append("\(type(of: v)) \(v.frame)"); view = v.superview }
+                try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+            }
+        case "atlastOpen":
+            if let w = keyWindowID ?? model.layout.windows.first?.id, let url = URL(string: a1) { model.atlast(w).open(url) }
+        case "atlastClose":
+            // Closes the page's tab.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).closeTab() }
+        case "atlastJS":
+            // atlastJS <script>: runs it in the shown tab, as from a click.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugEval(args.dropFirst().joined(separator: " ")) }
+        case "atlastInfo":
+            if let w = keyWindowID ?? model.layout.windows.first?.id {
+                try? model.atlast(w).debugState.write(toFile: a1, atomically: true, encoding: .utf8)
+            }
+        case "aiInstall":
+            // aiInstall <ai>: installs it as Settings › AI's Install does.
+            if let ai = AIProvider(rawValue: a1) { AISetup.shared.install(ai) }
+        case "aiJob":
+            // aiJob <ai> <path>: what its install or sign-in is doing, and what it printed.
+            if let ai = AIProvider(rawValue: a1) {
+                let job = AISetup.shared.job(ai)
+                let line = job.map { "\($0.kind) \($0.step) \($0.fraction.map { String(format: "%.2f", $0) } ?? "-") failure \($0.failure ?? "-")" } ?? "none"
+                try? (line + "\n---\n" + (AISetup.shared.logs[ai] ?? "")).write(toFile: a2, atomically: true, encoding: .utf8)
+            }
+        case "atlastValue":
+            // atlastValue <path> <script>: what the script returns in the shown page.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugEval(args.dropFirst(2).joined(separator: " "), to: a1) }
+        case "siteAccess":
+            // siteAccess allow|deny: answers the shown page's microphone or camera card.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSiteAccess(a1 == "allow") }
+        case "atlastSelect":
+            // atlastSelect <index>: goes to that tab.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSelect(Int(a1) ?? 0) }
+        case "autofillMenu":
+            // autofillMenu <path>: the rows of the menu under the page's field.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugAutofill(to: a1) }
+        case "atlastFocusPage":
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).focusPage() }
+        case "atlastFocus":
+            // atlastFocus <path>: where the keyboard is, and the focused element of the shown page.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugFocus(to: a1) }
+        case "atlastMedia":
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugMedia(a1) }
+        case "bench":
+            // bench <sites file> <output json> [rounds] [block list json file]: page loads, cold, three ways.
+            let sites = ((try? String(contentsOfFile: a1, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { URL(string: String($0)) }
+            let block = args.count > 4 ? try? String(contentsOfFile: args[4], encoding: .utf8) : nil
+            AtlastWindow.debugBench(sites: sites, rounds: Int(args.count > 3 ? args[3] : "") ?? 3, blockList: block, output: URL(fileURLWithPath: a2),
+                                    compareOnly: args.count > 5 && args[5] == "compare")
+        case "atlastAhead":
+            // atlastAhead <address> on|off <typing seconds> <output>: Return in a new tab, timed.
+            if let w = keyWindowID ?? model.layout.windows.first?.id, args.count > 4 {
+                model.atlast(w).debugAhead(a1, ahead: a2 == "on", typing: Double(args[3]) ?? 1, output: URL(fileURLWithPath: args[4]))
+            }
+        case "aiSession":
+            // aiSession <claude|openai|grok|google> [model] [effort]: a new session with that AI.
+            if let w = keyWindowID ?? model.layout.windows.first?.id, let ai = AIProvider(rawValue: a1) {
+                model.newSession(with: ai, model: a2.isEmpty ? nil : a2, effort: args.count > 3 ? args[3] : nil, in: w)
+            }
+        case "atlastSnap":
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).snapshotPage(to: a1) }
+        case "front":
+            NSApp.windows.compactMap { $0 as? TerminalWindow }.first?.orderFrontRegardless()
+        case "back":
+            NSApp.windows.compactMap { $0 as? TerminalWindow }.first?.orderBack(nil)
+        case "typeLine":
+            // Types a line into the first window's active pane and presses Return.
+            if let w = keyWindowID ?? model.layout.windows.first?.id, let pane = model.window(w)?.activeTab?.focusedPaneID {
+                model.send(a1, toPane: pane, pressReturn: true, focus: false)
+            }
+        case "rawKey":
+            // Presses a key in the first window's active pane: down, up, enter or esc.
+            if let w = keyWindowID ?? model.layout.windows.first?.id, let pane = model.window(w)?.activeTab?.focusedPaneID {
+                let keys = ["down": "\u{1B}[B", "up": "\u{1B}[A", "enter": "\r", "esc": "\u{1B}", "ctrlc": "\u{3}"]
+                if let key = keys[a1] { model.sessions.existing(pane)?.view.send(txt: key) }
+            }
+        case "fullAnswer":
+            if let w = keyWindowID ?? model.layout.windows.first?.id {
+                if a1 == "off" { model.seamlessAnswerOpen.remove(w) } else { model.seamlessAnswerOpen.insert(w) }
+            }
+        case "profile":
+            // profile <id> [window index]: that window's browser goes to the profile, as its profile menu does.
+            let n = Int(a2) ?? 0
+            if model.layout.windows.indices.contains(n) { model.atlast(model.layout.windows[n].id).show(profile: a1) }
+        case "profileWindow":
+            // profileWindow <id>: a window opened for a profile, as the profile menu's Open in New Window does.
+            model.openProfileWindow()?.show(profile: a1)
+        case "profiles?":
+            // profiles? <path>: each window's profile, as its browser has it.
+            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-"))" }
+                .joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "vibe":
+            model.browserVibe = BrowserVibe(rawValue: a1) ?? .safari
+        case "linkTo":
+            // linkTo <url>: keeps that page with the active chat, as the link between them does.
+            if let w = keyWindowID ?? model.layout.windows.first?.id, let tab = model.window(w)?.activeTab { model.link(tab.id, to: URL(string: a1)) }
+        case "useSide":
+            // useSide chat|page: as clicking in that half does.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.use(a1 == "page" ? .page : .chat, in: w) }
+        case "pickView":
+            // pickView chat|both|web: as ⌃⌘1–3 do, animated.
+            if let w = keyWindowID ?? model.layout.windows.first?.id, let view = WindowStage.View(rawValue: a1) {
+                withAnimation(.snappy(duration: 0.2)) { model.pick(view, in: w) }
+            }
+        case "browse":
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.pick(a1 == "off" ? .chat : a1 == "both" ? .both : .web, in: w) }
+        case "newTab":
+            if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
+        case "split":
+            // split [down]: splits the focused pane of the active tab.
+            if let w = keyWindowID { model.splitPane(inWindow: w, axis: a1 == "down" ? .vertical : .horizontal) }
+        case "closePane":
+            if let t = activeTab { model.closePane(t.focusedPaneID) }
+        case "focusPane":
+            // focusPane next|prev|left|right|up|down
+            guard let w = keyWindowID else { return }
+            switch a1 {
+            case "prev": model.focusPane(inWindow: w, by: -1)
+            case "left": model.focusPane(inWindow: w, toward: .left)
+            case "right": model.focusPane(inWindow: w, toward: .right)
+            case "up": model.focusPane(inWindow: w, toward: .up)
+            case "down": model.focusPane(inWindow: w, toward: .down)
+            default: model.focusPane(inWindow: w, by: 1)
+            }
+        case "newTabInGroup":
+            if let g = activeTab?.groupID { model.newTab(inGroup: g) }
+        case "sidebar":
+            if let w = keyWindowID { model.toggleSidebar(w) }
+        case "sidebarPane":
+            // Shows a sidebar pane by name (clipboard, commands, claude), as its icon does.
+            UserDefaults.standard.set(a1, forKey: "sidebarPane")
+        case "attach":
+            // attach <path>: adds a file to the focused pane's Reader, as dropping it does.
+            if let t = activeTab {
+                model.readerAttachRequest = (t.focusedPaneID, [URL(fileURLWithPath: a1)], UUID())
+            }
+        case "runForClaude":
+            // Runs a command for the active tab's focused (Claude) pane, as its Run button does.
+            if let t = activeTab { model.runForClaude(a1, from: t.focusedPaneID) }
+        case "settingsSnapshot":
+            // settingsSnapshot <path> [settings|features]: draws the Settings popover's content to a PNG.
+            guard let w = keyWindowID ?? model.layout.windows.first?.id else { return }
+            if !a2.isEmpty { UserDefaults.standard.set(a2, forKey: "settingsTab") }
+            let host = NSHostingView(rootView: SettingsView(windowID: w, model: model))
+            host.frame = NSRect(x: 0, y: 0, width: 820, height: 640)
+            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false // ARC owns it
+            holder.contentView = host
+            host.layoutSubtreeIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
+                holder.close()
+            }
+        case "dictationCheck":
+            // dictationCheck <path>: for each message field, the views above it that clip, and whether macOS's
+            // cursor accessories (dictation's languages) would show: none of them may be empty.
+            var lines: [String] = []
+            func fields(in view: NSView) -> [BlockCursorTextView] {
+                (view as? BlockCursorTextView).map { [$0] } ?? view.subviews.flatMap(fields)
+            }
+            for window in NSApp.windows where window.isVisible {
+                for field in window.contentView.map(fields) ?? [] {
+                    lines.append("field in \(type(of: window)) \(field.frame) visible \(field.visibleRect) answers \(["documentVisibleRect", "unionRectInVisibleSelectedRange", "preferredTextAccessoryPlacement"].filter { field.responds(to: NSSelectorFromString($0)) }) docVisible \(field.documentVisibleRect) union \(field.unionRectInVisibleSelectedRange) caretOnScreen \(field.firstRect(forCharacterRange: field.selectedRange(), actualRange: nil)) inWindow \(field.window != nil) hidden \(field.isHiddenOrHasHiddenAncestor) alpha \(field.alphaValue)")
+                    var sup: NSView? = field.superview
+                    var chain: [String] = []
+                    while let v = sup { if v.alphaValue < 1 || v.isHidden || v.layer?.opacity ?? 1 < 1 { chain.append("\(type(of: v)) alpha \(v.alphaValue) layerOpacity \(v.layer?.opacity ?? 1)") }; sup = v.superview }
+                    if !chain.isEmpty { lines.append("  faded above: " + chain.joined(separator: "; ")) }
+                    lines.append("  indicator views: " + field.subviews.map { "\(type(of: $0)) \($0.frame) hidden \($0.isHidden)" }.joined(separator: ", "))
+                    if let scroll = field.enclosingScrollView {
+                        lines.append("  scroll \(scroll.frame) insets \(scroll.contentInsets) auto \(scroll.automaticallyAdjustsContentInsets) content \(scroll.contentSize)")
+                    }
+                    var view: NSView? = field
+                    while let v = view {
+                        if v.clipsToBounds {
+                            let bad = v.frame.isEmpty || v.visibleRect.isEmpty
+                            lines.append("  \(bad ? "EMPTY" : "ok   ") \(type(of: v)) frame \(v.frame) visible \(v.visibleRect)")
+                        }
+                        view = v.superview
+                    }
+                }
+            }
+            try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "guideSnapshot":
+            // guideSnapshot <permission> <path>: draws the System Settings guide for that permission to a PNG.
+            guard let p = MacPermission(rawValue: a1) else { return }
+            let host = NSHostingView(rootView: GuideCard(permission: p).padding(20))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false
+            holder.contentView = host
+            host.layoutSubtreeIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
+                holder.close()
+            }
+        case "cardSnapshot":
+            // cardSnapshot <ai> <path> [list]: draws the model and effort card with that AI's models.
+            guard let ai = AIProvider(rawValue: a1) else { return }
+            let models = ai == .claude ? ModelChoice.models.map { AIModel(id: $0.alias, name: $0.name, detail: $0.detail, efforts: ModelChoice.efforts.map { AIEffort(id: $0.level, name: $0.name) }, defaultEffort: "high") }
+                : (AIAccounts.shared.models[ai] ?? [])
+            let first = models.first { $0.detail == "Default" } ?? models.first
+            let card = ModelCard(models: models.map { .init(id: $0.id, name: $0.name, detail: $0.detail) }, model: first?.id,
+                                 efforts: (first?.efforts ?? []).map { .init(id: $0.id, name: $0.name) }, effort: first?.defaultEffort,
+                                 ready: true, note: nil, pickModel: { _ in }, pickEffort: { _ in })
+            let host = NSHostingView(rootView: card.padding(16).frame(width: 320).background(.look(Look.line)))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false
+            holder.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try? "\(models.count) models; first \(first?.name ?? "-") efforts \(first?.efforts.map(\.id) ?? []) default \(first?.defaultEffort ?? "-")".write(toFile: a2 + ".txt", atomically: true, encoding: .utf8)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
+                holder.close()
+            }
+        case "hover":
+            // hover <x> <y>: the pointer over a point of the first window (from its top left), as its tracking sees it.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }) as? TerminalWindow, let x = Double(a1), let y = Double(a2) {
+                window.holdStill(at: NSPoint(x: x, y: window.frame.height - y))
+            }
+        case "dragRegion?":
+            // dragRegion? <path>: where the Mac itself moves the first window on a press, as AppKit last told it.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }) {
+                // Worked out again first, as the Mac does when the window's views change.
+                for name in ["_setNeedsToResetDragMargins:", "_resetDragMarginsIfNeeded"] where window.responds(to: NSSelectorFromString(name)) {
+                    if name.hasSuffix(":") { window.perform(NSSelectorFromString(name), with: true as NSNumber) } else { window.perform(NSSelectorFromString(name)) }
+                }
+                let sel = NSSelectorFromString("_lastDragRegionDataDescription")
+                let text = window.responds(to: sel) ? (window.perform(sel)?.takeUnretainedValue()).map { "\($0)" } ?? "nil" : "unknown"
+                let watched = window.contentView?.subviews.contains { "\(type(of: $0))".contains("PointerWatch") && !$0.trackingAreas.isEmpty } ?? false
+                try? (text + "\nmovable: \(window.isMovable) watching: \(watched)").write(toFile: a1, atomically: true, encoding: .utf8)
+            }
+        case "tabRow?":
+            // tabRow? <path> <x,y>…: for each point (from the first window's top left), whether a press there
+            // holds the window still for a tab.
+            if let window = NSApp.windows.first(where: { $0 is TerminalWindow }) as? TerminalWindow {
+                let answers = args.dropFirst(2).map { p -> String in
+                    let n = p.split(separator: ",").compactMap { Double($0) }
+                    return "\(p) \(window.onTabRow?(CGPoint(x: n[0], y: n[1])) ?? false)"
+                }
+                try? answers.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+            }
+        case "pickPermission":
+            // pickPermission <id> [ai]: as if picked in the active chat's Permissions menu.
+            if let pane = activeTab?.focusedPaneID {
+                model.pickPermission(a1, ai: AIProvider(rawValue: a2) ?? model.ai(ofPane: pane) ?? .claude, inPane: pane)
+            }
+        case "permission?":
+            // permission? <ai> <path>: the active chat's mode, as Chat shows it.
+            if let pane = activeTab?.focusedPaneID, let ai = AIProvider(rawValue: a1) {
+                try? "\(model.permission(ofPane: pane, ai: ai) ?? "-") \(model.permissionTrouble[pane] ?? "")".write(toFile: a2, atomically: true, encoding: .utf8)
+            }
+        case "pickEffort":
+            // pickEffort <level>: as if picked on the active chat's effort slider.
+            if let pane = activeTab?.focusedPaneID { model.pick(model: nil, effort: a1, ai: model.ai(ofPane: pane) ?? .claude, inPane: pane) }
+        case "modelSnapshot":
+            // modelSnapshot <path>: draws the model and effort popover of the active chat to a PNG.
+            guard let pane = activeTab?.focusedPaneID else { return }
+            let host = NSHostingView(rootView: SessionDetails(paneID: pane, model: model, info: nil, branch: nil) {}.fixedSize())
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false
+            holder.contentView = host
+            host.layoutSubtreeIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
+                holder.close()
+            }
+        case "openSettings":
+            // openSettings <path>: toggles the Settings panel, draws it to a PNG, its frame and the window's to <path>.txt.
+            guard let w = keyWindowID ?? model.layout.windows.first?.id else { return }
+            SettingsPanel.shared.toggle(windowID: w, model: model)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard let panel = NSApp.windows.first(where: { $0 is KeyPanel && $0.isVisible }),
+                      let view = panel.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
+                let info = "panel \(panel.frame) parent \(panel.parent?.frame ?? .zero) key \(panel.isKeyWindow)"
+                try? info.write(toFile: a1 + ".txt", atomically: true, encoding: .utf8)
+            }
+        case "readerType":
+            // readerType <text>: types into the focused text (Chat's message field, a file), as the keyboard does.
+            guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }),
+                  let field = window.firstResponder as? NSTextView else { return } // Chat's field, or a file editor
+            field.insertText(a1, replacementRange: field.selectedRange())
+        case "responder":
+            // responder <path>: the key window and its first responder.
+            let w = NSApp.keyWindow ?? NSApp.orderedWindows.first { $0 is TerminalWindow }
+            try? "key=\(w.map { String(describing: type(of: $0)) } ?? "nil") responder=\(w?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") ordered=\(NSApp.orderedWindows.map { String(describing: type(of: $0)) })"
+                .write(toFile: a1, atomically: true, encoding: .utf8)
+        case "screen":
+            // screen <path>: the active pane's visible rows, as text.
+            guard let t = activeTab, let term = model.sessions.existing(t.focusedPaneID)?.view.getTerminal() else { return }
+            let rows = (0..<term.rows).map { term.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+            try? rows.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "pickDialog":
+            // pickDialog <n>: as a click on option n of Claude's dialog in the chat.
+            guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID),
+                  let rows = s.claudeDialog(waiting: model.agents[t.focusedPaneID]?.status == .waiting) else { return }
+            let options = DialogOption.parse(rows.map { String($0.characters) }).compactMap { $0 }
+            if let current = options.first(where: \.selected)?.number, let option = options.first(where: { $0.number == Int(a1) }) {
+                model.pickDialogOption(option, from: current, in: t.focusedPaneID)
+            }
+        case "openLink":
+            // openLink <url>: as a click on a web link.
+            if let url = URL(string: a1) { WebBrowser.open(url) }
+        case "openFile":
+            // openFile <path[:line]>: as a click on a file in Chat, from the active tab's focused pane.
+            if let t = activeTab { model.openFile(a1, from: t.focusedPaneID) }
+        case "freeze":
+            // freeze <seconds>: blocks the main thread, to try the hang recorder.
+            Thread.sleep(forTimeInterval: Double(a1) ?? 6)
+        case "interfaceScale":
+            // interfaceScale <1.3> | reset: the sidebar's and tabs' size, as ⌘+ / ⌘0 with the pointer over them.
+            model.zoomInterface(by: Double(a1).map { CGFloat($0) - model.interfaceScale })
+        case "mode":
+            // mode light|dark: as the sun/moon by the gear.
+            model.setLightMode(a1 == "light")
+        case "font":
+            // font <points> | reset: the terminal (and Chat) zoom, as ⌘+ / ⌘0 do.
+            model.sessions.setFontSize(Double(a1).map { CGFloat($0) })
+        case "reader":
+            // Toggles the Reader in the active tab's focused pane, as ⇧⌘R does.
+            if let t = activeTab { model.toggleReader(t.focusedPaneID) }
+        case "readerTranscript":
+            // Chat shows (read-only) another transcript, to try one as long as a real session's.
+            model.debugTranscript = a1.isEmpty ? nil : a1
+        case "fileOpening?":
+            // fileOpening? <folder> <out>: how a click opens each file in the folder, and its link menu.
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: a1)) ?? []).sorted()
+            let lines = names.map { name -> String in
+                let path = (a1 as NSString).appendingPathComponent(name)
+                let menu = FileLinkMenu.make(name, path: path) { _, _ in }.items.map(\.title).filter { !$0.isEmpty }
+                return "\(name): \(AppModel.opening(for: path)) editable=\(AppModel.editable(path)) menu=\(menu.joined(separator: "|"))"
+            }
+            try? lines.joined(separator: "\n").write(toFile: a2, atomically: true, encoding: .utf8)
+        case "showSteps":
+            // Flips "Show steps" in the active tab's focused pane, as its header's checkbox does.
+            if let t = activeTab { model.toggleFocus(t.focusedPaneID) }
+        case "readerStats?":
+            // readerStats? <file>: how often Chat read its file (open, poll, earlier, later) since the last ask.
+            let text = ConversationFeed.stats.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: "\n")
+            ConversationFeed.stats = [:]
+            try? ConversationFeed.trace.joined(separator: "\n").write(toFile: a1 + ".trace", atomically: true, encoding: .utf8)
+            ConversationFeed.trace = []
+            try? text.write(toFile: a1, atomically: true, encoding: .utf8)
+        case "readerScroll":
+            // Chat jumps to "top", "bottom", "latest" (as its button does) or a y, as a fast scroll would.
+            model.debugScroll = (a1, UUID())
+        case "runCommand":
+            // Runs saved command N in the active tab, as clicking its row does.
+            if let w = keyWindowID, let i = Int(a1), model.commands.items.indices.contains(i) {
+                model.run(model.commands.items[i], inWindow: w)
+            }
+        case "restoreClip":
+            // Puts history entry N back on the clipboard, as clicking the row does.
+            if let i = Int(a1), model.clipboard.entries.indices.contains(i) {
+                model.clipboard.restore(model.clipboard.entries[i])
+            }
+        case "pasteClip":
+            // Pastes history entry N (0 = newest) into the active tab, as the row's context menu does.
+            if let w = keyWindowID, let i = Int(a1), model.clipboard.entries.indices.contains(i),
+               let text = model.clipboard.pasteText(for: model.clipboard.entries[i]) {
+                model.paste(text, inWindow: w)
+            }
+        case "showSubagent":
+            // Opens a subagent's popover content in a window, to capture it:
+            // showSubagent <session transcript.jsonl> <Agent tool_use id>
+            let agent = ClaudeSubagent(id: a2, description: "Subagent activity", type: "general-purpose",
+                                       background: true, status: .completed, startedAt: nil)
+            let w = NSWindow(contentViewController: NSHostingController(rootView:
+                SubagentPopover(agent: agent, stale: false, transcriptPath: a1)))
+            w.title = "Subagent"
+            w.makeKeyAndOrderFront(nil)
+            debugWindows.append(w)
+        case "pane":
+            // Switches the right panel: pane clipboard|commands
+            UserDefaults.standard.set(a1, forKey: "sidebarPane")
+        case "dockHover":
+            // dockHover on|off: as moving the pointer over Seamless's floating chat, or away.
+            DebugUI.shared.dockHover = a1 == "on"
+        case "subagentPopover":
+            // Opens (N = 0 is the newest) or closes (no N) a subagent's hover popover.
+            let subs = activeTab.flatMap { model.agents[$0.focusedPaneID]?.usage?.subagents } ?? []
+            DebugUI.shared.subagentPopover = Int(a1).flatMap { n in subs.reversed().dropFirst(n).first?.id }
+        case "activate":
+            NSApp.activate()
+            NSApp.windows.first { $0 is TerminalWindow }?.makeKeyAndOrderFront(nil)
+        case "snapshotSidebar":
+            // Renders the panel on its own, e.g. to check rows at a fixed size.
+            guard let w = keyWindowID else { return }
+            // ImageRenderer draws ScrollViews as placeholders, so rows go in a plain stack.
+            let entries = model.clipboard.entries
+            let panel = entries.isEmpty ? AnyView(SidebarView(windowID: w, model: model)) : AnyView(
+                VStack(spacing: 6) {
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
+                        ClipRow(entry: e, isConfirmed: a2 == "confirm" && i == 1, isFlashing: i == 0,
+                                copy: {}, paste: {}, delete: {})
+                    }
+                    Spacer()
+                }.padding(10))
+            let r = ImageRenderer(content: panel
+                .frame(width: 280, height: 520).background(.background).environment(\.colorScheme, .dark))
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: a1))
+            }
+        case "newWindow":
+            model.newWindow()
+        case "select":
+            if let w = keyWindowID, let n = Int(a1) {
+                model.update(w) { $0.selectNumber(n) }
+                if let t = model.window(w)?.activeTabID { model.select(t) } // same path as a click
+            }
+        case "cmdNumber":
+            // ⌘N as the menu does it: the Nth session down the sidebar.
+            if let w = keyWindowID, let n = Int(a1) { model.selectSidebarTab(number: n, in: w) }
+        case "sidebarOrder?":
+            // sidebarOrder? <path>: the sessions ⌘1…9 go to, in order, then the active one.
+            if let w = keyWindowID, let window = model.window(w) {
+                let names = model.sidebarTabs(in: w).compactMap { window.tab($0)?.displayTitle }
+                try? (names + ["active: \(window.activeTab?.displayTitle ?? "-")"]).joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+            }
+        case "markTab":
+            // Tab N (1-based, strip order) as its context menu would: "unread", "read", "important", "unimportant".
+            if let w = keyWindowID, let n = Int(a2), let tabs = model.window(w)?.tabs, tabs.indices.contains(n - 1) {
+                let id = tabs[n - 1].id
+                switch a1 {
+                case "unread": model.markUnread(id)
+                case "read": model.markRead(id)
+                case "important": model.setImportant(id, true)
+                case "unimportant": model.setImportant(id, false)
+                default: break
+                }
+            }
+        case "rename":
+            if let t = activeTab { model.rename(tab: t.id, to: a1) }
+        case "group":
+            guard let t = activeTab else { return }
+            model.createGroup(with: t.id)
+            model.editingGroupID = nil
+            if let g = keyWindowID.flatMap({ model.window($0)?.tab(t.id)?.groupID }) {
+                model.updateGroup(g) { g in
+                    g.name = a1
+                    if let c = GroupColor(rawValue: a2) { g.color = c }
+                }
+            }
+        case "joinPrevGroup":
+            // Moves the active tab into the group of the tab left of it.
+            guard let w = keyWindowID, let win = model.window(w), let t = win.activeTab,
+                  let i = win.index(of: t.id), i > 0, let g = win.tabs[i - 1].groupID else { return }
+            model.addTab(t.id, toGroup: g)
+        case "toggleGroup":
+            // Collapses or expands a group by name, whichever tab is active.
+            if let w = keyWindowID, let g = model.window(w)?.orderedGroups.first(where: { $0.name == a1 }) {
+                model.toggleCollapsed(g.id)
+            }
+        case "collapse":
+            if let g = activeTab?.groupID { model.toggleCollapsed(g) }
+        case "editGroup":
+            model.editingGroupID = activeTab?.groupID
+        case "renaming":
+            model.renamingTabID = activeTab?.id
+        case "moveTabToNewWindow":
+            if let t = activeTab { model.moveTabToNewWindow(t.id) }
+        case "type":
+            if let t = activeTab, let s = model.sessions.existing(t.focusedPaneID) {
+                s.view.send(txt: a1.replacingOccurrences(of: "\\n", with: "\r"))
+            }
+        case "typeSlow":
+            // Types into the active tab one character at a time, like a person (demo recording).
+            guard let t = activeTab, let session = model.sessions.existing(t.focusedPaneID) else { return }
+            let chars = Array(a1.replacingOccurrences(of: "\\n", with: "\r"))
+            for (i, c) in chars.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
+            }
+        case "dump":
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try? enc.encode(model.layout).write(to: URL(fileURLWithPath: a1))
+        case "probe":
+            // Writes view/layer facts about the active terminal to a file.
+            guard let t = activeTab, let v = model.sessions.existing(t.focusedPaneID)?.view else { return }
+            var lines = ["frame=\(v.frame) superview=\(String(describing: v.superview)) window=\(v.window != nil)",
+                         "wantsLayer=\(v.wantsLayer) layer=\(String(describing: v.layer))",
+                         "layerBG=\(String(describing: v.layer?.backgroundColor))",
+                         "nativeBG=\(v.nativeBackgroundColor) font=\(v.font)",
+                         "shellTitle=\(model.sessions.existing(t.focusedPaneID)?.shellTitle ?? "nil") fg=\(model.sessions.existing(t.focusedPaneID)?.foregroundProcess ?? "nil") fgpid=\(ProcessInspector.foregroundGroup(ptyFD: v.process.childfd) ?? 0)",
+                         "windowOpaque=\(v.window?.isOpaque ?? true) firstResponder=\(v.window?.firstResponder === v)"]
+            var p: NSView? = v.superview
+            while let x = p { lines.append("  ancestor \(type(of: x)) opaque=\(x.isOpaque) layerBG=\(String(describing: x.layer?.backgroundColor))"); p = x.superview }
+            try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "shift":
+            // Same path as the menu item (⌃←/⌃→).
+            if Int(a1) == -1 { app?.shiftTabLeft(nil) } else { app?.shiftTabRight(nil) }
+        case "key":
+            // key <keyCode> <mods: c=ctrl o=opt s=shift m=cmd>. Goes through the real event queue.
+            guard let code = UInt16(a1), let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+            var flags: NSEvent.ModifierFlags = []
+            if a2.contains("c") { flags.insert(.control) }
+            if a2.contains("o") { flags.insert(.option) }
+            if a2.contains("s") { flags.insert(.shift) }
+            if a2.contains("m") { flags.insert(.command) }
+            let arrows: [UInt16: Int] = [123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
+                                         125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
+            if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
+            let keys: [UInt16: String] = [51: "\u{7f}", 50: "`", 53: "\u{1b}", 36: "\r", 0: "a", 1: "s", 2: "d", 3: "f", 11: "b", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t", 18: "1", 37: "l",
+                                          38: "j", 40: "k", 42: "\\", 45: "n"]
+            let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? keys[code] ?? ""
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: chars,
+                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        case "lostKeys":
+            // lostKeys <path>: the window loses its keyboard (as after a video's full screen), then Space is
+            // pressed in it; writes who has the keyboard after.
+            guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+            window.makeFirstResponder(nil)
+            let before = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: " ",
+                                            charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) {
+                    window.sendEvent(e)
+                }
+            }
+            let after = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+            try? "before \(before) after \(after)".write(toFile: a1, atomically: true, encoding: .utf8)
+        case "drag":
+            // drag "x1,y1" "x2,y2": a left-button drag in the front window, points from its top-left
+            // (snapshot pixels / 2). Then writes the pasteboard's text next to the debug log.
+            guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+            func point(_ s: String) -> NSPoint {
+                let n = s.split(separator: ",").compactMap { Double($0) }
+                return NSPoint(x: n[0], y: window.frame.height - n[1])
+            }
+            let from = point(a1), to = point(a2)
+            Self.savedClipboard = NSPasteboard.general.string(forType: .string)
+            NSPasteboard.general.clearContents()
+            var events: [(NSEvent.EventType, NSPoint)] = [(.leftMouseDown, from)]
+            for i in 1...10 {
+                let f = Double(i) / 10
+                events.append((.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f)))
+            }
+            events.append((.leftMouseUp, to))
+            for (type, p) in events {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        case "pasteboard":
+            // Then puts back what the clipboard held before the drag.
+            try? (NSPasteboard.general.string(forType: .string) ?? "<empty>").write(toFile: a1, atomically: true, encoding: .utf8)
+            if let saved = Self.savedClipboard {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(saved, forType: .string)
+                Self.savedClipboard = nil
+            }
+        case "resize":
+            if let w = Double(a1), let h = Double(a2), let win = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) {
+                win.setContentSize(NSSize(width: w, height: h))
+            }
+        case "projectEdit":
+            // Opens project N's editor (0 = the first in the sidebar), as its sliders button does.
+            // projectEdit <n> edit: with its first start button open for changing.
+            if let w = keyWindowID, let i = Int(a1), model.projects.indices.contains(i) {
+                ProjectDialog.editsFirstButton = a2 == "edit"
+                model.editingProject = (model.projects[i].id, w)
+            }
+        case "projectLaunch":
+            // Runs launcher M of project N, as clicking its row does.
+            if let w = keyWindowID, let i = Int(a1), let j = Int(a2), model.projects.indices.contains(i),
+               model.projects[i].launchers.indices.contains(j) {
+                model.run(model.projects[i].launchers[j], of: model.projects[i].id, in: w)
+            }
+        case "viewCount":
+            // How many AppKit views each window holds, by class, most first (to a file).
+            var counts: [String: Int] = [:]
+            func walk(_ v: NSView) { counts[String(describing: type(of: v)), default: 0] += 1; v.subviews.forEach(walk) }
+            NSApp.windows.compactMap(\.contentView).forEach(walk)
+            let lines = counts.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }
+            try? (["total \(counts.values.reduce(0, +))"] + lines).joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "storeCheck":
+            // storeCheck <path>: whether tracking prevention is off and site fixes on, for the page shown.
+            if let w = model.layout.windows.first?.id { try? model.atlast(w).debugStoreCheck().write(toFile: a1, atomically: true, encoding: .utf8) }
+        case "pagePID":
+            // pagePID <path>: the current page's process (kill it to try what macOS does under memory pressure).
+            if let w = model.layout.windows.first?.id { try? model.atlast(w).debugPagePID().write(toFile: a1, atomically: true, encoding: .utf8) }
+        case "place":
+            // place <library|design|scheduled|plugins|none>: as its row in the sidebar.
+            if let w = model.layout.windows.first?.id {
+                if let place = WindowStage.Place(rawValue: a1) { model.go(to: place, in: w) } else { model.leavePlace(in: w) }
+            }
+        case "routineAdd":
+            // routineAdd <hour|day|weekday|week> <HH:MM> <name words…> — the prompt is "Say hello from <name>".
+            let name = args.dropFirst(3).joined(separator: " ")
+            let project = model.window(model.layout.windows.first?.id ?? UUID())?.activeTab.flatMap(model.project(ofTab:))
+            var r = Routine(name: name, prompt: "Say hello from \(name), in one short line.", projectID: project?.id)
+            r.repeats = ["hour": .hourly, "day": .daily, "weekday": .weekdays, "week": .weekly][a1] ?? .daily
+            let hm = a2.split(separator: ":").compactMap { Int($0) }
+            if hm.count == 2 { r.hour = hm[0]; r.minute = hm[1] }
+            RoutineBook.shared.add(r)
+        case "routineRun":
+            // routineRun <n>: as its Run Now.
+            if let n = Int(a1), RoutineBook.shared.routines.indices.contains(n) { RoutineBook.shared.run(RoutineBook.shared.routines[n].id) }
+        case "routineDue":
+            // routineDue <n>: as if its time came while Shannon was closed (last ran two days ago).
+            if let n = Int(a1), RoutineBook.shared.routines.indices.contains(n) {
+                var r = RoutineBook.shared.routines[n]
+                r.lastRun = Date().addingTimeInterval(-2 * 86_400)
+                r.created = r.lastRun!
+                RoutineBook.shared.update(r)
+                RoutineBook.shared.runWhatsDue()
+            }
+        case "welcome":
+            // welcome [none]: the first-run welcome in the first window, or away.
+            if a1 == "none" { model.endWelcome() } else if let w = model.layout.windows.first?.id { model.welcome(in: w) }
+        case "welcomeStep":
+            // welcomeStep <0-4>: posts the step for the open welcome to show.
+            NotificationCenter.default.post(name: .init("welcomeStep"), object: Int(a1) ?? 0)
+        case "newRoutine":
+            if let w = model.layout.windows.first?.id { RoutineBook.shared.startNew(in: w) }
+        case "pref":
+            // pref <key> <true|false>: sets a Bool preference (needsYouFirst), as its button does;
+            // sidebarRail folds the key window's sidebar, for its profile.
+            if a1 == "sidebarRail", let w = keyWindowID { model.setRail(w, a2 == "true") }
+            else if a2 == "true" || a2 == "false" { UserDefaults.standard.set(a2 == "true", forKey: a1) }
+            else { UserDefaults.standard.set(a2, forKey: a1) } // a text one: settingsTab browser.entries
+        case "projectDrag":
+            // projectDrag <from> <onto> <before|after|drop|end>: a project drag by index, held
+            // over another project (a marker shows), dropped there, or ended.
+            let ids = model.projects.map(\.id)
+            let a3 = args.count > 3 ? args[3] : ""
+            guard let f = Int(a1), let o = Int(a2), ids.indices.contains(f), ids.indices.contains(o) else { break }
+            switch a3 {
+            case "end": model.projectDrag = nil; model.projectDropHint = nil
+            case "drop":
+                model.projectDrag = ids[f]
+                model.dropProject(on: ids[o], after: model.projectDropHint?.after ?? true)
+            default:
+                model.projectDrag = ids[f]
+                model.projectDropHint = ProjectDropHint(project: ids[o], after: a3 == "after")
+            }
+        case "zoom":
+            // Zooms the window (animated), as double-clicking its title bar does.
+            NSApp.orderedWindows.first(where: { $0 is TerminalWindow })?.zoom(nil)
+        case "views":
+            // Every terminal container in every window, with what's stacked inside it.
+            var out: [String] = []
+            func walk(_ v: NSView) {
+                if v is TerminalContainer.ContainerView {
+                    out.append("container \(v.frame) in \(v.window?.title ?? "-")")
+                    for s in v.subviews {
+                        out.append("  \(type(of: s)) \(s.frame) layer=\(s.layer != nil) hidden=\(s.isHidden)")
+                    }
+                }
+                v.subviews.forEach(walk)
+            }
+            NSApp.windows.compactMap { $0 as? TerminalWindow }.compactMap(\.contentView).forEach(walk)
+            try? out.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+        case "wintitle":
+            // Appends the front window's title to a file (sample it repeatedly to see animation).
+            let t = (NSApp.orderedWindows.first { $0 is TerminalWindow }?.title ?? "-") + "\n"
+            if let h = FileHandle(forWritingAtPath: a1) { h.seekToEndOfFile(); h.write(Data(t.utf8)); try? h.close() }
+            else { try? t.write(toFile: a1, atomically: true, encoding: .utf8) }
+        case "resume":
+            if let t = activeTab { model.resumeAgent(t.focusedPaneID) }
+        case "state":
+            // agents, attention and badge, as JSON lines
+            var out = ["badge=\(NSApp.dockTile.badgeLabel ?? "-") attention=\(model.attention.count)"]
+            let titles = Dictionary(model.layout.windows.flatMap(\.tabs).map { ($0.id, $0.displayTitle) }, uniquingKeysWith: { a, _ in a })
+            out.append("activity dots: " + model.activity.compactMap { titles[$0] }.sorted().joined(separator: ", "))
+            for (id, a) in model.agents {
+                let title = model.layout.location(ofPane: id)?.tab.displayTitle ?? "?"
+                out.append("\(title): \(a.status.rawValue) waitingFor=\(a.waitingFor ?? "-") attention=\(model.attentionPanes.contains(id))")
+            }
+            for tab in model.layout.windows.flatMap(\.tabs) {
+                for pane in tab.panes where pane.agentSession != nil || pane.tmuxSession != nil {
+                    let rec = model.recovery(pane.id).map { "\($0)" } ?? "-"
+                    let which = tab.isSplit ? " pane \(pane.id.uuidString.prefix(4))" : ""
+                    out.append("saved \(tab.displayTitle)\(which): claude=\(pane.agentSession?.sessionID ?? "-") cwd=\(pane.agentSession?.cwd ?? "-") tmux=\(pane.tmuxSession?.session ?? "-") \(pane.tmuxSession?.socketArgs ?? []) recovery=\(rec)")
+                }
+            }
+            let path = a1
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                out.insert("notifications=\(settings.authorizationStatus.rawValue) (2=authorized, 1=denied, 0=not asked) alerts=\(settings.alertSetting.rawValue)", at: 0)
+                try? out.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+            }
+        case "importScan":
+            // Dry run: what an import would do, without touching anything.
+            let text: String
+            do {
+                let found = try TerminalAppImport.scan()
+                text = TerminalImportPlan.groups(found).map { g in
+                    "[\(g.name)]\n" + g.members.map { c in
+                        "  \(c.tty) win=\(c.terminalWindowID) sel=\(c.selectedByDefault) title=\(c.tabTitle ?? "-") kind=\(c.kind)"
+                    }.joined(separator: "\n")
+                }.joined(separator: "\n")
+            } catch { text = "error: \(error.localizedDescription)" }
+            try? text.write(toFile: a1, atomically: true, encoding: .utf8)
+        case "importTTYs":
+            // Real import, restricted to the given ttys (comma-separated), for tests on throwaway windows.
+            let ttys = Set(a1.split(separator: ",").map(String.init))
+            if let w = keyWindowID, let found = try? TerminalAppImport.scan() {
+                TerminalAppImport.perform(found.filter { ttys.contains($0.tty) }, into: w, model: model) { r in
+                    DebugLog.write("import done tabs=\(r.tabs) handedOver=\(r.handedOver) tmux=\(r.tmux) failed=\(r.failed)")
+                }
+            }
+        case "resumeAll":
+            model.resumeAll()
+        case "closeChats":
+            // closeChats <window index>: closes every chat in that window, as their x buttons do.
+            let n = Int(a1) ?? 0
+            if model.layout.windows.indices.contains(n) { model.layout.windows[n].tabs.map(\.id).forEach(model.closeTab) }
+        case "quit":
+            RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } // off the main queue, as ⌘Q is
+        case "quitNow":
+            // As ⌘Q, without asking about running commands or unsaved files.
+            app?.quitWithoutAsking = true
+            RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        default:
+            NSLog("Shannon debug: unknown command \(cmd)")
+        }
+    }
+
+    /// Renders every window (frame view + content) to PNG via the layer tree, which
+    /// composites translucent layers correctly. Behind-window blur is not captured.
+    /// Multiple windows get -0, -1… suffixes.
+    /// Every accessible element under one. SwiftUI's nodes answer the methods without declaring the
+    /// protocol, so they are asked by name.
+    private static func walk(_ element: Any, in window: NSWindow, depth: Int, _ visit: (AXNode, String, Int) -> Void) {
+        guard depth < 80, let object = element as? NSObject else { return }
+        let node = AXNode(object: object)
+        let role = node.string("accessibilityRole")?.replacingOccurrences(of: "AX", with: "") ?? "?"
+        if !["Group", "ScrollArea", "Window", "?", "Unknown", "SplitGroup", "List", "Splitter", "ScrollBar"].contains(role) { visit(node, role, depth) }
+        for child in node.children { walk(child, in: window, depth: depth + 1, visit) }
+    }
+
+    struct AXNode {
+        let object: NSObject
+        func value(_ name: String) -> Any? {
+            let selector = Selector(name)
+            return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil
+        }
+        func string(_ name: String) -> String? { value(name) as? String }
+        var children: [Any] {
+            let own = value("accessibilityChildren") as? [Any] ?? []
+            // A window's or view's tree can leave its hosting view out until an assistive app asks.
+            if let window = object as? NSWindow, let content = window.contentView { return own + [content] }
+            if own.isEmpty, let view = object as? NSView { return view.subviews }
+            return own
+        }
+        var frame: CGRect {
+            typealias Get = @convention(c) (NSObject, Selector) -> CGRect
+            let selector = Selector(("accessibilityFrame"))
+            guard object.responds(to: selector) else { return .zero }
+            return unsafeBitCast(object.method(for: selector), to: Get.self)(object, selector)
+        }
+        func bool(_ name: String) -> Bool {
+            typealias Get = @convention(c) (NSObject, Selector) -> Bool
+            let selector = Selector(name)
+            guard object.responds(to: selector) else { return true }
+            return unsafeBitCast(object.method(for: selector), to: Get.self)(object, selector)
+        }
+    }
+
+    /// capture <png> [n]: the first (or nth) window as the screen composites it, glass and blur included. An app may
+    /// capture its own windows without the screen recording permission; the call is gone from the SDK.
+    private func capture(to path: String, window index: Int) {
+        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let window = NSApp.windows.first(where: { $0 is KeyPanel && $0.isVisible }) ?? NSApp.windows.filter({ $0 is TerminalWindow && $0.isVisible }).dropFirst(index).first.map({ $0.attachedSheet ?? $0 }),
+              let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        let create = unsafeBitCast(symbol, to: Create.self)
+        // That window alone (1 << 3), without its shadow (1 << 0).
+        guard let image = create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0)?.takeRetainedValue() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    private func snapshot(to path: String) {
+        let windows = NSApp.windows.compactMap { $0 as? TerminalWindow }.filter(\.isVisible)
+        for (i, window) in windows.enumerated() {
+            guard let view = window.contentView?.superview ?? window.contentView else { continue }
+            view.wantsLayer = true
+            guard let layer = view.layer else { continue }
+            let scale = window.backingScaleFactor
+            let size = view.bounds.size
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
+                                             pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { continue }
+            ctx.scaleBy(x: scale, y: scale)
+            // Layer rendering drops SwiftTerm's background; paint it underneath.
+            ctx.setFillColor(model.sessions.profile.background.withAlphaComponent(1).cgColor)
+            ctx.fill(CGRect(origin: .zero, size: size))
+            if !layer.isGeometryFlipped, view.isFlipped {
+                ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
+            }
+            layer.render(in: ctx)
+            // Layer rendering loses the terminals' content; draw each pane on top from cacheDisplay.
+            // In Seamless the page covers them all.
+            let browsing = !model.stage(window.windowID).showsChat
+            let tab = browsing ? nil : model.window(window.windowID)?.activeTab
+            for paneID in tab?.paneIDs ?? [] {
+                guard let term = model.sessions.existing(paneID)?.view, term.window === window, !term.isHidden,
+                      let trep = term.bitmapImageRepForCachingDisplay(in: term.bounds) else { continue }
+                term.cacheDisplay(in: term.bounds, to: trep)
+                let dst = term.convert(term.bounds, to: view)
+                let bg = model.sessions.profile.background.withAlphaComponent(1)
+                ctx.setFillColor(bg.cgColor)
+                ctx.fill(dst)
+                if let cg = trep.cgImage { ctx.draw(cg, in: dst) }
+            }
+            // Readers (SwiftUI over a hidden terminal) don't come through layer rendering either.
+            func readers(in v: NSView) -> [NSView] {
+                String(describing: type(of: v)).contains("ReaderView") ? [v] : v.subviews.flatMap(readers)
+            }
+            for reader in browsing ? [] : readers(in: view) {
+                guard let rrep = reader.bitmapImageRepForCachingDisplay(in: reader.bounds) else { continue }
+                reader.cacheDisplay(in: reader.bounds, to: rrep)
+                if let cg = rrep.cgImage { ctx.draw(cg, in: reader.convert(reader.bounds, to: view)) }
+            }
+            let out = windows.count == 1 ? path : path.replacingOccurrences(of: ".png", with: "-\(i).png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+        }
+    }
+}
+
+#endif

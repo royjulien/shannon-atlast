@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Import Tabs from Terminal.app talks to Terminal via Apple Events; the hardened runtime blocks that without this. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <!-- Atlast, the browser inside Shannon: video calls and voice on websites need these under the hardened runtime. -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <!-- Websites asking where you are (maps, store finders), once you and the site allow it. -->
+    <key>com.apple.security.personal-information.location</key>
+    <true/>
+</dict>
+</plist>

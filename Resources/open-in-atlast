@@ -1,0 +1,7 @@
+#!/bin/sh
+# BROWSER for everything started in Shannon (a sign-in, tools that open a page): the page opens in
+# Shannon's own browser, whatever the Mac's default is, and says which chat opened it.
+here="$(cd "$(dirname "$0")" && pwd)"
+[ $# -eq 1 ] && "$here/../MacOS/atlast-mcp" open "$1" && exit 0
+app="$(cd "$here/../.." && pwd)"
+exec /usr/bin/open ${SHANNON_BACKGROUND:+-g} -a "$app" "$@"

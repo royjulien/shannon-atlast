@@ -1,0 +1,54 @@
+import Foundation
+import ShannonCore
+
+/// Sessions with any of your AIs (AIAccounts).
+extension AppModel {
+    /// A new session with this AI, in the project of the tab you're in (or that tab's folder), with a model
+    /// and effort if picked. Claude with nothing picked starts the project's own way.
+    func newSession(with ai: AIProvider, model: String? = nil, effort: String? = nil, in windowID: UUID,
+                    project projectID: UUID? = nil, message: String? = nil, first: String = "") {
+        let first = first.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ai == .claude, model == nil, effort == nil, first.isEmpty {
+            if let projectID { newSession(inProject: projectID, windowID: windowID, message: message, anyAI: false) }
+            else { newSession(in: windowID, message: message, anyAI: false) }
+            return
+        }
+        PluginShelf.shared.changedSince = false
+        var command = AIAccounts.shared.command(ai, model: model, effort: effort)
+        // Gemini takes a first message with -i (alone, it would answer it and quit).
+        if ai == .google, message?.isEmpty == false { command += " -i" }
+        command = Self.start(command, with: message)
+        // A start button's own commands go first (`nvm use 20`); the AI starts once they've worked.
+        if !first.isEmpty { command = Launcher.chain(first, then: command) }
+        let active = window(windowID)?.activeTab
+        var pane: UUID?
+        if let project = projectID ?? active.flatMap(project(ofTab:))?.id {
+            pane = newTab(inProject: project, windowID: windowID, command: command)
+        } else {
+            newTab(in: windowID)
+            if let tab = window(windowID)?.activeTab, tab.id != active?.id {
+                pane = tab.focusedPaneID
+                sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: command + "\r")
+            }
+        }
+        guard let pane else { return }
+        if message?.isEmpty == false { askedAtStart.insert(pane) }
+        if ai != .claude, let (wid, tab) = layout.location(ofPane: pane) {
+            update(wid) { $0.updateTab(tab.id) { $0.updatePane(pane) { $0.ai = ai } } }
+        }
+    }
+
+    /// Which AI a pane runs: Claude when Claude Code is there, else the one Shannon started in it.
+    func ai(ofPane paneID: UUID) -> AIProvider? {
+        if let ai = layout.location(ofPane: paneID)?.tab.pane(paneID)?.ai { return ai }
+        if let agent = agents[paneID] { return agent.ai ?? .claude }
+        return nil
+    }
+
+    /// The AIs ready to start a session with, for menus: "New Session with Grok".
+    var readyAIs: [AIProvider] { AIAccounts.shared.added.filter { AIAccounts.shared.status($0).ready } }
+
+    func ai(ofTab tab: TerminalTab) -> AIProvider? {
+        tab.paneIDs.lazy.compactMap { self.ai(ofPane: $0) }.first
+    }
+}

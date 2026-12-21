@@ -1,0 +1,1236 @@
+import SwiftUI
+import WebKit
+import Observation
+import Security
+
+enum Atlast {
+    /// Safari's user agent, so sites (Google sign-in in particular) treat Atlast as a full browser.
+    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+    /// Passkeys in a web view need an entitlement Apple grants to browsers. Without it, WebKit turns
+    /// every passkey request down without asking for Touch ID, and sites like Google stop at "Something
+    /// went wrong". So until Atlast is signed with it, pages are told passkeys aren't available, and
+    /// they offer a password or another way in instead.
+    static let passkeys: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.web-browser.public-key-credential" as CFString, nil)
+        return (value as? Bool) == true
+    }()
+
+    /// What every page gets: real window sizes, and the passkey fallback.
+    @MainActor static func addPageFixes(to content: WKUserContentController) {
+        content.addUserScript(WKUserScript(source: windowSizeScript, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: false, in: .page))
+        addPasskeyFallback(to: content)
+        content.addUserScript(WKUserScript(source: claudeDesignScript, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: false, in: .page))
+    }
+
+    /// claude.ai's designs, shown full screen, don't scroll in Safari's engine (they do in Chrome). There, the
+    /// design player takes the pointer off the page it plays, so wheel events land on the player itself, and
+    /// full screen stops every one of them at the window. Here, a wheel event stopped right there, before
+    /// reaching the page, scrolls what's under the pointer in the design's own frame instead. Only in the
+    /// frames claude.ai shows its artifacts in; anything the player handles itself (panning the canvas, a
+    /// menu) gets past the window and is left alone.
+    private static let claudeDesignScript = """
+    (() => {
+      try {
+        if (!location.hostname.endsWith('.claudeusercontent.com')) return;
+        const stopped = new WeakSet();
+        addEventListener('wheel', (e) => {
+          if (!e.isTrusted || e.ctrlKey) return;
+          stopped.add(e);
+          setTimeout(() => { if (stopped.has(e) && e.defaultPrevented) scrollUnder(e); stopped.delete(e); }, 0);
+        }, { capture: true, passive: true });
+        document.addEventListener('wheel', (e) => { stopped.delete(e); }, { capture: true, passive: true });
+
+        const scrolls = (el, dx, dy) => {
+          const s = el.ownerDocument.defaultView.getComputedStyle(el), can = /(auto|scroll|overlay)/;
+          return (dy && can.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1) ||
+                 (dx && can.test(s.overflowX) && el.scrollWidth > el.clientWidth + 1);
+        };
+        function scrollUnder(e) {
+          const frame = [...document.querySelectorAll('iframe')].reverse().find((f) => {
+            const r = f.getBoundingClientRect();
+            return r.width > 0 && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+          });
+          let doc = null;
+          try { doc = frame && frame.contentDocument; } catch (_) {}
+          if (!doc) return;
+          const r = frame.getBoundingClientRect(), k = r.width / (frame.offsetWidth || r.width);
+          const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.clientHeight : 1;
+          const dx = e.deltaX * unit / k, dy = e.deltaY * unit / k, x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k;
+          let el = doc.elementFromPoint(x, y);
+          while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+          for (; el; el = el.parentElement || (el.getRootNode() && el.getRootNode().host) || null) {
+            if (el === doc.body || el === doc.documentElement) break;
+            if (!scrolls(el, dx, dy)) continue;
+            const before = el.scrollTop + el.scrollLeft;
+            el.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+            if (el.scrollTop + el.scrollLeft !== before) return;
+          }
+          (doc.scrollingElement || doc.documentElement).scrollBy({ left: dx, top: dy, behavior: 'instant' });
+        }
+      } catch (e) {}
+    })();
+    """
+
+    /// A web view reports window.outerWidth/outerHeight as 0 unless the app supplies a window frame. Google's
+    /// apps divide by them to tell the zoom level and draw Sheets' grid blurry. Pages get the sizes Safari
+    /// would give with no sidebar: as wide as the page, and a toolbar's height taller.
+    private static let windowSizeScript = """
+    (() => {
+      try {
+        const top = () => { try { return window.top.innerWidth ? window.top : window; } catch (e) { return window; } };
+        Object.defineProperty(window, 'outerWidth', { get: () => top().innerWidth, configurable: true });
+        Object.defineProperty(window, 'outerHeight', { get: () => top().innerHeight + 88, configurable: true });
+      } catch (e) {}
+    })();
+    """
+
+    /// Added to every page when passkeys can't work.
+    @MainActor static func addPasskeyFallback(to content: WKUserContentController) {
+        guard !passkeys else { return }
+        content.addUserScript(WKUserScript(source: noPasskeysScript, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: false, in: .page))
+        content.add(PasskeyNotice.shared, contentWorld: .page, name: "atlastPasskey")
+    }
+
+    // Pages see passkeys as there but with no way to use them on this Mac, so they offer a password first. It used
+    // to take passkeys away altogether: then Shopify's "Verify" (a passkey check in a frame of its own) found
+    // none and did nothing at all, with no card saying why.
+    private static let noPasskeysScript = """
+    (() => {
+      try {
+        const none = () => Promise.resolve(false);
+        const Stand = function PublicKeyCredential() { throw new TypeError("Illegal constructor"); };
+        Stand.isUserVerifyingPlatformAuthenticatorAvailable = none;
+        Stand.isConditionalMediationAvailable = none;
+        Stand.getClientCapabilities = () => Promise.resolve({});
+        Object.defineProperty(window, "PublicKeyCredential", { value: Stand, writable: true, configurable: true });
+        // On the prototype: at the very start of a page navigator.credentials can be missing, and the refusal
+        // never took (the page went on asking WebKit, which turned it down without a word).
+        const credentials = window.CredentialsContainer ? CredentialsContainer.prototype : navigator.credentials;
+        if (!credentials) return;
+        const refuse = (call) => function (options) {
+          if (options && options.publicKey) {
+            // A site that asks anyway (its button says "Use passkey"): Shannon says why nothing happens.
+            if (options.mediation !== "conditional") {
+              try { window.webkit.messageHandlers.atlastPasskey.postMessage(1); } catch (e) {}
+            }
+            return Promise.reject(new DOMException("Passkeys aren't available in this browser.", "NotSupportedError"));
+          }
+          return call.apply(this, arguments);
+        };
+        credentials.get = refuse(credentials.get);
+        credentials.create = refuse(credentials.create);
+      } catch (e) {}
+    })();
+    """
+
+    /// What the user typed as an address: a full URL or a bare host; nil if it's words to search for.
+    static func address(from text: String) -> URL? {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return nil }
+        if let url = URL(string: input), let scheme = url.scheme?.lowercased(),
+           ["http", "https", "file", "about"].contains(scheme) {
+            return url
+        }
+        let isLocal = input.hasPrefix("localhost") || input.hasPrefix("127.0.0.1")
+        if !input.contains(" "), input.contains(".") || isLocal,
+           let url = URL(string: (isLocal ? "http://" : "https://") + input) {
+            return url
+        }
+        return nil
+    }
+
+    static func isAddress(_ text: String) -> Bool { address(from: text) != nil }
+
+    /// Turns what the user typed into a URL: an address, or a search.
+    static func url(from text: String) -> URL? {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return nil }
+        if let address = address(from: input) { return address }
+        var search = URLComponents(string: "https://www.google.com/search")!
+        search.queryItems = [URLQueryItem(name: "q", value: input)]
+        return search.url
+    }
+
+    /// ~/Library/Application Support/Atlast
+    /// A test copy (bundle id ending in .test, from Scripts/make-test-app.sh) keeps its own folder, so it
+    /// never touches the real profiles, tabs or Claude socket.
+    static let isTestCopy = Bundle.main.bundleIdentifier?.hasSuffix(".test") == true
+        || ProcessInfo.processInfo.environment["ATLAST_TEST"] != nil
+    /// Inside Shannon, ATLAST_SUPPORT_DIR points a dev or test instance at a folder of its own.
+    static let support: URL = {
+        if let dir = ProcessInfo.processInfo.environment["ATLAST_SUPPORT_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: isTestCopy ? "Atlast Test" : "Atlast")
+    }()
+    /// Atlast's settings live in its own domain, so Shannon reads the ones Atlast already had and
+    /// they never mix with Shannon's own.
+    nonisolated(unsafe) static let defaults: UserDefaults = UserDefaults(
+        suiteName: ProcessInfo.processInfo.environment["ATLAST_DEFAULTS"] ?? (isTestCopy ? "app.atlast.browser.test" : "app.atlast.browser")
+    ) ?? .standard
+
+    /// Where a profile keeps its history, bookmarks and picture.
+    static func directory(for profile: String) -> URL {
+        support.appending(path: "Profiles/\(profile)")
+    }
+}
+
+extension WKWebView {
+    /// A closed tab's page: stopped and unloaded at once, so a video or call in it goes quiet then and
+    /// not whenever the web view is finally freed.
+    func shutDown() {
+        // A tab that never loaded (restored, never shown) has no web process: anything asked of it starts one.
+        guard url != nil || isLoading else { removeFromSuperview(); return }
+        stopLoading()
+        pauseAllMediaPlayback()
+        setAllMediaPlaybackSuspended(true)
+        closeAllMediaPresentations()
+        loadHTMLString("", baseURL: nil)
+        removeFromSuperview()
+    }
+}
+
+/// A page that couldn't be opened, and why.
+struct PageFailure: Equatable {
+    let url: URL
+    let reason: String
+}
+
+@MainActor @Observable
+final class BrowserTab: Identifiable {
+    let id = UUID()
+    let webView: WKWebView
+    /// The tab that was showing when this one was opened and shown: closing this one goes back to it, as
+    /// in Chrome, unless another tab has been visited since.
+    @ObservationIgnored var returnTo: BrowserTab.ID?
+    var title = ""
+    var url: URL?
+    var isLoading = false
+    var progress = 0.0
+    var canGoBack = false
+    var canGoForward = false
+    /// Short id Claude uses for its own tabs (t1, t2…).
+    var claudeRef: String?
+    /// What Claude last saw of this page (snapshot lines) and where, so actions can report only what changed.
+    @ObservationIgnored var claudeLines: [String] = []
+    @ObservationIgnored var claudeAddress = ""
+    /// A restored tab's address, loaded only when the tab is first shown.
+    var pendingURL: URL?
+    var pendingTitle = ""
+    /// The tab group it belongs to, if any. A group's tabs always sit next to each other.
+    var groupID: String?
+    /// The chat that opened this page for you, to say so while you're on it.
+    var opener: PageOpener?
+    /// Pinned tabs show only their icon and come first. They're never in a group.
+    var pinned = false
+    /// Loading out of sight for the address bar: not in history until you go to it.
+    @ObservationIgnored var loadingAhead = false
+    /// Sound (TabSound.swift): making sound now; muted by you; something it plays or has paused.
+    var playingSound = false
+    var muted = false
+    var media = TabMedia.none
+    @ObservationIgnored var soundWatch: SoundWatch?
+    /// How far its video got, and on which page (MediaResume).
+    @ObservationIgnored var mediaTime: (page: URL, seconds: Int)?
+    /// A restored tab's video goes back here once its page loads, on sites without a `t=` of their own.
+    @ObservationIgnored var pendingSeek: Int?
+
+    /// Loads a restored tab the first time it's needed.
+    func activate() {
+        // In device mode the devices load the page; the tab's own view waits until you leave it.
+        guard let pendingURL, canvas == nil, !pendingDevices else { return }
+        self.pendingURL = nil
+        webView.load(URLRequest(url: pendingURL))
+        if let seconds = pendingSeek {
+            pendingSeek = nil
+            // Once the page has its video: a few looks, then it gives up.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                if let self { MediaResume.seek(in: self.webView, to: seconds) }
+            }
+        }
+    }
+
+    /// This tab in device mode: its page on several screens at once. Each tab has its own.
+    var canvas: DeviceCanvas?
+    /// Restored in device mode; the devices open the first time the tab is shown.
+    var pendingDevices = false
+
+    /// The tab's page: in device mode, the page on the device you're using.
+    var address: URL? { canvas?.leader?.tab.url ?? failure?.url ?? url ?? pendingURL }
+    /// Its last page didn't open.
+    var failure: PageFailure?
+    @ObservationIgnored var delegate: TabDelegate?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        observations = [
+            webView.observe(\.title, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.title = view.title ?? ""
+                    if let url = view.url, !view.isLoading, let profile = self.delegate?.profile { AppState.shared.history.retitle(url, self.title, profile: profile.home.id) }
+                }
+            },
+            webView.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.url = view.url; self?.readPageColor() }
+            },
+            webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    self?.isLoading = view.isLoading; self?.readPageColor()
+                    // A new page: what played on the last one is gone.
+                    if !view.isLoading, self?.media != TabMedia.none { self?.soundWatch?.refresh() }
+                }
+            },
+            webView.observe(\.underPageBackgroundColor, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.readPageColor() }
+            },
+            webView.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
+            },
+            webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
+            },
+            webView.observe(\.canGoForward, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoForward = view.canGoForward }
+            },
+            // Back from a video's full screen, the keyboard is the page's again: WebKit puts the page back in
+            // the window but not always the keyboard, so Space (pause) and the arrows went nowhere, with a beep.
+            webView.observe(\.fullscreenState, options: [.old, .new]) { view, change in
+                MainActor.assumeIsolated {
+                    guard change.newValue == .notInFullscreen, change.oldValue != .notInFullscreen else { return }
+                    Self.takeKeys(view)
+                    for delay in [0.3, 1.0] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.takeKeys(view) } }
+                }
+            },
+        ]
+        soundWatch = SoundWatch(self)
+    }
+
+    /// The page takes the keyboard in its window, unless something in that window has it already.
+    static func takeKeys(_ view: WKWebView) {
+        guard let window = view.window, view.fullscreenState == .notInFullscreen else { return }
+        if NSApp.isActive, !window.isKeyWindow, window.isVisible { window.makeKeyAndOrderFront(nil) }
+        let current = window.firstResponder
+        let inPage = (current as? NSView).map { $0 === view || $0.isDescendant(of: view) } ?? false
+        if !inPage, current == nil || current === window || current is NSWindow { window.makeFirstResponder(view) }
+    }
+
+    /// The website's background color, for what shows beside the page (Safari full browser).
+    private(set) var pageColor: NSColor = .textBackgroundColor
+    @ObservationIgnored private var colorTask: Task<Void, Never>?
+    @ObservationIgnored private var colorStale = false
+
+    /// The page's color, for the tab being shown: read again if it changed while the tab was out of sight.
+    var shownPageColor: NSColor {
+        if colorStale { colorStale = false; readPageColor() }
+        return pageColor
+    }
+
+    /// WebKit's answer (the page's own background) at once; then, if a panel covers the page's left edge
+    /// from top to bottom (Gmail, Wikipedia), that panel's color. Looked at twice: many sites paint late.
+    private func readPageColor() {
+        colorTask?.cancel()
+        colorTask = Task { [weak self] in
+            for wait in [0.15, 1.5] {
+                try? await Task.sleep(for: .seconds(wait))
+                // A tab with no page yet (one waiting to load, restored at launch) has no web process: asking
+                // it anything would start one, which stops the whole app for half a second.
+                guard !Task.isCancelled, let self, webView.url != nil else { return }
+                // Only the page you see shows its color: the others (behind other tabs, Claude's) are asked
+                // when they're shown, not on each of their address changes.
+                guard webView.window != nil, !Offscreen.isParked(webView) else { colorStale = true; return }
+                colorStale = false
+                let rgb = try? await webView.callAsyncJavaScript(Self.edgeColor, arguments: [:], in: nil, contentWorld: .defaultClient) as? [Double]
+                guard !Task.isCancelled else { return }
+                let color = rgb.flatMap { $0.count == 3 ? NSColor(srgbRed: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1) : nil }
+                    ?? webView.underPageBackgroundColor ?? .textBackgroundColor
+                if color != pageColor { pageColor = color }
+            }
+        }
+    }
+
+    private static let edgeColor = """
+        const H = innerHeight;
+        for (const el of document.elementsFromPoint(2, H / 2)) {
+          const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+          if (r.top > H * 0.2 || r.bottom < H * 0.95 || s.backgroundImage !== 'none' || s.opacity !== '1') continue;
+          const c = document.createElement('canvas'); c.width = c.height = 1;
+          const g = c.getContext('2d'); g.fillStyle = s.backgroundColor; g.fillRect(0, 0, 1, 1);
+          const p = g.getImageData(0, 0, 1, 1).data;
+          if (p[3] === 255) return [p[0], p[1], p[2]];
+        }
+        return null;
+        """
+
+    /// Waits for the page to finish loading (or for the timeout).
+    func waitForLoad(settle: Double = 0.25, timeout: Double = 20) async {
+        try? await Task.sleep(for: .seconds(settle))
+        let start = Date.now
+        while isLoading && Date.now.timeIntervalSince(start) < timeout {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    var displayTitle: String {
+        if let leader = canvas?.leader, !leader.tab.title.isEmpty { return leader.tab.title }
+        if !title.isEmpty { return title }
+        if !pendingTitle.isEmpty { return pendingTitle }
+        return address?.host() ?? "New Tab"
+    }
+}
+
+/// How a profile is saved. Personal and Work come with Atlast; others are made in Atlast or brought from Chrome.
+struct ProfileRecord: Codable {
+    var id: String
+    var name: String
+    /// ARGB
+    var color: UInt32
+    var store: UUID
+    /// The Chrome profile folder it was imported from.
+    var chrome: String?
+
+    static let builtIn = [
+        ProfileRecord(id: "personal", name: "Personal", color: 0xFF0A84FF,
+                      store: UUID(uuidString: "6F1B2C3D-4E5F-4A6B-8C7D-0000000A0001")!),
+        ProfileRecord(id: "work", name: "Work", color: 0xFFBF5AF2,
+                      store: UUID(uuidString: "6F1B2C3D-4E5F-4A6B-8C7D-0000000A0002")!),
+    ]
+}
+
+extension Color {
+    init(argb: UInt32) {
+        self.init(red: Double((argb >> 16) & 0xFF) / 255, green: Double((argb >> 8) & 0xFF) / 255,
+                  blue: Double(argb & 0xFF) / 255)
+    }
+}
+
+@MainActor @Observable
+final class Profile: Identifiable {
+    let id: String
+    /// Set for a window's own set of tabs (a tab dragged out of its window): it shares this profile's
+    /// sign-ins, history, bookmarks, name and colour; only its tabs, groups and selection are its own.
+    let owner: Profile?
+    private var ownName: String
+    private var ownColor: UInt32
+    let storeID: UUID
+    let chromeID: String?
+    /// Each profile keeps its own cookies, storage and cache.
+    let dataStore: WKWebsiteDataStore
+    var tabs: [BrowserTab] = []
+    var selectedTabID: BrowserTab.ID?
+    private var ownBookmarks: [Bookmark] = []
+    var groups: [TabGroup] = []
+    /// The Google account picture, for profiles imported from Chrome.
+    private var ownPicture: NSImage?
+
+    init(_ record: ProfileRecord) {
+        id = record.id
+        owner = nil
+        ownName = record.name
+        ownColor = record.color
+        storeID = record.store
+        chromeID = record.chrome
+        dataStore = WKWebsiteDataStore(forIdentifier: record.store)
+        Atlast.signInsLikeChrome(dataStore)
+        let folder = Atlast.directory(for: record.id)
+        ownBookmarks = (try? Data(contentsOf: folder.appending(path: "bookmarks.json")))
+            .flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
+        ownPicture = NSImage(contentsOf: folder.appending(path: "picture.png"))
+    }
+
+    /// Another window's worth of tabs for a profile.
+    init(space id: String, of owner: Profile) {
+        self.id = id
+        self.owner = owner
+        ownName = owner.name
+        ownColor = owner.color
+        storeID = owner.storeID
+        chromeID = owner.chromeID
+        dataStore = owner.dataStore
+    }
+
+    /// The profile itself: this one, or the one a window's tabs belong to.
+    var home: Profile { owner ?? self }
+    var name: String {
+        get { owner?.name ?? ownName }
+        set { if let owner { owner.name = newValue } else { ownName = newValue } }
+    }
+    var color: UInt32 {
+        get { owner?.color ?? ownColor }
+        set { if let owner { owner.color = newValue } else { ownColor = newValue } }
+    }
+    var bookmarks: [Bookmark] {
+        get { owner?.bookmarks ?? ownBookmarks }
+        set { if let owner { owner.bookmarks = newValue } else { ownBookmarks = newValue } }
+    }
+    var picture: NSImage? {
+        get { owner.map(\.picture) ?? ownPicture }
+        set { if let owner { owner.picture = newValue } else { ownPicture = newValue } }
+    }
+
+    var tint: Color { Color(argb: color) }
+    var record: ProfileRecord { ProfileRecord(id: home.id, name: name, color: color, store: storeID, chrome: chromeID) }
+    var selectedTab: BrowserTab? { tabs.first { $0.id == selectedTabID } }
+
+    func saveBookmarks() {
+        let folder = Atlast.directory(for: home.id)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(bookmarks).write(to: folder.appending(path: "bookmarks.json"), options: .atomic)
+    }
+}
+
+/// What every window shares: profiles and their tabs, Claude's sessions, history, settings.
+@MainActor @Observable
+final class AppState {
+    static let shared = AppState()
+
+    var profiles: [Profile] = []
+    /// Windows of their own for some of a profile's tabs, made by dragging tabs out of a window.
+    var spaces: [Profile] = []
+    /// Where a window just made by dragging a tab out should open, by the id of what it shows.
+    @ObservationIgnored var placements: [String: NSRect] = [:]
+    /// Quitting: windows closing now keep their tabs.
+    @ObservationIgnored var terminating = false
+    /// Set once the windows open at the last quit are back (see restoreWindows).
+    @ObservationIgnored var windowsRestored = false
+    var sessions: [Session] = []
+    /// Where each Claude is pointing, by tab: several can work at once, each in its own.
+    var pointers: [BrowserTab.ID: ClaudePointer] = [:]
+    let history = HistoryStore()
+    let connector = ClaudeConnector()
+    @ObservationIgnored var closedTabs: [String: [[ClosedTab]]] = [:]
+    @ObservationIgnored var sessionBackup: Task<Void, Never>?
+    @ObservationIgnored var preloaded = Set<String>()
+    /// Every open window's state, and the first one, which owns the Claude server.
+    @ObservationIgnored var windows: [WeakBrowser] = []
+    @ObservationIgnored var loaded = false
+    /// Opens a window on a profile (set by the windows, from SwiftUI's openWindow).
+    @ObservationIgnored var openWindow: ((String) -> Void)?
+    /// Shannon: makes a window on a profile.
+    @ObservationIgnored var openProfileWindow: ((String) -> Browser?)?
+    /// Which profile each project's Claude uses (Shannon's projects).
+    @ObservationIgnored weak var profileKeeper: (any ProfileKeeper)?
+    /// Shannon: a new session with this as its first message.
+    @ObservationIgnored var askClaude: ((String, Browser) -> Void)?
+    /// Shannon: opens a page a chat's program asked for.
+    @ObservationIgnored var openPage: ((URL, ClaudeCaller) -> Bool)?
+    /// Opens Settings (set by the windows, from SwiftUI's openSettings).
+    @ObservationIgnored var openSettings: ((String) -> Void)?
+    /// Links from other apps waiting for a window (see openLinks).
+    @ObservationIgnored var pendingLinks: [URL] = []
+
+    var openBrowsers: [Browser] { windows.compactMap(\.browser).filter { $0.window != nil } }
+
+}
+
+struct WeakBrowser {
+    weak var browser: Browser?
+}
+
+/// One window: the profile it shows, and what's open or being done in it. Everything else is shared
+/// through `AppState`.
+@MainActor @Observable
+final class Browser {
+    let app: AppState
+    var profiles: [Profile] {
+        get { app.profiles }
+        set { app.profiles = newValue }
+    }
+    private(set) var currentProfileID: String
+    /// Bumped to ask the address bar to take focus.
+    private(set) var addressFocusTick = 0
+    /// A tab just opened for you: its page's field takes the keyboard as it appears.
+    @ObservationIgnored var newTabID: BrowserTab.ID?
+    /// The address bar's page, loading out of sight until Return (LoadingAhead.swift).
+    @ObservationIgnored var ahead: Ahead?
+    @ObservationIgnored var aheadTask: Task<Void, Never>?
+    var sessions: [Session] {
+        get { app.sessions }
+        set { app.sessions = newValue }
+    }
+    /// A Claude tab the user is looking at in this window, shown in place of their own selected tab.
+    var focusedClaudeTabID: BrowserTab.ID?
+    /// Claude's pointer on the tab shown here, if that's one of Claude's.
+    var pointer: ClaudePointer? { focusedClaudeTabID.flatMap { app.pointers[$0] } }
+    /// The Library (history, bookmarks, downloads) over the window, on this list.
+    var library: LibraryList?
+    /// The "Add profile from Chrome" sheet; set to a Chrome folder name to preselect it.
+    var importRequest: ImportRequest?
+    var findVisible = false
+    /// The tab being dragged to a new place in the tab list.
+    var tabDrag: TabDrag?
+    /// The other window a dragged tab is over.
+    @ObservationIgnored weak var dragPeer: Browser?
+    /// Where each list tabs can be dropped on is, reported by the lists themselves.
+    @ObservationIgnored var dragLists: [String: DragList] = [:]
+    /// Closed tabs, newest last, for ⌘⇧T. Tabs closed together (a group, "Close Other Tabs") come back together.
+    var closedTabs: [String: [[ClosedTab]]] {
+        get { app.closedTabs }
+        set { app.closedTabs = newValue }
+    }
+    @ObservationIgnored var closingBatch: [ClosedTab]?
+    var sessionBackup: Task<Void, Never>? {
+        get { app.sessionBackup }
+        set { app.sessionBackup = newValue }
+    }
+    var preloaded: Set<String> {
+        get { app.preloaded }
+        set { app.preloaded = newValue }
+    }
+    @ObservationIgnored private var mouseUpMonitor: Any?
+    /// The new or edit profile sheet.
+    var profileEditor: ProfileEditRequest?
+    /// The new or edit tab group sheet.
+    var groupEditor: GroupEditRequest?
+    var history: HistoryStore { app.history }
+    var connector: ClaudeConnector { app.connector }
+    var showConnect = false
+    /// The window showing this, once it's on screen.
+    @ObservationIgnored weak var window: NSWindow?
+    /// Taken by a window (the first browser is reused by the next window opened after its own closes).
+    /// Shannon keeps each window's profile, to open it the same way next time.
+    @ObservationIgnored var onProfileChange: ((String) -> Void)?
+    @ObservationIgnored var claimed = false
+    @ObservationIgnored private var server: ClaudeServer?
+    /// Called when a tab is chosen to be shown, so a host (Shannon) can bring the page forward.
+    @ObservationIgnored var onShowPage: (() -> Void)?
+
+    /// The first browser loads everything and starts the Claude server; later ones (other windows) only
+    /// pick a profile.
+    init(profileID: String? = nil) {
+        app = AppState.shared
+        currentProfileID = profileID ?? Atlast.defaults.string(forKey: "currentProfile") ?? "personal"
+        app.windows.removeAll { $0.browser == nil }
+        app.windows.append(WeakBrowser(browser: self))
+        // A tab drag whose view went away mid-drag still ends when the button comes up.
+        mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+            MainActor.assumeIsolated { self?.dragMouseUp() }
+            return event
+        }
+        guard !app.loaded else {
+            if !tabLists.contains(where: { $0.id == currentProfileID }) { currentProfileID = profiles[0].id }
+            preload(currentProfile)
+            return
+        }
+        app.loaded = true
+        AdBlocking.shared.start()
+        let saved = (try? Data(contentsOf: Self.profilesFile))
+            .flatMap { try? JSONDecoder().decode([ProfileRecord].self, from: $0) } ?? []
+        // The file used to hold only Chrome profiles; now it holds every profile, built-in ones included.
+        let complete = Atlast.defaults.bool(forKey: Self.profilesComplete)
+        let records = complete ? saved : ProfileRecord.builtIn + saved
+        app.profiles = (records.isEmpty ? [ProfileRecord.builtIn[0]] : records).map(Profile.init)
+        profiles.forEach(restore)
+        restoreSpaces()
+        recoverLostTabs()
+        scheduleSessionBackup()
+        if !complete { saveProfiles() }
+        preload(currentProfile)
+        Task { await SignIns.recover(profiles) }
+        let server = ClaudeServer(browser: self)
+        server.start()
+        self.server = server
+        connector.refresh()
+        // Part of the app, not something to set up: Claude Code gets Atlast's tools by itself.
+        if !Atlast.isTestCopy, connector.code == .notConnected { connector.connectCode() }
+    }
+
+    // MARK: Windows
+
+    /// The profile, or a window's own set of tabs, a tab of yours is in.
+    func profile(holding tabID: BrowserTab.ID) -> Profile? {
+        (app.openBrowsers.map(\.currentProfile) + profiles).first { $0.tabs.contains { $0.id == tabID } }
+    }
+
+    /// The newest page a chat opened for you, in any profile.
+    func newestPage(openedFor chat: UUID) -> BrowserTab? {
+        (app.openBrowsers.map(\.currentProfile) + profiles).flatMap(\.tabs)
+            .filter { $0.opener?.chat.id == chat }
+            .max { $0.opener!.at < $1.opener!.at }
+    }
+
+    /// One of your tabs, wherever it is: in the window already showing its profile, else here.
+    func reveal(_ tab: BrowserTab) {
+        guard let profile = profile(holding: tab.id) else { return }
+        if profile !== currentProfile, let other = app.openBrowsers.first(where: { $0.currentProfile === profile }) {
+            other.window?.makeKeyAndOrderFront(nil)
+            return other.select(tab)
+        }
+        if profile !== currentProfile { switchProfile(profile.home, remember: false) }
+        select(tab)
+    }
+
+    /// The window already showing a profile, other than this one.
+    func window(showing profile: Profile) -> Browser? {
+        app.openBrowsers.first { $0 !== self && $0.currentProfileID == profile.id }
+    }
+
+    /// Shows a profile: brings its window forward if it has one, otherwise switches this window to it.
+    func showProfile(_ profile: Profile) {
+        if let other = window(showing: profile) {
+            other.window?.makeKeyAndOrderFront(nil)
+        } else {
+            switchProfile(profile)
+        }
+    }
+
+    /// A profile in a window of its own (⌘` goes between windows). One window per profile: if it's
+    /// already open, that window comes forward.
+    func openInNewWindow(_ profile: Profile) {
+        if let other = window(showing: profile) {
+            other.window?.makeKeyAndOrderFront(nil)
+        } else if currentProfileID != profile.id {
+            if let open = app.openWindow { open(profile.id) } else { app.openProfileWindow?(profile.id)?.window?.makeKeyAndOrderFront(nil) }
+        }
+    }
+
+    /// ⌘N: a window for the first profile that doesn't have one.
+    func openNextProfileWindow() {
+        let shown = Set(app.openBrowsers.map(\.currentProfileID))
+        if let profile = profiles.first(where: { !shown.contains($0.id) }) {
+            app.openWindow?(profile.id)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Whether any window is showing this Claude tab.
+    func anyWindowWatching(_ id: BrowserTab.ID) -> Bool {
+        app.openBrowsers.contains { $0.focusedClaudeTabID == id }
+    }
+
+    var currentProfile: Profile {
+        profiles.first { $0.id == currentProfileID } ?? app.spaces.first { $0.id == currentProfileID } ?? profiles[0]
+    }
+    /// Every list of tabs: each profile's, then each window of its own.
+    var tabLists: [Profile] { profiles + app.spaces }
+
+    /// The selected tab's devices, when it's in device mode and no Claude tab is being watched.
+    var canvas: DeviceCanvas? {
+        guard focusedClaudeTab == nil, let tab = currentProfile.selectedTab else { return nil }
+        if tab.pendingDevices {
+            tab.pendingDevices = false
+            openDevices(for: tab, in: currentProfile)
+        }
+        return tab.canvas
+    }
+    var currentTab: BrowserTab? {
+        let tab = focusedClaudeTab ?? currentProfile.selectedTab
+        tab?.activate()
+        return tab
+    }
+
+    /// What the back, forward and reload buttons act on: a Claude tab being watched, the Devices
+    /// canvas (its device in use stands for all of them), or the selected tab.
+    var navTab: BrowserTab? {
+        if focusedClaudeTab == nil, let canvas { return canvas.leader?.tab }
+        return currentTab
+    }
+
+    func goBack() { if focusedClaudeTab == nil, let canvas { canvas.goBack() } else { currentTab?.webView.goBack() } }
+    func goForward() { if focusedClaudeTab == nil, let canvas { canvas.goForward() } else { currentTab?.webView.goForward() } }
+    func reload() {
+        if focusedClaudeTab == nil, let canvas { return canvas.reload() }
+        guard !retry(), let tab = currentTab else { return }
+        // Reloaded again within a minute: what the site keeps on the Mac (its service worker, its cache) may be
+        // what's stuck, as an old service worker left Facebook's Ads Manager on "Loading" for good. So this
+        // time from scratch, as a first visit would be; the site sets itself up again.
+        if let last = lastReload, last.tab == tab.id, last.host == tab.webView.url?.host(), Date.now.timeIntervalSince(last.at) < 60 {
+            lastReload = nil
+            Task { await Self.forgetServiceWorkers(of: tab.webView); tab.webView.reloadFromOrigin() }
+        } else {
+            lastReload = (tab.id, tab.webView.url?.host(), .now)
+            tab.webView.reload()
+        }
+    }
+    @ObservationIgnored private var lastReload: (tab: UUID, host: String?, at: Date)?
+
+    /// The site's service workers go: the next load gets the site afresh.
+    static func forgetServiceWorkers(of webView: WKWebView) async {
+        guard let host = webView.url?.host()?.lowercased() else { return }
+        let store = webView.configuration.websiteDataStore
+        let types: Set<String> = [WKWebsiteDataTypeServiceWorkerRegistrations]
+        let records = await store.dataRecords(ofTypes: types)
+        let site = records.filter { host == $0.displayName || host.hasSuffix("." + $0.displayName) }
+        if !site.isEmpty { await store.removeData(ofTypes: types, for: site) }
+    }
+    /// A page that didn't open has nothing to reload: it's asked for again.
+    private func retry() -> Bool {
+        guard let tab = currentTab, let failure = tab.failure else { return false }
+        tab.webView.load(URLRequest(url: failure.url))
+        return true
+    }
+    /// Reloads without the cache (⌘⇧R).
+    func hardReload() {
+        if focusedClaudeTab == nil, let canvas { canvas.hardReload() } else if !retry(), let page = currentTab?.webView {
+            Task { await Self.forgetServiceWorkers(of: page); page.reloadFromOrigin() }
+        }
+    }
+    func stopLoading() { if focusedClaudeTab == nil, let canvas { canvas.stop() } else { currentTab?.webView.stopLoading() } }
+
+    var focusedClaudeTab: BrowserTab? {
+        guard let id = focusedClaudeTabID else { return nil }
+        return sessions.lazy.flatMap(\.tabs).first { $0.id == id }
+    }
+
+    func session(owning tab: BrowserTab) -> Session? {
+        sessions.first { $0.tabs.contains { $0.id == tab.id } }
+    }
+
+    func startSession() -> Session {
+        let session = Session()
+        sessions.append(session)
+        return session
+    }
+
+    /// Watches one of Claude's tabs. It belongs to a profile, so the window goes to that profile: you
+    /// never see a page signed in as someone else than the toolbar says.
+    func focusClaudeTab(_ tab: BrowserTab) {
+        if let profile = tab.profile, currentProfile.home !== profile {
+            // A window of torn-off tabs stays what it is; the tab shows in its profile's own window.
+            if let other = window(showing: profile) ?? (currentProfile.owner != nil ? app.openProfileWindow?(profile.id) : nil) {
+                other.window?.makeKeyAndOrderFront(nil)
+                other.focusClaudeTab(tab)
+                return
+            }
+            switchProfile(profile, remember: false)
+        }
+        // A page shows in one window at a time.
+        for other in app.openBrowsers where other !== self && other.focusedClaudeTabID == tab.id { other.focusedClaudeTabID = nil }
+        focusedClaudeTabID = tab.id
+        onShowPage?()
+    }
+
+    /// A chat's tabs that are signed in as the profile this window is in.
+    func claudeTabs(of session: Session) -> [BrowserTab] {
+        let home = currentProfile.home
+        return session.tabs.filter { $0.profile === home }
+    }
+
+    /// The chats with tabs in this window's profile, in the order they started.
+    var claudeGroups: [Session] { sessions.filter { !claudeTabs(of: $0).isEmpty } }
+
+    /// How many of Claude's tabs your other profiles have.
+    var claudeElsewhere: [(profile: Profile, count: Int)] {
+        let home = currentProfile.home, all = sessions.flatMap(\.tabs)
+        return profiles.compactMap { profile in
+            let count = profile === home ? 0 : all.count { $0.profile === profile }
+            return count > 0 ? (profile, count) : nil
+        }
+    }
+
+    /// Closes what a chat opened in this window's profile.
+    func closeClaudeTabs(of session: Session) { claudeTabs(of: session).forEach { close($0) } }
+
+    /// They become your own tabs; Claude can no longer use them.
+    func keepTabs(of session: Session) {
+        let watching = focusedClaudeTabID
+        for tab in claudeTabs(of: session) { takeOver(tab, select: tab.id == watching) }
+    }
+
+    /// Shows the tab of the session that needs you, or else the most recent session's tab.
+    func showClaudeTab() {
+        let open = sessions.filter { !$0.tabs.isEmpty }
+        let session = open.first { $0.question != nil } ?? open.last { !$0.isDone } ?? open.last
+        if let tab = session?.activeTab { focusClaudeTab(tab) }
+    }
+
+    /// Opens a page for a chat, saying which. Back leaves the page open and returns to what you were doing.
+    func openPage(_ url: URL, for opener: PageOpener?) -> BrowserTab {
+        let tab = newTab(url: url)
+        tab.opener = opener
+        return tab
+    }
+
+    func leave(openedPage tab: BrowserTab) {
+        let back = tab.opener?.goBack
+        if let opener = tab.opener { tab.opener = PageOpener(chat: opener.chat, goBack: nil, at: opener.at) } // one step back, once
+        back?()
+    }
+
+    /// Moves a Claude tab into the user's own tabs; Claude can no longer use it.
+    func takeOver(_ tab: BrowserTab, select: Bool = true) {
+        guard let session = session(owning: tab) else { return }
+        session.tabs.removeAll { $0.id == tab.id }
+        session.record("You took over \(tab.displayTitle)")
+        tab.claudeRef = nil
+        tab.delegate?.session = nil
+        Offscreen.release(tab.webView)
+        if focusedClaudeTabID == tab.id { focusedClaudeTabID = nil }
+        app.pointers[tab.id] = nil
+        forgetIfEmpty(session)
+        let profile = tab.profile ?? currentProfile.home
+        if currentProfile.home !== profile { switchProfile(profile) }
+        insert(tab, in: currentProfile, select: select)
+    }
+
+    /// A chat that's gone, with nothing left open, goes too.
+    func forgetIfEmpty(_ session: Session) {
+        if session.state == .ended, session.tabs.isEmpty { sessions.removeAll { $0.id == session.id } }
+    }
+
+    func makeTab(in profile: Profile, session: Session? = nil, configuration: WKWebViewConfiguration? = nil) -> BrowserTab {
+        let config = configuration ?? {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = profile.dataStore
+            config.preferences.isElementFullscreenEnabled = true
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { Offscreen.keepAwake(config.preferences) }
+            #endif
+            Atlast.addPageFixes(to: config.userContentController)
+            Atlast.siteFixes(config.preferences)
+            Atlast.mediaLikeChrome(config.preferences)
+            LoadingAhead.install(in: config.userContentController)
+            MediaResume.install(in: config.userContentController)
+            if let ads = AdBlocking.shared.rules { config.userContentController.add(ads) }
+            // Saved passwords and cards; in Claude's tabs only sign-ins, while Claude waits for you (Autofill).
+            Autofill.install(in: config.userContentController)
+            if session != nil {
+                Offscreen.keepAwake(config.preferences)
+                config.userContentController.addUserScript(WKUserScript(
+                    source: Automation.consoleHook, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+                // Starts tracking DOM and network activity from the first byte, so Claude's reads never wait blind.
+                config.userContentController.addUserScript(WKUserScript(
+                    source: "{\n" + Automation.core + "}", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+            }
+            return config
+        }()
+        // A page-sized frame from the start: tabs loading in the background otherwise lay out at 0×0.
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+        webView.customUserAgent = Atlast.userAgent
+        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
+        webView.isInspectable = true
+        let tab = BrowserTab(webView: webView)
+        let delegate = TabDelegate(browser: self, profile: profile, tab: tab)
+        delegate.session = session
+        tab.delegate = delegate
+        webView.navigationDelegate = delegate
+        webView.uiDelegate = delegate
+        if session != nil { Offscreen.adopt(webView) }
+        #if DEBUG
+        // A copy being tested behind your windows still draws its pages.
+        if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { Offscreen.setAwake(webView, true) }
+        #endif
+        return tab
+    }
+
+    func insert(_ tab: BrowserTab, in profile: Profile, after anchor: BrowserTab? = nil, select: Bool = true) {
+        if let anchor, let index = profile.tabs.firstIndex(where: { $0.id == anchor.id }) {
+            // Opened from a grouped tab, it joins that group, as in other browsers. From a pinned tab, it
+            // goes first among the unpinned ones (pinned tabs always come first).
+            if tab.groupID == nil { tab.groupID = anchor.groupID }
+            let place = anchor.pinned ? (profile.tabs.firstIndex { !$0.pinned } ?? profile.tabs.count) : index + 1
+            profile.tabs.insert(tab, at: place)
+        } else {
+            profile.tabs.append(tab)
+        }
+        if select { profile.selectedTabID = tab.id }
+        save(profile)
+    }
+
+    @discardableResult
+    func newTab(url: URL? = nil, in profile: Profile? = nil, select: Bool = true, after anchor: BrowserTab? = nil) -> BrowserTab {
+        let profile = profile ?? currentProfile
+        let tab = makeTab(in: profile)
+        if select, url == nil { newTabID = tab.id }
+        if select {
+            tab.returnTo = profile.selectedTabID
+            if profile === currentProfile { focusedClaudeTabID = nil } // it shows, even from one of Claude's tabs
+        }
+        insert(tab, in: profile, after: anchor, select: select)
+        if select, profile === currentProfile { onShowPage?() }
+        if let url {
+            tab.webView.load(URLRequest(url: url))
+        }
+        return tab
+    }
+
+    /// `keep: false` leaves it out of ⌘⇧T (a blank tab that only started a download).
+    func close(_ tab: BrowserTab, in profile: Profile? = nil, keep: Bool = true) {
+        if let session = session(owning: tab) {
+            Offscreen.release(tab.webView)
+            tab.webView.shutDown()
+            session.tabs.removeAll { $0.id == tab.id }
+            app.pointers[tab.id] = nil
+            for browser in app.openBrowsers + [self] where browser.focusedClaudeTabID == tab.id { browser.focusedClaudeTabID = nil }
+            forgetIfEmpty(session)
+            return
+        }
+        guard let profile = profile ?? tabLists.first(where: { $0.tabs.contains { $0.id == tab.id } }),
+              let index = profile.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        if keep { remember(tab, at: index, in: profile) }
+        Autofill.shared.navigated(tab.webView)
+        tab.webView.shutDown()
+        tab.canvas?.close()
+        tab.canvas = nil
+        profile.tabs.remove(at: index)
+        if profile.selectedTabID == tab.id {
+            if let back = tab.returnTo, profile.tabs.contains(where: { $0.id == back }) {
+                profile.selectedTabID = back
+            } else {
+                profile.selectedTabID = profile.tabs.isEmpty ? nil : profile.tabs[min(index, profile.tabs.count - 1)].id
+            }
+        }
+        save(profile)
+        // A window of its own goes with its last tab.
+        if profile.owner != nil, profile.tabs.isEmpty, closingBatch == nil { closeSpace(profile) }
+    }
+
+    func closeCurrentTab() {
+        if let tab = currentTab { close(tab) } else { NSApp.keyWindow?.performClose(nil) }
+    }
+
+    func select(_ tab: BrowserTab) {
+        onShowPage?()
+        focusedClaudeTabID = nil
+        Autofill.shared.hide()
+        // A click that wobbled the mouse a few points also starts a drag; the click wins.
+        if let drag = tabDrag, !drag.settling, drag.target == drag.source, drag.to == drag.from, drag.intoGroup == nil {
+            tabDrag = nil
+        }
+        // Leaving a tab for another forgets where it would have gone back to.
+        if let leaving = currentProfile.selectedTab, leaving.id != tab.id { leaving.returnTo = nil }
+        currentProfile.selectedTabID = tab.id
+        save(currentProfile)
+    }
+
+    func closeOtherTabs(than tab: BrowserTab) {
+        closeTogether(currentProfile.tabs.filter { $0.id != tab.id && !$0.pinned })
+    }
+
+    /// Puts the selected tab in device mode, or takes it out and brings the devices' page back to the tab.
+    func toggleDevices() {
+        focusedClaudeTabID = nil
+        let profile = currentProfile
+        guard let tab = profile.selectedTab ?? (profile.tabs.isEmpty ? newTab() : nil) else { return }
+        if let canvas = tab.canvas {
+            let url = canvas.leader?.tab.url
+            canvas.close()
+            tab.canvas = nil
+            if let url, tab.url != url { tab.pendingURL = nil; tab.webView.load(URLRequest(url: url)) }
+        } else {
+            tab.pendingDevices = false
+            openDevices(for: tab, in: profile)
+        }
+        save(profile)
+    }
+
+    private func openDevices(for tab: BrowserTab, in profile: Profile) {
+        let canvas = DeviceCanvas(profile: profile, url: tab.url ?? tab.pendingURL)
+        // Keep the tab's saved address current as you browse on the devices.
+        canvas.onNavigate = { [weak self, weak profile] in
+            if let self, let profile { self.save(profile) }
+        }
+        tab.canvas = canvas
+    }
+
+    /// ⌘1–⌘8 pick that tab; ⌘9 always picks the last one, as in other browsers.
+    func selectTab(number: Int) {
+        let tabs = currentProfile.tabs
+        guard !tabs.isEmpty else { return }
+        select(number == 9 ? tabs[tabs.count - 1] : tabs[min(number, tabs.count) - 1])
+    }
+
+    func selectAdjacentTab(_ step: Int) {
+        let tabs = currentProfile.tabs
+        guard !tabs.isEmpty else { return }
+        let index = tabs.firstIndex { $0.id == currentProfile.selectedTabID } ?? 0
+        select(tabs[(index + step + tabs.count) % tabs.count])
+    }
+
+    /// `remember: false` leaves the profile Shannon opens on next time as it was.
+    func switchProfile(_ profile: Profile, remember: Bool = true) {
+        // A window of its own that's switched to a profile gives its tabs back to its profile first.
+        let leaving = currentProfile
+        if leaving.owner != nil, leaving !== profile { mergeSpace(leaving) }
+        focusedClaudeTabID = nil
+        currentProfileID = profile.id
+        onProfileChange?(profile.home.id)
+        if remember { Atlast.defaults.set(profile.id, forKey: "currentProfile") }
+        window?.title = profile.name
+        preload(profile)
+    }
+
+    // MARK: Profiles
+
+    private static let profilesFile = Atlast.support.appending(path: "profiles.json")
+    private static let profilesComplete = "profiles.complete"
+
+    private func saveProfiles() {
+        try? FileManager.default.createDirectory(at: Atlast.support, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(profiles.map(\.record)).write(to: Self.profilesFile, options: .atomic)
+        Atlast.defaults.set(true, forKey: Self.profilesComplete)
+    }
+
+    /// A new, empty profile with its own sign-ins, history and bookmarks.
+    @discardableResult
+    func createProfile(name: String, color: UInt32) -> Profile {
+        let id = "p-" + UUID().uuidString.prefix(8).lowercased()
+        let profile = Profile(ProfileRecord(id: id, name: name, color: color, store: UUID()))
+        profiles.append(profile)
+        saveProfiles()
+        return profile
+    }
+
+    func update(_ profile: Profile, name: String, color: UInt32) {
+        profile.name = name
+        profile.color = color
+        saveProfiles()
+    }
+
+    /// Whether a name is already taken by another profile.
+    func nameTaken(_ name: String, except profile: Profile? = nil) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespaces).lowercased()
+        return profiles.contains { $0.id != profile?.id && $0.name.lowercased() == name }
+    }
+
+    func profile(forChrome chrome: ChromeProfile) -> Profile? {
+        profiles.first { $0.chromeID == chrome.id }
+    }
+
+    /// The Atlast profile for a Chrome profile: created the first time with Chrome's name and colour.
+    /// Importing again keeps whatever name and colour it has been given in Atlast since.
+    func adopt(_ chrome: ChromeProfile) -> Profile {
+        let profile = profile(forChrome: chrome) ?? {
+            let id = "chrome-" + UUID().uuidString.prefix(8).lowercased()
+            // Keep names distinct from the other profiles (Chrome's "Work" next to Atlast's own Work).
+            let name = nameTaken(chrome.name) ? "\(chrome.name) (Chrome)" : chrome.name
+            let profile = Profile(ProfileRecord(id: id, name: name, color: chrome.color, store: UUID(), chrome: chrome.id))
+            profiles.append(profile)
+            return profile
+        }()
+        let folder = Atlast.directory(for: profile.id)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let picture = chrome.picture {
+            let target = folder.appending(path: "picture.png")
+            try? FileManager.default.removeItem(at: target)
+            try? FileManager.default.copyItem(at: picture, to: target)
+            profile.picture = NSImage(contentsOf: target)
+        }
+        saveProfiles()
+        return profile
+    }
+
+    /// Deletes a profile with its tabs, cookies, history, bookmarks and passwords. The last one stays.
+    func remove(_ profile: Profile) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }),
+              let fallback = profiles.first(where: { $0.id != profile.id }) else { return }
+        for browser in app.openBrowsers + [self] where browser.currentProfile.home === profile { browser.switchProfile(fallback) }
+        for space in app.spaces where space.owner === profile { mergeSpace(space) }
+        for tab in sessions.flatMap(\.tabs) where tab.profile === profile { close(tab) }
+        for tab in profile.tabs {
+            tab.webView.shutDown()
+            tab.canvas?.close()
+        }
+        profile.tabs = []
+        profiles.remove(at: index)
+        saveProfiles()
+        Atlast.defaults.removeObject(forKey: "tabs.v2.\(profile.id)")
+        Atlast.defaults.removeObject(forKey: "selected.\(profile.id)")
+        Atlast.defaults.removeObject(forKey: "groups.\(profile.id)")
+        history.forget(profile: profile.id)
+        try? FileManager.default.removeItem(at: Atlast.directory(for: profile.id))
+        let id = profile.id, store = profile.storeID
+        Task.detached { PasswordVault.remove(profile: id) }
+        Task {
+            // The store can only go once its web views have been released.
+            try? await Task.sleep(for: .seconds(2))
+            try? await WKWebsiteDataStore.remove(forIdentifier: store)
+        }
+    }
+
+    func go(_ text: String) {
+        guard let url = Atlast.url(from: text) else { return }
+        if takeAhead(for: url) { return }
+        if focusedClaudeTab == nil, let canvas {
+            canvas.load(url)
+        } else if let tab = currentTab {
+            tab.webView.load(URLRequest(url: url))
+        } else {
+            newTab(url: url)
+        }
+    }
+
+    func focusAddress() { addressFocusTick += 1 }
+
+    func zoom(_ step: Double?) {
+        if focusedClaudeTab == nil, let canvas {
+            switch step {
+            case nil: canvas.zoom = 1
+            case let step? where step > 0: canvas.zoomIn()
+            default: canvas.zoomOut()
+            }
+            return
+        }
+        guard let webView = currentTab?.webView else { return }
+        webView.pageZoom = step.map { min(3, max(0.5, webView.pageZoom + $0)) } ?? 1
+    }
+
+    func save(_ profile: Profile) {
+        // A group goes when its last tab does.
+        let used = Set(profile.tabs.compactMap(\.groupID))
+        if profile.groups.contains(where: { !used.contains($0.id) }) { profile.groups.removeAll { !used.contains($0.id) } }
+        let kept = profile.tabs.filter { $0.address != nil }
+        let records = kept.map { tab in
+            var record = ["url": tab.address!.absoluteString, "title": tab.displayTitle]
+            if tab.canvas != nil || tab.pendingDevices { record["devices"] = "1" }
+            if let group = tab.groupID { record["group"] = group }
+            if tab.pinned { record["pinned"] = "1" }
+            if let seconds = MediaResume.seconds(of: tab) { record["t"] = String(seconds) }
+            return record
+        }
+        Atlast.defaults.set(records, forKey: "tabs.v2.\(profile.id)")
+        Atlast.defaults.set(try? JSONEncoder().encode(profile.groups), forKey: "groups.\(profile.id)")
+        scheduleSessionBackup()
+        let selected = kept.firstIndex { $0.id == profile.selectedTabID } ?? 0
+        Atlast.defaults.set(selected, forKey: "selected.\(profile.id)")
+    }
+
+    /// Restored tabs keep their place, title, group and pin. They load right after launch (see preload).
+    func restore(_ profile: Profile) {
+        let defaults = Atlast.defaults
+        let records = defaults.array(forKey: "tabs.v2.\(profile.id)") as? [[String: String]]
+            ?? (defaults.stringArray(forKey: "tabs.\(profile.id)") ?? []).map { ["url": $0, "title": ""] }
+        let groups = defaults.data(forKey: "groups.\(profile.id)")
+            .flatMap { try? JSONDecoder().decode([TabGroup].self, from: $0) } ?? []
+        restore(profile, records: records, groups: groups, selected: defaults.integer(forKey: "selected.\(profile.id)"))
+    }
+
+    func restore(_ profile: Profile, records: [[String: String]], groups: [TabGroup], selected: Int) {
+        for record in records {
+            guard let string = record["url"], let url = URL(string: string) else { continue }
+            let tab = makeTab(in: profile)
+            tab.pendingURL = url
+            if let seconds = record["t"].flatMap(Int.init) {
+                tab.mediaTime = (url, seconds)
+                if MediaResume.isYouTube(url) { tab.pendingURL = MediaResume.address(url, at: seconds) } else { tab.pendingSeek = seconds }
+            }
+            tab.pendingTitle = record["title"] ?? ""
+            tab.pendingDevices = record["devices"] == "1"
+            tab.groupID = record["group"]
+            tab.pinned = record["pinned"] == "1"
+            if tab.pinned { tab.groupID = nil }
+            profile.tabs.append(tab)
+        }
+        keepPinsFirst(profile)
+        profile.groups = groups
+        let known = Set(profile.groups.map(\.id))
+        for tab in profile.tabs where tab.groupID.map({ !known.contains($0) }) == true { tab.groupID = nil }
+        if profile.tabs.indices.contains(selected) { profile.selectedTabID = profile.tabs[selected].id }
+    }
+
+    /// What `save` writes for a profile, for the session backup.
+    func records(_ profile: Profile) -> [[String: String]] {
+        Atlast.defaults.array(forKey: "tabs.v2.\(profile.id)") as? [[String: String]] ?? []
+    }
+}
+

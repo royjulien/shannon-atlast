@@ -1,0 +1,413 @@
+import Foundation
+import Testing
+@testable import ShannonCore
+
+struct ConversationTests {
+    @Test func groupsATurnIntoPromptWorkAndAnswer() {
+        var c = Conversation()
+        let lines = [
+            #"{"type":"permission-mode","permissionMode":"auto"}"#,
+            #"{"type":"user","timestamp":"2026-10-24T11:33:00.000Z","message":{"role":"user","content":"fix the audience tabs"}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me read the filter code."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm test"}}]}}"#,
+            #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"2239 passed"}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/a/live.tsx","old_string":"a\nb","new_string":"c"}}]}}"#,
+            #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Done: **staff** included."}]}}"#,
+            #"{"type":"system","subtype":"turn_duration","durationMs":525754,"timestamp":"2026-10-24T11:42:19.833Z"}"#,
+            // Subagent lines and reminders aren't part of the conversation.
+            #"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent"}]}}"#,
+            #"{"type":"user","message":{"role":"user","content":"<system-reminder>x</system-reminder>"}}"#,
+        ]
+        lines.forEach { c.ingest(line: $0) }
+        #expect(c.permissionMode == "auto")
+        #expect(c.turns.count == 1)
+        let turn = c.turns[0]
+        #expect(turn.kind == .prompt("fix the audience tabs"))
+        #expect(turn.duration == 525.754)
+        #expect(turn.answer == ["Done: **staff** included."])
+        #expect(turn.work.count == 3) // narration, Bash, Edit
+        guard case .tool(let bash) = turn.steps[1], case .tool(let edit) = turn.steps[2] else { Issue.record("no tools"); return }
+        #expect(bash.result == "2239 passed")
+        #expect(edit.removed == 2 && edit.added == 1)
+        #expect(turn.workSummary == "1 command · 1 edit")
+    }
+
+    @Test func whatClaudeWroteBeforeAskingStays() {
+        var c = Conversation()
+        c.ingest(line: #"{"type":"user","message":{"role":"user","content":"enter the sales"}}"#)
+        c.ingest(line: #"{"type":"assistant","message":{"content":[{"type":"text","text":"Here is what I will enter."},{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Which store?","options":[{"label":"A"},{"label":"B"}]},{"question":"Which day?","options":[{"label":"Monday"}]}]}}]}}"#)
+        #expect(c.turns[0].asked == [.init(id: "q1", text: ["Here is what I will enter."], answers: [])])
+        c.ingest(line: #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Your questions have been answered: \"Which store?\"=\"A\", \"Which day?\"=\"Monday\". Read the answers carefully."}]}}"#)
+        c.ingest(line: #"{"type":"assistant","message":{"content":[{"type":"text","text":"Entered."}]}}"#)
+        #expect(c.turns[0].asked[0].answers == [.init(question: "Which store?", answer: "A"), .init(question: "Which day?", answer: "Monday")])
+        #expect(c.turns[0].answer == ["Entered."])
+    }
+
+    @Test func imagesKeepWhereTheyCameFrom() {
+        var c = Conversation()
+        [
+            #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Image #1] look"},{"type":"image","source":{}}]}}"#,
+            #"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"[Image: source: /tmp/a b.png]"}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"#,
+            #"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":[{"type":"text","text":"[Image #2] and this"},{"type":"image"}]}}"#,
+            #"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"[Image: source: /tmp/c.png]"}]}}"#,
+        ].forEach { c.ingest(line: $0) }
+        #expect(c.turns.count == 1)
+        #expect(c.turns[0].images == 1)
+        #expect(c.turns[0].imagePaths == ["/tmp/a b.png"])
+        #expect(c.turns[0].steps.last == .message("[Image #2] and this", images: ["/tmp/c.png"]))
+    }
+
+    @Test func editsShowClaudesPatchWithLineNumbers() {
+        var c = Conversation()
+        let lines = [
+            #"{"type":"user","message":{"role":"user","content":"rewrite it"}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"w1","name":"Write","input":{"file_path":"/a/r.tsx","content":"a\nB\nc\nd\n"}}]}}"#,
+            #"{"type":"user","toolUseResult":{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":2,"newStart":1,"newLines":3,"lines":[" a","-b","+B","+c"]},{"oldStart":9,"oldLines":1,"newStart":10,"newLines":1,"lines":[" d"]}]},"message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"ok"}]}}"#,
+        ]
+        lines.forEach { c.ingest(line: $0) }
+        guard case .tool(let write) = c.turns[0].steps[0] else { Issue.record("no tool"); return }
+        // Not four new lines: one changed, one added, with context.
+        #expect(write.added == 2 && write.removed == 1)
+        typealias L = Conversation.DiffLine
+        #expect(write.diff == [L(kind: .context, text: "a", number: 1), L(kind: .removed, text: "b", number: 2),
+                               L(kind: .added, text: "B", number: 2), L(kind: .added, text: "c", number: 3),
+                               L(kind: .gap, text: ""), L(kind: .context, text: "d", number: 10)])
+    }
+
+    @Test func aNewFileIsNumberedFromOne() {
+        let call = Conversation.toolCall(id: "w", name: "Write", input: ["file_path": "/a/n.txt", "content": "x\ny\n"])
+        #expect(call.added == 2)
+        #expect(call.diff.map(\.number) == [1, 2])
+    }
+
+    @Test func slashCommandsNotificationsAndCompaction() {
+        var c = Conversation()
+        let lines = [
+            #"{"type":"user","message":{"role":"user","content":"<command-name>/effort</command-name>\n<command-args>high</command-args>"}}"#,
+            #"{"type":"user","message":{"role":"user","content":"<local-command-stdout>Set effort to high</local-command-stdout>"}}"#,
+            #"{"type":"user","message":{"content":"<task-notification>\n<tool-use-id>t9</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Map\" finished</summary>\n</task-notification>"}}"#,
+            #"{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}"#,
+            #"{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued…"}}"#,
+        ]
+        lines.forEach { c.ingest(line: $0) }
+        #expect(c.turns.map(\.kind) == [.prompt("/effort high"), .notice("Agent \"Map\" finished"), .compacted])
+        // A paste (all Shannon sends) is still a prompt.
+        c.ingest(line: #"{"type":"user","message":{"role":"user","content":"\n\n<pasted_content id=\"055f\">\nI ran this and it failed\n</pasted_content id=\"055f\">"}}"#)
+        #expect(c.turns.last?.kind == .prompt("I ran this and it failed"))
+        var u = ClaudeUsage()
+        u.ingest(line: #"{"type":"user","message":{"role":"user","content":"<pasted_content id=\"1\">go</pasted_content id=\"1\">"}}"#)
+        #expect(u.prompts == 1)
+    }
+
+    @Test func findsChoicesWithClaudesPicks() {
+        let md = """
+        **Three choices before I build:**
+        1. **Where it lives:**
+           - (a) a toggle that swaps the pane (my pick)
+           - (b) the Reader in the right sidebar
+        2. **Typing in Reader mode:**
+           - (a) a prompt field at the bottom (my pick)
+           - (b) any key flips back to the terminal
+
+           Claude's own dialogs would still mean flipping to the terminal.
+        3. **What's open by default:**
+           - (a) work folded, answers open (my pick)
+           - (b) everything open
+           - (c) only the latest turn's work open
+
+        If you pick something different, tell me.
+        """
+        let qs = ChoiceQuestion.parse(md)
+        #expect(qs.map(\.title) == ["Where it lives", "Typing in Reader mode", "What's open by default"])
+        #expect(qs.map(\.pick) == ["a", "a", "a"])
+        #expect(qs[2].options.map(\.letter) == ["a", "b", "c"])
+        #expect(qs[0].options[0].text == "a toggle that swaps the pane")
+        let real = "Two choices:\n\n1. **Color:**\n   - (a) blue (my pick)\n   - (b) red\n2. **Size:**\n   - (a) small\n   - (b) large (my pick)\n\n```bash\nls /nonexistent-shannon-test\n```"
+        #expect(ChoiceQuestion.parse(real).map(\.pick) == ["a", "b"])
+        // A plain numbered list isn't a set of choices.
+        #expect(ChoiceQuestion.parse("1. Fix the bug\n2. Add a test").isEmpty)
+        #expect(ChoiceQuestion.endsWithQuestion("Done.\n\nShould I commit it?"))
+        #expect(!ChoiceQuestion.endsWithQuestion("Done. Committed."))
+    }
+
+    @Test func recognizesCommandsAndFailures() {
+        let cmd = #"cd ~/acme-work/trees/go-live-cards && GITHUB_RELEASE_TOKEN="$(gh auth token)" bash scripts/dev.sh"#
+        #expect(ShellCommand.runnable(language: nil, code: cmd) == cmd)
+        #expect(ShellCommand.runnable(language: "bash", code: "$ npm test") == "npm test")
+        #expect(ShellCommand.runnable(language: "swift", code: "let x = 1") == nil)
+        #expect(ShellCommand.runnable(language: nil, code: "func welcome() {}") == nil)
+        // Claude's "type this in this chat, with the !": runnable, and it takes the keyboard.
+        let bang = "! bash /Users/me/acme-work/trees/deploy-versions/scripts/set-cloudflare-deploy-token.sh"
+        #expect(ShellCommand.runnable(language: nil, code: bang) == String(bang.dropFirst(2)))
+        #expect(ShellCommand.runnable(language: "bash", code: "!  npm test") == " npm test")
+        #expect(ShellCommand.expectsYou(bang))
+        // A command in a sentence's code span; a file, a word or a function call isn't one.
+        #expect(ShellCommand.inlineRunnable("bash scripts/db-roles.sh") == "bash scripts/db-roles.sh")
+        #expect(ShellCommand.inlineRunnable("! npm run db:migrate") == "npm run db:migrate")
+        #expect(ShellCommand.inlineRunnable("./deploy.sh --live") == "./deploy.sh --live")
+        #expect(ShellCommand.inlineRunnable("scripts/db-roles.sh") == nil)
+        #expect(ShellCommand.inlineRunnable("npm") == nil)
+        #expect(ShellCommand.inlineRunnable("make it so") == "make it so") // a known program, so it's offered
+        #expect(ShellCommand.inlineRunnable("line_count(text)") == nil)
+        #expect(!ShellCommand.expectsYou(cmd))
+        #expect(ShellCommand.looksFailed("zsh: command not found: npx"))
+        #expect(ShellCommand.looksFailed("Error: Cannot find module 'x'"))
+        #expect(!ShellCommand.looksFailed("Found 0 errors. Watching for file changes.\nReady on http://localhost:5173"))
+    }
+
+    @Test func completesCommandsAndFiles() {
+        let all = SlashCommands.builtIn
+        #expect(SlashCommands.matching("eff", in: all).first?.insert == "/effort")
+        #expect(SlashCommands.matching("co", in: all).map(\.insert).prefix(4) == ["/compact", "/config", "/context", "/cost"])
+        #expect(SlashCommands.matching("bt", in: all).first?.insert == "/btw")
+        #expect(SlashCommands.argumentChoices(for: "/model so").map(\.insert) == ["/model sonnet"])
+        #expect(SlashCommands.argumentChoices(for: "/effort ").count == 5)
+        #expect(SlashCommands.argumentChoices(for: "/model sonnet extra").isEmpty)
+        #expect(SlashCommands.opensDialog("/permissions"))
+        #expect(SlashCommands.opensDialog("/btw what is this?"))
+        #expect(!SlashCommands.opensDialog("/model sonnet"))
+        #expect(!SlashCommands.opensDialog("/compact"))
+        let files = ["Sources/App/AppModel.swift", "Sources/Views/ModelView.swift", "README.md", "docs/model-notes.md"]
+        #expect(FileIndex.matching("model", in: files).map(\.insert)
+            == ["@docs/model-notes.md", "@Sources/Views/ModelView.swift", "@Sources/App/AppModel.swift"])
+    }
+
+    @Test func parsesMarkdownBlocks() {
+        let md = """
+        ## What I changed
+
+        Live is empty because **acme.com** doesn't record.
+        - Staff included by default.
+          Wraps here.
+        - Same place on every tab.
+        1. publish the texts
+        2. turn on two switches
+
+        | Agent | Finding |
+        |---|---|
+        | Mapper | Swift app |
+
+        ```swift
+        let x = 1
+        ```
+        > a quote
+        ---
+        """
+        #expect(MarkdownBlock.parse(md) == [
+            .heading(level: 2, text: "What I changed"),
+            .paragraph("Live is empty because **acme.com** doesn't record."),
+            .list([.init(indent: 0, marker: "•", text: "Staff included by default. Wraps here."),
+                   .init(indent: 0, marker: "•", text: "Same place on every tab."),
+                   .init(indent: 0, marker: "1.", text: "publish the texts"),
+                   .init(indent: 0, marker: "2.", text: "turn on two switches")]),
+            .table(header: ["Agent", "Finding"], rows: [["Mapper", "Swift app"]]),
+            .code(language: "swift", text: "let x = 1"),
+            .quote("a quote"),
+            .rule,
+        ])
+    }
+}
+
+struct TranscriptLineTests {
+    @Test func inlineImageDataIsCutAndTheRestStays() throws {
+        let png = String(repeating: "iVBORw0KGgoAAAANSUhEUg+/=", count: 2000)
+        let line = #"{"type":"user","message":{"content":[{"type":"text","text":"look at this"},{"type":"image","source":{"type":"base64","data":""# + png
+            + #""}}]},"toolUseResult":{"file":{"base64":""# + png + #"","type":"image/png"}}}"#
+        let text = try #require(TranscriptLine.text(Array(line.utf8)))
+        #expect(text.count < 400)
+        #expect(text.contains(#""data":"""#) && text.contains(#""base64":"""#))
+        let obj = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        #expect(obj["type"] as? String == "user")
+        var c = Conversation()
+        c.ingest(line: text)
+        #expect(c.turns.count == 1)
+    }
+
+    @Test func shortLinesAndLongWordsAreLeftAlone() throws {
+        let short = #"{"type":"user","message":{"content":"aGVsbG8="}}"#
+        #expect(TranscriptLine.text(Array(short.utf8)) == short)
+        // Long, but words: spaces break any run, so nothing is cut.
+        let prose = #"{"type":"assistant","text":""# + String(repeating: "word ", count: 6000) + #""}"#
+        #expect(TranscriptLine.text(Array(prose.utf8)) == prose)
+    }
+}
+
+struct TranscriptWindowTests {
+    /// A transcript of `turns` turns, each a prompt, a tool call, its result and an answer.
+    private func file(turns: Int, name: String = UUID().uuidString) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".jsonl")
+        try Data(lines(0..<turns).utf8).write(to: url)
+        return url
+    }
+
+    private func lines(_ range: Range<Int>) -> String {
+        range.map { i in
+            """
+            {"type":"user","message":{"content":"prompt \(i)"}}
+            {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t\(i)","name":"Bash","input":{"command":"ls"}}]}}
+            {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t\(i)","content":"ok"}]}}
+            {"type":"assistant","message":{"content":[{"type":"text","text":"answer \(i)"}]}}
+
+            """
+        }.joined()
+    }
+
+    private func prompts(_ w: TranscriptWindow) -> [String] {
+        w.conversation.turns.compactMap { if case .prompt(let p) = $0.kind { p } else { nil } }
+    }
+
+    private func names(_ range: ClosedRange<Int>) -> [String] { range.map { "prompt \($0)" } }
+
+    @Test func opensOnTheLastPageOnly() throws {
+        let url = try file(turns: 100)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        #expect(prompts(w) == names(90...99))
+        #expect(w.hasEarlier)
+        #expect(w.following)
+        // Whole turns: the call has its result, the answer is there.
+        guard case .tool(let call) = w.conversation.turns[0].steps[0] else { Issue.record("no call"); return }
+        #expect(call.result == "ok")
+        #expect(w.conversation.turns[0].answer == ["answer 90"])
+    }
+
+    @Test func scrollingUpReadsPagesAndKeepsAtMostTheLimit() throws {
+        let url = try file(turns: 100)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        for _ in 0..<2 { w.loadEarlier(); w.trimNewest(keeping: 10) }
+        #expect(prompts(w) == names(70...99))
+        #expect(w.following)
+        w.loadEarlier()
+        w.trimNewest(keeping: 10)
+        #expect(prompts(w) == names(60...89))
+        #expect(!w.following)
+        // All the way up, no turn lost or repeated, and the size stays bounded.
+        while w.hasEarlier {
+            let first = prompts(w)[0]
+            w.loadEarlier()
+            w.trimNewest(keeping: 10)
+            #expect(w.conversation.turns.count <= TranscriptWindow.maxTurns)
+            if w.hasEarlier || first != "prompt 0" { #expect(prompts(w).firstIndex(of: first) != nil) }
+        }
+        #expect(prompts(w) == names(0...29))
+    }
+
+    @Test func scrollingBackDownReachesTheEndAndFollowsItAgain() throws {
+        let url = try file(turns: 100)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        for _ in 0..<5 { w.loadEarlier(); w.trimNewest(keeping: 10) }
+        #expect(!w.following)
+        // Written while reading back: seen once the window gets there.
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(lines(100..<101).utf8))
+        try handle.close()
+        var seen = prompts(w)
+        while !w.following {
+            let before = w.conversation.turns.count
+            w.loadLater()
+            seen += prompts(w).filter { !seen.contains($0) }
+            w.trimOldest(keeping: w.conversation.turns.count - before)
+        }
+        #expect(seen == names(40...100))
+        #expect(prompts(w).last == "prompt 100")
+    }
+
+    @Test func followsTheFileWithStableIDsAndLetsGoOfOldTurns() throws {
+        let url = try file(turns: 12)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        let id = w.conversation.turns.last?.id
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        // A line arriving in two writes is taken once it's whole.
+        let next = lines(12..<13)
+        try handle.write(contentsOf: Data(next.prefix(20).utf8))
+        w.poll()
+        #expect(prompts(w).last == "prompt 11")
+        try handle.write(contentsOf: Data(next.dropFirst(20).utf8))
+        w.poll()
+        #expect(prompts(w).last == "prompt 12")
+        #expect(w.conversation.turns.first { if case .prompt("prompt 11") = $0.kind { true } else { false } }?.id == id)
+        try handle.write(contentsOf: Data(lines(13..<20).utf8))
+        w.poll()
+        // Under the limit, nothing goes: a window cut to one page would read it back again.
+        w.trimToLatest()
+        #expect(prompts(w) == names(2...19))
+        try handle.write(contentsOf: Data(lines(20..<40).utf8))
+        try handle.close()
+        w.poll()
+        w.trimToLatest()
+        #expect(prompts(w) == names(10...39))
+        w.loadEarlier()
+        #expect(prompts(w) == names(0...39))
+    }
+
+    @Test func oneHugeTurnStillComesWhole() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let noise = String(repeating: "x", count: 1024 * 1024)
+        var text = lines(0..<3) + #"{"type":"user","message":{"content":"big"}}"# + "\n"
+        for i in 0..<12 { text += #"{"type":"assistant","message":{"content":[{"type":"text","text":"\#(i) \#(noise)"}]}}"# + "\n" }
+        try Data(text.utf8).write(to: url)
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        let big = try #require(w.conversation.turns.last)
+        #expect(big.kind == .prompt("big"))
+        #expect(big.steps.count == 12)
+    }
+
+    /// Three short turns, then one turn of 600 steps: over the limit alone, like a long ChatGPT run.
+    private func fileWithLongLastTurn() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jsonl")
+        var text = lines(0..<3) + #"{"type":"user","message":{"content":"long"}}"# + "\n"
+        for i in 0..<600 {
+            text += #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"l\#(i)","name":"Bash","input":{"command":"ls"}}]}}"# + "\n"
+            text += #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"l\#(i)","content":"ok"}]}}"# + "\n"
+        }
+        try Data(text.utf8).write(to: url)
+        return url
+    }
+
+    @Test func theTurnOnScreenIsNeverLetGo() throws {
+        let url = try fileWithLongLastTurn()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        #expect(prompts(w) == ["long"])
+        let long = try #require(w.conversation.turns.last?.id)
+        // At the top of the long turn: the turns before come in, and the long one, on screen, stays.
+        w.loadEarlier()
+        w.trimNewest(keeping: 3, protecting: long...long)
+        #expect(prompts(w) == names(0...2) + ["long"])
+        #expect(w.following)
+        // Before the fix it let the long turn go to get under the limit, then read it back, for ever.
+        var old = TranscriptWindow(path: url.path)
+        old.loadLatest()
+        old.loadEarlier()
+        old.trimNewest(keeping: 3)
+        #expect(prompts(old) == names(0...2))
+    }
+
+    @Test func followingSparesTheTurnsOnScreen() throws {
+        let url = try file(turns: 40)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        while w.hasEarlier { w.loadEarlier() }
+        #expect(prompts(w) == names(0...39))
+        let ids = w.conversation.turns.map(\.id)
+        // 40 turns, over the limit of 30: only what's past the turns near the screen goes.
+        w.trimToLatest(protecting: ids[5]...ids[39])
+        #expect(prompts(w) == names(5...39))
+        w.trimToLatest(protecting: ids[35]...ids[39])
+        #expect(prompts(w) == names(10...39))
+    }
+}

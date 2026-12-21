@@ -1,0 +1,141 @@
+# Security Policy
+
+## Supported versions
+
+Only the latest release is supported.
+
+## Reporting a vulnerability
+
+Please report privately rather than opening a public issue:
+
+- GitHub: [private vulnerability reporting](https://github.com/royjulien/shannon-atlast/security/advisories/new)
+
+Expect an acknowledgement within a few days. Please include what you did, what
+happened, and what you expected.
+
+## What Shannon touches
+
+Useful context if you are assessing risk.
+
+**It reads:**
+- When you import a Chrome profile, and only after macOS asks you for Chrome's key: that profile's
+  cookies, passwords, cards, history, bookmarks, open tabs, site storage and icons. Chrome's files are
+  copied before they are read and never changed. For a profile that came from Chrome, the sites and
+  usernames Chrome has passwords for are also listed when you fill one.
+- Once, the first time a layout without projects loads: whether your tabs' folders (and
+  the folders above them) hold a `.git`, and the first line of a worktree's `.git` file,
+  to group the tabs into projects by repository.
+- The names of the files under a Claude session's folder (hidden and build folders
+  skipped; at most 60,000; never your home folder), listed in the background when God
+  Mode shows that session, and again at most once a minute, so file names in Claude's
+  answers can be opened. Kept in memory only.
+- Claude Code's per-process session files (`<claude-config>/sessions/<pid>.json`) and
+  the transcripts of sessions running in its own tabs
+  (`<claude-config>/projects/…/<session-id>.jsonl`). That data is personal: it holds
+  your folder paths and your prompts. It is only read, never modified. For the sidebar's
+  Claude pane, each transcript is read once in full to total its token usage. Hovering a subagent
+  reads its transcript (`<session>/subagents/agent-<id>.jsonl`) while the popover is open.
+- For Library, Design and Scheduled: every Claude Code transcript under `<claude-config>/projects/`, read in the
+  background when one of those opens (only what was added since the last time). Shannon keeps only the calls
+  that made, changed or deleted a page, design or doc on claude.ai (its title, link and when), the tasks
+  scheduled with `/schedule` (name, schedule, on or off), and each session's name and folder. Other lines are
+  skipped without being parsed. Nothing is sent anywhere.
+- Claude Code's `~/.claude.json`, only each project's `lastModelUsage`, to tell whether a
+  folder last used the 1M-context model. At most once a minute per Claude tab.
+- Terminal.app's preferences (`com.apple.Terminal`), to copy your default profile's
+  font and colors.
+- Process information for processes in its own tabs, and, during an import, in
+  Terminal.app's tabs: working folder, command line and foreground process group,
+  via `libproc`, `sysctl` and `ps`.
+- The general clipboard (text, images and Finder file references), polled every 0.4 s for the clipboard history, and the
+  name of the frontmost app at the time of a copy. It's kept in memory (last 50
+  entries). Files copied in Finder are read only to draw a Quick Look thumbnail. Copies with the nspasteboard.org concealed or
+  transient markers are skipped.
+
+**It writes:**
+- The browser's data, in `~/Library/Application Support/Atlast/`: profiles, open tabs, history, bookmarks,
+  icons, the sites and usernames of saved passwords, and a summary of saved cards. Cookies and site data
+  are in WebKit's own store, one per profile.
+- Passwords and cards, in the macOS keychain, one item per profile and kind.
+- Your routines (name, prompt, schedule), in `routines.json` next to the layout file.
+- What the Library found (above), in `made.json` next to the layout file, so it doesn't read everything again.
+- **Claude Code's user settings**: when Shannon starts and its browser isn't registered, it adds an MCP
+  server named `atlast` (`claude mcp add --scope user`, or the same entry in `~/.claude.json`, after saving a
+  copy as `.claude.json.atlast-backup`), and updates the path if the app moves. The same entry goes into
+  Claude desktop's settings only when you turn that on in Settings.
+- Its layout file, `~/Library/Application Support/Shannon/layout.json`: window
+  frames, group names and colors, tab names, working folders, and the id, title and
+  command-line flags and folder of Claude sessions so they can be resumed, and the
+  name (and `-L`/`-S` socket) of the tmux session a tab was attached to, and your
+  projects (name, folder, color, launcher commands).
+- The font-size preference, whether the sidebar is open, whether the left sidebar is a
+  rail and whether Needs you first is on, in its own user defaults.
+- The clipboard, only when you click a clipboard history entry.
+- A PNG in `$TMPDIR/Shannon Clips/`, only when you paste an image entry into a tab.
+  The folder is deleted at launch.
+- When you click **Run** on a command in Chat: a small script in
+  `$TMPDIR/shannon-runs/` (the command, then a line that saves its exit code next to
+  it), removed when the run ends; and a log of the run (the command, how it ended, its
+  output) in `~/Library/Logs/Shannon/runs/`, the last 50 kept.
+
+**It runs:**
+- Your routines, when they're due while Shannon is open: a new Claude session in the routine's project.
+- `claude plugin list --json --available` when you open Plugins, and `claude plugin enable`, `disable`,
+  `install` or `uninstall` for the plugin you turn on or off, add or remove there. An install the marketplace
+  wants you to approve is typed into a new tab instead, where Claude Code asks you.
+- Your login shell (`$SHELL`) in each tab.
+- A command Claude gave you, only when you click its **Run** (or **▶ run**) in Chat:
+  `. <script>` is typed into a terminal below Claude. When it ends (or is still running
+  after 20 s), Shannon types into that Claude session how it went, with the output and
+  the log's path, and presses Return.
+- A project's launcher command, typed into a new tab's shell in the project's folder,
+  only when you click that launcher.
+- `claude --resume <id> [original flags]`, typed into a tab's shell, only when you press
+  **Resume** or during an import you started.
+- `tmux list-clients -F …`, at most once a second while a tmux client is
+  in front of a tab, to learn which pane it shows; `tmux has-session` once for a tab
+  whose saved tmux session it offers to re-attach.
+- `tmux attach`, or `tmux new-session` + `tmux send-keys` (with the resume command)
+  + `tmux attach`, typed into a tab's shell, only when you press **Reattach** or
+  **Resume in tmux**.
+- `claude -p --no-session-persistence --output-format json /context` in a Claude
+  session's folder, at most every 10 minutes per folder, for the left sidebar's Context
+  panel. `/context` is a local command: it sends no prompt and leaves no session behind,
+  though Claude starts your MCP servers to count their tools.
+- `claude -p --model haiku --no-session-persistence …`, with no tools, when a turn's outcome is summed up in
+  a few words: up to 2,000 characters of what you asked and 8,000 of Claude's answer go to Anthropic through
+  your own Claude Code, and count toward your usage.
+- During an import, and only for the tabs you checked: AppleScript that lists
+  Terminal.app's tabs and types `/exit` into the Claude sessions being handed over,
+  and `tmux detach-client` for tmux clients being moved.
+
+**It never:**
+- sends analytics or crash reports, or contacts a server of ours: there isn't one;
+- changes Claude Code's transcripts or session files;
+- sends anything to a Terminal.app tab you did not select in the import sheet.
+
+**Over the network:** the pages you and Claude open in the browser (a search goes to Google), those sites'
+icons, and whatever Claude Code and your shells do themselves.
+
+**What Claude can do in the browser:** it works in its own tabs, signed in as the profile its project is
+bound to, so it can do what you could do on those sites. Another profile needs your approval. It has no tool
+that reads saved passwords or cards, and page snapshots show a filled password field only as "filled". It can
+run JavaScript in its own tabs, so treat anything on a page open there as visible to it. Pages can contain
+text meant to mislead Claude (prompt injection): keep sensitive accounts in a profile you don't bind.
+
+## Things we already think about
+
+- The resume command is built from the recorded argv. Session-selecting flags and
+  positional prompts are dropped, and every argument is shell-quoted
+  (`AgentSessionRef.resumeCommand`, unit-tested).
+- Claude sessions that are working are unchecked by default in the import sheet, so
+  a hand-over never interrupts a running turn by accident.
+- The development remote-control channel (`DebugChannel`) is compiled only into
+  DEBUG builds, and even there it needs `SHANNON_DEBUG=1`. Release builds do
+  not contain it.
+- Release builds use the hardened runtime, with three entitlements:
+  `com.apple.security.automation.apple-events`, for the Terminal.app import, and camera and microphone,
+  for websites you allow to use them.
+- The socket Claude reaches the browser through is a Unix socket, not a network port.
+
+If you find a way around any of these, that is exactly the kind of report we want.

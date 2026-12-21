@@ -1,0 +1,420 @@
+import Foundation
+
+/// A Claude Code session transcript as turns, for the Reader: your prompt, the work
+/// Claude did (narration and tool calls), and its answer. Built line by line from
+/// the session JSONL, like `ClaudeUsage`; subagent (sidechain) lines are skipped.
+public struct Conversation: Equatable, Sendable {
+    public struct Turn: Identifiable, Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            /// You typed this (text, or a slash command like "/effort high").
+            case prompt(String)
+            /// Claude started on its own: a background agent or shell reported back.
+            case notice(String)
+            /// /compact (or auto-compact) replaced everything before with a summary.
+            case compacted
+        }
+
+        public let id: Int
+        public var kind: Kind
+        public var startedAt: Date?
+        public var steps: [Step] = []
+        /// Set by Claude's `turn_duration` record when the turn ends.
+        public var duration: TimeInterval?
+        public var endedAt: Date?
+        /// Pasted images in the prompt.
+        public var images = 0
+        /// Where the prompt's images came from, when Claude Code noted it ("[Image: source: …]").
+        public var imagePaths: [String] = []
+
+        /// Text after the last tool call: what Claude answered. Earlier text is narration.
+        public var answerStart: Int {
+            (steps.lastIndex {
+                switch $0 { case .text, .message: false; case .tool, .notice: true }
+            }).map { $0 + 1 } ?? 0
+        }
+        public var work: ArraySlice<Step> { steps[..<answerStart] }
+        /// Messages you sent while Claude worked on this turn.
+        public var messages: [String] { steps.compactMap { if case .message(let m, _) = $0 { m } else { nil } } }
+        /// The same, with where each one's images came from.
+        public var messagesWithImages: [(text: String, images: [String])] {
+            steps.compactMap { if case .message(let m, let images) = $0 { (m, images) } else { nil } }
+        }
+        /// Each time Claude stopped to ask you: what it wrote just before, and what you answered. That's part
+        /// of the conversation, not a step on the way to the answer.
+        public var asked: [Asked] {
+            steps.indices.compactMap { i in
+                guard case .tool(let call) = steps[i], ["AskUserQuestion", "ExitPlanMode"].contains(call.name) else { return nil }
+                var text: [String] = [], at = i - 1
+                while at >= 0, case .text(let t) = steps[at] { text.insert(t, at: 0); at -= 1 }
+                let asked = Asked(id: call.id, text: text, answers: call.answers)
+                return asked.text.isEmpty && asked.answers.isEmpty ? nil : asked
+            }
+        }
+        public var answer: [String] {
+            steps[answerStart...].compactMap { if case .text(let t) = $0 { t } else { nil } }
+        }
+    }
+
+    public struct Asked: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let text: [String]
+        /// Empty while it waits for you.
+        public let answers: [Answer]
+    }
+
+    public struct Answer: Equatable, Sendable {
+        public let question: String
+        public let answer: String
+    }
+
+    public enum Step: Equatable, Sendable {
+        case text(String)
+        case tool(ToolCall)
+        case notice(String)
+        /// A message you sent while Claude worked, which it read mid-turn, with where its
+        /// images came from (when known).
+        case message(String, images: [String] = [])
+    }
+
+    public struct ToolCall: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        /// What goes in the parentheses: a command, a path, a pattern.
+        public var summary: String
+        /// First lines of the result; nil while it runs.
+        public var result: String?
+        public var isError = false
+        /// Edits: lines added and removed, and the diff to show when expanded.
+        public var added = 0
+        public var removed = 0
+        public var diff: [DiffLine] = []
+        /// Diff lines past `diffLimit`, not kept.
+        public var diffMore = 0
+        /// AskUserQuestion: the questions and their options.
+        public var questions: [Question] = []
+        /// What you answered, from `"question"="answer"` pairs in its result.
+        var answers: [Answer] {
+            guard let result, !isError else { return [] }
+            return questions.compactMap { q in
+                guard let at = result.range(of: "\"\(q.text)\"=\"") else { return nil }
+                let rest = result[at.upperBound...]
+                // Up to the quote that ends it: before the next question, or the end of the list.
+                let ends = ["\", \"", "\" ", "\". ", "\"."].compactMap { rest.range(of: $0)?.lowerBound } + [rest.lastIndex(of: "\"")].compactMap { $0 }
+                guard let end = ends.min() else { return nil }
+                return Answer(question: q.text, answer: String(rest[..<end]))
+            }
+        }
+        /// Started with run_in_background (a shell or agent that outlives the call).
+        public var background = false
+    }
+
+    /// A diff line as Claude Code shows it: added, removed, or unchanged context, with its
+    /// line number in the file (the old file's for removed lines). `gap` separates hunks.
+    public struct DiffLine: Equatable, Sendable {
+        public enum Kind: Sendable { case added, removed, context, gap }
+        public let kind: Kind
+        public let text: String
+        public var number: Int? = nil
+    }
+
+    public struct Question: Equatable, Sendable {
+        public let text: String
+        public let options: [String]
+    }
+
+    public private(set) var turns: [Turn] = []
+    /// From `permission-mode` records and prompts: "default", "auto", "plan", "acceptEdits"…
+    public private(set) var permissionMode: String?
+    private var nextID = 0
+
+    public init() {}
+
+    static let diffLimit = 400
+    /// The turn holding steps that came before any prompt.
+    static let earlier = "Earlier"
+    static let resultLines = 6
+
+    /// `ingest(line:)` for a line read from a file: turns it starts are numbered by where it
+    /// is in the file, so a turn keeps its id however much of the file was read.
+    public mutating func ingest(line: some StringProtocol, at offset: UInt64) {
+        nextID = max(nextID, Int(offset))
+        ingest(line: line)
+    }
+
+    /// Replaces the turns kept (a window on a long transcript, see `TranscriptWindow`).
+    public mutating func setTurns(_ kept: [Turn]) { turns = kept }
+    public mutating func setPermissionMode(_ mode: String) { permissionMode = mode }
+
+    public mutating func ingest(line: some StringProtocol) {
+        guard let data = String(line).data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = obj["type"] as? String else { return }
+        if type == "permission-mode" { permissionMode = obj["permissionMode"] as? String ?? permissionMode; return }
+        guard obj["isSidechain"] as? Bool != true else { return }
+        let time = (obj["timestamp"] as? String).flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
+        switch type {
+        case "user":
+            if let mode = obj["permissionMode"] as? String { permissionMode = mode }
+            guard let message = obj["message"] as? [String: Any] else { return }
+            user(message["content"], obj: obj, time: time)
+        case "assistant":
+            if ClaudeAccountStatus.isSignedOutError(obj) { append(.text(ClaudeAccountStatus.signedOutText), time: time); return }
+            guard let message = obj["message"] as? [String: Any] else { return }
+            for block in message["content"] as? [[String: Any]] ?? [] {
+                switch block["type"] as? String {
+                case "text":
+                    if let t = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+                        append(.text(t), time: time)
+                    }
+                case "tool_use":
+                    guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
+                    append(.tool(Self.toolCall(id: id, name: name, input: block["input"] as? [String: Any] ?? [:])), time: time)
+                default:
+                    break
+                }
+            }
+        case "system":
+            switch obj["subtype"] as? String {
+            case "turn_duration":
+                guard !turns.isEmpty else { return }
+                turns[turns.count - 1].duration = (obj["durationMs"] as? Double).map { $0 / 1000 }
+                turns[turns.count - 1].endedAt = time
+            case "compact_boundary":
+                startTurn(.compacted, time: time)
+            default:
+                break
+            }
+        case "attachment":
+            // A background task that finished while Claude was busy, delivered afterwards.
+            // A prompt with images comes as content blocks rather than a string.
+            if let a = obj["attachment"] as? [String: Any], a["type"] as? String == "queued_command",
+               let text = (a["prompt"] as? String) ?? (a["prompt"] as? [[String: Any]]).map(Self.text(of:)) {
+                switch a["commandMode"] as? String {
+                case "task-notification": notifications(text, time: time)
+                case "prompt": append(.message(Self.unwrapPastes(text)), time: time)
+                default: break
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private mutating func user(_ content: Any?, obj: [String: Any], time: Date?) {
+        // Tool results fill in their calls.
+        if let blocks = content as? [[String: Any]], blocks.contains(where: { $0["type"] as? String == "tool_result" }) {
+            for block in blocks where block["type"] as? String == "tool_result" {
+                guard let id = block["tool_use_id"] as? String else { continue }
+                setResult(id, text: SubagentActivity.text(of: block["content"]), isError: block["is_error"] as? Bool == true,
+                          edit: obj["toolUseResult"] as? [String: Any])
+            }
+            return
+        }
+        if obj["isMeta"] as? Bool == true {
+            imageSources(content)
+            return
+        }
+        guard obj["isCompactSummary"] as? Bool != true else { return }
+        let blocks = content as? [[String: Any]] ?? []
+        let text = (content as? String) ?? Self.text(of: blocks)
+        let images = blocks.filter { $0["type"] as? String == "image" }.count
+        let t = Self.unwrapPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.contains("<task-notification>") { notifications(t, time: time); return }
+        if t.hasPrefix("[Request interrupted") { append(.notice("Interrupted"), time: time); return }
+        if let command = Self.tag("command-name", in: t) {
+            if command == "/focus" { return } // Shannon's own doing, in older versions
+            let args = Self.tag("command-args", in: t) ?? ""
+            startTurn(.prompt(args.isEmpty ? command : "\(command) \(args)"), time: time)
+            return
+        }
+        // Command output, hook messages, reminders: not something you typed.
+        guard !t.hasPrefix("<") else { return }
+        guard !t.isEmpty || images > 0 else { return }
+        startTurn(.prompt(t), time: time)
+        turns[turns.count - 1].images = images
+    }
+
+    private static func text(of blocks: [[String: Any]]) -> String {
+        blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+    }
+
+    /// Claude Code follows a message with images by a line naming where each came from:
+    /// "[Image: source: /path/to/file.png]". They go with that message: the last turn's
+    /// prompt, or the last message sent mid-turn.
+    private mutating func imageSources(_ content: Any?) {
+        let text = (content as? String) ?? Self.text(of: content as? [[String: Any]] ?? [])
+        let paths = text.components(separatedBy: "[Image: source: ").dropFirst().compactMap { chunk -> String? in
+            guard let end = chunk.range(of: "]", options: .backwards) ?? chunk.range(of: "]") else { return nil }
+            let path = String(chunk[..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return path.isEmpty ? nil : path
+        }
+        guard !paths.isEmpty, let t = turns.indices.last else { return }
+        if let s = turns[t].steps.indices.last, case .message(let m, let known) = turns[t].steps[s] {
+            turns[t].steps[s] = .message(m, images: known + paths)
+        } else if case .prompt = turns[t].kind, turns[t].steps.isEmpty {
+            turns[t].imagePaths += paths
+        }
+    }
+
+    private mutating func notifications(_ text: String, time: Date?) {
+        for chunk in text.components(separatedBy: "<task-notification>").dropFirst() {
+            let summary = Self.tag("summary", in: chunk) ?? "A background task finished"
+            startTurn(.notice(summary.replacingOccurrences(of: "&amp;", with: "&")), time: time)
+        }
+    }
+
+    private mutating func startTurn(_ kind: Turn.Kind, time: Date?) {
+        turns.append(Turn(id: nextID, kind: kind, startedAt: time))
+        nextID += 1
+    }
+
+    /// Steps before any prompt (a resumed session's first reply) get a turn of their own.
+    private mutating func append(_ step: Step, time: Date?) {
+        if turns.isEmpty { startTurn(.notice(Self.earlier), time: time) }
+        turns[turns.count - 1].steps.append(step)
+    }
+
+    private mutating func setResult(_ id: String, text: String, isError: Bool, edit: [String: Any]? = nil) {
+        // Results arrive right after their call: search from the end.
+        for t in turns.indices.reversed() {
+            for s in turns[t].steps.indices.reversed() {
+                guard case .tool(var call) = turns[t].steps[s], call.id == id else { continue }
+                call.result = SubagentActivity.firstLines(text)
+                call.isError = isError
+                if let edit { Self.applyPatch(&call, edit) }
+                turns[t].steps[s] = .tool(call)
+                return
+            }
+            if turns.count - t > 3 { return }
+        }
+    }
+
+    static func toolCall(id: String, name: String, input: [String: Any]) -> ToolCall {
+        var call = ToolCall(id: id, name: name, summary: SubagentActivity.summary(name, input))
+        call.background = input["run_in_background"] as? Bool == true
+        func lines(_ s: Any?) -> [String] {
+            guard let s = s as? String, !s.isEmpty else { return [] }
+            return s.components(separatedBy: "\n")
+        }
+        switch name {
+        case "Edit":
+            addDiff(&call, old: lines(input["old_string"]), new: lines(input["new_string"]))
+        case "MultiEdit":
+            for edit in input["edits"] as? [[String: Any]] ?? [] {
+                addDiff(&call, old: lines(edit["old_string"]), new: lines(edit["new_string"]))
+            }
+        case "Write":
+            var new = lines(input["content"])
+            if new.last == "" { new.removeLast() }
+            call.added = new.count
+            for (i, l) in new.prefix(diffLimit).enumerated() { call.diff.append(DiffLine(kind: .added, text: l, number: i + 1)) }
+            call.diffMore = max(0, new.count - diffLimit)
+        case "AskUserQuestion":
+            call.questions = (input["questions"] as? [[String: Any]] ?? []).map { q in
+                Question(text: q["question"] as? String ?? "",
+                         options: (q["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String })
+            }
+        default:
+            break
+        }
+        return call
+    }
+
+    /// Counts every line, but keeps only the first `diffLimit` for display.
+    private static func addDiff(_ call: inout ToolCall, old: [String], new: [String]) {
+        call.removed += old.count
+        call.added += new.count
+        for l in old { keep(&call, DiffLine(kind: .removed, text: l)) }
+        for l in new { keep(&call, DiffLine(kind: .added, text: l)) }
+    }
+
+    private static func keep(_ call: inout ToolCall, _ line: DiffLine) {
+        if call.diff.count < diffLimit { call.diff.append(line) } else if line.kind != .gap { call.diffMore += 1 }
+    }
+
+    /// The edit's result carries the patch Claude Code shows: hunks with line numbers and
+    /// context. It replaces the diff guessed from the call (a Write over a file isn't all new).
+    static func applyPatch(_ call: inout ToolCall, _ result: [String: Any]) {
+        guard let hunks = result["structuredPatch"] as? [[String: Any]], !hunks.isEmpty else { return }
+        call.diff = []
+        call.diffMore = 0
+        call.added = 0
+        call.removed = 0
+        for (h, hunk) in hunks.enumerated() {
+            if h > 0 { keep(&call, DiffLine(kind: .gap, text: "")) }
+            var old = hunk["oldStart"] as? Int ?? 1, new = hunk["newStart"] as? Int ?? 1
+            for raw in hunk["lines"] as? [String] ?? [] {
+                let text = String(raw.dropFirst())
+                switch raw.first {
+                case "+": keep(&call, DiffLine(kind: .added, text: text, number: new)); new += 1; call.added += 1
+                case "-": keep(&call, DiffLine(kind: .removed, text: text, number: old)); old += 1; call.removed += 1
+                case " ": keep(&call, DiffLine(kind: .context, text: text, number: new)); old += 1; new += 1
+                default: break // "\ No newline at end of file"
+                }
+            }
+        }
+    }
+
+    private static let pasteTag = try! NSRegularExpression(pattern: #"</?pasted_content[^>]*>"#)
+
+    /// Claude Code wraps pasted text (and every bracketed paste, so whatever Shannon
+    /// sends) in `<pasted_content id=…>` tags: it's still something you sent.
+    /// The text without Claude Code's "[Image #1]" markers, for showing it where the images
+    /// are previewed, or not shown at all. An image alone reads "Image".
+    public static func withoutImageMarkers(_ text: String) -> String {
+        let t = text.replacingOccurrences(of: #"\[Image #\d+\]\s?"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty && !text.isEmpty ? "Image" : t
+    }
+
+    public static func unwrapPastes(_ text: String) -> String {
+        guard text.contains("pasted_content") else { return text }
+        return pasteTag.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
+                                                 withTemplate: "")
+    }
+
+    static func tag(_ name: String, in text: String) -> String? {
+        guard let open = text.range(of: "<\(name)>"),
+              let close = text.range(of: "</\(name)>", range: open.upperBound..<text.endIndex) else { return nil }
+        return String(text[open.upperBound..<close.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+extension Conversation.Turn {
+    /// "31 commands · 6 edits · 4 reads · 2 agents", for the folded work line.
+    public var workSummary: String {
+        var commands = 0, edits = 0, reads = 0, web = 0, agents = 0, other = 0
+        for step in work {
+            guard case .tool(let call) = step else { continue }
+            switch ToolKind(call.name) {
+            case .shell: commands += 1
+            case .edit: edits += 1
+            case .read: reads += 1
+            case .web: web += 1
+            case .agent: agents += 1
+            case .question, .other: other += 1
+            }
+        }
+        func n(_ count: Int, _ one: String, _ many: String) -> String? { count == 0 ? nil : "\(count) \(count == 1 ? one : many)" }
+        return [n(commands, "command", "commands"), n(edits, "edit", "edits"), n(reads, "read", "reads"),
+                n(web, "web lookup", "web lookups"), n(agents, "agent", "agents"), n(other, "other step", "other steps")]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// What a tool does, for its color and the work summary.
+public enum ToolKind: Sendable {
+    case shell, edit, read, web, agent, question, other
+
+    public init(_ name: String) {
+        switch name {
+        case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor": self = .shell
+        case "Edit", "MultiEdit", "Write", "NotebookEdit": self = .edit
+        case "Read", "Grep", "Glob", "LS", "NotebookRead": self = .read
+        case "WebFetch", "WebSearch": self = .web
+        case "Agent", "Task", "SendMessage", "Workflow": self = .agent
+        case "AskUserQuestion": self = .question
+        default: self = .other
+        }
+    }
+}

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shannon Atlast: Claude Code and a real browser in one Mac app</title>
+<meta name="description" content="A Mac app where Claude works in a real browser beside you, already signed in to the right account. Free and open source.">
+<meta name="theme-color" content="#7ee787">
+<meta property="og:title" content="What if Claude desktop and Chrome had a baby?">
+<meta property="og:description" content="A Mac app where Claude works in a real browser beside you, already signed in to the right account. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/funnel-display-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/window.css">
+<link rel="modulepreload" href="/window.js">
+<link rel="modulepreload" href="/shop.js">
+<link rel="modulepreload" href="/scenes.js">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg class="defs" width="0" height="0" aria-hidden="true">
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 3v9m0 0 3.6-3.6M10 12 6.4 8.4M4 16h12"/></symbol>
+  <symbol id="i-up" viewBox="0 0 20 20"><path d="M10 16V4.5M5 9.5l5-5 5 5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 20 20"><path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.500 4.500l9 5.500-9 5.500z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 20 20"><path d="M7 4.500v11M13 4.500v11"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.2"/><path d="m13 13 4 4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 20 20"><path d="M3.500 5.500A1.500 1.500 0 0 1 5 4h10a1.500 1.500 0 0 1 1.500 1.500v7A1.500 1.500 0 0 1 15 14H9l-3.500 3v-3H5a1.500 1.500 0 0 1-1.500-1.500z"/></symbol>
+  <symbol id="i-split" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M10 4v12"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c4 4.500 4 9.500 0 14M10 3c-4 4.500-4 9.500 0 14"/></symbol>
+  <symbol id="i-book" viewBox="0 0 20 20"><path d="M4 4h3v12H4zM7 4h3v12H7zM11.800 5l2.600-.700 2.800 11-2.600.700z"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 20 20"><path d="M10 3.500c-4 0-7 2.700-7 6.500s3 6.500 6.500 6.500c1.500 0 1.700-1 1.200-1.900-.6-1.100.1-2.100 1.300-2.100h2c1.800 0 3-1.200 3-3 0-3.500-3-6-7-6z"/><path d="M6.500 9.500h.01M9 6.700h.01M12.700 7h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.800 1.800"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 20 20"><path d="M4 7h3.500a1.700 1.700 0 1 1 3 0H14v3.500a1.700 1.700 0 1 1 0 3V17H4z"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 20 20"><path d="M4 12.500V6a1.500 1.500 0 0 1 1.500-1.500H15M2.500 15.500H10"/><rect x="12" y="7.500" width="5.500" height="9" rx="1.200"/></symbol>
+  <symbol id="i-file" viewBox="0 0 20 20"><path d="M5.500 3h6L15 6.500V17H5.500zM11.500 3v3.500H15"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 20 20"><path d="m4 6 4 4-4 4M10 15h6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 20 20"><circle cx="7" cy="13" r="3.500"/><path d="M9.500 10.500 16 4M13.500 6.500l2 2"/></symbol>
+  <symbol id="i-import" viewBox="0 0 20 20"><path d="M10 3v8.500M6.500 8.500 10 12l3.500-3.500M4 11v5h12v-5"/></symbol>
+  <symbol id="i-finger" viewBox="0 0 20 20"><path d="M5 12c0-5 1.500-7.500 5-7.500s5 2.500 5 6.500M7.500 15c-.4-5 .3-7.700 2.500-7.700s2.700 2.700 2.400 8.200M10 10.500c0 2.500 0 4-.3 6"/></symbol>
+  <symbol id="i-burst" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.600 5.600l12.800 12.800M18.400 5.600 5.600 18.400"/></symbol>
+</svg>
+
+<header class="nav"><div class="wrap">
+  <a class="brand" href="/"><img src="/img/icon.webp" width="36" height="36" alt="">Shannon Atlast</a>
+  <nav aria-label="Sections"><a href="#accounts">Accounts</a><a href="#features">Features</a><a href="#devices">Devices</a><a href="#compare">Compare</a><a href="#questions">Questions</a></nav>
+  <a class="btn small gh" href="https://github.com/royjulien/shannon-atlast"><svg class="i"><use href="#i-star"/></svg>GitHub</a>
+  <a class="btn small main" href="https://github.com/royjulien/shannon-atlast/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download</a>
+</div></header>
+
+<main id="main">
+<section class="mint"><div class="hero wrap">
+  <h1>What if Claude desktop and Chrome had a <span class="baby">baby?<svg class="halo" viewBox="0 0 200 64" aria-hidden="true"><ellipse cx="100" cy="32" rx="90" ry="22" pathLength="1"/></svg></span></h1>
+  <div class="pitch">
+    <p>A Mac app where Claude works in a real browser beside you, already signed in to the right account.</p>
+    <div class="act"><a class="btn main" href="https://github.com/royjulien/shannon-atlast/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download for Mac</a><small>Runs on Claude Code. Needs macOS 26.<br>Free and open source.</small></div>
+  </div>
+  <div class="switch" id="tour-tabs" role="tablist" aria-label="Parts of the tour">
+      <button type="button" role="tab" aria-controls="app" aria-selected="true">The right account</button>
+      <button type="button" role="tab" aria-controls="app" aria-selected="false" tabindex="-1">Ask for a change</button>
+      <button type="button" role="tab" aria-controls="app" aria-selected="false" tabindex="-1">Take over</button>
+      <button type="button" role="tab" aria-controls="app" aria-selected="false" tabindex="-1">Answer Claude</button>
+      <button type="button" role="tab" aria-controls="app" aria-selected="false" tabindex="-1">Every screen</button>
+      <button type="button" role="tab" aria-controls="app" aria-selected="false" tabindex="-1">Design something</button>
+  </div>
+  <p class="say-now" id="say">Each project has its own browser profile. Open a chat and Claude is already signed in as the right account.</p>
+  <div class="sa" id="app" role="tabpanel" aria-label="A working model of the Shannon Atlast window"></div>
+  <noscript><img class="real" src="/img/app-both.webp" width="2720" height="1700" alt="The Shannon Atlast window: a chat on the left and a shop page on the right"></noscript>
+  <div class="under"><button type="button" id="tour-play"></button><p><span id="yours"></span> It’s a working model, with a made-up shop and studio.</p></div>
+</div></section>
+
+<section id="accounts" class="accounts"><div class="wrap" id="three">
+  <div class="head"><h2>Every project signs in as the right you</h2>
+    <p>Give a project a browser profile once, and every Claude in it browses as that account. Here’s the same question in three projects. Change who one browses as, and its answer changes.</p></div>
+  <div class="switch" role="tablist" aria-label="The question asked in each project">
+      <button type="button" role="tab" aria-controls="answers" aria-selected="true">What’s on my plate today?</button>
+      <button type="button" role="tab" aria-controls="answers" aria-selected="false" tabindex="-1">Who wrote to me?</button>
+      <button type="button" role="tab" aria-controls="answers" aria-selected="false" tabindex="-1">What did I spend this month?</button>
+  </div>
+  <div class="accts" id="answers" role="tabpanel">
+    <article class="acct" data-p="wick"><header><b>Candle shop</b><svg class="spin" viewBox="0 0 24 24"><use href="#i-burst"/></svg></header>
+      <label class="as"><i class="ava">W</i><span>Browses as<select aria-label="Profile for the project Candle shop"></select></span><em class="mail">sam@wickhouse.com</em></label>
+      <div class="addr"><svg class="i"><use href="#i-globe"/></svg><span></span></div><p class="q">What’s on my plate today?</p><ul></ul></article>
+    <article class="acct" data-p="hald"><header><b>Client site</b><svg class="spin" viewBox="0 0 24 24"><use href="#i-burst"/></svg></header>
+      <label class="as"><i class="ava">H</i><span>Browses as<select aria-label="Profile for the project Client site"></select></span><em class="mail">sam@halden.studio</em></label>
+      <div class="addr"><svg class="i"><use href="#i-globe"/></svg><span></span></div><p class="q">What’s on my plate today?</p><ul></ul></article>
+    <article class="acct" data-p="pers"><header><b>Home</b><svg class="spin" viewBox="0 0 24 24"><use href="#i-burst"/></svg></header>
+      <label class="as"><i class="ava">P</i><span>Browses as<select aria-label="Profile for the project Home"></select></span><em class="mail">sam@home.com</em></label>
+      <div class="addr"><svg class="i"><use href="#i-globe"/></svg><span></span></div><p class="q">What’s on my plate today?</p><ul></ul></article>
+  </div>
+  <p class="after">They can all work at the same time, each in its own tabs. If one wants a profile you didn’t give it, it has to ask you first.</p>
+</div></section>
+
+<section id="features" class="features"><div class="wrap">
+  <h2>See how it works. Better, work it.</h2>
+  <div class="pills" id="feature-tabs" role="tablist" aria-label="Features"></div>
+  <div class="show"><div id="blurb"><h3>Bring your Chrome with you</h3><p>Sign-ins, passwords, cards, history, bookmarks and open tabs all move in.</p></div><div id="stage" role="tabpanel" aria-labelledby="blurb"></div></div>
+</div></section>
+
+<section id="devices" class="devices"><div class="wrap">
+  <div class="head"><h2>One page, five screens</h2><p>Press <kbd>⌥</kbd><kbd>⌘</kbd><kbd>R</kbd> on any page. Scroll one screen and the rest follow. Put a candle in the bag, and it’s in all five.</p></div>
+  <div class="tools"><div id="pick" role="group" aria-label="Devices to show"></div>
+    <div id="paint" role="group" aria-label="Change the shop"><button type="button" data-c="#23201c" style="--c:#23201c" aria-label="Black buttons"></button><button type="button" data-c="#d9531e" style="--c:#d9531e" aria-label="Orange buttons"></button><button type="button" data-c="#1f5fd0" style="--c:#1f5fd0" aria-label="Blue buttons"></button><button type="button" data-c="#d6377f" style="--c:#d6377f" aria-label="Pink buttons"></button><button type="button" data-dark="1" class="moon">Dark</button></div></div>
+  <div class="canvas5" id="canvas"></div>
+  <p class="fine">You’re seeing each device’s size, not its own browser. The app works the same way.</p>
+</div></section>
+
+<section class="family"><div class="wrap">
+  <h2>It takes after both parents</h2>
+  <div class="cols">
+    <div class="from-claude"><h3>From the Claude side</h3><ul><li>The real Claude Code, on the Claude plan you already have</li><li>Chats grouped by project, which name themselves</li><li>See what changed, line by line</li><li>Chats come back after a restart</li><li>Works with tmux</li><li>Plugins you switch on and off</li><li>A ring that shows how full Claude’s memory is</li></ul></div>
+    <div class="from-chrome"><h3>From the browser side</h3><ul><li>Tabs, tab groups and pinned tabs</li><li>Profiles, each with its own sign-ins</li><li>History, bookmarks and downloads</li><li>Reopen the tab you just closed</li><li>Find on the page</li><li>Can be your Mac’s default browser</li><li>Three looks, including tabs on top like Chrome</li></ul></div>
+    <div class="from-nobody"><h3>All its own</h3><ul><li>A browser profile for each project</li><li>Claude’s tabs, grouped by chat</li><li>Type a website, a search or a task in the same box</li><li>A library of the pages, designs and docs Claude made</li><li>Search chats, tabs, history and settings with <kbd>⌘</kbd><kbd>K</kbd></li><li>Clipboard history, with pictures and files</li><li>Brings over your open Terminal tabs</li></ul></div>
+  </div>
+</div></section>
+
+<section id="compare" class="compare"><div class="wrap">
+  <h2>Same Claude, different homes</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="Comparison table"><table>
+    <thead><tr><td></td><th scope="col" class="us">Shannon Atlast</th><th scope="col">Claude desktop app</th><th scope="col">Claude Code with Chrome</th></tr></thead>
+    <tbody><tr><th scope="row">Who Claude is signed in as</th><td class="us">The profile you gave that project</td><td>One browser profile, separate from your own browser’s</td><td>The browser you connected. Switch with /chrome</td></tr><tr><th scope="row">Your Chrome sign-ins</th><td class="us">Brought over in one go</td><td>Sign in again in its browser</td><td>Already there</td></tr><tr><th scope="row">Where you watch it browse</th><td class="us">Beside the chat, or with the chat on the page</td><td>In a pane beside the chat</td><td>In a Chrome window</td></tr><tr><th scope="row">Chrome extensions</th><td class="us">No</td><td>Not mentioned</td><td>Yes</td></tr><tr><th scope="row">Runs on</th><td class="us">Mac, macOS 26 or later</td><td>Mac, Windows, and Linux in beta</td><td>Mac, Windows and Linux</td></tr><tr><th scope="row">Made by</th><td class="us">Julien Roy, open source</td><td>Anthropic</td><td>Anthropic</td></tr></tbody></table></div>
+  <p class="fine">From Anthropic’s guides to the <a href="https://code.claude.com/docs/en/desktop">desktop app</a> and <a href="https://code.claude.com/docs/en/chrome">Claude in Chrome</a>, read in December 2026.</p>
+</div></section>
+
+<section id="questions" class="faq wrap">
+  <h2>Honest answers</h2>
+  <div>
+    <details open><summary>Is it really Chrome inside?<svg class="i"><use href="#i-plus"/></svg></summary><p>No. It uses WebKit, the engine in Safari. It brings your Chrome profiles over and feels familiar, but Chrome extensions don’t run in it, and passkeys don’t work yet.</p></details>
+    <details><summary>What does it cost?<svg class="i"><use href="#i-plus"/></svg></summary><p>Nothing. The app is free and open source under the MIT license. Claude itself needs a Claude plan, and Shannon Atlast uses the one you already have.</p></details>
+    <details><summary>Can Claude see my passwords?<svg class="i"><use href="#i-plus"/></svg></summary><p>Claude has no tool that reads your saved passwords or cards. They’re in your Mac’s keychain, and filling one takes Touch ID or your Mac password. Claude can see and act on the pages it opens, as you would, so keep very sensitive accounts in a profile you don’t give it.</p></details>
+    <details><summary>Where does my data go?<svg class="i"><use href="#i-plus"/></svg></summary><p>There’s no account to make with us, no tracking and no server of ours. Websites get what any browser sends them, and your chats go to Anthropic through Claude Code. That includes a short request of our own that sums up finished turns.</p></details>
+    <details><summary>Which Macs does it run on?<svg class="i"><use href="#i-plus"/></svg></summary><p>Apple silicon and Intel Macs with macOS 26 or later. There’s no Windows or Linux version.</p></details>
+    <details><summary>Does it work with other AI tools?<svg class="i"><use href="#i-plus"/></svg></summary><p>It’s made for Claude Code. Other command-line tools run in its terminal, but without the chat and browser around them.</p></details>
+    <details><summary>Is it made by Anthropic or Google?<svg class="i"><use href="#i-plus"/></svg></summary><p>No. It’s an independent project by Julien Roy.</p></details>
+  </div>
+</section>
+
+<section class="close">
+  <div class="wrap">
+    <img src="/img/icon.webp" loading="lazy" width="168" height="168" alt="">
+    <h2>Come meet the baby</h2>
+    <div class="act">
+      <a class="btn main" href="https://github.com/royjulien/shannon-atlast/releases/latest"><svg class="i"><use href="#i-down"/></svg>Download for Mac</a>
+      <a class="btn" href="https://github.com/royjulien/shannon-atlast"><svg class="i"><use href="#i-star"/></svg>Star it on GitHub</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Shannon Atlast is an independent project, not made or endorsed by Anthropic or Google. Claude is a trademark of Anthropic. Chrome is a trademark of Google.</p>
+    <nav aria-label="Project">
+      <a href="https://github.com/royjulien/shannon-atlast">Source code</a>
+      <a href="https://github.com/royjulien/shannon-atlast/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/royjulien/shannon-atlast/issues">Report a problem</a>
+    </nav>
+  </div>
+</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

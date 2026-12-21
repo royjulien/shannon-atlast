@@ -1,0 +1,24 @@
+#!/bin/bash
+# Stand-in for Claude Code in perf tests (the real CLI never runs). Under CLAUDE_CONFIG_DIR (a stand-in, never
+# ~/.claude): writes the session record Claude keeps for its process (sessions/<pid>.json), puts the first FAKE_START
+# lines of FAKE_SRC in the transcript, appends the rest every FAKE_DELAY s, and redraws a busy line.
+[ -n "$CLAUDE_CONFIG_DIR" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" ] || { echo "CLAUDE_CONFIG_DIR must be a stand-in"; exit 1; }
+ID=${FAKE_ID:-perf0000}-0000-0000-0000-000000000000
+DIR="$CLAUDE_CONFIG_DIR/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$DIR" "$CLAUDE_CONFIG_DIR/sessions"
+DST="$DIR/$ID.jsonl"
+REC="$CLAUDE_CONFIG_DIR/sessions/$$.json"
+START=${FAKE_START:-1000000}
+STATUS=busy; [ -n "$FAKE_IDLE" ] && STATUS=idle
+printf '{"pid":%d,"sessionId":"%s","cwd":"%s","status":"%s","startedAt":%d000}\n' $$ "$ID" "$(pwd)" $STATUS "$(date +%s)" > "$REC"
+head -n "$START" "$FAKE_SRC" > "$DST"
+exec 9>>"$DST"
+( tail -n +$((START+1)) "$FAKE_SRC" | while IFS= read -r line; do printf '%s\n' "$line" >&9; sleep "${FAKE_DELAY:-0.2}"; done ) &
+trap 'kill $! 2>/dev/null; rm -f "$REC"; exit' INT TERM EXIT
+while :; do
+  if [ -n "$FAKE_TUI" ]; then
+    printf '\033[H\033[2J'; for i in $(seq 1 40); do printf '%s line %d %s\n' "$(date +%T)" $i "$RANDOM$RANDOM$RANDOM lorem ipsum dolor sit amet consectetur"; done
+  fi
+  if [ -n "$FAKE_IDLE" ]; then printf '\r\033[2K> '; sleep 1; continue; fi
+  printf '\r\033[2K✻ Working… (%ss · esc to interrupt)' "$SECONDS"; sleep 0.05
+done
