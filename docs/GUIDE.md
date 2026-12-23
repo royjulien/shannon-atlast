@@ -144,6 +144,10 @@ running Claude comes back with a bar: *Claude session "…" was running here.*
 **Resume** runs `claude --resume <id>` with the flags the session was started
 with. If you exit Claude yourself, the tab forgets the session.
 
+**Quitting.** Hold `⌘Q`, or press it twice, as in Chrome. Pressed once, by mistake, it only
+says so. Shannon › Warn Before Quitting (⌘Q) turns that off. Quit in the menu or the Dock
+goes at once. If an AI is still working, or a file isn't saved, Shannon asks first.
+
 **Claude inside tmux** works the same way. Shannon asks tmux which pane the
 tab's client is showing and follows the Claude running there: the tab's name and
 status, notifications and the sidebar all work. After a restart the tab offers to get

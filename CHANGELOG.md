@@ -17,6 +17,7 @@ Fixed:
 - ChatGPT starts again by itself, in the same conversation, once it has updated, and says why if it couldn't.
 - Your first message in a new chat shows as soon as you send it, and a message waiting for its turn stays in sight however long the AI works.
 - The button back to the latest message could show while you were already there.
+- Quitting takes holding ⌘Q, or pressing it twice, as in Chrome: pressing it once by mistake only says so. Shannon › Warn Before Quitting (⌘Q) turns that off.
 
 ## 0.1.1
 

@@ -35,6 +35,7 @@ enum MainMenu {
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], to: nil),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), to: nil),
             .separator(),
+            item("Warn Before Quitting (⌘Q)", #selector(AppDelegate.toggleQuitWarning(_:))),
             item("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", to: nil),
         ])
 
