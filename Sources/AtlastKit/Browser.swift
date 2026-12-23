@@ -663,7 +663,7 @@ final class Browser {
             .flatMap { try? JSONDecoder().decode([ProfileRecord].self, from: $0) } ?? []
         // The file used to hold only Chrome profiles; now it holds every profile, built-in ones included.
         let complete = Atlast.defaults.bool(forKey: Self.profilesComplete)
-        let records = complete ? saved : ProfileRecord.builtIn + saved
+        let records = complete ? saved : ProfileRecord.builtIn.filter { own in !saved.contains { $0.id == own.id } } + saved
         app.profiles = (records.isEmpty ? [ProfileRecord.builtIn[0]] : records).map(Profile.init)
         profiles.forEach(restore)
         restoreSpaces()

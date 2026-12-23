@@ -84,6 +84,7 @@ struct AddressRow: View {
         .padding(.trailing, 4)
         .frame(height: Look.button)
         .background(shape.fill(.look(look == .chrome ? Look.well : Look.on)))
+        .environment(\.iconBox, look == .chrome ? Look.on : Look.fieldEdge)
         .overlay(alignment: .bottomLeading) {
             if let tab, tab.isLoading {
                 GeometryReader { proxy in

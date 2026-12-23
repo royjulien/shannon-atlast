@@ -187,6 +187,8 @@ public struct LookLink: View {
 public extension EnvironmentValues {
     /// How big the sidebar and the tab strips are drawn: ⌘+ and ⌘− with the pointer over them (1 = as designed).
     @Entry var interfaceScale: CGFloat = 1
+    /// The box behind an icon you point at, or whose menu is open. A lighter one inside a field.
+    @Entry var iconBox: NSColor = Look.on
 }
 
 /// An icon to click: at least 28 pt, named for what it does.
@@ -236,12 +238,13 @@ public struct LookIconLabel: View {
     }
 
     @Environment(\.interfaceScale) private var scale
+    @Environment(\.iconBox) private var over
 
     public var body: some View {
         LookSymbol(symbol, size: size * scale)
             .foregroundStyle(.look(tint ?? (hovering || lit ? Look.text : Look.muted)))
             .frame(width: box * scale, height: box * scale)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering || lit ? 1 : 0))
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(over)).opacity(hovering || lit ? 1 : 0))
             .contentShape(.rect)
     }
 }
@@ -411,12 +414,14 @@ public struct LookField: View {
     let height: CGFloat
     /// What's typed shows as dots.
     let secret: Bool
+    /// In a card's bar, as the address is: filled, without an edge.
+    let inBar: Bool
     let focus: FocusState<Bool>.Binding?
     let submit: () -> Void
 
-    public init(_ prompt: String, text: Binding<String>, symbol: String? = nil, height: CGFloat = 36, secret: Bool = false,
+    public init(_ prompt: String, text: Binding<String>, symbol: String? = nil, height: CGFloat = 36, secret: Bool = false, inBar: Bool = false,
                 focus: FocusState<Bool>.Binding? = nil, submit: @escaping () -> Void = {}) {
-        self.prompt = prompt; _text = text; self.symbol = symbol; self.height = height; self.secret = secret; self.focus = focus; self.submit = submit
+        self.prompt = prompt; _text = text; self.symbol = symbol; self.height = height; self.secret = secret; self.inBar = inBar; self.focus = focus; self.submit = submit
     }
 
     public var body: some View {
@@ -426,8 +431,8 @@ public struct LookField: View {
         }
         .padding(.horizontal, height < 36 ? 10 : 12)
         .frame(height: height)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
-        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(inBar ? Look.on : Look.field)))
+        .overlay { if !inBar { RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)) } }
     }
 
     private var input: some View {

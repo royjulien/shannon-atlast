@@ -64,7 +64,13 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        navigationResponse.canShowMIMEType ? .allow : .download
+        navigationResponse.canShowMIMEType && !Self.isAttachment(navigationResponse.response) ? .allow : .download
+    }
+
+    /// The site sends it as a file to keep ("Export", "Download the PDF"), even when a page could show it.
+    static func isAttachment(_ response: URLResponse) -> Bool {
+        (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?
+            .trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { tab?.failure = nil }

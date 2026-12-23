@@ -135,3 +135,18 @@ import Testing
         #expect(TabBand.window(at: CGPoint(x: 800, y: 700), grab: .zero, from: CGSize(width: 3000, height: 2000), screen: screen).size == made.size)
     }
 }
+
+@Suite @MainActor struct FilesToKeepTests {
+    private func sent(_ header: String?) -> Bool {
+        let url = URL(string: "https://shop.example/orders.csv")!
+        return TabDelegate.isAttachment(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                        headerFields: header.map { ["content-disposition": $0] })!)
+    }
+
+    @Test func aFileTheSiteSendsToKeepIsDownloaded() {
+        #expect(sent("attachment; filename=\"orders.csv\""))
+        #expect(sent(" Attachment"))
+        #expect(!sent("inline; filename=\"attachment.pdf\""))
+        #expect(!sent(nil))
+    }
+}

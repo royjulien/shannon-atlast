@@ -237,7 +237,7 @@ struct PlaceSearch: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        LookField(prompt, text: $text, symbol: "magnifyingglass", focus: $focused)
+        LookField(prompt, text: $text, symbol: "magnifyingglass", inBar: true, focus: $focused)
             .frame(minWidth: 120, maxWidth: 260)
             .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { focused = true } }
             .onExitCommand { text = "" }
