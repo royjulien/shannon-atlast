@@ -18,7 +18,7 @@ import Testing
         "  Press enter to confirm or esc to cancel",
     ]
 
-    private func ask(_ rows: [String], _ ai: AIProvider = .openai) -> ClaudeAsk? {
+    private func asked(_ rows: [String], _ ai: AIProvider = .openai) -> ClaudeAsk? {
         ClaudeAsk(rows: Array(rows[AIScreen.read(rows, by: ai).rows]), by: ai)
     }
 
@@ -28,7 +28,7 @@ import Testing
         let screen = AIScreen.read(update, by: .openai)
         #expect(screen.state == .question && screen.rows == 1..<9)
         #expect(screen.keys.map(\.label) == ["Continue", "Skip"] && screen.keys.map(\.key) == ["\r", "\u{1B}"])
-        let ask = try #require(ask(update))
+        let ask = try #require(asked(update))
         #expect(ask.title == "Update available · 0.179.0 → 0.180.0")
         #expect(ask.options.map(\.label) == ["Update now", "Skip", "Skip until next version"])
         #expect(ask.isSimple && !ask.isPermission && ask.current == 1)
@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func aCommandToAllow() throws {
-        let ask = try #require(ask(command))
+        let ask = try #require(asked(command))
         #expect(ask.isPermission && ask.runs && ask.isSimple)
         #expect(ask.title == "ChatGPT wants to run" && ask.subject == "echo hello world")
         #expect(ask.reason == "this is a test reason such as one that would be produced by the model\nEnvironment: remote")
@@ -53,7 +53,7 @@ import Testing
     }
 
     @Test func filesToEdit() throws {
-        let ask = try #require(ask([
+        let ask = try #require(asked([
             "", "  Would you like to make the following edits?", "", "  Description: The model wants to apply changes",
             "  Destination: /tmp/project/README.md", "", "", "› 1. Yes, proceed (y)",
             "  2. Yes, and don't ask again for these files (a)", "  3. No, and tell Codex what to do differently (esc)", "",
@@ -65,7 +65,7 @@ import Testing
 
     /// A folder to trust, in a window so narrow nothing separates the parts.
     @Test func aFolderToTrust() throws {
-        let ask = try #require(ask([
+        let ask = try #require(asked([
             "  Folder access", "  workspace/…/repository", "  Trust this folder? Codex can read,", "  edit, and run files here, subject to",
             "  your permission settings.", "› 1. Trust and continue", "  2. Quit", "  enter continue · esc quit",
         ]))
@@ -73,7 +73,7 @@ import Testing
     }
 
     @Test func itsOwnQuestion() throws {
-        let ask = try #require(ask([
+        let ask = try #require(asked([
             "", "  Question 1/1 (1 unanswered)", "  Choose an option.", "",
             "  › 1. Option 1           First choice.", "    2. Option 2           Second choice.", "    3. Option 3           Third choice.",
             "    4. None of the above  Optionally, add details in notes (tab)", "",
@@ -93,7 +93,7 @@ import Testing
                     "  Event     PreToolUse", "  Trust     New hook - review required", "", "", "  t trust · esc back"]
         for rows in [freeform, gateway, hook] {
             #expect(AIScreen.read(rows, by: .openai).state == .question)
-            #expect(ask(rows) == nil)
+            #expect(asked(rows) == nil)
         }
         #expect(AIScreen.read(gateway, by: .openai).keys.map(\.label) == ["Use as default", "Go back"])
         #expect(AIScreen.read(hook, by: .openai).keys == [KeyHint(key: "t", label: "Trust"), KeyHint(key: "\u{1B}", label: "Back")])
@@ -105,7 +105,7 @@ import Testing
                     "│ ● 1. Allow once                      │", "│   2. Allow for this session          │", "│   3. No, suggest changes (esc)       │",
                     "╰──────────────────────────────────────╯"]
         #expect(AIScreen.read(rows, by: .google).state == .question)
-        let ask = try #require(ask(rows, .google))
+        let ask = try #require(asked(rows, .google))
         #expect(ask.options.map(\.label) == ["Allow once", "Allow for this session", "No, suggest changes"] && ask.current == 1)
     }
 
@@ -139,7 +139,7 @@ import Testing
                       "   3. Don't ask me again", "", " Enter to confirm · Esc to cancel"]
         let screen = AIScreen.read(resume, by: .claude)
         #expect(screen.state == .question && screen.rows.lowerBound == 2)
-        #expect(ask(resume, .claude)?.options.count == 3)
+        #expect(asked(resume, .claude)?.options.count == 3)
         #expect(AIScreen.read(["▔▔▔▔▔▔▔▔▔▔▔▔", "  Settings", "  Theme"], by: .claude).state == .panel)
     }
 
