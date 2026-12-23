@@ -190,7 +190,7 @@ struct WindowContentView: View {
                 if stage.view == .web, model.pageChat == .hidden {
                     LookIcon("bubble.left", "Show chat", keys: "⌘J") { withAnimation(.snappy(duration: 0.2)) { model.toggleChat(in: windowID) } }
                 }
-                LookIcon("sidebar.right", model.isSidebarOpen(windowID) ? "Hide right panel" : "Right panel: clipboard and commands", keys: "⌃⌘S",
+                LookIcon("sidebar.right", model.isSidebarOpen(windowID) ? "Hide right panel" : "Right panel: changes, pull requests, clipboard and commands", keys: "⌃⌘S",
                          tint: model.isSidebarOpen(windowID) ? Look.done : nil) {
                     withAnimation(.snappy(duration: 0.25)) { model.toggleSidebar(windowID) }
                 }
@@ -202,13 +202,15 @@ struct WindowContentView: View {
 
     // MARK: The chat and the page
 
+    @AppStorage("sidebarWidth") private var panelWidth: Double = 340
     /// Too little room beside the rest: the panel goes over it.
     private var panelFloats: Bool { size.width < 1240 }
 
     private func panes(_ atlast: AtlastWindow, radius: CGFloat, reach: CGFloat) -> some View {
         let panel = model.isSidebarOpen(windowID)
         return HStack(spacing: Self.gap) {
-            StagePanes(windowID: windowID, model: model, share: $chatShare, gap: chrome ? 1 : Self.gap, radius: radius) {
+            StagePanes(windowID: windowID, model: model, share: $chatShare, gap: chrome ? 1 : Self.gap, radius: radius,
+                       underPanel: panel && panelFloats ? SidebarPanel.width(panelWidth) + (reach > 0 || chrome ? Self.gap : 0) : 0) {
                 chatColumn(radius: chrome ? 0 : Look.medium)
             } page: {
                 atlast.page(radius: radius, reach: reach)
@@ -330,6 +332,8 @@ struct StagePanes<Chat: View, Page: View>: View {
     @Binding var share: Double
     let gap: CGFloat
     let radius: CGFloat
+    /// How much of the right a floating panel covers.
+    let underPanel: CGFloat
     @ViewBuilder let chat: Chat
     @ViewBuilder let page: Page
     @State private var dragStart: CGFloat?
@@ -357,14 +361,19 @@ struct StagePanes<Chat: View, Page: View>: View {
         let view = model.view(of: windowID)
         let stacked = view == .stack
         let pageOnTop = model.stage(windowID).side == .page
+        let review = model.review(in: windowID)
         GeometryReader { geo in
             let total = geo.size.width
+            // The changes go where the page is, or beside a chat on its own; where there's no room for two, over all,
+            // next to the panel they're picked in.
+            let reviewRoom = underPanel > 0 ? max(total - underPanel, min(total, AppModel.leastReview)) : total
+            let reviewBeside = review != nil && view == .chat && underPanel == 0 && total >= Self.leastChat + gap + Self.leastPage
             let both = min(max(Self.leastChat, (total - gap) * share), max(Self.leastChat, total - gap - Self.leastPage))
             // Stacked, each card is as wide as the window less what shows of the other, and neither moves: the
             // one you use comes on top, the other stays put under it, so nothing rewraps or reloads.
             let peeks = StackPeek.points(chat: chatPeekShare, page: pagePeekShare, total: total)
             let peek = pageOnTop ? peeks.chat : peeks.page
-            let chatWidth = view == .chat ? total : view == .both ? both : stacked ? max(total - peeks.page, 1) : min(lastChat ?? total, total)
+            let chatWidth = view == .both || reviewBeside ? both : view == .chat ? total : stacked ? max(total - peeks.page, 1) : min(lastChat ?? total, total)
             let pageX = view == .both ? both + gap : stacked ? peeks.chat : 0
             ZStack(alignment: .topLeading) {
                 chat
@@ -397,15 +406,27 @@ struct StagePanes<Chat: View, Page: View>: View {
                         .offset(x: pageOnTop ? at - EdgeResizer.grab + 3 : at - 3)
                         .zIndex(5)
                 }
-                if view == .both {
+                if let review {
+                    let beside = reviewBeside || view == .both && underPanel == 0
+                    let x = beside ? both + gap : 0
+                    ReviewPage(windowID: windowID, model: model, review: review, radius: radius)
+                        .id(ObjectIdentifier(review))
+                        .frame(width: max(reviewRoom - x, 1))
+                        .offset(x: x)
+                        .zIndex(beside ? 1.5 : 6)
+                        .transition(.opacity)
+                }
+                if view == .both || reviewBeside {
                     EdgeResizer(drag: { drag($0, from: both, total: total) }, ended: { dragStart = nil },
                                 toggle: { withAnimation(.snappy(duration: 0.2)) { share = WindowContentView.usualShare } },
                                 help: "Drag to give one side more room, all the way to show only the other. Double-click for the usual split")
                         .offset(x: both + (gap - EdgeResizer.grab) / 2)
                         .zIndex(2)
-                    LinkKnob(windowID: windowID, model: model)
-                        .position(x: both + gap / 2, y: geo.size.height / 2)
-                        .zIndex(3)
+                    if review == nil {
+                        LinkKnob(windowID: windowID, model: model)
+                            .position(x: both + gap / 2, y: geo.size.height / 2)
+                            .zIndex(3)
+                    }
                 }
             }
             .frame(width: total, height: geo.size.height, alignment: .topLeading)
@@ -474,6 +495,12 @@ private struct LinkKnob: View {
         let start = dragStart ?? current
         dragStart = start
         let wanted = start + dx
+        if model.review(in: windowID) != nil {
+            // Dragged away, the changes close; the chat beside them stays.
+            if total - wanted < Self.leastPage * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.closeReview(in: windowID) }; return }
+            share = min(max(Self.leastChat, wanted), total - gap - Self.leastPage) / (total - gap)
+            return
+        }
         if wanted < Self.leastChat * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.pick(.web, in: windowID) }; return }
         if total - wanted < Self.leastPage * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.pick(.chat, in: windowID) }; return }
         share = min(max(Self.leastChat, wanted), total - gap - Self.leastPage) / (total - gap)

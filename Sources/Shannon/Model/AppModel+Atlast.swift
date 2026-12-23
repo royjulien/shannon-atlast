@@ -10,7 +10,11 @@ extension AppModel {
         // Reopened (⌘⇧T) before that, the window gets a new one.
         if let existing = atlastWindows[windowID], !existing.isClosed || window(windowID) == nil { return existing }
         let made = AtlastHost.makeWindow(profileID: window(windowID)?.browserProfile, tabs: window(windowID)?.browserTabs)
-        made.onShowPage = { [weak self] in self?.showPage(in: windowID) }
+        made.onShowPage = { [weak self] in
+            // A web tab you picked comes up from under the changes.
+            self?.closeReview(in: windowID)
+            self?.showPage(in: windowID)
+        }
         made.onProfileChange = { [weak self] in self?.keepProfile(of: windowID) }
         made.holdsOnlyTabs = { [weak self] in self?.window(windowID)?.isEmpty == true }
         made.onTabsGone = { [weak self] in self?.closeIfNothingLeft(windowID) ?? false }
@@ -274,6 +278,7 @@ extension AppModel {
         let closed = atlastWindows[windowID]
         closed?.detach()
         stages[windowID] = nil
+        reviews[windowID] = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             whenGone?()
             closed?.gone()

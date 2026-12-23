@@ -50,11 +50,12 @@ struct SidebarPanel: View {
     static let minWidth: CGFloat = 290
     static let maxWidth: CGFloat = 460
     @AppStorage("sidebarWidth") private var width: Double = 340
+    static func width(_ wanted: Double) -> CGFloat { min(maxWidth, max(minWidth, wanted)) }
     @State private var dragStart: Double?
 
     var body: some View {
         SidebarView(windowID: windowID, model: model)
-            .frame(width: min(Self.maxWidth, max(Self.minWidth, width)))
+            .frame(width: Self.width(width))
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.look(Look.card)))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.look(Look.hairline)))
             .clipShape(.rect(cornerRadius: radius, style: .continuous))

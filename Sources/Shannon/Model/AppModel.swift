@@ -467,6 +467,9 @@ final class AppModel {
     /// Focus view you just toggled, until Claude's transcript says so (AppModel+Dialogs.swift).
     var focusRequests: [UUID: Bool] = [:]
 
+    /// The changes page of each window, by project (AppModel+Review.swift).
+    var reviews: [UUID: [String: Reviewing]] = [:]
+
     /// Editors of panes that show a file (AppModel+Files.swift).
     @ObservationIgnored var fileEditors: [UUID: FileEditorView] = [:]
 

@@ -273,10 +273,15 @@ final class DebugChannel {
                 try? "\(model.view(of: w.id).rawValue) active \(w.activeTab?.displayTitle ?? "-") of \(w.tabs.count) place \(model.place(of: w.id)?.rawValue ?? "-") profile \(model.atlast(w.id).homeProfileID)".write(toFile: a1, atomically: true, encoding: .utf8)
             }
         case "do":
-            // do <selector>: a menu command, as if picked (a copy that's never in front has no key window, so
-            // its menu stays grey).
+            // do <selector> [tag]: a menu command, as if picked (a copy that's never in front has no key window, so
+            // its menu stays grey): the app's own, or what has the keyboard's.
             if let app, app.responds(to: Selector(a1)) { app.perform(Selector(a1), with: nil) }
             else if a1 == "terminate:" { DispatchQueue.main.async { NSApp.terminate(nil) } }
+            else {
+                let item = NSMenuItem()
+                item.tag = Int(a2) ?? 0
+                _ = debugWindow?.firstResponder?.tryToPerform(Selector(a1), with: item)
+            }
         case "enabled?":
             // enabled? <path>: every menu command, and whether it's on now.
             var lines: [String] = []
@@ -505,6 +510,47 @@ final class DebugChannel {
         case "sidebarPane":
             // Shows a sidebar pane by name (clipboard, commands, claude), as its icon does.
             UserDefaults.standard.set(a1, forKey: "sidebarPane")
+        case "panel":
+            // panel <what> [argument]: the right panel's project, as its buttons do it. dump <path>: where it stands.
+            guard let w = keyWindowID, let desk = model.projectDesk(in: w) else { return DebugLog.write("panel: no project") }
+            let rest = args.dropFirst(2).joined(separator: " ")
+            switch a1 {
+            case "tab": UserDefaults.standard.set(rest, forKey: "projectPanelTab")
+            case "name": desk.title = rest
+            case "about": desk.body = rest
+            case "say": desk.message = rest
+            case "tick": desk.ticks[rest] = true
+            case "untick": desk.ticks[rest] = false
+            case "ship":
+                let name = desk.title ?? "Untitled"
+                desk.ship(title: name, body: desk.body ?? "", draft: rest == "draft", message: desk.mine == nil ? name : desk.message.isEmpty ? "More" : desk.message)
+            case "rename": if let mine = desk.mine { desk.rename(mine, title: rest, body: mine.body) }
+            case "merge": if let mine = desk.mine { desk.merge(mine) }
+            case "back": desk.backToBase()
+            case "newer": desk.getNewer {}
+            case "write": desk.write(hint: "")
+            case "refresh": desk.refresh()
+            case "see": if let n = Int(rest) { desk.viewing = desk.open.first { $0.number == n } }
+            case "file": model.showReview(rest, in: w, desk: desk)
+            case "whole": model.showReview(rest, whole: true, in: w, desk: desk)
+            case "close": model.closeReview(in: w)
+            case "long": // its "Show it", clicked
+                func page(in view: NSView) -> DiffTextView? { view as? DiffTextView ?? view.subviews.lazy.compactMap(page).first }
+                debugWindow?.contentView.flatMap(page)?.clicked(onLink: DiffPage.showLong + (rest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""), at: 0)
+            case "dump":
+                let l = desk.local, m = desk.mine
+                let lines = ["github \(desk.github)", "branch \(l?.branch ?? "-") base \(l?.base ?? "-") ahead \(l?.ahead ?? 0) unpushed \(l?.unpushed ?? 0) unfinished \(l?.unfinished ?? "-")",
+                             "mine \(m.map { "#\($0.number) \($0.state) “\($0.title)” \($0.mergeState ?? "-")" } ?? "-")", "open \(desk.open.map(\.number))",
+                             "working \(desk.working ?? "-")", "problem \(desk.problem.map { "\($0.title) | \($0.text) | newer \($0.getsNewer) ask \($0.ask != nil)" } ?? "-")",
+                             "title \(desk.title ?? "-")", "body \(desk.body ?? "-")", "review \(model.review(in: w).map { "\($0.current ?? "-") whole \($0.whole ?? "-") of \($0.files.count)" } ?? "-")"]
+                    + (l?.files ?? []).map { "\($0.uncommitted ? (desk.isTicked($0) ? "[x]" : "[ ]") : "   ") \($0.kind) \($0.path) +\($0.added) -\($0.removed)\($0.binary ? " binary" : "")" }
+                func pages(in view: NSView) -> [DiffTextView] { (view as? DiffTextView).map { [$0] } ?? view.subviews.flatMap(pages) }
+                let page = NSApp.windows.flatMap { $0.contentView.map(pages) ?? [] }.map { t in
+                    "page \(t.frame) clip \(t.enclosingScrollView?.contentView.bounds ?? .zero) top \(t.firstVisibleRow().map { "\($0)" } ?? "-") keyboard \(t.window?.firstResponder === t)"
+                }
+                try? (lines + page).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+            default: break
+            }
         case "attach":
             // attach <path>: adds a file to the focused pane's Reader, as dropping it does.
             if let t = activeTab {

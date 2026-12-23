@@ -37,7 +37,7 @@ final class PluginShelf {
     /// Plugins changed since the sessions you have open started.
     var changedSince = false
 
-    private var claude: String? { OutcomeStore.claudePath }
+    private var claude: String? { QuickClaude.path }
 
     /// "pdf-tools" → "Pdf tools"
     static func displayName(_ name: String) -> String {

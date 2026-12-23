@@ -435,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func closeTab(_ sender: Any?) {
         if let id = keyWindowID, model.viewing[id] != nil { withAnimation(.snappy(duration: 0.2)) { model.closeViewer(in: id) }; return }
         if let id = keyWindowID, model.place(of: id) != nil { withAnimation(.snappy(duration: 0.2)) { model.leavePlace(in: id) }; return }
+        if let id = keyWindowID, model.reviewTakesClose(in: id) { withAnimation(.snappy(duration: 0.2)) { model.closeReview(in: id) }; return }
         if let page = browsingWindow { page.closeTab(); return }
         guard let t = activeTab else { NSApp.keyWindow?.performClose(nil); return }
         if t.isSplit { model.requestClosePane(t.focusedPaneID) } else { model.requestCloseTab(t.id) }
@@ -563,6 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return wid != nil
         case #selector(closeTab(_:)):
             if let place = wid.flatMap(model.place(of:)) { item.title = "Close \(place.title)"; return true }
+            if let wid, model.reviewTakesClose(in: wid) { item.title = "Close Changes"; return true }
             item.title = browsingWindow != nil ? "Close Web Tab" : tab?.isSplit == true ? "Close Pane" : "Close Session"
             return NSApp.keyWindow != nil
         case #selector(closeWindow(_:)):
