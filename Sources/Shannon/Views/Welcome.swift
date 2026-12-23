@@ -44,27 +44,35 @@ struct Welcome: View {
 
     enum Step: Int, CaseIterable { case hello, look, browser, access, set }
 
+    @State private var height: CGFloat = 900
+
     var body: some View {
         ZStack {
             Color.look(Look.chrome).ignoresSafeArea()
             VStack(spacing: 0) {
-                ScrollView {
-                    page
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .containerRelativeFrame(.vertical, alignment: step == .hello ? .center : .top) { height, _ in max(height, 0) }
+                // As tall as the room there is, and taller in a small window, where it scrolls.
+                GeometryReader { room in
+                    ScrollView {
+                        page
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: step == .hello ? .center : .topLeading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 .transition(.opacity)
                 .id(step)
                 footer
             }
             .frame(maxWidth: 680, maxHeight: 620)
-            .padding(24)
+            .padding(.horizontal, 24)
+            // Under the window's buttons, and in the middle where there's room.
+            .padding(.top, 52)
+            .padding(.bottom, height < 700 ? 12 : 52)
             .foregroundStyle(.look(Look.text))
             .tint(Color(Theme.accent))
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .onAppear { ClaudeAccount.shared.refresh(); browserHere.check(); MacPermissions.shared.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in browserHere.check() }
         .onReceive(NotificationCenter.default.publisher(for: .init("welcomeStep"))) { note in
@@ -88,11 +96,12 @@ struct Welcome: View {
     }
 
     private var hello: some View {
-        VStack(spacing: 0) {
-            VoiceRing(mode: .working).frame(width: 128, height: 128)
-            WordmarkMark().frame(width: 288, height: 288 * Wordmark.viewBox.height / Wordmark.viewBox.width).padding(.top, 52)
+        let short = height < 520, mark: CGFloat = short ? 220 : 288
+        return VStack(spacing: 0) {
+            VoiceRing(mode: .working).frame(width: short ? 72 : 128, height: short ? 72 : 128)
+            WordmarkMark().frame(width: mark, height: mark * Wordmark.viewBox.height / Wordmark.viewBox.width).padding(.top, short ? 22 : 52)
             Text("Claude and the web, in one window").title(Look.hero).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 44).accessibilityAddTraits(.isHeader)
+                .padding(.top, short ? 20 : 44).accessibilityAddTraits(.isHeader)
             Text("Talk to Claude, open any site, and let Claude use the page beside you. Setting up takes a minute.")
                 .font(Look.reading).lineSpacing(3).foregroundStyle(.look(Look.muted))
                 .multilineTextAlignment(.center).frame(maxWidth: 440)
