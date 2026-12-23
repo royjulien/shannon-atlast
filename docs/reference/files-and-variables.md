@@ -17,7 +17,7 @@ In `~/Library/Application Support/Shannon/`:
 | `layout.json.prev` | A copy from before the last time a window went away |
 | `routines.json` | Your [routines](../places/scheduled.md) |
 | `made.json` | The list in the [Library](../places/library.md) |
-| `pictures/` | The pictures on the Library's cards *(next version)* |
+| `pictures/` | The pictures on the Library's cards |
 | `keys/` | The API keys you added in **Settings › AI**, one file for each AI. Only you can read them |
 | `ai/` | The AI apps Shannon installed for you, like Codex |
 | `ai-run` | A small script that starts an AI with its key |

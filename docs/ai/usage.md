@@ -48,7 +48,7 @@ The list is made for Claude. For ChatGPT, Grok and Gemini, look only at the perc
 
 Under the list are the totals of this chat: how much Claude wrote and read, how many messages you sent, how long the last answer took, and when the chat started. The amounts are in tokens. A token is a piece of a word.
 
-## Your plan's limits *(next version)*
+## Your plan's limits
 
 A line under the message field, at the right, says how much of your plan is used:
 
@@ -91,4 +91,4 @@ To hide the line, go to **Settings › Chat** and turn off **Show how much of yo
 
 - One of Claude's models can have a weekly limit of its own. It counts only in a chat that uses that model.
 - The pace shows only after a day of the week has gone by and you've used 20%. Before that, it would be a guess.
-- In the latest release, type `/usage` in a Claude chat to see your limits.
+- You can also type `/usage` in a Claude chat to see your limits.

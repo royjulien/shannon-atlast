@@ -26,8 +26,8 @@ The first line is the big one. What you tell an AI goes to its maker, as it does
 3 small features ask Claude something by themselves, through your own Claude Code. They count toward your Claude usage.
 
 - The short summary over a page. When a chat finishes while you look at a page alone, Shannon asks Claude to sum up the answer in a few words. Up to 2,000 letters of your message and 8,000 of the answer go to Anthropic. Only for chats with Claude: what ChatGPT, Grok or Gemini say is never sent to Claude.
-- **Write it for me**, when you press it for a pull request. *(next version)* It sends the names of the changed files, up to about 60,000 letters of the changes, and your commit messages.
-- How much of your plan is used. *(next version)* Shannon asks Claude Code for the numbers now and then. No message is sent, and it costs nothing. You can turn the line off in **Settings › Chat**.
+- **Write it for me**, when you press it for a pull request. It sends the names of the changed files, up to about 60,000 letters of the changes, and your commit messages.
+- How much of your plan is used. Shannon asks Claude Code for the numbers now and then. No message is sent, and it costs nothing. You can turn the line off in **Settings › Chat**.
 
 ## What never leaves
 

@@ -31,7 +31,7 @@ Click an agent. You see the job it got, each step, and what it wrote. It follows
 
 Click a command to see what it is, how it's going, and the end of what it printed. **Open all of it** opens the whole text.
 
-Claude can also start a workflow, which runs agents of its own, or a monitor, which waits for something to happen. Those have a row too *(next version)*, but you can't open them.
+Claude can also start a workflow, which runs agents of its own, or a monitor, which waits for something to happen. Those have a row too, but you can't open them.
 
 ## The green circle
 
@@ -39,7 +39,7 @@ Sometimes Claude has answered, but what it started still runs. The chat then has
 
 - The chat is free. Write your next message.
 - When an agent is done, Claude hears it and goes on by itself. You see a line that says it finished.
-- Your Mac stays awake for it *(next version)*. A server alone, like a website you're previewing, doesn't count. See [Long tasks](long-tasks.md).
+- Your Mac stays awake for it. A server alone, like a website you're previewing, doesn't count. See [Long tasks](long-tasks.md).
 
 ## Stop one
 

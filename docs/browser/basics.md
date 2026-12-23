@@ -21,7 +21,7 @@ To change the page you're on, press `⌘L` and type over the address. Shannon fi
 
 Type in the field in the middle. `Return` opens a website or searches for what you typed. `⇧Return` asks Claude instead, in a new chat. Claude only.
 
-Under it are up to 6 of your sites: the ones you pinned, then the ones you visit most. **Closed recently** has the last tabs you closed. **Pick up where you left off** has your last chats *(next version)*.
+Under it are up to 6 of your sites: the ones you pinned, then the ones you visit most. **Closed recently** has the last tabs you closed. **Pick up where you left off** has your last chats.
 
 ## Close a tab, and get it back
 
@@ -77,9 +77,9 @@ The groups at the right end of the row belong to your AI. See [How your AI uses 
 | Find a word on the page | `⌥⌘F` |
 | Next match, the one before | `Return`, `⇧Return` |
 | Bigger, smaller, normal size | `⌘+`, `⌘−`, `⌘0` |
-| Print, or save as a PDF *(next version)* | `⌘P` |
+| Print, or save as a PDF | `⌘P` |
 
-`⌘F` finds on the page too, once you've clicked in it. Then `⌘G` and `⇧⌘G` go from match to match *(next version)*.
+`⌘F` finds on the page too, once you've clicked in it. Then `⌘G` and `⇧⌘G` go from match to match.
 
 A page that's stuck? Reload it twice within a minute. The second time, Shannon loads it from scratch, as if you'd never been there.
 
@@ -115,7 +115,7 @@ Files go to your Downloads folder. Nothing asks you where. The button beside the
 
 To save files somewhere else, go to **Settings › General** and click **Change** next to **Downloads**.
 
-The list is still there after you quit *(next version)*. **Clear list** empties it. The files stay on your Mac.
+The list is still there after you quit. **Clear list** empties it. The files stay on your Mac.
 
 ## Open links from other apps here
 

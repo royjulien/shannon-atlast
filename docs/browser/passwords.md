@@ -38,7 +38,7 @@ Go to **Settings › Passwords**. Choose a profile at the top, and search if the
 
 Click a card field on a payment page. Pick the card, then use Touch ID. Shannon fills in the number, the date and the name. You type the code on the back yourself, because Shannon never keeps it.
 
-Cards come over with Chrome. You can also type one in *(next version)*:
+Cards come over with Chrome. You can also type one in:
 
 1. Go to **Settings › Cards** and choose the profile.
 2. Click **Add a card**.

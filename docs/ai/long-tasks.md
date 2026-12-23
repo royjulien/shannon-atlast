@@ -16,7 +16,7 @@ In the morning, chats that are done have a blue circle. A chat that got stuck on
 
 For a job you want every day or every week, use [Scheduled](../places/scheduled.md).
 
-## Keep your Mac awake *(next version)*
+## Keep your Mac awake
 
 A Mac that goes to sleep stops everything. Shannon keeps it awake while an AI works. You set nothing up.
 
@@ -41,11 +41,9 @@ What doesn't: a chat that waits for your answer, a server that only runs, or a p
 
 It works on battery too. Two things still put your Mac to sleep: closing the lid, and an empty battery.
 
-In the latest release your Mac can fall asleep in the middle of a job. Change that in **System Settings**, or run `caffeinate` in a plain terminal and leave it open.
-
 ## Quit
 
-Hold `⌘Q` until the ring is full, or press it twice *(next version)*. Pressed once, Shannon only says **Hold ⌘Q to quit**. So you can't quit by mistake when you wanted `⌘W`.
+Hold `⌘Q` until the ring is full, or press it twice. Pressed once, Shannon only says **Hold ⌘Q to quit**. So you can't quit by mistake when you wanted `⌘W`.
 
 - To quit with one press, turn off **Shannon › Warn Before Quitting (⌘Q)**.
 - **Quit** in the menu or in the Dock needs no holding.

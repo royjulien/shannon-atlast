@@ -12,7 +12,7 @@ Beside **Light or dark**, pick one:
 - **Like my Mac** changes when your Mac does.
 - **Light** or **Dark** stays that way.
 
-In a hurry? Press `⌘K`, type `dark` or `light`, and press Return. *(next version)*
+In a hurry? Press `⌘K`, type `dark` or `light`, and press Return.
 
 This is for Shannon itself. A website decides on its own how it looks.
 

@@ -73,7 +73,7 @@ A routine runs while Shannon is open. It doesn't matter which app is in front.
 A sleeping Mac runs nothing. To have a job done at 4 in the morning:
 
 1. Open **Settings › General**.
-2. Set **Keep this Mac awake** to **Always**. *(next version)*
+2. Set **Keep this Mac awake** to **Always**.
 3. Leave the lid open and the Mac plugged in.
 
 The screen still turns off. **While AI works** isn't enough here: it keeps the Mac awake during a job, but it doesn't wake it for one. More in [Long tasks](../ai/long-tasks.md).

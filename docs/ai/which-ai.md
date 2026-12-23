@@ -60,7 +60,7 @@ Claude gets the most. This is where the others stand.
 | --- | :---: | :---: | :---: | :---: |
 | [Chat you can read](chat.md) | Yes | Yes | Yes | Yes |
 | [Run a command it gives you](run-commands.md) | Yes | Yes | Yes | Yes |
-| [Answer its questions in the chat](questions.md) | Yes | Yes *(next version)* | Yes *(next version)* | Yes *(next version)* |
+| [Answer its questions in the chat](questions.md) | Yes | Yes | Yes | Yes |
 | [Pick the model](model-and-effort.md) | Yes | Yes | Yes | Yes |
 | [Pick the effort](model-and-effort.md) | Yes | If the model has it | If the model has it | No |
 | [Pick what it may do alone](model-and-effort.md) | Yes | Yes | Yes | Yes |
@@ -68,7 +68,7 @@ Claude gets the most. This is where the others stand.
 | [Uses Shannon's browser](../web-for-ai/how-it-works.md) | Yes | Yes | If Claude Code is on your Mac | No |
 | Reads a message while it works | Yes | After its answer | After its answer | After its answer |
 | [How full its memory is](usage.md) | Yes | A guess | A guess | A guess |
-| [How much of your plan is used](usage.md) *(next version)* | Yes | Yes | No | No |
+| [How much of your plan is used](usage.md) | Yes | Yes | No | No |
 | [List of agents and commands at work](helpers.md) | Yes | No | No | No |
 | Guesses your next message | Yes | No | No | No |
 | [Scheduled jobs](../places/scheduled.md) | Yes | Yes | Yes | Yes |
@@ -96,5 +96,5 @@ You can renew any time in **Settings › Get started**, next to **Your Claude ac
 
 - One sign-in per AI. You can't have 2 Claude plans or 2 ChatGPT accounts in Shannon at the same time. Website accounts are different: you can have as many [profiles](../browser/profiles.md) as you like.
 - The models you see come from each AI's own app, for your account. If one is missing, your plan may not have it.
-- ChatGPT's app updates itself now and then and has to start again. Shannon starts it again in the same chat, and says why if the update failed *(next version)*.
+- ChatGPT's app updates itself now and then and has to start again. Shannon starts it again in the same chat, and says why if the update failed.
 - Shannon never reads the files where the AIs keep your sign-in. It only looks if they're there.

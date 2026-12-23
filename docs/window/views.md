@@ -48,7 +48,7 @@ When the chat is underneath and your AI needs you, its edge turns yellow.
 
 In **Web** a small message field stays with the page. Type a question about what you see, and the answer comes up right above the field. It talks to the chat that's picked in the sidebar. No chat in this window? What you type starts a new one.
 
-It has three places. Pick one in **Settings › Appearance**, under **Chat on a page**. Or right-click the message field *(next version)*:
+It has three places. Pick one in **Settings › Appearance**, under **Chat on a page**. Or right-click the message field:
 
 | Place | What it does |
 | --- | --- |
@@ -87,7 +87,7 @@ A chat has one page at a time. The link is kept after you quit. It works for web
 
 - **Side by side** isn't offered, and you see the half you were using. Make the window wider and both are back.
 - The sidebar folds. Its button opens it over the page until you pick something.
-- The right panel takes the whole window, and steps aside when you go to a chat or a page. *(next version)*
+- The right panel takes the whole window, and steps aside when you go to a chat or a page.
 
 Press `⌃⌘F` for full screen, and again to leave it.
 

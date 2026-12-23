@@ -18,7 +18,7 @@ If your AI can still answer, ask it: `Write what we're doing, what's done and wh
 
 A limit often comes with no room for one more answer. Two things help:
 
-- Watch the line under the message field *(next version)*. When it turns yellow, ask for the file.
+- Watch the line under the message field. When it turns yellow, ask for the file.
 - On a long job, ask at the start: `Keep PLAN.md up to date as you go.`
 
 Too late? Go to step 2. You'll tell the new AI yourself.
@@ -45,9 +45,9 @@ When your limit starts over, click your first chat. It remembers everything up t
 
 | | |
 | --- | --- |
-| When does it start over? | Click the line under the message field *(next version)*. Or type `/usage` in a Claude chat. If it's 20 minutes, have a coffee |
+| When does it start over? | Click the line under the message field. Or type `/usage` in a Claude chat. If it's 20 minutes, have a coffee |
 | Is it the model? | One of Claude's models can have a limit of its own. Another Claude model may still work: see [Model and effort](../ai/model-and-effort.md) |
-| Do you pay for extra? | If paid credits are on, your AI goes on and you pay for it. **Manage…** in the same card opens your plan *(next version)* |
+| Do you pay for extra? | If paid credits are on, your AI goes on and you pay for it. **Manage…** in the same card opens your plan |
 
 ## Good to know
 

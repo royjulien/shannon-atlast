@@ -41,7 +41,7 @@ What you may still have to set up. **Shannon › Set Up Shannon…** brings you 
 
 ### Long jobs
 
-**Keep this Mac awake** *(next version)* has 3 choices:
+**Keep this Mac awake** has 3 choices:
 
 | Choice | What it does |
 | --- | --- |
@@ -75,7 +75,7 @@ The screen still turns off. Closing the lid still puts the Mac to sleep, whateve
 | **Answer Claude’s questions in Chat** | On | Off shows its questions in the terminal |
 | **Show agents** | On | Lists Claude's helpers under the session that started them |
 | **Copy what I select** | On | Text you select in Chat is copied at once |
-| **Show how much of your plan is used** *(next version)* | On | A line under the message field, for Claude and ChatGPT. It also says whether you pay when you go past your plan |
+| **Show how much of your plan is used** | On | A line under the message field, for Claude and ChatGPT. It also says whether you pay when you go past your plan |
 | **Height of the lower pane** | 30% | 20%, 30%, 40% or 50% of the window, for a terminal that opens below |
 
 ## Commands
@@ -149,7 +149,7 @@ These 3 pages are under **Filled in for you**. Each [profile](../browser/profile
 
 **Cards**
 
-- **Add a card** takes the number, the end date, your name, and what you call it. *(next version)* Before that, cards could only come from Chrome.
+- **Add a card** takes the number, the end date, your name, and what you call it.
 - The code on the back is never kept.
 
 **Form entries**
@@ -178,7 +178,7 @@ What Shannon keeps and sends is in [Privacy](privacy.md).
 
 | Menu | Starts | What it does |
 | --- | --- | --- |
-| **Shannon › Warn Before Quitting (⌘Q)** *(next version)* | On | You hold `⌘Q`, or press it twice, to quit. Off quits at once |
+| **Shannon › Warn Before Quitting (⌘Q)** | On | You hold `⌘Q`, or press it twice, to quit. Off quits at once |
 | **File › Resume Sessions on Launch** | On | The same as **Pick up where you left off** |
 | **View › Sessions on the Left** | On | The same as **On the left** |
 

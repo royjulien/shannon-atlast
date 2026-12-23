@@ -31,5 +31,5 @@ GitHub makes it again when it puts the site online.
 
 `docs.json` says which version people can download (`released`) and which one the docs describe (`next`). While
 they differ, each page says so, and what's new is marked *next version*. When a version is out, set both to it:
-the marks go by themselves. `npm run check` needs the app's code of the version the docs describe: point
-`SHANNON_SOURCES` at its `Sources` folder until it's in this branch.
+the marks go by themselves on the website, and out of the Markdown by hand. `npm run check` reads the app's code in
+`../Sources`; if the docs describe a version from another branch, point `SHANNON_SOURCES` at its `Sources` folder.

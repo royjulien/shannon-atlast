@@ -22,7 +22,7 @@ The first time in a project, it asks which of your browser profiles to use. That
 Your AI's tabs sit to the right of your own tabs, in one button per chat: a circle, the icons of the sites and a number. The circle is orange while it works and gray when it's done.
 
 - Point at the button. You get a list of its tabs, and what it does in each one.
-- Click the button. All its tabs show at once, as small live pictures. Click one to watch it. **Back to your page** takes you back. *(next version)*
+- Click the button. All its tabs show at once, as small live pictures. Click one to watch it. **Back to your page** takes you back.
 - Press `⇧⌘K`. You go to the tab of the chat that needs you, or else of the one that worked last.
 
 You also have a line above the message field that says what it's doing on the web. Press **Watch** there to see it.

@@ -19,9 +19,9 @@ Esc closes it. So does a click beside it.
 
 The list already has what you're most likely to want:
 
-- Up to 5 chats. The ones that need you come first. *(next version)*
+- Up to 5 chats. The ones that need you come first.
 - Up to 4 web tabs.
-- **Open a private window**, and **Use dark mode** or **Use light mode**. *(next version)*
+- **Open a private window**, and **Use dark mode** or **Use light mode**.
 
 So when a chat waits for an answer, `⌘K` and then Return takes you there.
 
@@ -50,8 +50,8 @@ Type what you want. These all work:
 | `side`, `stacked`, `web`, `chat` | One of [the 4 views](views.md) |
 | `history`, `bookmarks`, `downloads` | That list |
 | `library`, `design`, `plugins` | That page |
-| `files` | **Your project's files and changes**, in the right panel *(next version)* |
-| `dark` or `light` | The other look, at once *(next version)* |
+| `files` | **Your project's files and changes**, in the right panel |
+| `dark` or `light` | The other look, at once |
 | `passwords`, `appearance`, or another page of Settings | That page |
 
 Many lines show their own shortcut at the right. It's a good way to learn them.

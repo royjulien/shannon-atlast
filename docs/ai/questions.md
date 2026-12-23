@@ -63,7 +63,7 @@ If you enter the code in the page itself, your AI notices and goes on. See [Sign
 
 ## ChatGPT, Grok and Gemini
 
-Their questions show in the chat, with the answers as buttons *(next version)*. In the latest release, the chat says what they ask, and you answer in their terminal.
+Their questions show in the chat, with the answers as buttons.
 
 - Click an answer, or use `↑` `↓` and `⏎`. Letters you type stay in the message field, as a message for later.
 - Some of their screens show as their terminal draws them, with a button for each key you can press.

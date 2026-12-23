@@ -61,7 +61,7 @@ Click in the file and press `⌘W`, or press the × at the top of its pane. If y
 
 Open files come back when you open Shannon again. Changes you didn't save don't.
 
-## Look through all the files *(next version)*
+## Look through all the files
 
 1. Press `⌃⌘S` for the right panel.
 2. Pick **All files**.

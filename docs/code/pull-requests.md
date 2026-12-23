@@ -14,7 +14,7 @@ You need a project that's on GitHub, and GitHub's own tool, `gh`. The bottom of 
 
 You only do this once.
 
-## Send your changes *(next version)*
+## Send your changes
 
 1. Open the right panel with `⌃⌘S`. The **Changed** list has your files.
 2. Untick the files you don't want to send.
@@ -43,7 +43,7 @@ Claude only. It needs Claude Code on your Mac, whichever AI is in the chat, and 
 
 Turn on **Send it as a draft**. Others can see it, but it says it isn't ready. Shannon remembers your choice.
 
-## What stays out *(next version)*
+## What stays out
 
 Some files should never go to GitHub. Shannon leaves these unticked:
 
@@ -65,19 +65,19 @@ Once it's sent, the bottom of the panel shows your pull request, how it's doing,
 | **Someone asked for changes** | The button asks your AI to make them |
 | It clashes with what's new in the main branch | The button asks your AI to fix it |
 | The main branch has changed since | The button asks your AI to catch up |
-| **It’s still a draft.** | Press **Say it’s ready** when it is *(next version)* |
+| **It’s still a draft.** | Press **Say it’s ready** when it is |
 | **Waiting for someone to look at it** | Wait, or ask someone |
 | **Nothing left to do.** | [Merge it](#merge-it) |
 
 The buttons that ask your AI write to it in the chat for you, with what it needs to know.
 
-The dots at the top of the card have the rest: **Open on GitHub**, **Copy Its Link**, **Change Its Name or Description…** *(next version)* and **Look Again**.
+The dots at the top of the card have the rest: **Open on GitHub**, **Copy Its Link**, **Change Its Name or Description…** and **Look Again**.
 
-## Add more changes *(next version)*
+## Add more changes
 
 You or your AI changed something after you sent it? The button now says "Add to pull request" and its number. Tick the files, name the change if you like, and press it. It goes to the same pull request.
 
-## Merge it *(next version)*
+## Merge it
 
 Merging puts your changes in the main version.
 
@@ -92,12 +92,12 @@ That last step gets the newest version on your Mac, so your next work starts fro
 The other open pull requests of the project are under **Waiting for a look**, below your changes.
 
 1. Click one. You see who made it, what it's about and how its tests are doing.
-2. Click its changes to read them beside the chat, like your own. *(next version)*
+2. Click its changes to read them beside the chat, like your own.
 3. **Back to your changes** takes you back.
 
 To write on a line or say yes to it, use **Open on GitHub**.
 
-## If something goes wrong *(next version)*
+## If something goes wrong
 
 The panel says what went wrong and keeps what's done. Press the button again and it goes on from there. It doesn't make a second pull request.
 

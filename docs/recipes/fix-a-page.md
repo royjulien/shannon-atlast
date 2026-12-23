@@ -55,7 +55,7 @@ You can also change a color or a size right there, to see how it looks before yo
 
 ## Step 5: Look at what it changed
 
-Your AI's answer has a card with the files it touched. Click **See the changes** to read them line by line *(next version)*. If you don't like a change, say so: `Undo the change in menu.css, keep the rest.`
+Your AI's answer has a card with the files it touched. Click **See the changes** to read them line by line. If you don't like a change, say so: `Undo the change in menu.css, keep the rest.`
 
 Happy with it? [Send it to GitHub](ship-a-change.md).
 

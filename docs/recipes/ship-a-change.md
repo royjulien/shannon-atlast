@@ -2,7 +2,6 @@
 title: Send a change to GitHub, start to finish
 nav: Send a change to GitHub
 description: Ask for a change, read it, name it, send it and merge it. From the first message to the main branch, without a terminal.
-next: true
 ---
 
 This goes through one small change, from asking for it to having it in the main version. The example adds a page for gift cards to a shop.

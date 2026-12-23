@@ -1,7 +1,6 @@
 ---
 title: See what changed
 description: The right panel lists every file your AI changed in the project. Read each change beside the chat before you keep it or send it.
-next: true
 ---
 
 Your AI can change 20 files while you get a coffee. The right panel lists them all, and shows you each change next to the chat, so you know what happened before you keep it.

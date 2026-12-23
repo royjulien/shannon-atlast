@@ -11,7 +11,7 @@ A page can look right on your Mac and broken on a phone. This shows you the page
 2. Press `⌥⌘R`. Or pick **Web › See It on Other Screens**. Or click the 3 dots at the end of the address, then **See it on other screens**.
 3. Pick **Phone**, **Tablet** or **All at once** at the top.
 
-**Phone** and **Tablet** show one screen alone, as big as fits *(next version)*. **All at once** puts them side by side.
+**Phone** and **Tablet** show one screen alone, as big as fits. **All at once** puts them side by side.
 
 **Back to the page** ends it. So does `⌥⌘R`.
 

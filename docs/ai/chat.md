@@ -26,7 +26,7 @@ When your AI is done, you see, from top to bottom:
 
 If you stopped it, it says **You stopped it here.**
 
-Sometimes the AI's app has something to say too: a limit is reached, the connection is gone, a command finished. That shows as a note in the chat *(next version)*. If the AI only answered in its terminal, the chat shows that text as well *(next version)*.
+Sometimes the AI's app has something to say too: a limit is reached, the connection is gone, a command finished. That shows as a note in the chat. If the AI only answered in its terminal, the chat shows that text as well.
 
 ## While it works
 
@@ -35,7 +35,7 @@ The last line has a moving orange circle. It says what your AI does right now, l
 Under it, you may see:
 
 - The [agents and commands](helpers.md) it started. Claude only.
-- The web tabs it uses, like **Using 3 tabs**. Click it to see them all at once, live *(next version)*.
+- The web tabs it uses, like **Using 3 tabs**. Click it to see them all at once, live.
 - Your messages that wait for their turn. See [Write a message](message-field.md).
 
 ## See what it did
@@ -54,7 +54,7 @@ To see every step all the time, open the ⋯ menu at the top of the chat and tur
 
 The card says how many files changed, and how many lines were added and removed in each.
 
-- **See the changes** opens them next to the chat, line by line *(next version)*. See [See what changed](../code/changes.md).
+- **See the changes** opens them next to the chat, line by line. See [See what changed](../code/changes.md).
 - Click one file to see only that one.
 - Right-click a file and pick **Show the Lines Here** to read the lines in the chat. Right-click the lines for **Copy the Changes** or **Copy the New Lines**.
 - With more than 9 files, a button shows them all.
@@ -64,7 +64,7 @@ The card says how many files changed, and how many lines were added and removed 
 | You see | A click does this |
 | --- | --- |
 | A web link | Opens it in Shannon's browser |
-| A web address, written any way | Opens it too *(next version)* |
+| A web address, written any way | Opens it too |
 | A file name, like `Sources/App.swift:12` | Opens the file under the chat, at that line |
 | A file that is a web page | Opens it in the browser. **✎ Edit** next to it opens it to edit |
 | A download, like a `.zip` | Saves a copy in your Downloads folder |

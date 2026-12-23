@@ -75,5 +75,5 @@ To make it taller or shorter, drag its edge. For next time, use **Settings › C
 - The `$` at the start of a command is left out for you.
 - Read the command first. It runs as you, with everything you're allowed to do.
 - Shannon keeps the text of the last 50 runs on your Mac.
-- Your Mac stays awake until the command ends *(next version)*. See [Long tasks](long-tasks.md).
+- Your Mac stays awake until the command ends. See [Long tasks](long-tasks.md).
 - Most of the time your AI runs commands by itself and only asks you first. That's something else: see [When your AI asks you something](questions.md).

@@ -969,7 +969,7 @@ final class DebugChannel {
                                          125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
             if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
             let keys: [UInt16: String] = [51: "\u{7f}", 50: "`", 53: "\u{1b}", 36: "\r", 0: "a", 1: "s", 2: "d", 3: "f", 11: "b", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t", 18: "1", 37: "l",
-                                          38: "j", 40: "k", 42: "\\", 45: "n", 5: "g"]
+                                          38: "j", 40: "k", 42: "\\", 45: "n", 5: "g", 21: "4", 43: ","]
             let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? keys[code] ?? ""
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,

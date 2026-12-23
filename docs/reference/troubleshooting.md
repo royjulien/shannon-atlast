@@ -52,8 +52,8 @@ Gemini has no sign-in in Shannon. Press **Add a key**.
 | You see | Why | Do this |
 | --- | --- | --- |
 | **Reading the conversation…** | An old chat is opening. A long one takes a moment | Wait |
-| "Claude needs an answer below before it starts." *(next version)* | It asks if it may work in this folder, for example | Answer below |
-| "The earlier messages of this chat aren’t on this Mac any more. New ones show here." *(next version)* | The AI's app threw the old chat away | Go on from here, or start a new session |
+| "Claude needs an answer below before it starts." | It asks if it may work in this folder, for example | Answer below |
+| "The earlier messages of this chat aren’t on this Mac any more. New ones show here." | The AI's app threw the old chat away | Go on from here, or start a new session |
 | "Nothing here yet." | It's a new chat | Say something |
 
 If a chat looks wrong in Chat, press `⇧⌘R` to see it in the terminal. The terminal always has all of it. `⇧⌘R` brings you back.
@@ -66,7 +66,7 @@ If a chat looks wrong in Chat, press `⇧⌘R` to see it in the terminal. The te
 
 ### Your message isn't answered
 
-ChatGPT, Grok and Gemini read a message after they finish what they're doing. It waits, and goes by itself. If the AI asks you something, it waits until you've answered that *(next version)*.
+ChatGPT, Grok and Gemini read a message after they finish what they're doing. It waits, and goes by itself. If the AI asks you something, it waits until you've answered that.
 
 Is there a line about a limit? Your plan is used up for now. See [Usage](../ai/usage.md).
 
@@ -158,7 +158,7 @@ Shannon looks once a day, and puts the new version in place when you quit. If yo
 - Is **Check for Updates…** not in the menu? Then you have a copy built from source, and those never update.
 - Keep the app in Applications. It can't replace itself on a disk image.
 
-### `⌘Q` doesn't quit *(next version)*
+### `⌘Q` doesn't quit
 
 You see **Hold ⌘Q to quit**. That's so you don't quit by mistake. Hold the keys, or press them twice. To turn it off, pick **Shannon › Warn Before Quitting (⌘Q)**.
 
@@ -176,7 +176,7 @@ macOS keeps those folders closed until you allow them. Go to **Settings › Perm
 ### The Mac went to sleep in the middle of a job
 
 - Closing the lid always puts it to sleep.
-- Look in **Settings › General** that **Keep this Mac awake** isn't on **Never**. *(next version)*
+- Look in **Settings › General** that **Keep this Mac awake** isn't on **Never**.
 - In the version before that, the Mac sleeps on its own time. Change it in **System Settings**, or run `caffeinate` in a terminal.
 
 ### A routine didn't run
@@ -232,7 +232,7 @@ It wrote down where it got stuck, in `~/Library/Logs/Shannon/`. Send us the newe
 | **Send changes from here** | GitHub's own tool, `gh`, isn't on your Mac. Press the button under it |
 | **Sign in to GitHub** | Press **Sign in** and follow the steps in the terminal |
 
-### Sending a pull request stopped *(next version)*
+### Sending a pull request stopped
 
 What was done is kept. Fix the cause, then press the same button again.
 

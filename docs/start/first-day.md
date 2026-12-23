@@ -17,7 +17,7 @@ Do the part for the AI you have. Have both? Do both.
 2. If it says **Shannon needs Claude Code**, click **Install**. That's the program your chats run on. It takes about a minute.
 3. The card now says **Sign in to Claude**. Click **Sign in**.
 4. Claude's page opens inside Shannon. Sign in there, and approve.
-5. The page closes by itself. Your first chat with Claude starts right after. *(next version)*
+5. The page closes by itself. Your first chat with Claude starts right after.
 
 ### ChatGPT
 
@@ -103,7 +103,7 @@ Read the two answers. One is about your personal mail. The other is about your w
 Your AI opens its own tabs. It never takes over yours.
 
 1. In **Side by side**, look at the right end of the row of web tabs. Your AI's tabs share one button there, with a number.
-2. Click it. You see all of its pages as they are now. *(next version)*
+2. Click it. You see all of its pages as they are now.
 3. Click one to watch it. **Take over** makes that tab yours.
 
 You only see the tabs of the profile you're in. To see the other AI's tabs, click the round picture and pick the other profile.

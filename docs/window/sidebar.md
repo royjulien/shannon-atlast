@@ -98,9 +98,9 @@ The sidebar goes, and your chats sit in a row above the chat. The settings butto
 
 ## The panel on the right
 
-The button at the right end of the top row opens a second panel, on the right. It's about the project you're in: its pull requests, and its files and what changed in them *(next version)*. `⌃⌘S` opens and closes it. You can also drag the window's right edge, or double-click it.
+The button at the right end of the top row opens a second panel, on the right. It's about the project you're in: its pull requests, and its files and what changed in them. `⌃⌘S` opens and closes it. You can also drag the window's right edge, or double-click it.
 
-Each browser profile remembers whether the panel is open. *(next version)* [What changed](../code/changes.md) and [Files](../code/files.md) go through what's in it.
+Each browser profile remembers whether the panel is open. [What changed](../code/changes.md) and [Files](../code/files.md) go through what's in it.
 
 ## Good to know
 

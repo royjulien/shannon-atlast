@@ -115,11 +115,11 @@ What doesn't come back:
 
 ## Quit without losing anything
 
-Hold `⌘Q`, or press it twice. One press only shows a reminder, so a slip doesn't close everything. Turn this off with **Shannon › Warn Before Quitting (⌘Q)**. *(next version)*
+Hold `⌘Q`, or press it twice. One press only shows a reminder, so a slip doesn't close everything. Turn this off with **Shannon › Warn Before Quitting (⌘Q)**.
 
 If an AI is still working, Shannon asks before it quits.
 
-For a long job, your Mac stays awake while an AI works. **Settings › General** has the choice beside **Keep this Mac awake**. *(next version)* [Long tasks](../ai/long-tasks.md) explains it.
+For a long job, your Mac stays awake while an AI works. **Settings › General** has the choice beside **Keep this Mac awake**. [Long tasks](../ai/long-tasks.md) explains it.
 
 ## Good to know
 

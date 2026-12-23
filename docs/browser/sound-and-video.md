@@ -27,7 +27,7 @@ A muted tab keeps its crossed-out speaker, so you don't forget. Closing a tab st
 
 The play key on your keyboard pauses and plays the video, even after you went to another tab. Control Center on your Mac shows it too.
 
-Some sites' players stop listening after a while. Netflix does that. Then the space bar, a click on play, and the play key do nothing. Shannon notices, and plays or pauses the video itself *(next version)*.
+Some sites' players stop listening after a while. Netflix does that. Then the space bar, a click on play, and the play key do nothing. Shannon notices, and plays or pauses the video itself.
 
 ## Watch full screen
 

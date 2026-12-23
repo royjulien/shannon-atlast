@@ -22,7 +22,7 @@ The signs: `⌘` is Command, `⌥` is Option, `⌃` is Control, `⇧` is Shift.
 | `⇧⌘T` | Bring back the web tab you closed, or a window with its tabs |
 | `⇧⌘W` | Close the window |
 | `⌘,` | Open Settings, or close it |
-| `⌘Q` | Quit. Hold it, or press it twice *(next version)* |
+| `⌘Q` | Quit. Hold it, or press it twice |
 
 ## Go somewhere
 
@@ -109,7 +109,7 @@ In a dialog, `Esc` is the way out and `Return` is the safe answer.
 | `⌘[` and `⌘]` | Go back and forward |
 | `⌥⌘F` or `⌘F` | Find on the page |
 | `⌘G` and `⇧⌘G` | Go to the next match, or the one before |
-| `⌘P` | Print *(next version)* |
+| `⌘P` | Print |
 | `⌘Y` | History |
 | `⌥⌘B` | Bookmarks |
 | `⌥⌘R` | See the page on other screens, and back |
@@ -167,10 +167,10 @@ The menu shows `⌃←` and `⌃→` for moving. Your Mac usually takes those fo
 | Press | To |
 | --- | --- |
 | `⌘S` | Save the file |
-| `⌘F` | Find in the file, or in the changes *(next version)* |
+| `⌘F` | Find in the file, or in the changes |
 | `⌘Z` and `⇧⌘Z` | Undo, and do it again |
 | `Tab` | Indent the way the file does |
-| `Esc` | Close the changes page *(next version)* |
+| `Esc` | Close the changes page |
 
 ## With the mouse
 
