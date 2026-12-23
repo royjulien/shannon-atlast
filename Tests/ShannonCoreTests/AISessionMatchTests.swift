@@ -74,6 +74,7 @@ import Testing
         #expect(AISessionMatch.command(["node", "/opt/homebrew/bin/codex", "resume", "01a2"]) == "/opt/homebrew/bin/codex resume 01a2")
         #expect(AISessionMatch.command(["codex", "-m", "a b"]) == "codex -m 'a b'")
         #expect(AISessionMatch.command(["/usr/local/bin/node", "--no-warnings", "/opt/homebrew/bin/codex"]) == "/opt/homebrew/bin/codex")
+        #expect(AISessionMatch.command(["node", "/x/bin/codex.js", "-m", "a"]) == "/x/bin/codex.js -m a")
         #expect(AISessionMatch.command([]) == nil && AISessionMatch.command(["node"]) == nil)
     }
 }

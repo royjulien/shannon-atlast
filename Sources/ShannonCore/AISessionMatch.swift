@@ -55,7 +55,7 @@ public enum AISessionMatch {
     /// what comes before the AI's own program is left out.)
     public static func command(_ arguments: [String]) -> String? {
         let programs = AIProvider.allCases.flatMap(\.programs)
-        guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent) }) else { return nil }
+        guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "")) }) else { return nil }
         return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")
     }
 
