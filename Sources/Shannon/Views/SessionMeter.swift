@@ -121,7 +121,7 @@ struct SessionCard: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        .task { if ai != .claude { AIAccounts.shared.loadModels(ai) } }
+        .task { if ai == .claude { PlanWatch.shared.refresh(ifOlderThan: 60) } else { AIAccounts.shared.loadModels(ai) } }
     }
 
     private func close() { model.sessionCard = nil }
@@ -273,63 +273,50 @@ struct SessionCard: View {
                 }
             }
         }
-        if info?.fiveHour != nil || info?.sevenDay != nil || branch != nil {
-            VStack(spacing: 6) {
-                if let limit = info?.fiveHour { fact("Limit for 5 hours", limitWords(limit), low: limit.usedPercent >= 90) }
-                if let limit = info?.sevenDay { fact("Limit for the week", limitWords(limit), low: limit.usedPercent >= 90) }
-                if let branch { fact("Branch", branch) }
-            }
-        }
+        PlanLimitBars(ai: ai)
+        if let branch { fact("Branch", branch) }
     }
 
-    private func limitWords(_ limit: StatusLineInfo.Limit) -> String {
-        "\(Int(limit.usedPercent.rounded()))% used" + (limit.resetsAt.map { ", new in " + Self.left($0) } ?? "")
-    }
-
-    private func fact(_ title: String, _ value: String, low: Bool = false) -> some View {
+    private func fact(_ title: String, _ value: String) -> some View {
         HStack(spacing: 10) {
             Text(title).foregroundStyle(.look(Look.faint))
             Spacer(minLength: 8)
-            Text(value).foregroundStyle(.look(low ? Look.danger : Look.muted)).lineLimit(1).truncationMode(.middle).monospacedDigit()
+            Text(value).foregroundStyle(.look(Look.muted)).lineLimit(1).truncationMode(.middle)
         }
         .font(Look.label)
         .accessibilityElement(children: .combine)
     }
-
-    /// Time left until a reset: 2 h 10 min, 45 min, 2 days.
-    static func left(_ date: Date) -> String {
-        let s = max(0, Int(date.timeIntervalSinceNow))
-        if s >= 172_800 { return "\(s / 86_400) days" }
-        if s >= 3600 { return "\(s / 3600) h" + (s < 36_000 && s % 3600 >= 60 ? " \(s % 3600 / 60) min" : "") }
-        return "\(max(1, s / 60)) min"
-    }
 }
 
 /// Under the message field, only what you should know: a mode that changes what Claude may do without you
-/// noticing.
+/// noticing, and how much of your plan is used.
 struct SessionNotices: View {
     let paneID: UUID
     let model: AppModel
     let permissionMode: String?
 
     var body: some View {
-        let ai = model.ai(ofPane: paneID) ?? .claude
+        let agent = model.agents[paneID], ai = model.ai(ofPane: paneID) ?? .claude
         let mode = model.queuedPermission[paneID] == nil ? (model.permission(ofPane: paneID, ai: ai) ?? permissionMode) : permissionMode
         let risky = ai.permissions.first { $0.id == mode }?.risky == true
         let notes = [
             mode == "plan" ? "Plan mode: \(ai.name) changes nothing yet" : risky ? "\(ai.name) never asks before acting" : nil,
         ].compactMap { $0 }
+        let modelName = ai == .claude ? model.pickedClaudeModel(ofPane: paneID) ?? agent?.usage?.model : agent?.usage?.model
         HStack(spacing: 14) {
             ForEach(notes, id: \.self) { note in
                 Text(note).foregroundStyle(.look(risky && note == notes.first ? Look.danger : Look.muted))
             }
             Spacer(minLength: 0)
+            PlanUsageLine(ai: ai, modelName: modelName, working: agent?.status == .busy)
         }
         .font(Theme.reader(12))
         .lineLimit(1)
+        // As tall with nothing to say: the conversation doesn't move when there's something.
+        .frame(minHeight: 15 * ReaderZoom.shared.scale)
         .padding(.horizontal, 28)
-        .padding(.top, notes.isEmpty ? 0 : 6)
-        .padding(.bottom, notes.isEmpty ? 14 : 10)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
     }
 }
 

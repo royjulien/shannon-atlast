@@ -22,6 +22,8 @@ public struct AIMirror: Sendable {
     /// The session's id, from its file.
     public private(set) var sessionID: String?
     public private(set) var cwd: String?
+    /// How much of your plan is used, as its app last heard (ChatGPT).
+    public private(set) var plan: PlanUsage?
 
     /// Answer text that came in pieces (Grok's chunks), written out as one once something else comes.
     private var pendingText = ""
@@ -261,6 +263,7 @@ public struct AIMirror: Sendable {
         case "event_msg":
             switch payload["type"] as? String {
             case "token_count":
+                if let rates = payload["rate_limits"] as? [String: Any], let new = PlanUsage(codex: rates, at: time) { plan = new }
                 guard let info = payload["info"] as? [String: Any],
                       let last = info["last_token_usage"] as? [String: Any] else { return [] }
                 return usage(input: last["input_tokens"] as? Int ?? 0, cached: last["cached_input_tokens"] as? Int ?? 0,

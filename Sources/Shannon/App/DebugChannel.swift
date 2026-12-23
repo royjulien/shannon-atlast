@@ -721,6 +721,30 @@ final class DebugChannel {
         case "session":
             // session [close]: the active chat's "This session".
             model.sessionCard = a1 == "close" ? nil : activeTab?.focusedPaneID
+        case "planSnapshot":
+            // planSnapshot <path>: draws the popover with every limit of the active chat's plan to a PNG.
+            guard let pane = activeTab?.focusedPaneID else { return }
+            let host = NSHostingView(rootView: PlanUsageDetails(ai: model.ai(ofPane: pane) ?? .claude) {}.fixedSize())
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false
+            holder.contentView = host
+            host.layoutSubtreeIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
+                holder.close()
+            }
+        case "plan?":
+            // plan? <path>: asks how much of the plan is used, now; then writes what the chat on screen says of it.
+            PlanWatch.shared.refresh(ifOlderThan: 0)
+            guard let pane = activeTab?.focusedPaneID else { return }
+            let ai = model.ai(ofPane: pane) ?? .claude, name = model.pickedClaudeModel(ofPane: pane) ?? model.agents[pane]?.usage?.model
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                try? "\(ai.rawValue) \(name ?? "-"): \(PlanWatch.shared.usage[ai]?.line(model: name, now: Date()).map { "\($0.text) [\($0.level)]" } ?? "nothing")"
+                    .write(toFile: a1, atomically: true, encoding: .utf8)
+            }
         case "openSettings":
             // openSettings <path>: toggles the Settings panel, draws it to a PNG, its frame and the window's to <path>.txt.
             guard let w = keyWindowID ?? model.layout.windows.first?.id else { return }

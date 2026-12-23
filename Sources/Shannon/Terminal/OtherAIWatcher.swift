@@ -87,6 +87,7 @@ final class OtherAIWatcher {
             if let own = Self.ownFile(ai, open: ProcessInspector.openFiles(ofTree: pid), resumed: resumed), own != source { switchTo(own, made: true) }
         }
         if source != nil { read() }
+        if let plan = mirror.plan { PlanWatch.shared.note(which, plan) }
         // Working, as its screen says ("esc to interrupt"), or with a turn its file hasn't closed yet.
         let rows = screen()
         let working = Self.working(rows)

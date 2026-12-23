@@ -550,12 +550,12 @@ public struct LookEmptyIcon: View {
 public struct LookBar: View {
     let fraction: Double
     let height: CGFloat
-    let track: NSColor
-    public init(_ fraction: Double, height: CGFloat = 4, track: NSColor = Look.on) { self.fraction = fraction; self.height = height; self.track = track }
+    let track, fill: NSColor
+    public init(_ fraction: Double, height: CGFloat = 4, track: NSColor = Look.on, fill: NSColor = Look.text) { self.fraction = fraction; self.height = height; self.track = track; self.fill = fill }
     public var body: some View {
         GeometryReader { g in
             Capsule().fill(.look(track))
-                .overlay(alignment: .leading) { Capsule().fill(.look(Look.text)).frame(width: max(height, g.size.width * min(1, max(0, fraction)))) }
+                .overlay(alignment: .leading) { Capsule().fill(.look(fill)).frame(width: max(height, g.size.width * min(1, max(0, fraction)))) }
         }
         .frame(height: height)
         .accessibilityHidden(true)

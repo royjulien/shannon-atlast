@@ -248,6 +248,7 @@ private struct SettingsList: View {
     let commands: QuickCommands
     let page: String
     @AppStorage(SidebarDensity.key) private var compactSidebar = false
+    @AppStorage(PlanWatch.shownKey) private var showsPlanUsage = true
 
     var body: some View {
         switch page {
@@ -329,6 +330,9 @@ private struct SettingsList: View {
                     Toggle("Answer Claude’s questions in Chat", isOn: $model.dialogsInGodMode).settingsSwitch()
                 }
                 SettingsLine("Show agents", "Under the session that started them") { Toggle("Show agents", isOn: $model.showAgentStrip).settingsSwitch() }
+                SettingsLine("Show how much of your plan is used", "Under the message field, for Claude and ChatGPT") {
+                    Toggle("Show how much of your plan is used", isOn: $showsPlanUsage).settingsSwitch()
+                }
                 SettingsLine("Copy what I select") { Toggle("Copy what I select", isOn: $model.copyOnSelect).settingsSwitch() }
             }
             SettingsGroup("Terminal") {
