@@ -281,6 +281,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     private let tmux = TmuxProbe()
     /// How ChatGPT, Grok or Gemini was last started here, as a command.
     private(set) var lastAICommand: String?
+    /// Says something in ChatGPT's chat once it runs again here.
+    func tellNextTime(_ notice: AIScreen.Notice) { otherAI.tellNextTime(notice) }
     /// The Claude process last seen here. Gone from the front isn't gone: it may be
     /// suspended or in another tmux window, and then it can still be resumed.
     private var lastAgentPID: pid_t = 0

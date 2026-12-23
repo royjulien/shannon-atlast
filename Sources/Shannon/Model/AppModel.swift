@@ -1087,9 +1087,10 @@ final class AppModel {
     /// ChatGPT quits once it has updated itself, and asks to be started again: Shannon does, in the same
     /// conversation.
     private func reopenUpdated(_ paneID: UUID, was ai: AIProvider?, saved: AgentSessionRef?) -> Bool {
-        guard let ai, let session = sessions.existing(paneID), ai.quitToUpdate(onScreen: session.screenRows()),
+        guard let ai, let session = sessions.existing(paneID), case let rows = session.screenRows(), ai.quitToUpdate(onScreen: rows),
               let command = saved?.resumeCommand ?? session.lastAICommand else { return false }
         DebugLog.write("agent \(paneID.uuidString.prefix(4)) updated itself, starting it again")
+        if let why = ai.updateFailure(onScreen: rows) { session.tellNextTime(why) }
         session.view.send(txt: command + "\r") // the shell buffers it until its prompt is up
         return true
     }

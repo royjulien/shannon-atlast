@@ -15,6 +15,22 @@ extension AIProvider {
             || last.range(of: "(npm|bun|pnpm|brew|sh|curl)[^`]*` failed with status", options: .regularExpression) != nil
     }
 
+    /// Why its update failed, from what the installer said before it quit; nil when it worked.
+    public func updateFailure(onScreen rows: [String]) -> AIScreen.Notice? {
+        guard quitToUpdate(onScreen: rows),
+              let end = rows.lastIndex(where: { $0.contains("` failed with status") || $0.contains("Please restart Codex") }),
+              !rows[end].contains("Please restart Codex") else { return nil }
+        let start = rows[..<end].lastIndex { $0.hasPrefix("Updating Codex via") }.map { $0 + 1 } ?? max(0, end - 12)
+        let said = rows[start..<end].map {
+            $0.replacingOccurrences(of: #"^\s*(npm (error|ERR!)\s*)?(\[?Error:|curl: \(\d+\))?\s*|\]?\s*\{?\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+                .trimmingCharacters(in: .whitespaces)
+        }.filter { $0.contains(where: \.isLetter) }
+        // The line that says it in words, over the installer's codes and paths.
+        let words = ["denied", "not permitted", "no space", "not found", "timed out", "timeout", "network", "could not resolve", "certificate", "econn", "enotfound"]
+        let why = said.first { line in words.contains { line.lowercased().contains($0) } } ?? said.last
+        return AIScreen.Notice("\(name) couldn’t update" + (why.map { ": " + $0.prefix(200) } ?? ""), isError: true)
+    }
+
     /// What another AI (Codex, Grok, Gemini) asks on its screen while it waits for you there, or nil.
     ///
     /// Two ways to know: the shape all their questions have (`AIScreen`: a list with one picked, or a line that

@@ -637,7 +637,7 @@ struct ReaderView: View {
                           agent: AgentSnapshot?, showsPrompt: Bool = true) -> some View {
         // A message you just sent starts the live turn; until it's in Claude's files, the
         // last turn there is the previous one, which is done.
-        let live = feed?.following == true && turn.id == turns.last?.id && agent?.status == .busy && waiting.allSatisfy(\.queued)
+        let live = feed?.following == true && turn.id == turns.last?.id && isWorking(agent) && waiting.allSatisfy(\.queued)
         // Focus off shows every step and diff, as the terminal does; on folds them all.
         let focus = model.isFocused(paneID)
         return TurnView(turn: turn, notices: notices, live: live,
@@ -694,6 +694,10 @@ struct ReaderView: View {
     /// Its question as the app's own, when it's simple enough; its other dialogs show as its terminal draws them.
     private var simpleAsk: ClaudeAsk? { dialog?.simpleAsk }
 
+    /// On something of yours. Updating itself counts as work elsewhere (its circle), but here its own box says
+    /// so: there's nothing to stop, and your last message isn't being answered.
+    private func isWorking(_ agent: AgentSnapshot?) -> Bool { agent?.status == .busy && dialog?.isUpdating != true }
+
     /// What it is, where its rows don't say.
     private static func heading(_ dialog: TerminalSession.OpenDialog) -> String? {
         dialog.isUpdating ? "\(dialog.ai.name) is updating" : dialog.isOther ? "\(dialog.ai.name) shows this" : nil
@@ -727,7 +731,7 @@ struct ReaderView: View {
     static let column: CGFloat = 780
 
     private func inputBar(_ agent: AgentSnapshot?) -> some View {
-        let busy = agent?.status == .busy
+        let busy = isWorking(agent)
         let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
         let offered = completions
         return VStack(alignment: .leading, spacing: 0) {
@@ -1026,7 +1030,7 @@ struct ReaderView: View {
         // Claude's screen is ahead of its files; but once the last turn has ended (and no
         // new message waits), its "✻ Baked for…" line has taken this one's place.
         let ended = sent.isEmpty && feed?.conversation.turns.last?.duration != nil && agent?.status != .busy
-        let working = agent?.status == .busy || (activity != nil && !ended)
+        let working = isWorking(agent) || (activity != nil && !ended)
         if !shown.isEmpty || working {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(sent) { message in

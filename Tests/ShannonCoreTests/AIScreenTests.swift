@@ -186,6 +186,21 @@ import Testing
         #expect(!AIProvider.claude.quitToUpdate(onScreen: ["Please restart Codex."]))
     }
 
+    @Test func whyItsUpdateFailed() {
+        let shell = ["me@mac ~ % codex resume 01a2", "Updating Codex via `npm install -g @openai/codex`..."]
+        let failed = ["Error: `npm install -g @openai/codex` failed with status exit status: 243", "me@mac ~ %"]
+        let npm = ["npm error code EACCES", "npm error syscall mkdir", "npm error path /opt/homebrew/lib",
+                   "npm error [Error: EACCES: permission denied, mkdir '/opt/homebrew/lib'] {", "npm error A complete log of this run can be found in: /x"]
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + npm + failed)
+            == .init("ChatGPT couldn’t update: EACCES: permission denied, mkdir '/opt/homebrew/lib'", isError: true))
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + ["curl: (6) Could not resolve host: chatgpt.com", ""] + failed)?.text
+            == "ChatGPT couldn’t update: Could not resolve host: chatgpt.com")
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + failed)?.text == "ChatGPT couldn’t update")
+        // It worked, or it never tried.
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + ["🎉 Update ran successfully! Please restart Codex.", "me@mac ~ %"]) == nil)
+        #expect(AIProvider.openai.updateFailure(onScreen: ["me@mac ~ %"]) == nil)
+    }
+
     // MARK: In time
 
     @Test func aMomentWithoutTheFieldIsNothing() {
