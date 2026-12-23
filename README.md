@@ -8,7 +8,7 @@
 
 Claude · ChatGPT · Grok · Gemini
 
-[**Download for Mac**](https://github.com/royjulien/shannon-atlast/releases/latest) · [Guide](docs/GUIDE.md) · [Report a problem](https://github.com/royjulien/shannon-atlast/issues)
+[**Download for Mac**](https://github.com/royjulien/shannon-atlast/releases/latest) · [Docs](https://royjulien.github.io/shannon-atlast/docs/) · [Report a problem](https://github.com/royjulien/shannon-atlast/issues)
 
 [![Release](https://img.shields.io/github/v/release/royjulien/shannon-atlast)](https://github.com/royjulien/shannon-atlast/releases/latest)
 [![CI](https://github.com/royjulien/shannon-atlast/actions/workflows/ci.yml/badge.svg)](https://github.com/royjulien/shannon-atlast/actions/workflows/ci.yml)
@@ -65,7 +65,7 @@ terminal closes.
 - **The real Claude Code.** Your plan, `CLAUDE.md`, skills, plugins, MCP servers and hooks all work. Flip between chat
   and terminal any time.
 
-The [guide](docs/GUIDE.md) has the rest.
+The [docs](https://royjulien.github.io/shannon-atlast/docs/) have the rest.
 
 ## Try it
 
