@@ -100,6 +100,30 @@ struct ConversationTests {
         #expect(u.prompts == 1)
     }
 
+    /// What the terminal shows beside the conversation: commands' results, notices, a connection lost.
+    @Test func whatTheAppSaidIsThereToo() {
+        var c = Conversation()
+        func note(_ i: Int) -> [String] { c.turns[i].notes.map { ($0.isError ? "! " : "") + $0.text } }
+        [
+            #"{"type":"user","message":{"role":"user","content":"<command-name>/effort</command-name>\n<command-args>high</command-args>"}}"#,
+            #"{"type":"user","message":{"role":"user","content":"<local-command-stdout>\u001b[1mSet effort to high\u001b[22m</local-command-stdout>"}}"#,
+            #"{"type":"user","message":{"role":"user","content":"<bash-input>ls</bash-input>"}}"#,
+            #"{"type":"user","message":{"role":"user","content":"<bash-stdout>a.txt\nb.txt</bash-stdout><bash-stderr>oops</bash-stderr>"}}"#,
+            #"{"type":"system","subtype":"local_command","content":"<command-name>/focus</command-name>"}"#,
+            #"{"type":"system","subtype":"local_command","content":"<local-command-stdout>Focus view enabled</local-command-stdout>"}"#,
+            #"{"type":"user","message":{"role":"user","content":"go on"}}"#,
+            #"{"type":"system","subtype":"informational","level":"warning","content":"Limit almost reached"}"#,
+            #"{"type":"system","subtype":"api_error","retryAttempt":1,"maxRetries":10}"#,
+            #"{"type":"system","subtype":"api_error","retryAttempt":2,"maxRetries":10}"#,
+        ].forEach { c.ingest(line: $0) }
+        #expect(c.turns.map(\.kind) == [.prompt("/effort high"), .prompt("! ls"), .prompt("go on")])
+        #expect(note(0) == ["Set effort to high"] && note(1) == ["a.txt\nb.txt", "! oops"])
+        #expect(note(2) == ["Limit almost reached", "! Claude can’t be reached. Trying again (try 2 of 10)"])
+        // Reached again: the answer takes the place of the wait, and the notice doesn't cut the answer off.
+        c.ingest(line: #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}"#)
+        #expect(note(2) == ["Limit almost reached"] && c.turns[2].answer == ["Done."])
+    }
+
     @Test func findsChoicesWithClaudesPicks() {
         let md = """
         **Three choices before I build:**
@@ -271,6 +295,25 @@ struct TranscriptWindowTests {
         guard case .tool(let call) = w.conversation.turns[0].steps[0] else { Issue.record("no call"); return }
         #expect(call.result == "ok")
         #expect(w.conversation.turns[0].answer == ["answer 90"])
+    }
+
+    /// ChatGPT's copy is written anew when its session starts again.
+    @Test func aFileWrittenAnewIsReadFromItsStart() throws {
+        let url = try file(turns: 12), other = try file(turns: 30)
+        defer { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: other) }
+        var w = TranscriptWindow(path: url.path)
+        w.loadLatest()
+        #expect(prompts(w).last == "prompt 11")
+        try FileManager.default.removeItem(at: url)
+        w.poll() // gone for a moment: what's shown stays
+        #expect(prompts(w).last == "prompt 11")
+        try FileManager.default.copyItem(at: other, to: url)
+        w.poll()
+        #expect(prompts(w) == names(20...29) && w.following)
+        // The same file, cut short.
+        try Data(contentsOf: try file(turns: 3)).write(to: url)
+        w.poll()
+        #expect(prompts(w) == names(0...2))
     }
 
     @Test func scrollingUpReadsPagesAndKeepsAtMostTheLimit() throws {

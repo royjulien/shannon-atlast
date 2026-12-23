@@ -160,6 +160,12 @@ final class AIAccounts {
 
     /// The app's program: on the PATH a terminal has, or where its installer puts it.
     nonisolated static func find(_ ai: AIProvider) -> String? {
+        #if DEBUG
+        // A test copy finds only the stand-ins in its stand-in home, never your own AIs.
+        if let test = ProcessInfo.processInfo.environment["SHANNON_AI_HOME"] {
+            return ai.programs.map { "\(test)/bin/\($0)" }.first(where: FileManager.default.isExecutableFile)
+        }
+        #endif
         let env = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         var folders = ai.knownFolders + env + [AISetup.bin.path]
         let nvm = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".nvm/versions/node").path

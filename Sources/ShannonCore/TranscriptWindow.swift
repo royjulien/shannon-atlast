@@ -26,6 +26,8 @@ public struct TranscriptWindow: Equatable, Sendable {
     public private(set) var following = true
     /// The start of a line not finished yet.
     private var partial = Data()
+    /// Which file the window was read from: another AI's is written anew each time its session starts again.
+    private var file: UInt64?
 
     public var hasEarlier: Bool { start > 0 }
 
@@ -35,7 +37,8 @@ public struct TranscriptWindow: Equatable, Sendable {
 
     /// The last page of the file.
     public mutating func loadLatest() {
-        let size = Self.size(of: path)
+        let (size, file) = Self.identity(of: path)
+        self.file = file
         let page = Self.pageBefore(size, path: path)
         conversation = page.conversation
         start = page.start
@@ -83,7 +86,10 @@ public struct TranscriptWindow: Equatable, Sendable {
     /// Takes in what was appended to the file.
     public mutating func poll() {
         guard following else { return }
-        let to = min(Self.size(of: path), end + Self.pollLimit)
+        let (size, now) = Self.identity(of: path)
+        // Replaced, or cut short: what was read isn't what's there. (Still empty, it's about to be written.)
+        if size > 0, size < end || (file != nil && now != file) { return loadLatest() }
+        let to = min(size, end + Self.pollLimit)
         guard to > end else { return }
         (end, partial) = Self.feed(&conversation, path: path, from: end, to: to, partial: partial)
     }
@@ -183,8 +189,11 @@ public struct TranscriptWindow: Equatable, Sendable {
         return (position, carry)
     }
 
-    private static func size(of path: String) -> UInt64 {
-        ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.uint64Value ?? 0
+    private static func size(of path: String) -> UInt64 { identity(of: path).size }
+
+    private static func identity(of path: String) -> (size: UInt64, file: UInt64?) {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        return ((attributes?[.size] as? NSNumber)?.uint64Value ?? 0, (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value)
     }
 
     // MARK: - Measuring

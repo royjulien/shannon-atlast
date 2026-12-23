@@ -29,10 +29,14 @@ public struct Conversation: Equatable, Sendable {
         /// Text after the last tool call: what Claude answered. Earlier text is narration.
         public var answerStart: Int {
             (steps.lastIndex {
-                switch $0 { case .text, .message: false; case .tool, .notice: true }
+                switch $0 { case .text, .message, .note: false; case .tool, .notice: true }
             }).map { $0 + 1 } ?? 0
         }
         public var work: ArraySlice<Step> { steps[..<answerStart] }
+        /// What the AI's app said beside the answer.
+        public var notes: [(text: String, isError: Bool)] {
+            steps.compactMap { if case .note(let text, let isError) = $0 { (text, isError) } else { nil } }
+        }
         /// Messages you sent while Claude worked on this turn.
         public var messages: [String] { steps.compactMap { if case .message(let m, _) = $0 { m } else { nil } } }
         /// The same, with where each one's images came from.
@@ -74,6 +78,9 @@ public struct Conversation: Equatable, Sendable {
         /// A message you sent while Claude worked, which it read mid-turn, with where its
         /// images came from (when known).
         case message(String, images: [String] = [])
+        /// What the AI's app itself said, not the AI: a slash command's result, a limit reached, a connection
+        /// lost. Shown where it came, as the terminal does.
+        case note(String, isError: Bool = false)
     }
 
     public struct ToolCall: Equatable, Sendable, Identifiable {
@@ -181,6 +188,15 @@ public struct Conversation: Equatable, Sendable {
                 turns[turns.count - 1].endedAt = time
             case "compact_boundary":
                 startTurn(.compacted, time: time)
+            case "local_command":
+                if let text = obj["content"] as? String { command(text, time: time) }
+            case "informational", "away_summary":
+                if obj["isMeta"] as? Bool != true, let text = (obj["content"] as? String).map(Self.plainOutput), !text.isEmpty {
+                    append(.note(text, isError: obj["level"] as? String == "error"), time: time)
+                }
+            case "api_error":
+                let tries = (obj["retryAttempt"] as? Int).flatMap { n in (obj["maxRetries"] as? Int).map { " (try \(n) of \($0))" } } ?? ""
+                retrying(Self.retryNote + tries, time: time)
             default:
                 break
             }
@@ -221,17 +237,53 @@ public struct Conversation: Equatable, Sendable {
         let t = Self.unwrapPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
         if t.contains("<task-notification>") { notifications(t, time: time); return }
         if t.hasPrefix("[Request interrupted") { append(.notice("Interrupted"), time: time); return }
-        if let command = Self.tag("command-name", in: t) {
-            if command == "/focus" { return } // Shannon's own doing, in older versions
-            let args = Self.tag("command-args", in: t) ?? ""
-            startTurn(.prompt(args.isEmpty ? command : "\(command) \(args)"), time: time)
-            return
-        }
-        // Command output, hook messages, reminders: not something you typed.
+        if command(t, time: time) { return }
+        // Hook messages, reminders: not something you typed.
         guard !t.hasPrefix("<") else { return }
         guard !t.isEmpty || images > 0 else { return }
         startTurn(.prompt(t), time: time)
         turns[turns.count - 1].images = images
+    }
+
+    /// A slash command, a shell command ("! ls") or what either printed, which Claude Code logs in tags.
+    @discardableResult
+    private mutating func command(_ text: String, time: Date?) -> Bool {
+        if let name = Self.tag("command-name", in: text) {
+            if name == "/focus" { return true } // Shannon's own doing, in older versions
+            let args = Self.tag("command-args", in: text) ?? ""
+            startTurn(.prompt(args.isEmpty ? name : "\(name) \(args)"), time: time)
+            return true
+        }
+        if let run = Self.tag("bash-input", in: text) {
+            startTurn(.prompt("! " + run), time: time)
+            return true
+        }
+        var known = false
+        for (name, isError) in [("local-command-stdout", false), ("local-command-stderr", true), ("bash-stdout", false), ("bash-stderr", true)] {
+            guard let output = Self.tag(name, in: text).map(Self.plainOutput) else { continue }
+            known = true
+            if !output.isEmpty, !output.hasPrefix("Focus view ") { append(.note(output, isError: isError), time: time) }
+        }
+        return known
+    }
+
+    static let retryNote = "Claude can’t be reached. Trying again"
+
+    /// Each try takes the place of the one before; none is left once an answer comes.
+    private mutating func retrying(_ text: String, time: Date?) {
+        dropRetry()
+        append(.note(text, isError: true), time: time)
+    }
+
+    private mutating func dropRetry() {
+        guard let t = turns.indices.last, case .note(let last, _) = turns[t].steps.last, last.hasPrefix(Self.retryNote) else { return }
+        turns[t].steps.removeLast()
+    }
+
+    /// What a command printed, without the terminal's colors and with its lines kept.
+    static func plainOutput(_ text: String) -> String {
+        text.replacing(/\u{1B}\[[0-9;?]*[A-Za-z]/, with: "").replacingOccurrences(of: "\u{A0}", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func text(of blocks: [[String: Any]]) -> String {
@@ -270,6 +322,7 @@ public struct Conversation: Equatable, Sendable {
 
     /// Steps before any prompt (a resumed session's first reply) get a turn of their own.
     private mutating func append(_ step: Step, time: Date?) {
+        dropRetry()
         if turns.isEmpty { startTurn(.notice(Self.earlier), time: time) }
         turns[turns.count - 1].steps.append(step)
     }

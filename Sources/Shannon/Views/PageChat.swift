@@ -363,7 +363,10 @@ struct PageChat: View {
 
     private var placeholder: String {
         if question != nil { return "Type your answer…" }
-        if agent?.status == .waiting { return pane.flatMap(model.ask(in:))?.isPermission == true ? Composer.instead : "Type your answer…" }
+        if agent?.status == .waiting {
+            let ask = pane.flatMap(model.ask(in:))
+            return ask?.isPermission == true ? Composer.instead : ask?.takesWords == false ? "Pick an answer. A message waits until then" : "Type your answer…"
+        }
         if pane != nil { return Composer.placeholder }
         return startsClaude ? "Ask Claude anything: a new chat starts" : "Pick a Claude in the sidebar to talk to it here"
     }
@@ -425,7 +428,14 @@ struct PageChat: View {
         }
         if agent?.status == .waiting, !midMessage {
             // A box only the chat shows whole: go there, with what you typed still here.
-            guard let ask = model.ask(in: pane), ask.takesWords else { return showInChat(pane) }
+            guard let ask = model.ask(in: pane), ask.takesWords || agent?.ai != nil else { return showInChat(pane) }
+            // Answers to pick, not to write: the message goes once it's answered.
+            guard ask.takesWords else {
+                model.send(text, attaching: attachments, toPane: pane, focus: false)
+                draft = ""
+                attachments = []
+                return
+            }
             model.reply(text, attaching: attachments, to: ask, in: pane)
             draft = ""
             attachments = []

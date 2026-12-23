@@ -688,6 +688,10 @@ public struct AgentSnapshot: Equatable, Sendable {
     public var backgroundWork = false
     /// The AI answering, when it isn't Claude (its session read through `AIMirror`).
     public var ai: AIProvider?
+    /// It carries on an earlier conversation that Shannon hasn't found or read yet: Chat isn't empty, it's early.
+    public var readingBack = false
+    /// What its app said on its screen before the conversation began ("MCP server failed to start").
+    public var notices: [AIScreen.Notice] = []
 
     /// "2 shells and 1 agent still running", when Claude answered with work left running.
     public var backgroundSummary: String? {

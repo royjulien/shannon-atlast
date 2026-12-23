@@ -1,0 +1,373 @@
+import Foundation
+
+/// What an AI's terminal shows, as far as Chat needs to know: its message field, or something in the field's
+/// place, which Chat then shows itself. Nothing in the terminal may stay unseen there: what isn't recognised
+/// as a question counts as `other` and is shown as it is.
+public struct AIScreen: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        /// Nothing on it yet.
+        case blank
+        /// The message field is there: a message can go in.
+        case field
+        /// A question or a panel that says which keys answer it.
+        case question
+        /// Something else where the message field should be: an update running, a sign-in, an error.
+        case other
+        /// A panel of Claude Code's that you opened (/model, /config, /btw).
+        case panel
+    }
+
+    public var state: State
+    /// The rows of the question, or of whatever is there instead of the field.
+    public var rows: Range<Int>
+    /// The keys it names, to press by clicking: "enter continue · esc skip".
+    public var keys: [KeyHint]
+
+    public init(_ state: State, rows: Range<Int> = 0..<0, keys: [KeyHint] = []) {
+        self.state = state; self.rows = rows; self.keys = keys
+    }
+
+    /// The most rows of a screen Chat shows.
+    static let most = 30
+
+    public static func read(_ screen: [String], by ai: AIProvider) -> AIScreen {
+        guard let end = screen.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }) else { return AIScreen(.blank) }
+        if ai == .claude { return claude(screen, end: end) }
+        let rows = screen[...end].map { plain($0, by: ai) }
+        // The last mark on screen: the message field's, or the picked row of a list.
+        let mark = rows.lastIndex { isMark($0) }
+        let numbered = rows.lastIndex { isPicked($0) }
+        // The line that says how to answer, under the mark, else (a panel without one) among the last lines.
+        let from = mark ?? max(0, end - 5)
+        let hint = keysLine(rows, from: from, picked: numbered != nil && numbered == mark)
+        if let numbered, numbered == mark, hint != nil || (ai == .google && options(rows, around: numbered) >= 2) {
+            return AIScreen(.question, rows: top(rows, above: numbered)..<(end + 1), keys: hint.map { keys(rows, at: $0) } ?? [])
+        }
+        if let hint { return AIScreen(.question, rows: top(rows, above: mark.map { min($0, hint) } ?? hint)..<(end + 1), keys: keys(rows, at: hint)) }
+        // A list with one picked and no word on how to answer. A numbered list you wrote in the field looks
+        // the same but for the field's hints under it.
+        if let numbered, numbered == mark, options(rows, around: numbered) >= 2, !rows[numbered...].contains(where: isFieldHint) {
+            return AIScreen(.other, rows: top(rows, above: numbered)..<(end + 1))
+        }
+        if let mark, isField(rows, at: mark, end: end) { return AIScreen(.field) }
+        if rows.contains(where: isWorking) { return AIScreen(.field) }
+        return AIScreen(.other, rows: max(0, end + 1 - most)..<(end + 1))
+    }
+
+    // MARK: Claude Code
+
+    /// Claude Code's own: its message box is the "❯" row under a rule, and its dialogs take the box's place.
+    private static func claude(_ rows: [String], end: Int) -> AIScreen {
+        if claudeField(rows) != nil { return AIScreen(.field) }
+        if let edge = rows.lastIndex(where: { $0.drop { $0 == " " }.hasPrefix("▔▔▔") }) {
+            return AIScreen(.panel, rows: from(edge + 1, to: end, of: rows))
+        }
+        // A question's box: from its top rule, else the last screenful. AskUserQuestion draws a second rule
+        // over its last option ("4. Chat about this"): not the top.
+        let top = (boxTop(rows) ?? rows.lastIndex(where: isRule)).map { $0 + 1 } ?? max(0, end - 23)
+        let box = from(top, to: end, of: rows)
+        if let picked = rows.lastIndex(where: isPicked), let hint = keysLine(Array(rows[...end]), from: picked, picked: true) {
+            return AIScreen(.question, rows: box, keys: keys(Array(rows[...end]), at: hint))
+        }
+        return AIScreen(.other, rows: box)
+    }
+
+    private static func from(_ top: Int, to end: Int, of rows: [String]) -> Range<Int> {
+        var top = top
+        while top <= end, rows[top].allSatisfy(\.isWhitespace) { top += 1 }
+        return top..<max(top, end + 1)
+    }
+
+    /// The row of Claude Code's message box, if it's up. "!" and "#" are its shell and memory modes.
+    public static func claudeField(_ rows: [String]) -> Int? {
+        for row in stride(from: rows.count - 1, through: max(1, rows.count - 30), by: -1) {
+            guard let first = rows[row].first(where: { $0 != " " }) else { continue }
+            if first == "❯" ? rows[row - 1].contains("──") : ("!#".contains(first) && isRule(rows[row - 1])) { return row }
+        }
+        return nil
+    }
+
+    /// A row that is only a rule, as Claude draws over its boxes.
+    static func isRule(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.count >= 20 && t.allSatisfy { $0 == "─" || $0 == "╌" }
+    }
+
+    /// The last rule that opens a box: one not followed by a numbered option.
+    static func boxTop(_ text: [String]) -> Int? {
+        // A box opens with a solid rule; the dashed ones inside it frame a command or a diff.
+        let solid = text.contains { isRule($0) && $0.contains("─") }
+        for i in text.indices.reversed() where isRule(text[i]) && (!solid || text[i].contains("─")) {
+            guard let next = text[(i + 1)...].first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { continue }
+            var t = next.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("❯") { t = t.dropFirst().trimmingCharacters(in: .whitespaces) }
+            if !isNumbered(t) { return i }
+        }
+        return nil
+    }
+
+    // MARK: What it said
+
+    /// What the terminal shows under the last message you sent, above the message field: for when the
+    /// conversation has nothing to show for it. `sent`: that message; still in the field, nothing answered it.
+    public static func said(_ screen: [String], by ai: AIProvider, sent: String? = nil) -> Range<Int>? {
+        let rows = screen.map { plain($0, by: ai) }
+        let field: Int
+        if ai == .claude {
+            guard let box = claudeField(rows) else { return nil }
+            field = box - 1
+        } else {
+            guard read(screen, by: ai).state == .field, let mark = rows.lastIndex(where: isMark) else { return nil }
+            field = mark
+        }
+        if let start = sent?.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " "), !start.isEmpty,
+           rows[field...].prefix(3).contains(where: { $0.contains(start) }) { return nil }
+        var top = rows[..<field].lastIndex(where: isMark).map { $0 + 1 } ?? max(0, field - most)
+        // Over the rest of that message.
+        if top > 0, isMark(rows[top - 1]) { while top < field, !rows[top].isEmpty { top += 1 } }
+        var end = field
+        while top < end, rows[top].allSatisfy(\.isWhitespace) { top += 1 }
+        while end > top, rows[end - 1].allSatisfy(\.isWhitespace) { end -= 1 }
+        return top < end ? max(top, end - most)..<end : nil
+    }
+
+    /// A line the AI's app wrote itself, which its conversation file leaves out: an error ("■ You've hit your
+    /// usage limit"), a warning ("⚠ MCP server failed to start").
+    public struct Notice: Equatable, Sendable {
+        public let text: String
+        public let isError: Bool
+        public init(_ text: String, isError: Bool) { self.text = text; self.isError = isError }
+    }
+
+    /// Those under the last message you sent. Codex's: the others keep theirs in their files.
+    public static func notices(_ screen: [String], by ai: AIProvider) -> [Notice] {
+        guard ai == .openai, let said = said(screen, by: ai) else { return [] }
+        var out: [Notice] = [], current: (text: [String], isError: Bool)?
+        func close() {
+            guard let now = current else { return }
+            current = nil
+            let text = now.text.joined(separator: " ")
+            // Shannon's own way of starting Codex, nothing to do about it.
+            guard !text.hasPrefix("Running without the shared background server") else { return }
+            out.append(Notice(text, isError: now.isError))
+        }
+        for row in screen[said] {
+            let text = row.trimmingCharacters(in: .whitespaces)
+            if let mark = row.first, "■⚠ⓘ".contains(mark) {
+                close()
+                current = ([text.dropFirst().trimmingCharacters(in: CharacterSet(charactersIn: "\u{FE0E}\u{FE0F} "))], mark == "■")
+            } else if text.isEmpty || row.first.map(history.contains) == true {
+                close()
+            } else if current != nil {
+                current?.text.append(text)
+            }
+        }
+        close()
+        return out
+    }
+
+    // MARK: Rows
+
+    /// A row without the box drawn around it, its picked option marked as Claude Code marks its own (❯).
+    /// Every column stays where it was.
+    static func plain(_ row: String, by ai: AIProvider) -> String {
+        guard ai != .claude else { return row }
+        var chars = Array(row)
+        guard let first = chars.firstIndex(where: { $0 != " " }) else { return "" }
+        if "│┃▌▏|".contains(chars[first]) {
+            chars[first] = " "
+            if let last = chars.lastIndex(where: { $0 != " " }), last > first, "│┃▐▕|".contains(chars[last]) { chars[last] = " " }
+        }
+        if let mark = chars.firstIndex(where: { $0 != " " }), "›>▶●".contains(chars[mark]) {
+            // "●" is also a bullet in what they write: a mark only before a number.
+            let rest = chars[(mark + 1)...].drop { $0 == " " }
+            let number = rest.prefix { $0.isNumber }
+            let picks = !number.isEmpty && rest.dropFirst(number.count).first == "."
+            if picks || (chars[mark] != "●" && (mark + 1 == chars.count || chars[mark + 1] == " ")) { chars[mark] = "❯" }
+        }
+        while chars.last == " " { chars.removeLast() }
+        return String(chars)
+    }
+
+    private static func trimmed(_ row: String) -> Substring { row.drop { $0 == " " } }
+
+    /// "❯ …" or "❯" alone, near the left edge: the field, or a picked row.
+    private static func isMark(_ row: String) -> Bool {
+        let t = trimmed(row)
+        guard t.first == "❯", row.count - t.count <= 6 else { return false }
+        return t.count == 1 || t.dropFirst().first == " "
+    }
+
+    /// "❯ 1. Yes"
+    private static func isPicked(_ row: String) -> Bool { isMark(row) && isNumbered(trimmed(row).dropFirst()) }
+
+    /// "1. Yes"
+    static func isNumbered(_ row: some StringProtocol) -> Bool {
+        let t = row.drop { $0 == " " }
+        let digits = t.prefix { $0.isASCII && $0.isNumber }
+        guard !digits.isEmpty, digits.count <= 3 else { return false }
+        let rest = t.dropFirst(digits.count)
+        return rest.first == "." && rest.dropFirst().first == " "
+    }
+
+    /// How many options the list around a picked row has.
+    private static func options(_ rows: [String], around picked: Int) -> Int {
+        var count = 1
+        for step in [-1, 1] {
+            var i = picked + step, gap = 0
+            while rows.indices.contains(i), gap <= 2 {
+                if isNumbered(rows[i]) { count += 1; gap = 0 } else { gap += 1 }
+                i += step
+            }
+        }
+        return count
+    }
+
+    static func isWorking(_ row: String) -> Bool {
+        let line = row.lowercased()
+        return line.contains("esc to interrupt") || line.contains("esc to cancel,") || line.contains("esc to stop")
+    }
+
+    /// Under the message field: its shortcuts, the room left, the model and folder.
+    private static func isFieldHint(_ row: String) -> Bool {
+        let line = row.lowercased()
+        return ["for shortcuts", "context left", "⏎", " send", "to queue", " · /", " · ~"].contains { line.contains($0) }
+    }
+
+    /// What starts a line of the conversation, at its left edge: the AI's words, an error, a warning, a rule.
+    static let history: Set<Character> = ["•", "◦", "■", "⚠", "✔", "✘", "ⓘ", "─", "✦", "✕", "ℹ", "└"]
+
+    /// The mark is the message field's, not a message sent before: only its own lines and a line or two of
+    /// hints come under it, nothing of the conversation.
+    private static func isField(_ rows: [String], at mark: Int, end: Int) -> Bool {
+        guard mark < end else { return true }
+        let below = rows[(mark + 1)...end]
+        if below.contains(where: { $0.first.map(Self.history.contains) == true && !$0.allSatisfy { "─━ ".contains($0) } }) { return false }
+        // Its text can be long; what comes after the first gap is hints.
+        guard let gap = below.firstIndex(where: { $0.isEmpty || $0.allSatisfy { "─━▀▄ ".contains($0) } }) else { return true }
+        return rows[gap...end].filter { !$0.isEmpty }.count <= 6
+    }
+
+    /// Where the question begins: up to the end of the conversation above it.
+    private static func top(_ rows: [String], above first: Int) -> Int {
+        var top = first
+        let limit = max(0, rows.count - most)
+        while top > limit {
+            let row = rows[top - 1]
+            if let c = row.first, history.contains(c) || c == "❯" { break }
+            top -= 1
+        }
+        // The lines that still belong to what's above end at the first empty one.
+        if top > limit, top < first, !rows[top].isEmpty, let gap = rows[top..<first].firstIndex(where: \.isEmpty) { top = gap }
+        while top < first, rows[top].isEmpty { top += 1 }
+        return top
+    }
+
+    // MARK: Keys
+
+    /// The line that names the keys to answer with. `picked`: under a numbered list with one picked, where any
+    /// key counts; elsewhere the message field's own hints ("tab to queue message") must not.
+    private static func keysLine(_ rows: [String], from: Int, picked: Bool) -> Int? {
+        rows.indices.last { i in
+            guard i > from || (i == from && !isMark(rows[i])) else { return false }
+            return KeyHint.parse(rows[i]).contains { hint in picked ? hint.answersList : hint.answersAlone }
+        }.map { last in
+            // The first of its lines, when it's wrapped.
+            last > from + 1 && !KeyHint.parse(rows[last - 1]).isEmpty && !isNumbered(rows[last - 1]) ? last - 1 : last
+        }
+    }
+
+    private static func keys(_ rows: [String], at line: Int) -> [KeyHint] {
+        var seen: Set<String> = []
+        // A narrow window wraps it: "Press enter to confirm or esc to" / "cancel".
+        var text = ""
+        for row in rows[line...].prefix(3).prefix(while: { !$0.isEmpty }) {
+            let more = row.trimmingCharacters(in: .whitespaces)
+            text += text.isEmpty ? more : (KeyHint.parse(more).isEmpty ? " " : " · ") + more
+        }
+        // Two keys for one thing are one button.
+        return KeyHint.parse(text).filter { $0.isPressable && seen.insert($0.label).inserted }
+    }
+}
+
+/// Since when something has stood where an AI's message field should be. A start or a redraw is over in a
+/// moment; what stays is there for you to see, and once it no longer changes, it waits for you.
+public struct CoveredField: Equatable, Sendable {
+    /// How long before it's shown, and how long without a change before it's taken for a question.
+    static let settles: TimeInterval = 2, stands: TimeInterval = 4
+
+    /// The field has been seen since this AI started: how it looks is known.
+    public private(set) var fieldSeen = false
+    private var since: Date?
+    private var changed: Date?
+    private var rows: [String] = []
+
+    public init() {}
+
+    /// Its screen now. `rows`: what stands there instead of the field.
+    public mutating func note(_ state: AIScreen.State, _ rows: some Collection<String>, at now: Date = Date()) {
+        if state == .field { fieldSeen = true }
+        guard state == .other || state == .question else { since = nil; changed = nil; self.rows = []; return }
+        if since == nil { since = now }
+        let new = Array(rows)
+        if changed == nil || new != self.rows { changed = now; self.rows = new }
+    }
+
+    public func shows(at now: Date = Date()) -> Bool { since.map { now.timeIntervalSince($0) >= Self.settles } ?? false }
+    public func waits(at now: Date = Date()) -> Bool { shows(at: now) && (changed.map { now.timeIntervalSince($0) >= Self.stands } ?? false) }
+}
+
+/// A key an AI's screen says you can press, and what it does: "enter continue", "esc to go back", "t trust".
+public struct KeyHint: Equatable, Sendable {
+    /// As the terminal gets it.
+    public let key: String
+    /// "Continue".
+    public let label: String
+
+    public init(key: String, label: String) { self.key = key; self.label = label }
+
+    static let enter = "\r", escape = "\u{1B}"
+    private static let names: [String: String] = ["enter": enter, "return": enter, "⏎": enter, "↵": enter, "esc": escape, "escape": escape, "space": " "]
+    /// What the message field's own hints do, never an answer.
+    private static let fieldWords = ["send", "queue", "newline", "interrupt", "stop", "edit previous", "insert", "esc", "shortcuts", "again", "browse", "main prompt"]
+
+    private static let writingWords = ["send", "queue", "newline", "interrupt", "stop"]
+
+    /// It leaves without answering: Esc.
+    public var leaves: Bool { key == Self.escape }
+    /// It answers a list: Return or Esc.
+    var answers: Bool { key == Self.enter || key == Self.escape }
+    /// The same under a list with one picked: a list you're writing in the field has "⏎ send" under it.
+    var answersList: Bool { answers && !Self.writingWords.contains { label.lowercased().hasPrefix($0) } }
+    /// The same without a list to be sure by: not one of the message field's hints.
+    var answersAlone: Bool {
+        let l = label.lowercased()
+        return answers && !Self.fieldWords.contains { l.hasPrefix($0) || l.contains(" " + $0) }
+    }
+    /// Worth a button: ticking a box or moving needs the list itself.
+    var isPressable: Bool { key != " " && !["toggle", "select", "submit", "submit answer", "interrupt"].contains(label.lowercased()) }
+
+    /// The keys a line names, in its order. Its parts are set apart by "·", "|", wide gaps, commas or "or".
+    static func parse(_ line: String) -> [KeyHint] {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, text.count < 200 else { return [] }
+        for divider in [" · ", " | ", "   ", " • ", ", "] { text = text.replacingOccurrences(of: divider, with: "\u{1}") }
+        text = text.replacingOccurrences(of: #" or (?=(esc|enter|[a-z]) )"#, with: "\u{1}", options: [.regularExpression, .caseInsensitive])
+        return text.split(separator: "\u{1}").flatMap { part -> [KeyHint] in
+            var words = part.split(separator: " ").map(String.init)
+            if words.first?.lowercased() == "press" { words.removeFirst() }
+            if words.count >= 2, words[0].lowercased() == "any", words[1].lowercased() == "key" { words = ["enter"] + words.dropFirst(2) }
+            guard let first = words.first?.lowercased() else { return [] }
+            var rest = words.dropFirst()
+            if rest.first?.lowercased() == "to" { rest = rest.dropFirst() }
+            guard !rest.isEmpty, rest.count <= 7 else { return [] }
+            let label = rest.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: ".)…"))
+            guard label.first?.isLetter == true else { return [] }
+            let shown = label.prefix(1).uppercased() + label.dropFirst()
+            // "enter/esc confirm": either does.
+            let keys = first.split(separator: "/").compactMap { names[String($0)] ?? ($0.count == 1 && $0.first!.isASCII && $0.first!.isLetter ? String($0) : nil) }
+            guard keys.count == first.split(separator: "/").count else { return [] }
+            return keys.map { KeyHint(key: $0, label: shown) }
+        }
+    }
+}

@@ -7,6 +7,13 @@ New:
 - From your changes to a pull request in the right panel (⌃⌘S), without a terminal: name it, describe it (or let Claude write both), tick what goes in, and one button makes the branch, commits, pushes and opens it. Later changes go to the same pull request. Rename it, mark it ready, merge it and go back to the main branch from there too. Files that usually hold passwords or keys are left out unless you tick them, and nothing is ever force-pushed.
 - See what changed, line by line, beside the chat: click a file in the right panel for its changes, or the whole file with its changes marked. Browse and search all of the project's files the same way, and open someone else's pull request to read what it changes. ⌘F finds, Esc closes.
 
+Fixed:
+
+- Chat shows everything the terminal does. Whatever stands where an AI's message field should be is in Chat too: ChatGPT's "Update available", a folder to trust, a sign-in, a command to allow, or a screen Shannon doesn't know, with its answers and keys as buttons, and the session's circle turns yellow. What an AI's app says beside its answers (a usage limit reached, a lost connection, a command's result) shows in the conversation, and if one answers only in its terminal, Chat shows that.
+- A ChatGPT chat begun more than a day ago came back empty in Chat until its next answer. It opens with its messages, and a chat with none to show says why.
+- A message written while ChatGPT, Grok or Gemini asks something waits until you've answered. It used to be typed into the question, where it could pick an answer.
+- ChatGPT starts again by itself, in the same conversation, once it has updated.
+
 ## 0.1.1
 
 New:

@@ -2,7 +2,7 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// The one place for what Claude needs from you, right above the message field: a question, then a
+/// The one place for what an AI needs from you, right above the message field: a question, then a
 /// permission, then what it's doing in a tab you're not watching, then that it's done. The most urgent
 /// shows, alone. With the chat away from the page, the line still shows.
 struct AttentionLine: View {
@@ -29,7 +29,8 @@ struct AttentionLine: View {
             case .question(let question, let more):
                 QuestionBox(question: question, position: more, mine: question.chat == speaker && place != .terminal && place != .alone && speaker.map(model.hasClaude) == true, windowID: windowID, model: model)
             case .waiting(let pane):
-                WaitingLine(ask: ask, fallback: model.agents[pane]?.waitingFor, pick: { pick($0, in: pane) }, open: { openChat(pane) })
+                WaitingLine(ask: ask, name: (model.agents[pane]?.ai ?? .claude).name, isClaude: model.agents[pane]?.ai == nil,
+                            fallback: model.agents[pane]?.waitingFor, pick: { pick($0, in: pane) }, open: { openChat(pane) })
             case .working(let work):
                 line(Look.claude) { Text(work.doing).lineLimit(1).truncationMode(.tail) } buttons: {
                     Button("Watch") { model.atlast(windowID).watch(work) }.buttonStyle(.look(.plain, height: 28))
@@ -50,8 +51,7 @@ struct AttentionLine: View {
             ask = nil
             guard let pane = shown.waitingPane else { return }
             while !Task.isCancelled {
-                let rows = model.sessions.existing(pane)?.claudeDialog(waiting: true)?.map { String($0.characters) }
-                let now = rows.flatMap(ClaudeAsk.init(rows:))
+                let now = model.sessions.existing(pane)?.openDialog(waiting: true)?.ask
                 if now != ask { ask = now }
                 try? await Task.sleep(for: .milliseconds(200))
             }
@@ -104,15 +104,17 @@ struct AttentionRow<Words: View, Buttons: View>: View {
     }
 }
 
-/// Claude's own dialog, in a line: allow it or not, or pick an answer.
+/// An AI's own dialog, in a line: allow it or not, or pick an answer.
 private struct WaitingLine: View {
     let ask: ClaudeAsk?
+    let name: String
+    let isClaude: Bool
     let fallback: String?
     let pick: (DialogOption) -> Void
     let open: () -> Void
 
     var body: some View {
-        if let ask, ask.isPermission, let allow = ask.allow, let refuse = ask.refuse {
+        if let ask, ask.isPermission, ask.runs || isClaude, let allow = ask.allow, let refuse = ask.refuse {
             AttentionRow(color: Look.needsYou) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ask.title)
@@ -128,7 +130,7 @@ private struct WaitingLine: View {
             ChoiceBox(ask: ask, pick: pick)
         } else {
             AttentionRow(color: Look.needsYou) {
-                Text(fallback.map { "Claude is waiting for \($0)" } ?? "Claude is asking you something").lineLimit(2)
+                Text(fallback.map { isClaude ? "Claude is waiting for \($0)" : "\(name) asks: \($0)" } ?? "\(name) is asking you something").lineLimit(2)
             } buttons: {
                 Button("Answer in chat", action: open).buttonStyle(.look(.main, height: 28))
             }
@@ -136,18 +138,28 @@ private struct WaitingLine: View {
     }
 }
 
-/// Claude's own question: its answers to click, and the message field below for other words.
+/// An AI's own question: its answers to click, and the message field below for other words.
 struct ChoiceBox: View {
     let ask: ClaudeAsk
+    /// Leaving it without picking ("Skip", "Back"), where it says a key does that.
+    var leave: KeyHint?
+    var press: (KeyHint) -> Void = { _ in }
     let pick: (DialogOption) -> Void
 
     var body: some View {
-        AskBox(title: ask.title, detail: nil, position: nil) {
+        AskBox(title: ask.title, detail: ask.note, position: nil) {
             ForEach(ask.options.filter(\.submits), id: \.number) { option in
                 AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current) { pick(option) }
             }
         } footerContent: {
-            if ask.ownWords != nil { Text("Or type an answer below.").font(Look.label).foregroundStyle(.look(Look.muted)) }
+            let words = ask.ownWords != nil
+            if words || leave != nil {
+                HStack(spacing: 12) {
+                    if words { Text("Or type an answer below.").font(Look.label).foregroundStyle(.look(Look.muted)) }
+                    Spacer(minLength: 0)
+                    if let leave { QuietButton(leave.label) { press(leave) } }
+                }
+            }
         }
     }
 }

@@ -725,10 +725,10 @@ final class DebugChannel {
             let rows = (0..<term.rows).map { term.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
             try? rows.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
         case "pickDialog":
-            // pickDialog <n>: as a click on option n of Claude's dialog in the chat.
+            // pickDialog <n>: as a click on option n of the AI's dialog in the chat.
             guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID),
-                  let rows = s.claudeDialog(waiting: model.agents[t.focusedPaneID]?.status == .waiting) else { return }
-            let options = DialogOption.parse(rows.map { String($0.characters) }).compactMap { $0 }
+                  let open = s.openDialog(waiting: model.agents[t.focusedPaneID]?.status == .waiting) else { return }
+            let options = DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
             if let current = options.first(where: \.selected)?.number, let option = options.first(where: { $0.number == Int(a1) }) {
                 model.pickDialogOption(option, from: current, in: t.focusedPaneID)
             }

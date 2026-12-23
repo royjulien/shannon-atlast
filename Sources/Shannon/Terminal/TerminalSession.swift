@@ -279,6 +279,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Set while a tmux client is in front: the session it shows (persisted for after a restart).
     private(set) var tmuxSession: TmuxSessionRef?
     private let tmux = TmuxProbe()
+    /// How ChatGPT, Grok or Gemini was last started here, as a command.
+    private(set) var lastAICommand: String?
     /// The Claude process last seen here. Gone from the front isn't gone: it may be
     /// suspended or in another tmux window, and then it can still be resumed.
     private var lastAgentPID: pid_t = 0
@@ -399,19 +401,23 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return nil
     }
 
-    /// Whether Claude Code's message box (the "❯" row under its top rule) is on screen.
-    /// Its dialogs (pickers, panels, `/btw`'s answer) take its place.
-    var showsClaudePrompt: Bool {
-        // Another AI's screen has no such box: it's "back" once it no longer waits for you.
-        if let agent, agent.ai != nil { return agent.status != .waiting }
-        let t = view.getTerminal()
-        for row in stride(from: t.rows - 1, through: max(1, t.rows - 30), by: -1) {
-            guard let line = t.getLine(row: row)?.translateToString(trimRight: true),
-                  line.trimmingCharacters(in: .whitespaces).hasPrefix("❯") else { continue }
-            if t.getLine(row: row - 1)?.translateToString(trimRight: true).contains("──") == true { return true }
-        }
-        return false
+    /// Whether the AI's message field is on screen. Its dialogs (pickers, panels, `/btw`'s answer) take its place.
+    var showsField: Bool { AIScreen.read(screenRows(), by: agent?.ai ?? .claude).state == .field }
+
+    /// Another AI can be written to: its field is up, or, for one whose field Shannon hasn't recognised yet,
+    /// nothing it's known to ask is.
+    var takesMessage: Bool {
+        guard let ai = agent?.ai else { return true }
+        let rows = screenRows()
+        let screen = AIScreen.read(rows, by: ai)
+        return screen.state == .field || (screen.state == .other && !knowsField(ai) && ai.question(onScreen: rows) == nil)
     }
+
+    /// How its message field looks is known: Claude's, Codex's and Gemini's are, Grok's once it has been seen.
+    private func knowsField(_ ai: AIProvider) -> Bool { ai != .grok || covered.fieldSeen }
+
+    /// What has stood where the AI's message field should be, looked at once a second.
+    private var covered = CoveredField()
 
     /// The word Claude Code's spinner shows while it works ("Cogitating…"), read off the
     /// screen above its message box, so Chat knows it started before its files say so.
@@ -454,50 +460,72 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return nil
     }
 
-    /// Claude Code's open dialog, with its colors: the rows under the "▔▔▔" edge it draws
-    /// in place of its message box (pickers, panels, `/btw`), or, while it waits for you,
-    /// the screen's last rows. Nil while the message box shows.
-    func claudeDialog(waiting: Bool) -> [AttributedString]? {
-        // Only Claude Code's dialogs are read; another AI is answered in its own terminal.
-        if agent?.ai != nil { return nil }
-        guard !showsClaudePrompt else { return nil }
+    /// What an AI shows in place of its message field, for Chat to show too.
+    struct OpenDialog: Equatable {
+        let ai: AIProvider
+        /// The rows as drawn, with their colors, and as text.
+        let rows: [AttributedString]
+        let text: [String]
+        /// Keys it says you can press.
+        let keys: [KeyHint]
+        /// A panel you opened yourself (Claude's /model, /config).
+        var isPanel = false
+        /// Not a question Shannon recognises: whatever is there.
+        var isOther = false
+
+        /// It as a question with numbered answers.
+        var ask: ClaudeAsk? { ClaudeAsk(rows: text, by: ai) }
+        /// The same, when it's simple enough to show as the app's own; a panel shows as it's drawn.
+        var simpleAsk: ClaudeAsk? { isPanel ? nil : ask.flatMap { $0.isSimple ? $0 : nil } }
+    }
+
+    /// The AI's open dialog: a question, a panel (pickers, `/btw`), or anything else that stands where its
+    /// message field should be. Nil while the field shows. `waiting`: it says it waits for you (or you must
+    /// not write to it now), so whatever is there counts at once; else it must have been there a moment.
+    func openDialog(waiting: Bool) -> OpenDialog? {
+        let ai = agent?.ai ?? .claude
         let t = view.getTerminal()
-        let rows = (0..<t.rows).map { t.getLine(row: $0) }
-        let text = rows.map { $0?.translateToString(trimRight: true) ?? "" }
-        var top: Int
-        if let edge = text.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("▔▔▔") }) {
-            top = edge + 1
-        } else if waiting {
-            // A question's box: from its top rule, else the last screenful. AskUserQuestion
-            // draws a second rule over its last option ("4. Chat about this"): not the top.
-            top = (Self.boxTop(text) ?? text.lastIndex(where: Self.isRule)).map { $0 + 1 } ?? max(0, t.rows - 24)
-        } else {
-            return nil
+        let lines = (0..<t.rows).map { t.getLine(row: $0) }
+        let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
+        let screen = AIScreen.read(text, by: ai)
+        switch screen.state {
+        case .field, .blank: return nil
+        case .panel, .question: break
+        case .other:
+            guard !screen.rows.isEmpty else { return nil }
+            if ai == .claude ? waiting : ai.question(onScreen: text) != nil { break }
+            guard knowsField(ai), covered.shows() else { return nil }
         }
-        var bottom = t.rows - 1
-        while bottom >= top, text[bottom].trimmingCharacters(in: .whitespaces).isEmpty { bottom -= 1 }
-        while top <= bottom, text[top].trimmingCharacters(in: .whitespaces).isEmpty { top += 1 }
-        guard top <= bottom else { return nil }
-        return (top...bottom).map { rows[$0].map(Self.attributed) ?? AttributedString() }
+        return OpenDialog(ai: ai, rows: screen.rows.map { lines[$0].map(Self.attributed) ?? AttributedString() },
+                          text: Array(text[screen.rows]), keys: screen.keys,
+                          isPanel: screen.state == .panel, isOther: screen.state == .other)
     }
 
-    /// A row that is only a rule, as Claude draws over its boxes.
-    nonisolated static func isRule(_ line: String) -> Bool {
-        let t = line.trimmingCharacters(in: .whitespaces)
-        return t.count >= 20 && t.allSatisfy { $0 == "─" || $0 == "╌" }
+    /// What the terminal shows under your last message, for when the conversation has no answer to show.
+    func lastSaid(to sent: String?) -> OpenDialog? {
+        let ai = agent?.ai ?? .claude
+        let t = view.getTerminal()
+        let lines = (0..<t.rows).map { t.getLine(row: $0) }
+        let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
+        guard let rows = AIScreen.said(text, by: ai, sent: sent) else { return nil }
+        return OpenDialog(ai: ai, rows: rows.map { lines[$0].map(Self.attributed) ?? AttributedString() }, text: Array(text[rows]), keys: [], isOther: true)
     }
 
-    /// The last rule that opens a box: one not followed by a numbered option.
-    nonisolated static func boxTop(_ text: [String]) -> Int? {
-        // A box opens with a solid rule; the dashed ones inside it frame a command or a diff.
-        let solid = text.contains { isRule($0) && $0.contains("─") }
-        for i in text.indices.reversed() where isRule(text[i]) && (!solid || text[i].contains("─")) {
-            guard let next = text[(i + 1)...].first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { continue }
-            var t = next.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("❯") { t = t.dropFirst().trimmingCharacters(in: .whitespaces) }
-            if t.range(of: #"^\d+\.\s"#, options: .regularExpression) == nil { return i }
+    /// Notes what stands in the field's place, and marks an AI that waits there as waiting: what isn't in its
+    /// own files (an update to install, a session to pick up from a summary) is only on its screen.
+    private func noteField(_ agent: inout AgentSnapshot?) {
+        guard let now = agent else { covered = CoveredField(); return }
+        let ai = now.ai ?? .claude
+        let rows = screenRows()
+        let screen = AIScreen.read(rows, by: ai)
+        // Working, Claude redraws its whole screen: a moment without its box says nothing.
+        let state = now.status == .busy && screen.state == .other ? .field : screen.state
+        covered.note(state, rows[screen.rows])
+        guard now.status == .idle else { return }
+        if state == .question || (state == .other && knowsField(ai) && covered.waits()) {
+            agent?.status = .waiting
+            agent?.waitingFor = ai == .claude ? nil : ai.question(onScreen: rows)
         }
-        return nil
     }
 
     private static func attributed(_ line: BufferLine) -> AttributedString {
@@ -607,17 +635,22 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         var newAgent = claude.update(foregroundPGID: claudeGroup, terminalTitle: title, titleNeedsRecord: claudeGroup != pgid)
         if newAgent != nil { lastAgentPID = claude.pid }
         if newAgent == nil {
-            newAgent = otherAI.update(foregroundPGID: claudeGroup, cwd: cwd) { [view] in
-                let t = view.getTerminal()
-                return (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+            newAgent = otherAI.update(foregroundPGID: claudeGroup, cwd: cwd) { screenRows() }
+            if newAgent != nil {
+                lastAgentPID = otherAI.pid
+                lastAICommand = AISessionMatch.command(otherAI.arguments)
             }
-            if newAgent != nil { lastAgentPID = otherAI.pid }
         }
+        noteField(&newAgent)
         var asksFirst = false
         if newAgent == nil, let group = claudeGroup, ProcessInspector.commandName(of: group) == "claude" {
             let since = claudeWithoutChatSince ?? Date()
             claudeWithoutChatSince = since
-            asksFirst = Date().timeIntervalSince(since) > 4
+            if AIScreen.read(screenRows(), by: .claude).state == .question, let asking = claude.asking(cwd: cwd) {
+                newAgent = asking // Chat shows what it asks
+            } else {
+                asksFirst = Date().timeIntervalSince(since) > 4
+            }
         } else {
             claudeWithoutChatSince = nil
         }
