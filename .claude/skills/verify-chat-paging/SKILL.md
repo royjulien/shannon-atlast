@@ -19,13 +19,13 @@ the app 2.3 s reading its 25 MB file. The terminal felt slow because all of that
 ## Run it
 
 ```
-specs/check.sh ChatPaging          # ~3 s; all four lines must say "ok"
+specs/check.sh ChatPaging          # a few seconds; every line must say "ok"
 scripts/perf/run.sh <a long Codex rollout or Claude transcript .jsonl> <label> [--optimized]   # ~1 min (+1 min to build)
 ```
 
 `ChatPaging.cfg` (the code as it is) must pass. Each `ChatPaging-*.cfg` is the code with one part of the fix taken
 out and must fail: `before` (no protection, filling waits for room), `no-protect`, `keep-short` (keepMargin not past
-pageMargin). If a variant passes, the model no longer catches that bug: fix the model before trusting it.
+pageMargin), `counts-hidden` (turns with nothing to see count towards a page). If a variant passes, the model no longer catches that bug: fix the model before trusting it.
 
 The perf run replays a real session through a stand-in Codex or Claude (`scripts/perf/codex`, `scripts/perf/claude`) under a
 stand-in home (Claude: a stand-in `CLAUDE_CONFIG_DIR`), with its session id changed, so the real CLI never starts and nothing
@@ -44,12 +44,13 @@ TUI redrawing 6%, ~320 MB. Claude (192 MB): opening 48 ms longest freeze, idle 2
 | `Margin` | `pageMargin` = 600 pt |
 | `PageT/PageW`, `MaxT/MaxW` | `pageTurns/pageSteps` (10/150), `maxTurns/maxSteps` (30/500), scaled down |
 | `Scroll` | you, anywhere, any time |
+| height 0, `Count` | turns with nothing to see (`QuietChat.rows` leaves them out), and `QuietChat.shown` |
 
-Bounds: 4 turns, heights {1, 4}, weights {0, 3, 6} (6 is one turn over the limit alone), view 3. Not modeled: the
+Bounds: 4 turns, heights {0, 1, 4}, weights {0, 3, 6} (6 is one turn over the limit alone), view 3. Not modeled: the
 150 ms between a page and its trim (taken as one step), line-sharing notices (`sameLineStart`; the trim gives up rather
 than cut a protected turn), a file that shrinks.
 
-Invariants: `Settles` (at most 8 paging steps without you scrolling), `NeverStuckShort`, and the action property
+Invariants: `Settles` (at most 8 paging steps without you scrolling), `NeverStuckShort`, `ShowsSomething`, and the action property
 `KeepsWhatYouRead`.
 
 ## Changing the paging

@@ -302,6 +302,7 @@ final class PopupWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         observation = nil
         PasswordSaver.shared.closed(tab.webView)
+        CardSaver.shared.left(tab.webView)
         tab.webView.shutDown()
         Self.windows.removeAll { $0 === self }
     }

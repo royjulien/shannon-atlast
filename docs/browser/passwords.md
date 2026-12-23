@@ -38,6 +38,8 @@ Go to **Settings › Passwords**. Choose a profile at the top, and search if the
 
 Click a card field on a payment page. Pick the card, then use Touch ID. Shannon fills in the number, the date and the name. You type the code on the back yourself, because Shannon never keeps it.
 
+When you pay with a card Shannon doesn't have, it offers to keep it. The offer comes up at the top right of the page once you've paid, as it does for a password. If the page didn't say the date or the name, you can add them there. Paid with a new date on a card you have? It offers to **Update** it. Nothing is offered in a private window, or in your AI's own tabs.
+
 Cards come over with Chrome. You can also type one in:
 
 1. Go to **Settings › Cards** and choose the profile.
@@ -45,7 +47,9 @@ Cards come over with Chrome. You can also type one in:
 3. Fill in the number, the date it ends and the name on it. You can also give it a name of your own.
 4. Click **Add card**.
 
-To change a card, delete it and add it again. Shannon doesn't offer to save a card while you pay.
+To change a card, delete it and add it again.
+
+**Never kept for** lists the sites where you clicked **Never here**. **Ask again** takes a site off the list.
 
 ## Fill in forms faster
 

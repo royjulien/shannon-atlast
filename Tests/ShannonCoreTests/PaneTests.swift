@@ -112,6 +112,43 @@ import Testing
         #expect(t.pane(a)?.cwd == "/projects/y")
     }
 
+    @Test("what you haven't read stays unread: saved, moved, split and closed with its chat") func unreadIsKept() throws {
+        let ref = AgentSessionRef(sessionID: "s", title: "T", arguments: ["claude"])
+        var t = tab()
+        t.agentSession = ref
+        #expect(t.unreadChats.isEmpty)
+        t.updatePane(t.id) { $0.unread = true }
+        #expect(t.unread == true && t.unreadChats == [t.id])
+        // Beside another chat, and a terminal that rang, whose shell is new the next time.
+        t.splitPane(t.id, axis: .horizontal, newPane: TerminalPane(id: a, agentSession: ref))
+        t.splitPane(a, axis: .vertical, newPane: TerminalPane(id: b))
+        t.updatePane(b) { $0.unread = true }
+        #expect(t.unreadChats == [t.id])
+        t.updatePane(a) { $0.unread = true }
+        #expect(t.unreadChats == [t.id, a])
+
+        var app = AppLayout(windows: [WindowLayout(tabs: [t]), WindowLayout(tabs: [tab()])])
+        app = try JSONDecoder().decode(AppLayout.self, from: JSONEncoder().encode(app))
+        #expect(app.windows[0].tabs[0].unreadChats == [t.id, a])
+        // To another window, and with a window that's closed and opened again.
+        _ = app.moveTab(t.id, toWindow: app.windows[1].id, at: .end)
+        let moved = try #require(app.location(ofPane: a))
+        #expect(moved.tab.unreadChats == [t.id, a])
+        app.closeWindow(moved.windowID)
+        #expect(app.reopenClosedWindow() == moved.windowID)
+        #expect(app.location(ofPane: a)?.tab.unreadChats == [t.id, a])
+
+        // The pane that takes the tab over keeps its own.
+        t.updatePane(t.id) { $0.unread = nil }
+        #expect(t.unreadChats == [a])
+        t.focusPane(a)
+        #expect(t.closePane(t.id) == .promoted(pane: a))
+        #expect(t.unread == true && t.unreadChats == [t.id])
+        t.updatePane(t.id) { $0.unread = nil }
+        // Read, it isn't in the file at all.
+        #expect(!String(decoding: try JSONEncoder().encode(TerminalPane(id: a)), as: UTF8.self).contains("unread"))
+    }
+
     @Test func layoutAndRatios() {
         var t = tab()
         t.splitPane(t.id, axis: .horizontal, newPane: TerminalPane(id: a))

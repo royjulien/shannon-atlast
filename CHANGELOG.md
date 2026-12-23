@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1
+
+New:
+
+- A chat in another profile that's done or needs you tells you in the window you're in: a small card opens from that profile's picture at the foot of the sidebar, with the chat's name and what it asks. After a few seconds it folds back into the picture, which pulses until you rest the pointer on it or click. Resting the pointer opens the card again; a click goes to the chat. When you're in another app, macOS's own notification tells you, as before.
+- Pay with a card on a site and Shannon offers to keep it, as it does for passwords, or to update the date of one you have. It works when the page keeps the card's fields in boxes of the payment company. The card goes in your Mac's keychain, in the profile you're in; the code on the back is never kept.
+
+Fixed:
+
+- Chat is quieter. When Claude sums up a long conversation to make room, by itself, nothing shows anymore, and work it did across it is one answer with one list of changed files. Commands and agents that end are one short line in plain words ("3 agents finished", "2 commands ended, 1 failed"), with the names under the pointer. A lost connection that Claude got past goes away.
+- With the sessions in a row at the top, news from another profile didn't show at all. It's beside Settings.
+- Chats you hadn't read were gray again after you quit and reopened Shannon. They stay blue until you look at them, and so do the ones in a window you closed and open again.
+- An answer to something you asked in the first half minute after Shannon opened wasn't told: no blue circle, no notification.
+
 ## 0.2.0
 
 New:

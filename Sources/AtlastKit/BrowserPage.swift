@@ -47,7 +47,7 @@ struct BrowserPage: View {
                 if browser.findVisible { FindBar() }
                 if let tab = browser.currentTab, let ask = SiteAccess.shared.ask(on: tab.webView) { SiteAccessCard(page: tab.webView, ask: ask) }
                 if let tab = browser.currentTab, PasskeyNotice.shared.asked(tab.webView) { PasskeyCard(page: tab.webView) }
-                SavePasswordCards()
+                KeepQuestions()
             }
             .padding(12)
             .animation(.spring(duration: 0.35), value: browser.currentTab.map { [SiteAccess.shared.ask(on: $0.webView) != nil, PasskeyNotice.shared.asked($0.webView)] })

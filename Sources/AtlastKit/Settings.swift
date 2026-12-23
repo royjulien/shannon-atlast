@@ -159,21 +159,9 @@ private struct PasswordsPane: View {
                                 SettingsNote("\(logins.count == 1 ? "1 password" : "\(logins.count.formatted()) passwords"), kept in your Mac’s keychain. Seeing or copying one asks for Touch ID. Claude never sees them.")
                             }
                         }
-                        if !never.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                SettingsHeading("Never kept for")
-                                SettingsRows(never) { site in
-                                    HStack {
-                                        Text(site).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
-                                        Spacer(minLength: 8)
-                                        Button("Ask again") {
-                                            never.removeAll { $0 == site }
-                                            PasswordSaver.setNever(never, profile: profile)
-                                        }
-                                        .buttonStyle(.look(.quiet))
-                                    }
-                                }
-                            }
+                        NeverKept(sites: never) { site in
+                            never.removeAll { $0 == site }
+                            PasswordSaver.setNever(never, profile: profile)
                         }
                         importLine
                     }
@@ -333,21 +321,43 @@ private struct PasswordsPane: View {
     }
 }
 
+/// The sites you said never to for.
+private struct NeverKept: View {
+    let sites: [String]
+    let askAgain: (String) -> Void
+
+    var body: some View {
+        if !sites.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsHeading("Never kept for")
+                SettingsRows(sites) { site in
+                    HStack {
+                        Text(site).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button("Ask again") { askAgain(site) }.buttonStyle(.look(.quiet))
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Cards
 
 private struct CardsPane: View {
     @AppStorage("settings.profile") private var profile = ""
     @State private var cards: [CardSummary] = []
+    @State private var never: [String] = []
     @State private var adding = false
 
     var body: some View {
         VStack(spacing: 0) {
             SettingsTitle("Cards") {
-                if !cards.isEmpty, !adding { Button("Add a card") { adding = true } }
+                if !cards.isEmpty || !never.isEmpty, !adding { Button("Add a card") { adding = true } }
                 ProfilePicker(profile: $profile)
             }
-            if cards.isEmpty, !adding {
-                LookEmpty("No cards yet", "Add one, and Shannon fills it in when you pay. Claude never sees it.", symbol: "creditcard") {
+            if cards.isEmpty, never.isEmpty, !adding {
+                LookEmpty("No cards yet", "Pay with one on a site and Shannon offers to keep it, or add it here. Claude never sees it.", symbol: "creditcard") {
                     Button("Add a card") { adding = true }.buttonStyle(.look(.main))
                 }
             } else {
@@ -360,6 +370,10 @@ private struct CardsPane: View {
                                 SettingsNote("Filled in after Touch ID, when you click a card field. The code on the back is never kept.")
                             }
                         }
+                        NeverKept(sites: never) { site in
+                            never.removeAll { $0 == site }
+                            CardSaver.setNever(never, profile: profile)
+                        }
                     }
                     .settingsMargins()
                     .padding(.bottom, 32)
@@ -368,6 +382,7 @@ private struct CardsPane: View {
         }
         .onAppear(perform: load)
         .onChange(of: profile) { adding = false; load() }
+        .onChange(of: CardSaver.shared.changes) { load() } // one kept on a page, with this open
     }
 
     private func row(_ card: CardSummary) -> some View {
@@ -400,7 +415,10 @@ private struct CardsPane: View {
         }
     }
 
-    private func load() { cards = CardVault.summaries(profile: profile) }
+    private func load() {
+        cards = CardVault.summaries(profile: profile)
+        never = CardSaver.never(profile: profile)
+    }
 
     private func delete(_ card: CardSummary) {
         let profile = profile

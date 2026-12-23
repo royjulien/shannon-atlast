@@ -124,7 +124,7 @@ extension AppModel {
         if let asked = AtlastHost.questions.first(where: { $0.chat == pane }) { return asked.text }
         if let ask = ask(in: pane) { return ask.question }
         if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
-        if agents[pane] == nil, attentionPanes.contains(pane) { return "Rang for you" }
+        if let tab = layout.location(ofPane: pane)?.tab, rang(pane, in: tab) { return "Rang for you" }
         return nil
     }
 

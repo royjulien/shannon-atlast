@@ -150,7 +150,8 @@ These 3 pages are under **Filled in for you**. Each [profile](../browser/profile
 **Cards**
 
 - **Add a card** takes the number, the end date, your name, and what you call it.
-- The code on the back is never kept.
+- Cards you keep after paying on a site are here too. The code on the back is never kept.
+- **Never kept for** lists the sites you said no to. **Ask again** takes a site off that list.
 
 **Form entries**
 

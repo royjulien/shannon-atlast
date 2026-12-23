@@ -61,7 +61,8 @@ Useful context if you are assessing risk.
   icons, the sites and usernames of saved passwords, and a summary of saved cards. Cookies and site data
   are in WebKit's own store, one per profile.
 - What you type in forms (names, addresses, emails, phone numbers), in a file per profile, to fill the next one.
-- Passwords and cards, in the macOS keychain, one item per profile and kind.
+- Passwords and cards, in the macOS keychain, one item per profile and kind. When you sign in or pay, what you typed is
+  held in memory until you answer the offer to keep it. The code on the back of a card isn't read, only whether it's filled in.
 - An API key you add in Settings › AI, in `~/Library/Application Support/Shannon/keys/`, a file only your account can read.
   It isn't in the keychain: the shell that starts the AI reads it from there.
 - Copies of your ChatGPT, Grok and Gemini chats, in `~/Library/Caches/Shannon/`, so Chat can show them.

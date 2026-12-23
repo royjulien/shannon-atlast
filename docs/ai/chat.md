@@ -89,7 +89,7 @@ A long chat opens at its end. Scroll up and earlier messages load by themselves.
 
 Go to another chat and come back: you're at the same place.
 
-When a chat gets very long, your AI sums up its beginning to make room. You see a line that says **Earlier messages summed up**. You can still read everything above it. See [How full, how much](usage.md).
+When a chat gets very long, your AI sums up its beginning to make room. When you ask for it, with `/compact`, you see a line that says **Earlier messages summed up**. When Claude does it by itself, nothing shows. You can still read everything above it. See [How full, how much](usage.md).
 
 ## Bigger or smaller text
 

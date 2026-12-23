@@ -19,6 +19,9 @@ public struct TerminalPane: Identifiable, Codable, Hashable, Sendable {
     public var filePath: String?
     /// The AI started in it by Shannon, when it isn't Claude (Claude is known from its own session).
     public var ai: AIProvider?
+    /// Its chat finished, or asked something, and you haven't looked at it yet: kept, so it's still unread after
+    /// Shannon was quit. Nil otherwise.
+    public var unread: Bool?
 
     public init(id: UUID = UUID(), cwd: String? = nil, agentSession: AgentSessionRef? = nil,
                 tmuxSession: TmuxSessionRef? = nil, filePath: String? = nil) {
@@ -229,6 +232,7 @@ extension TerminalTab {
         if paneID == id {
             var own = TerminalPane(id: id, cwd: cwd, agentSession: agentSession, tmuxSession: tmuxSession, filePath: filePath)
             own.ai = ai
+            own.unread = unread
             return own
         }
         return split?.panes.first { $0.id == paneID }
@@ -236,11 +240,16 @@ extension TerminalTab {
 
     public var panes: [TerminalPane] { paneIDs.compactMap(pane) }
 
+    /// The chats in it that were unread when it was saved. A bell in a plain terminal isn't one: its shell is new.
+    public var unreadChats: [UUID] {
+        panes.filter { $0.unread == true && ($0.agentSession != nil || $0.tmuxSession != nil) }.map(\.id)
+    }
+
     public mutating func updatePane(_ paneID: UUID, _ change: (inout TerminalPane) -> Void) {
         guard var p = pane(paneID) else { return }
         change(&p)
         if paneID == id {
-            cwd = p.cwd; agentSession = p.agentSession; tmuxSession = p.tmuxSession; filePath = p.filePath; ai = p.ai
+            cwd = p.cwd; agentSession = p.agentSession; tmuxSession = p.tmuxSession; filePath = p.filePath; ai = p.ai; unread = p.unread
         } else if let i = split?.panes.firstIndex(where: { $0.id == paneID }) {
             split?.panes[i] = p
         }
@@ -269,7 +278,7 @@ extension TerminalTab {
             let heir = focus
             guard let p = panes.first(where: { $0.id == heir }) else { return .notFound }
             panes.removeAll { $0.id == heir }
-            cwd = p.cwd; agentSession = p.agentSession; tmuxSession = p.tmuxSession; filePath = p.filePath
+            cwd = p.cwd; agentSession = p.agentSession; tmuxSession = p.tmuxSession; filePath = p.filePath; ai = p.ai; unread = p.unread
             root = root.renaming(heir, to: id)
             focus = id
             result = .promoted(pane: heir)

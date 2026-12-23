@@ -148,7 +148,7 @@ final class DebugChannel {
         case "snapshot":
             snapshot(to: a1, window: Int(a2) ?? 0)
         case "capture":
-            capture(to: a1, window: Int(a2) ?? 0)
+            capture(to: a1, window: a2 == "last" ? -1 : Int(a2) ?? 0)
         case "click", "move":
             // click|move <x> <y>: the mouse in the first window, in points from its top left.
             if let window = debugWindow, let x = Double(a1), let y = Double(a2) {
@@ -345,16 +345,16 @@ final class DebugChannel {
             model.pageChat = AppModel.PageChat(rawValue: a1) ?? .floating
             if let h = Double(a2) { model.pageChatHeight = h }
         case "film":
-            // film <folder> <seconds> [again]: the first window every 0.1 s, each picture named by its moment;
-            // `again`: from the opening screen, shown again.
+            // film <folder> <seconds> [again|last]: the first window every 0.1 s, each picture named by its moment;
+            // `again`: from the opening screen, shown again; `last`: the last window, as fast as it goes.
             guard !filming else { return }
             filming = true
             Task { @MainActor in
                 if args.last == "again" { model.launching = true }
                 let began = Date.now, length = Double(a2) ?? 4
                 while Date.now.timeIntervalSince(began) < length {
-                    capture(to: a1 + String(format: "/%05.2f.png", Date.now.timeIntervalSince(began)), window: 0)
-                    try? await Task.sleep(for: .milliseconds(60))
+                    capture(to: a1 + String(format: "/%05.2f.png", Date.now.timeIntervalSince(began)), window: args.last == "last" ? -1 : 0)
+                    try? await Task.sleep(for: .milliseconds(args.last == "last" ? 15 : 60))
                 }
                 if args.last == "again" { model.launching = false }
                 filming = false
@@ -461,6 +461,9 @@ final class DebugChannel {
         case "autofillMenu":
             // autofillMenu <path>: the rows of the menu under the page's field; a path ending in .png gets its picture.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugAutofill(to: a1) }
+        case "cards":
+            // cards <path>|keep [date]|never|dismiss|forget: the offer to keep a card, in the window in front.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugCards(a1, a2) }
         case "atlastFocusPage":
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).focusPage() }
         case "atlastFocus":
@@ -495,6 +498,29 @@ final class DebugChannel {
             if let w = keyWindowID ?? model.layout.windows.first?.id, let pane = model.window(w)?.activeTab?.focusedPaneID {
                 model.send(a1, toPane: pane, pressReturn: true, focus: false)
             }
+        case "typeTo":
+            // typeTo <window> <tab> <line> [key]: the same in the nth window's nth session, both from 0; `key`: only
+            // those keys, as pressed in its terminal.
+            if let w = Int(a1), let t = Int(a2), args.count > 3, model.layout.windows.indices.contains(w), model.layout.windows[w].tabs.indices.contains(t) {
+                let pane = model.layout.windows[w].tabs[t].focusedPaneID
+                if args.last == "key" { model.sessions.existing(pane)?.view.send(txt: args[3]) } else { model.send(args[3], toPane: pane, pressReturn: true, focus: false) }
+            }
+        case "inFront":
+            // inFront <n>: the nth window (from 0) over this copy's others, as when you click it.
+            if let n = Int(a1), model.layout.windows.indices.contains(n) { model.windows?.focusWindow(for: model.layout.windows[n].id) }
+        case "newsPointer":
+            // newsPointer <circle|card> <on|off>: the pointer resting there, in the last window. SwiftUI says so only in a
+            // window that's in front, which this copy's never is.
+            if let w = model.layout.windows.last?.id { model.news.pointer(on: a1 == "card" ? .card : .circle, a2 == "on", in: w) }
+        case "news?":
+            // news? <path>: the card that's open, what there is, whose circle pulses and where the circles are.
+            func name(_ id: UUID) -> String { String(id.uuidString.prefix(4)) }
+            let news = model.news
+            try? """
+                card \(news.card.map { "\(name($0.item.chat)) \($0.item.asking ? "asks" : "done") in \(name($0.window))" } ?? "-")
+                news \(news.news.map { "\(name($0.chat)) \($0.asking ? "asks" : "done")" })
+                pulsing \(news.pulsing.map(name)) places \(news.places.map { "\(name($0)) \($1)" })
+                """.write(toFile: a1, atomically: true, encoding: .utf8)
         case "rawKey":
             // Presses a key in the first window's active pane: down, up, enter or esc.
             if let w = keyWindowID ?? model.layout.windows.first?.id, let pane = model.window(w)?.activeTab?.focusedPaneID {
@@ -1166,6 +1192,9 @@ final class DebugChannel {
             let t = (NSApp.orderedWindows.first { $0 is TerminalWindow }?.title ?? "-") + "\n"
             if let h = FileHandle(forWritingAtPath: a1) { h.seekToEndOfFile(); h.write(Data(t.utf8)); try? h.close() }
             else { try? t.write(toFile: a1, atomically: true, encoding: .utf8) }
+        case "seen":
+            // As when window N comes to the front.
+            if let n = Int(a1), model.layout.windows.indices.contains(n) { model.seen(windowID: model.layout.windows[n].id, reason: "debug") }
         case "resume":
             if let t = activeTab { model.resumeAgent(t.focusedPaneID) }
         case "state":
@@ -1267,7 +1296,7 @@ final class DebugChannel {
         }
     }
 
-    /// capture <png> [n]: the first (or nth) window as the screen composites it, glass and blur included. An app may
+    /// capture <png> [n|last]: the first (or nth, or the layout's last) window as the screen composites it, glass and blur included. An app may
     /// capture its own windows without the screen recording permission; the call is gone from the SDK.
     /// The window the view commands act on (the key one, else the first of the layout), for the mouse ones too.
     private var debugWindow: NSWindow? {
@@ -1276,7 +1305,7 @@ final class DebugChannel {
 
     private func capture(to path: String, window index: Int) {
         typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let window = NSApp.windows.first(where: { $0 is KeyPanel && $0.isVisible }) ?? NSApp.windows.filter({ $0 is TerminalWindow && $0.isVisible }).dropFirst(index).first.map({ $0.attachedSheet ?? $0 }),
+        guard let window = NSApp.windows.first(where: { $0 is KeyPanel && $0.isVisible }) ?? (index < 0 ? debugWindow : nil) ?? NSApp.windows.filter({ $0 is TerminalWindow && $0.isVisible }).dropFirst(index).first.map({ $0.attachedSheet ?? $0 }),
               let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
         let create = unsafeBitCast(symbol, to: Create.self)
         // That window alone (1 << 3), without its shadow (1 << 0).

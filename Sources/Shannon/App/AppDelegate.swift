@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         HangRecorder.shared.start()
         model.windows = self
         model.notifier = Notifier(model: model)
+        model.news.start(model)
         NSApp.mainMenu = MainMenu.build(target: self)
         Updater.start()
         AtlastHost.setProfileKeeper(model)

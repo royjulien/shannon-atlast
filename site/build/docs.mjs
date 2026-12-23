@@ -199,7 +199,7 @@ ${aside}</div>
 `
 }
 
-const chipNote = ahead ? `<p class="note">These pages show the next version, which looks different from ${released}, the one you can download today. What ${released} can’t do yet is marked <span class="nx">next version</span>.</p>` : ''
+const chipNote = ahead ? `<p class="note">These pages show the next version. What ${released}, the one you can download today, can’t do yet is marked <span class="nx">next version</span>.</p>` : ''
 
 function draw(page, i) {
     const { body: made, toc, up } = html(page), body = page.home ? made.replace(/<\/a>: /g, '</a>') : made, before = pages[i - 1], after = pages[i + 1]

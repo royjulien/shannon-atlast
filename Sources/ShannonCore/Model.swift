@@ -133,6 +133,8 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     /// The AI Shannon started in the tab's own pane, when it isn't Claude.
     public var ai: AIProvider?
     public var filePath: String?
+    /// Its chat has something you haven't looked at (see `TerminalPane.unread`).
+    public var unread: Bool?
     /// Split panes; nil while the tab is one terminal. The fields above belong to the tab's own pane.
     public var split: PaneSplit?
     /// Marked important: listed at the top of the sidebar, above the projects.

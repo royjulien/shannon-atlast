@@ -12,7 +12,7 @@ For anyone, person or AI, who adds a page.
 
 **Only what's true.** Every fact comes from the code. Can't find it? Leave it out. No numbers that weren't measured. Say what doesn't work as plainly as what does.
 
-**Next version.** Something the latest release doesn't have yet is followed by *(next version)*, in italics, just like that. It marks what the app could not do, never what only looks different now: a note at the top of every page says the look changed. On a heading it covers the whole part. A page that's new from top to bottom has `next: true` at its top. The website turns these into a small label, and drops them all once `released` in `site/docs.json` is that version.
+**Next version.** Something the latest release doesn't have yet is followed by *(next version)*, in italics, just like that. It marks what the app could not do, never what only looks different now: a note at the top of every page says which version it shows. On a heading it covers the whole part. A page that's new from top to bottom has `next: true` at its top. The website turns these into a small label, and drops them all once `released` in `site/docs.json` is that version.
 
 **Pictures.** Where one saves the reader three sentences: `![What it shows](../images/name.webp)`, on a line of its own. The words in the brackets are also printed under it. One per page is plenty, and many pages need none. Pictures come from the real app with made-up names, chats and pages in it: never a real person, account or site. Take them at 2x and save them as WebP, 1,800 pixels wide at most.
 
