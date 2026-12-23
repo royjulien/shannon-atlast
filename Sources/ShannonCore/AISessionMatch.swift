@@ -51,12 +51,12 @@ public enum AISessionMatch {
         }
     }
 
-    /// A process's arguments as a command that starts it again. (`node /…/bin/codex …` is what `codex …` runs.)
+    /// A process's arguments as a command that starts it again. (`node /…/bin/codex …` is what `codex …` runs:
+    /// what comes before the AI's own program is left out.)
     public static func command(_ arguments: [String]) -> String? {
-        var words = arguments
-        if let first = words.first, (first as NSString).lastPathComponent == "node" { words.removeFirst() }
-        guard !words.isEmpty else { return nil }
-        return words.map(AgentSessionRef.shellQuote).joined(separator: " ")
+        let programs = AIProvider.allCases.flatMap(\.programs)
+        guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent) }) else { return nil }
+        return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")
     }
 
     /// When Codex started the session in a rollout file, from its name (`rollout-2026-12-20T18-58-57-<id>.jsonl`,
