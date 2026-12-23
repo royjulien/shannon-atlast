@@ -693,15 +693,19 @@ final class ProjectDesk: Identifiable {
         writing = true
         let root = root, files = local.files.filter { !$0.uncommitted || isTicked($0) }, typed = title
         Task.detached(priority: .userInitiated) {
-            var text = "Commits so far:\n" + (local.commits.isEmpty ? "none" : local.commits.prefix(40).joined(separator: "\n")) + "\n\nFiles:\n"
-                + files.prefix(200).map { "\($0.path) +\($0.added) -\($0.removed)" }.joined(separator: "\n") + "\n\nChanges:\n"
+            let commits: String = local.commits.isEmpty ? "none" : local.commits.prefix(40).joined(separator: "\n")
+            let list: [String] = files.prefix(200).map { "\($0.path) +\($0.added) -\($0.removed)" }
+            var text = "Commits so far:\n\(commits)\n\nFiles:\n\(list.joined(separator: "\n"))\n\nChanges:\n"
             // Never the text of a file that may hold keys, whether it's sent or not.
             for file in files where !file.mayHoldSecrets && !file.binary && !ChangedFile.isGenerated(file.path) {
                 guard text.count < 60_000 else { break }
                 if file.untracked {
-                    text += "\nNew file \(file.path):\n" + ((try? String(contentsOfFile: root + "/" + file.path, encoding: .utf8)) ?? "").prefix(6000)
+                    let new = try? String(contentsOfFile: "\(root)/\(file.path)", encoding: .utf8)
+                    text += "\nNew file \(file.path):\n\((new ?? "").prefix(6000))"
                 } else {
-                    text += "\n" + (GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", local.from, "--", file.path] + (file.oldPath.map { [$0] } ?? []), in: root) ?? "").prefix(6000)
+                    let paths: [String] = file.oldPath.map { [file.path, $0] } ?? [file.path]
+                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", local.from, "--"] + paths, in: root)
+                    text += "\n\((diff ?? "").prefix(6000))"
                 }
             }
             let answer = QuickClaude.ask("""
