@@ -134,7 +134,8 @@ final class AppModel {
     /// What views draw: a hint only counts while a drag is actually in flight.
     var activeDropHint: DropHint? { currentDrag == nil ? nil : dropHint }
     /// Panes that rang the bell, or whose Claude finished or asked something, while you
-    /// weren't looking at them. In a split tab only the focused pane counts as looked at.
+    /// weren't looking at them. In a split tab only the focused pane counts as looked at. A chat's is kept with
+    /// it (`TerminalPane.unread`), for the next time Shannon opens.
     private(set) var attentionPanes: Set<UUID> = []
     /// Until when a pane's Claude is still starting up: loading a resumed session.
     /// Work begun before then isn't an answer (`agentStatusChanged`).
@@ -144,10 +145,10 @@ final class AppModel {
     /// Panes whose Claude was started with a message (a routine, Design, "Ask Claude"): its first turn,
     /// however quick, is the answer you're waiting for.
     @ObservationIgnored var askedAtStart: Set<UUID> = []
-    /// Panes whose AI was sent a Return (typed, or from Chat) since it started. A reopened conversation
+    /// When each pane's AI was last sent a Return (typed, or from Chat) since it started. A reopened conversation
     /// asked nothing since then has nothing new to say: the turns it ends (Claude loading, a transcript that
     /// stopped mid-turn) aren't answers, so a relaunch leaves every conversation gray.
-    @ObservationIgnored var promptedPanes: Set<UUID> = []
+    @ObservationIgnored var prompted: [UUID: Date] = [:]
     /// Panes whose Claude asks something in the terminal before its chat starts.
     private(set) var claudeAsking: Set<UUID> = []
     /// Messages for another AI that came while it worked, in order (`send`).
@@ -228,6 +229,7 @@ final class AppModel {
             loaded.projects = Self.projectsFromFolders(of: &loaded)
         }
         self.layout = loaded
+        attentionPanes = Set(loaded.windows.flatMap(\.tabs).flatMap(\.unreadChats))
         sessions.model = self
         sessions.syncReaderZoom() // a zoom saved from last time
         clipboard.localSource = { [weak self] in
@@ -601,6 +603,7 @@ final class AppModel {
     func restoreOrCreate() {
         if layout.windows.isEmpty, layout.closedWindows.isEmpty == false {
             mutate { _ = $0.reopenClosedWindow() }
+            layout.windows.forEach { bringBackUnread(in: $0.id) }
         }
         if layout.windows.isEmpty { _ = newWindow(open: false) }
         // Back to front, as you left them: the one you were in opens last, in front with the keyboard.
@@ -624,6 +627,7 @@ final class AppModel {
         } else {
             restoringWindows = false
         }
+        updateBadge() // what was unread still is
         if resumeOnLaunch { resumeAtLaunch() }
     }
 
@@ -662,6 +666,9 @@ final class AppModel {
         guard let w = window(windowID) else { return }
         w.tabs.flatMap(\.paneIDs).forEach(sessions.terminate)
         mutate { $0.closeWindow(windowID) }
+        // What's unread in it waits for it to be opened again.
+        attentionPanes.subtract(w.tabs.flatMap(\.paneIDs))
+        updateBadge()
     }
 
     var canReopenClosedWindow: Bool { !layout.closedWindows.isEmpty }
@@ -669,7 +676,9 @@ final class AppModel {
     func reopenClosedWindow() {
         var id: UUID?
         mutate { id = $0.reopenClosedWindow() }
-        if let id { windows?.openWindow(for: id) }
+        guard let id else { return }
+        bringBackUnread(in: id)
+        windows?.openWindow(for: id)
     }
 
     func setFrame(_ frame: WindowFrame, for windowID: UUID) {
@@ -739,7 +748,7 @@ final class AppModel {
         claudeAsking.remove(paneID)
         startupUntil[paneID] = nil
         askedAtStart.remove(paneID)
-        promptedPanes.remove(paneID)
+        prompted[paneID] = nil
         heldMessages[paneID] = nil
         handedOver[paneID] = nil
         busySince[paneID] = nil
@@ -1074,14 +1083,17 @@ final class AppModel {
             // transcript is scanned; that flip to idle isn't a new answer.
             let firstRead = agent?.backgroundWork == true && previous?.usage == nil
             if previous == nil, let agent {
-                promptedPanes.remove(paneID)
+                prompted[paneID] = nil
                 startupUntil[paneID] = Date().addingTimeInterval(agent.resumed ? Self.startupGrace : Self.newSessionGrace)
                 DebugLog.write("agent \(paneID.uuidString.prefix(4)) appeared, resumed=\(agent.resumed)")
             }
             if agent?.status == .busy, previous?.status != .busy {
                 busySince[paneID] = Date()
-                // On to the next thing: what it finished before isn't news any more.
-                if attentionPanes.contains(paneID) { clearAttention(pane: paneID, reason: "working again") }
+                // On to the next thing: what it finished before isn't news any more. Unless it's only loading a
+                // conversation again, which you hadn't read when Shannon was quit.
+                let asked = prompted[paneID] != nil || askedAtStart.contains(paneID)
+                let loading = !asked && (agent?.resumed == true || startupUntil[paneID].map { Date() < $0 } == true)
+                if attentionPanes.contains(paneID), !loading { clearAttention(pane: paneID, reason: "working again") }
             }
             if let agent, previous?.status != agent.status, !firstRead { agentStatusChanged(paneID, from: previous?.status, to: agent) }
             if agent?.status == .idle, previous?.status != .idle { applyQueuedPick(paneID); applyQueuedPermission(paneID) }
@@ -1133,14 +1145,15 @@ final class AppModel {
         // Claude starting up (a resumed session loading) works
         // and goes idle, sometimes twice, slowly when many sessions resume at once: that's
         // not an answer. After a relaunch every resumed session did this, and each one came
-        // back as new under the bell, with a notification. Work you start later counts.
+        // back as new under the bell, with a notification. Work you start counts, however soon.
+        let began = busySince[paneID], asked = prompted[paneID].map { sent in began.map { $0 >= sent } ?? false } ?? false
         if finished { reloadLinkedPage(ofPane: paneID) }
         if finished, askedAtStart.remove(paneID) != nil {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) answered what it was started with")
-        } else if finished, let until = startupUntil[paneID], let began = busySince[paneID], began < until {
+        } else if finished, !asked, let until = startupUntil[paneID], let began, began < until {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) startup turn, not a finish")
             finished = false
-        } else if finished, agent.resumed, !promptedPanes.contains(paneID) {
+        } else if finished, agent.resumed, prompted[paneID] == nil {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) reopened and asked nothing, not a finish")
             finished = false
         }
@@ -1304,14 +1317,29 @@ final class AppModel {
               force || !(isFrontmost(tab.id) && tab.focusedPaneID == paneID),
               !attentionPanes.contains(paneID) else { return }
         attentionPanes.insert(paneID)
+        keepUnread(paneID, true)
         updateBadge()
         if !isInFront(tab.id) { NSApp.requestUserAttention(.informationalRequest) }
     }
 
     private func clearAttention(pane paneID: UUID, reason: String) {
         guard attentionPanes.remove(paneID) != nil else { return }
+        keepUnread(paneID, false)
         updateBadge()
         DebugLog.write("clear attention \(paneID.uuidString.prefix(4)) (\(reason))")
+    }
+
+    /// With the chat, where Shannon finds it the next time it opens.
+    private func keepUnread(_ paneID: UUID, _ on: Bool) {
+        guard let (wid, tab) = layout.location(ofPane: paneID), let pane = tab.pane(paneID) else { return }
+        let unread: Bool? = on && (agents[paneID] != nil || pane.agentSession != nil) ? true : nil
+        guard pane.unread != unread else { return }
+        update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID) { $0.unread = unread } } }
+    }
+
+    private func bringBackUnread(in windowID: UUID) {
+        attentionPanes.formUnion((window(windowID)?.tabs ?? []).flatMap(\.unreadChats))
+        updateBadge()
     }
 
     func markActivity(pane paneID: UUID) {
@@ -1324,6 +1352,8 @@ final class AppModel {
     /// You looked at the tab: its focused pane (every pane, if `allPanes`) is seen.
     /// The other panes of a split tab keep their color until you go to them.
     func clearIndicators(_ tabID: UUID, allPanes: Bool = false, reason: String = "select") {
+        // While Shannon opens, its windows come up one after the other under the opening: you've seen none of it.
+        guard !launching || allPanes else { return }
         guard let tab = layout.location(ofPane: tabID)?.tab else { return }
         lastSeen[tab.id] = Date()
         for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] { clearAttention(pane: pane, reason: reason) }
@@ -1361,11 +1391,16 @@ final class AppModel {
         let agent = agents[paneID]
         if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) || claudeAsking.contains(paneID)
             || pagesWaiting[paneID] != nil { return .needsYou }
-        if attentionPanes.contains(paneID) { return agent == nil ? .needsYou : .finished } // bell, or Claude done
+        if attentionPanes.contains(paneID) { return rang(paneID, in: tab) ? .needsYou : .finished } // bell, or Claude done
         if agent?.status == .busy { return .working }
         // Claude's own status says it all: what it printed while loading isn't news.
         if let agent { return agent.backgroundWork ? .background : .idle }
         return !tab.isSplit && activity.contains(tab.id) ? .activity : .none
+    }
+
+    /// What waits for you there is a bell, not a chat that's done: one that's just coming back, as Shannon opens, is a chat.
+    func rang(_ paneID: UUID, in tab: TerminalTab) -> Bool {
+        attentionPanes.contains(paneID) && agents[paneID] == nil && !tab.unreadChats.contains(paneID)
     }
 
     /// Claude answered in this pane, but what it started still runs beside the chat.

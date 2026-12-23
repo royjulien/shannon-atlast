@@ -32,7 +32,7 @@ The circle beside a chat's name says what it's doing. The colors mean the same e
 
 A yellow chat also moves up under **Needs you**, with its question in the sidebar. It goes back to its place once you answer.
 
-Blue goes away when you open the chat. To keep a chat blue so you come back to it, right-click it and pick **Mark as Unread**.
+Blue goes away when you open the chat. If you quit before you read it, it's still blue when Shannon opens again *(next version)*. To keep a chat blue so you come back to it, right-click it and pick **Mark as Unread**.
 
 ![What each circle means](../images/circles.webp)
 

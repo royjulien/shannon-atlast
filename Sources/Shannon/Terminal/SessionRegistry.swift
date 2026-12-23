@@ -44,7 +44,7 @@ final class SessionRegistry {
         s.onBell = { [weak self] s in self?.model?.markAttention(pane: s.paneID) }
         s.onOutput = { [weak self] s in self?.model?.markActivity(pane: s.paneID) }
         s.onFocus = { [weak self] s in self?.model?.focusPane(s.paneID) }
-        s.onReturn = { [weak self] s in self?.model?.promptedPanes.insert(s.paneID) }
+        s.onReturn = { [weak self] s in self?.model?.prompted[s.paneID] = Date() }
         s.onFileLink = { [weak self] s, link, how in self?.model?.openFile(link, from: s.paneID, as: how) }
         s.onExit = { [weak self] s, code in self?.sessionExited(s, code: code) }
         sessions[paneID] = s

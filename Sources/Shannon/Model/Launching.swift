@@ -57,6 +57,7 @@ extension AppModel {
                 guard elapsed >= LaunchSplash.writing else { continue }
                 if elapsed >= Self.longestLaunch || self.backFromLaunch {
                     self.launching = false // WindowContentView fades it
+                    if NSApp.isActive, let front = (NSApp.keyWindow as? TerminalWindow)?.windowID { self.seen(windowID: front, reason: "opened") }
                 }
             }
         }

@@ -1189,6 +1189,9 @@ final class DebugChannel {
             let t = (NSApp.orderedWindows.first { $0 is TerminalWindow }?.title ?? "-") + "\n"
             if let h = FileHandle(forWritingAtPath: a1) { h.seekToEndOfFile(); h.write(Data(t.utf8)); try? h.close() }
             else { try? t.write(toFile: a1, atomically: true, encoding: .utf8) }
+        case "seen":
+            // As when window N comes to the front.
+            if let n = Int(a1), model.layout.windows.indices.contains(n) { model.seen(windowID: model.layout.windows[n].id, reason: "debug") }
         case "resume":
             if let t = activeTab { model.resumeAgent(t.focusedPaneID) }
         case "state":

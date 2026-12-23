@@ -10,6 +10,8 @@ Fixed:
 
 - Chat is quieter. When Claude sums up a long conversation to make room, by itself, nothing shows anymore, and work it did across it is one answer with one list of changed files. Commands and agents that end are one short line in plain words ("3 agents finished", "2 commands ended, 1 failed"), with the names under the pointer. A lost connection that Claude got past goes away.
 - With the sessions in a row at the top, news from another profile didn't show at all. It's beside Settings.
+- Chats you hadn't read were gray again after you quit and reopened Shannon. They stay blue until you look at them, and so do the ones in a window you closed and open again.
+- An answer to something you asked in the first half minute after Shannon opened wasn't told: no blue circle, no notification.
 
 ## 0.2.0
 
