@@ -394,16 +394,12 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     }
 
     func promptSuggestion() -> String? {
-        let t = view.getTerminal()
-        for row in stride(from: t.rows - 1, through: max(1, t.rows - 30), by: -1) {
-            guard let line = t.getLine(row: row)?.translateToString(trimRight: true) else { continue }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("❯"),
-                  t.getLine(row: row - 1)?.translateToString(trimRight: true).contains("──") == true else { continue }
-            let text = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
-            return text.isEmpty ? nil : text
-        }
-        return nil
+        let rows = screenRows()
+        guard let box = AIScreen.claudeField(rows) else { return nil }
+        let line = rows[box].trimmingCharacters(in: .whitespaces)
+        guard line.hasPrefix("❯") else { return nil }
+        let text = line.dropFirst().trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
     }
 
     /// Whether the AI's message field is on screen. Its dialogs (pickers, panels, `/btw`'s answer) take its place.
@@ -428,16 +424,12 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// screen above its message box, so Chat knows it started before its files say so.
     func claudeActivity() -> String? {
         if agent?.ai != nil { return nil }
-        let t = view.getTerminal()
+        let rows = screenRows()
         let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "∗"]
         // The message box's top rule: the spinner sits a few rows above it.
-        guard let box = stride(from: t.rows - 1, through: max(1, t.rows - 30), by: -1).first(where: { row in
-            t.getLine(row: row)?.translateToString(trimRight: true).trimmingCharacters(in: .whitespaces).hasPrefix("❯") == true
-                && t.getLine(row: row - 1)?.translateToString(trimRight: true).contains("──") == true
-        }) else { return nil }
+        guard let box = AIScreen.claudeField(rows) else { return nil }
         for row in stride(from: box - 2, through: max(0, box - 14), by: -1) {
-            guard let line = t.getLine(row: row)?.translateToString(trimRight: true) else { continue }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let trimmed = rows[row].trimmingCharacters(in: .whitespaces)
             guard let first = trimmed.first, spinners.contains(first),
                   let dots = trimmed.firstIndex(of: "…") else { continue }
             let word = trimmed[trimmed.index(after: trimmed.startIndex)...dots].trimmingCharacters(in: .whitespaces)

@@ -41,7 +41,16 @@ enum BrowserVibe: String, CaseIterable {
 
     static let key = "browserVibe"
     static let changed = Notification.Name("ShannonBrowserVibeChanged")
-    static var current: BrowserVibe { BrowserVibe(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .safariFull }
+    static var current: BrowserVibe { current(in: .standard) }
+
+    /// The style picked. With none picked yet, Cards on a new Shannon; one used before Cards was the usual keeps
+    /// the style it had. Written down the first time, so it stays that way.
+    static func current(in defaults: UserDefaults) -> BrowserVibe {
+        if let picked = BrowserVibe(rawValue: defaults.string(forKey: key) ?? "") { return picked }
+        let usual: BrowserVibe = defaults.bool(forKey: "featuresShown") ? .safariFull : .safari
+        defaults.set(usual.rawValue, forKey: key)
+        return usual
+    }
 }
 
 /// Keeps the window buttons in their place (macOS puts them back on resize,

@@ -23,17 +23,17 @@ struct LaunchSplash: View {
     var body: some View {
         let dark = scheme == .dark
         ZStack {
-            (dark ? Color(nsColor: NSColor(hex: 0x0B0A09)) : Color(nsColor: Look.chrome))
+            Color.look(Look.chrome)
             GeometryReader { geo in
                 // The O, and well under it the name, wider than it; all of it smaller in a small window.
                 let scale = min(1, min(geo.size.width, geo.size.height) / 600), width = 288 * scale
                 VStack(spacing: 0) {
                     VoiceRing(mode: .loading).frame(width: 168 * scale, height: 168 * scale)
-                    WordmarkWriting(letters: dark ? NSColor(hex: 0xF3F1EF) : NSColor(hex: 0x1A1715), hairlines: NSColor(hex: 0xD97757))
+                    WordmarkWriting(letters: dark ? NSColor(hex: 0xF3F1EF) : NSColor(hex: 0x1A1715), hairlines: NSColor(hex: dark ? 0xF08A5D : 0xB5502E))
                         .frame(width: width, height: width * Wordmark.viewBox.height / Wordmark.viewBox.width)
-                        .padding(.top, 48 * scale)
-                    LaunchProgress(progress: model.launchProgress(of: windowID), dark: dark)
-                        .padding(.top, 40 * scale)
+                        .padding(.top, 84 * scale)
+                    LaunchProgress(progress: model.launchProgress(of: windowID))
+                        .padding(.top, 44 * scale)
                 }
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
@@ -44,23 +44,19 @@ struct LaunchSplash: View {
     }
 }
 
-/// What's still opening, in words, over a hairline that fills as it comes back. Nothing when nothing's waited for.
+/// What's still opening, in words, over a thin line that fills as it comes back. Nothing when nothing's waited for.
 private struct LaunchProgress: View {
     let progress: AppModel.LaunchProgress
-    let dark: Bool
 
     var body: some View {
-        let ink = dark ? Color(nsColor: NSColor(hex: 0xF3F1EF)) : Color(nsColor: NSColor(hex: 0x1A1715))
-        VStack(spacing: 16) {
-            ZStack(alignment: .leading) {
-                Capsule().fill(ink.opacity(0.12))
-                Capsule().fill(Color(nsColor: NSColor(hex: 0xD97757)))
-                    .frame(width: 144 * progress.fraction)
-                    .animation(.easeOut(duration: 0.3), value: progress.fraction)
-            }
-            .frame(width: 144, height: 2)
-            Text(progress.words).font(.system(size: 16)).foregroundStyle(ink.opacity(0.55)).monospacedDigit()
+        VStack(spacing: 18) {
+            Text(progress.words).font(.system(size: 16)).foregroundStyle(.look(Look.muted)).monospacedDigit()
                 .contentTransition(.numericText())
+            Capsule().fill(.look(Look.hairline))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(.look(Look.quiet)).frame(width: 144 * progress.fraction).animation(.easeOut(duration: 0.3), value: progress.fraction)
+                }
+                .frame(width: 144, height: 2)
         }
         .opacity(progress.total == 0 ? 0 : 1)
     }

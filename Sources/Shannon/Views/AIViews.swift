@@ -9,17 +9,17 @@ struct AIBadge: View {
 
     static func color(_ ai: AIProvider) -> Color {
         switch ai {
-        case .claude: Color(Theme.claudeOrange)
-        case .openai: Color(red: 0.06, green: 0.64, blue: 0.5)
-        case .grok: Color(white: 0.2)
-        case .google: Color(red: 0.26, green: 0.52, blue: 0.96)
+        case .claude: Color(nsColor: NSColor(hex: 0xB5502E))
+        case .openai: Color(nsColor: NSColor(hex: 0x1F7A5F))
+        case .grok: Color(nsColor: NSColor(hex: 0x4A4641))
+        case .google: Color(nsColor: NSColor(hex: 0x2F63C9))
         }
     }
 
     private var letter: String {
         switch ai {
         case .claude: "C"
-        case .openai: "O"
+        case .openai: "G"
         case .grok: "X"
         case .google: "G"
         }
@@ -27,7 +27,7 @@ struct AIBadge: View {
 
     var body: some View {
         Text(letter)
-            .font(.system(size: size * 0.58, weight: .bold, design: .rounded))
+            .font(.system(size: size * 0.5, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Self.color(ai)))
@@ -41,26 +41,14 @@ struct AIAccountsGroup: View {
     private var accounts: AIAccounts { .shared }
 
     var body: some View {
-        SettingsGroup("Your AIs", footer: "Each runs through its maker’s own app, signed in with your subscription or an API key. Pick one for a new session from the model name in the message field.") {
-            ForEach(accounts.added) { ai in AIAccountRow(ai: ai, windowID: windowID) }
-            let others = AIProvider.allCases.filter { !accounts.added.contains($0) }
-            if !others.isEmpty {
-                SettingsLine("Add an AI") {
-                    ForEach(others) { ai in
-                        Button { accounts.add(ai) } label: { Label(ai.name, systemImage: "plus") }
-                    }
-                }
-            }
-            if accounts.added.count > 1 {
-                SettingsLine("New sessions start with") {
-                    Picker("New sessions start with", selection: Binding(get: { accounts.defaultAI }, set: { accounts.defaultAI = $0 })) {
-                        ForEach(accounts.added.filter { accounts.status($0).ready || $0 == .claude }) { ai in Text(ai.name).tag(ai) }
-                    }
-                    .labelsHidden().fixedSize()
-                }
+        let ready = accounts.added.filter { accounts.status($0).ready || $0 == .claude }
+        SettingsGroup("Your AIs") { ForEach(AIProvider.allCases) { AIAccountRow(ai: $0, windowID: windowID) } }
+            .onAppear { accounts.refresh(); ClaudeAccount.shared.refresh() }
+        if ready.count > 1 {
+            SettingsGroup("New sessions") {
+                SettingsLine("Start with") { LookSwitch(ready.map { .init($0, $0.name) }, on: accounts.defaultAI, box: Look.card) { accounts.defaultAI = $0 } }
             }
         }
-        .onAppear { accounts.refresh() }
     }
 }
 
@@ -70,88 +58,106 @@ private struct AIAccountRow: View {
     @State private var enteringKey = false
     @State private var key = ""
     private var accounts: AIAccounts { .shared }
+    private var claude: ClaudeAccount { .shared }
 
     var body: some View {
-        let status = accounts.status(ai)
+        let status = accounts.status(ai), used = accounts.added.contains(ai)
         let job = AISetup.shared.job(ai)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                AIBadge(ai: ai, size: 26)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(ai.name).font(Look.bodyOn).foregroundStyle(.look(Look.text))
-                    if let job { JobLine(job: job) } else {
-                        Text(detail(status)).font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
-                    }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                AIBadge(ai: ai, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ai.name).font(Look.body).foregroundStyle(.look(Look.text))
+                    if let job { JobLine(job: job) } else { SettingsNote(detail(status)) }
                 }
                 Spacer(minLength: 8)
-                if let job { jobButtons(job) } else { buttons(status) }
+                if let job { jobButtons(job) } else { buttons(status, used: used) }
             }
             if enteringKey {
                 HStack(spacing: 8) {
-                    SecureField("\(ai.maker) API key", text: $key).textFieldStyle(.roundedBorder).onSubmit(saveKey)
-                    Button("Save", action: saveKey).disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button("Get a Key") { WebBrowser.openHere(ai.apiKeyPage) }
+                    LookField("\(ai.maker) API key", text: $key, height: 32, secret: true, submit: saveKey)
+                    Button("Get one") { WebBrowser.openHere(ai.apiKeyPage) }.buttonStyle(.look(.quiet))
                     Button("Cancel") { enteringKey = false; key = "" }
+                    Button("Save", action: saveKey).buttonStyle(.look(.main)).disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
-        .padding(.vertical, 6)
     }
 
     private func detail(_ status: AIAccounts.Status) -> String {
-        switch status {
-        case .notInstalled: "Install, then sign in with \(ai.subscription)\(ai == .google ? " or an API key" : "")."
-        case .checking: "Checking whether you’re signed in…"
-        case .signedOut: ai == .google ? "Use an API key from Google AI Studio." : "Sign in with \(ai.subscription), or use an API key."
-        case .subscription: "Signed in with your subscription, through \(ai.appName)."
-        case .apiKey: "Using your API key, through \(ai.appName)."
+        if ai == .claude {
+            if claude.state == .notInstalled { return "Your chats run on Claude Code, which isn’t here yet" }
+            if status == .subscription { return ["Signed in with your plan", claude.status?.email].compactMap { $0 }.joined(separator: ", ") }
+        }
+        return switch status {
+        case .notInstalled, .signedOut: plan
+        case .checking: "Checking whether you’re signed in"
+        case .subscription: "Signed in with your plan"
+        case .apiKey: "Uses your API key"
         }
     }
 
-    @ViewBuilder private func buttons(_ status: AIAccounts.Status) -> some View {
-        HStack(spacing: 6) {
-            switch status {
-            case .notInstalled:
-                Button("Install") { accounts.install(ai, in: windowID) }
-            case .checking:
-                ProgressView().controlSize(.small)
-            case .signedOut:
-                if ai != .google { Button("Sign In") { accounts.signIn(ai, in: windowID) } }
-                Button("Use API Key") { enteringKey = true }
-            case .subscription:
-                if ai.logoutCommand != nil, ai != .claude { Button("Sign Out") { accounts.signOut(ai, in: windowID) } }
-            case .apiKey:
-                Button("Remove Key") { accounts.removeKey(ai) }
+    /// The plan it signs in with.
+    private var plan: String {
+        switch ai {
+        case .claude: "Pro or Max"
+        case .openai: "Plus, Pro or Business"
+        case .grok: "SuperGrok or X Premium+"
+        case .google: "A Google account"
+        }
+    }
+
+    @ViewBuilder private func buttons(_ status: AIAccounts.Status, used: Bool) -> some View {
+        HStack(spacing: 8) {
+            if ai == .claude {
+                if claude.state == .notInstalled { Button("Install") { SettingsPanel.shared.close(); claude.install(in: windowID) } }
+                else if status.ready { SettingsValue("Ready"); more(status) }
+                else { Button("Sign in") { SettingsPanel.shared.close(); claude.signIn() } }
+            } else {
+                switch status {
+                case .notInstalled: Button("Install") { accounts.add(ai); accounts.install(ai, in: windowID) }
+                case .checking: ProgressView().controlSize(.small)
+                case .signedOut:
+                    if ai == .google { Button("Add a key") { enteringKey = true } }
+                    else { Button("Sign in") { accounts.add(ai); accounts.signIn(ai, in: windowID) }; more(status) }
+                case .subscription, .apiKey:
+                    if used { SettingsValue("Ready"); more(status) } else { Button("Use it here") { accounts.add(ai) } }
+                }
             }
-            if ai != .claude {
-                Menu {
-                    if status != .notInstalled, !accounts.hasKey(ai) { Button("Use an API Key Instead") { enteringKey = true } }
-                    if ai != .google, status == .subscription || status == .apiKey { Button("Sign In Again") { accounts.signIn(ai, in: windowID) } }
-                    Button("Remove from Shannon") { accounts.remove(ai) }
-                } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("More for \(ai.name)")
+        }
+    }
+
+    private func more(_ status: AIAccounts.Status) -> some View {
+        LookMenu("ellipsis", "More for \(ai.name)", size: 13) {
+            if ai == .claude {
+                Button("Sign In Again") { SettingsPanel.shared.close(); claude.signIn() }
+            } else {
+                if !accounts.hasKey(ai) { Button("Use an API Key…") { enteringKey = true } } else { Button("Remove the API Key") { accounts.removeKey(ai) } }
+                if ai != .google, status.ready { Button("Sign In Again") { accounts.signIn(ai, in: windowID) } }
+                if ai.logoutCommand != nil, status == .subscription { Button("Sign Out") { accounts.signOut(ai, in: windowID) } }
+                if accounts.added.contains(ai) {
+                    Divider()
+                    Button("Stop Using It Here") { accounts.remove(ai) }
+                }
             }
         }
     }
 
     @ViewBuilder private func jobButtons(_ job: AISetup.Job) -> some View {
         let setup = AISetup.shared
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if job.failure != nil {
-                Button("Try Again") {
+                Button("Try again") {
                     setup.dismiss(ai)
                     job.kind == .installing ? setup.install(ai) : setup.signIn(ai)
                 }
-                Menu {
+                LookMenu("ellipsis", "More", size: 13) {
                     Button("Copy Details") { setup.copyDetails(ai) }
                     Button("Close") { setup.dismiss(ai) }
-                } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("More")
+                }
             } else {
-                if job.kind == .signingIn, let page = job.page { Button("Open Page") { WebBrowser.openHere(page) } }
-                if job.kind != .signingOut { Button("Cancel") { setup.cancel(ai) } }
+                if job.kind == .signingIn, let page = job.page { Button("Open the page") { WebBrowser.openHere(page) } }
+                if job.kind != .signingOut { Button("Stop") { setup.cancel(ai) } }
             }
         }
     }
@@ -170,7 +176,7 @@ private struct JobLine: View {
 
     var body: some View {
         if let failure = job.failure {
-            Label(failure, systemImage: "exclamationmark.triangle.fill")
+            Text(failure)
                 .font(Look.label).foregroundStyle(.look(Look.danger))
                 .fixedSize(horizontal: false, vertical: true)
         } else {
@@ -182,9 +188,7 @@ private struct JobLine: View {
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let fraction = job.fraction {
-                    ProgressView(value: fraction).progressViewStyle(.linear).controlSize(.small).frame(maxWidth: 260)
-                }
+                if let fraction = job.fraction { LookBar(fraction).frame(maxWidth: 260) }
             }
             .animation(.snappy(duration: 0.2), value: job.fraction == nil)
         }

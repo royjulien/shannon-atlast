@@ -92,6 +92,7 @@ final class ClaudeAccount {
             let answer = await Task.detached { Self.ask(claude) }.value
             // No answer (an old version, a slow disk) says nothing about the account.
             if let answer { state = .known(answer) } else if state == .notInstalled { state = .unknown }
+            model?.startFirstChat()
         }
     }
 
@@ -168,7 +169,7 @@ final class ClaudeAccount {
         guard let claude = Self.claude else { return }
         Task {
             if let answer = await Task.detached(operation: { Self.ask(claude) }).value { state = .known(answer) }
-            if status?.signedIn == true { resumeChats() }
+            if status?.signedIn == true { resumeChats(); model?.startFirstChat() }
         }
     }
 

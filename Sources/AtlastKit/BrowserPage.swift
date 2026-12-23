@@ -50,6 +50,7 @@ struct BrowserPage: View {
                 SavePasswordCards()
             }
             .padding(12)
+            .animation(.spring(duration: 0.35), value: browser.currentTab.map { [SiteAccess.shared.ask(on: $0.webView) != nil, PasskeyNotice.shared.asked($0.webView)] })
         }
         .animation(.easeInOut(duration: 0.25), value: browser.pointer == nil)
     }

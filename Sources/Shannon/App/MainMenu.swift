@@ -42,7 +42,7 @@ enum MainMenu {
         // File
         _ = submenu("File", [
             item("New Web Tab", #selector(AppDelegate.newPage(_:)), "t"),
-            item("New Private Tab", #selector(AppDelegate.newPrivatePage(_:)), "n", [.command, .option]),
+            item("New Private Window", #selector(AppDelegate.newPrivatePage(_:)), "n", [.command, .option]),
             item("New Session", #selector(AppDelegate.newSession(_:)), "n", [.command, .shift]),
             item("New Terminal", #selector(AppDelegate.newTab(_:)), "t", [.command, .option]),
             item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),

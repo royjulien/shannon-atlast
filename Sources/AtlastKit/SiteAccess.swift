@@ -116,9 +116,7 @@ final class SiteAccess {
         // One question at a time on a page: an older one still open is a no.
         asks.removeValue(forKey: ObjectIdentifier(page))?.answer(false)
         let label = site == "file" || site == Self.local ? "This page on your Mac" : (page.url?.host() ?? site).replacingOccurrences(of: "www.", with: "")
-        withAnimation(.spring(duration: 0.35)) {
-            asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, answer: decide)
-        }
+        asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, answer: decide)
     }
 
     func answer(_ yes: Bool, on page: WKWebView) {

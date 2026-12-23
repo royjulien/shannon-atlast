@@ -52,6 +52,7 @@ struct PlaceView: View {
                 pages
             }
         }
+        .animation(.snappy(duration: 0.18), value: model.viewing[windowID] == nil)
         .background(PlaceMarker())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Without the sidebar there's no session to click: a way back.

@@ -134,6 +134,9 @@ import Testing
     @Test func claudesOwn() {
         let rule = String(repeating: "─", count: 60)
         #expect(AIScreen.read(["⏺ Done.", "", rule, "❯ ", rule, "  ? for shortcuts"], by: .claude).state == .field)
+        // At the start of a session, near the top of a tall terminal with nothing under it.
+        let tall = ["✻ Welcome", "", rule, "❯ ", rule, "  ⏵⏵ auto mode on"] + Array(repeating: "", count: 50)
+        #expect(AIScreen.read(tall, by: .claude).state == .field)
         #expect(AIScreen.read(["⏺ Done.", "", rule, "! ls", rule], by: .claude).state == .field)
         let resume = ["", rule, " This session is 3d old and 812k tokens.", "", " ❯ 1. Resume from summary (recommended)", "   2. Resume full session as-is",
                       "   3. Don't ask me again", "", " Enter to confirm · Esc to cancel"]

@@ -19,6 +19,7 @@ struct SettingsButton: View {
                 }
                 guard !UserDefaults.standard.bool(forKey: "featuresShown") else { return }
                 UserDefaults.standard.set(true, forKey: "featuresShown")
+                model.firstChat = model.window(windowID)?.activeTab?.focusedPaneID
                 model.welcome(in: windowID)
             }
     }
@@ -62,13 +63,13 @@ final class SettingsPanel {
         b.hasShadow = false
         let dim = BackdropView { [weak self] in self?.close() }
         dim.wantsLayer = true
-        dim.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.45).cgColor
+        parent.effectiveAppearance.performAsCurrentDrawingAppearance { dim.layer?.backgroundColor = Look.dim.cgColor }
         dim.layer?.cornerRadius = parent.styleMask.contains(.fullScreen) ? 0 : Self.windowCorner
         dim.layer?.cornerCurve = .continuous
         b.contentView = dim
         parent.addChildWindow(b, ordered: .above)
 
-        let size = NSSize(width: min(820, parent.frame.width - 48), height: min(640, parent.frame.height - 80))
+        let size = NSSize(width: min(900, parent.frame.width - 48), height: min(640, parent.frame.height - 48))
         let p = KeyPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                          backing: .buffered, defer: false)
         p.isReleasedWhenClosed = false
@@ -79,8 +80,9 @@ final class SettingsPanel {
         p.onCancel = { [weak self] in self?.close() }
         p.contentView = NSHostingView(rootView: SettingsView(windowID: windowID, model: model)
             .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(Theme.hairline))))
+            .environment(\.closeSettings) { [weak self] in self?.close() }
+            .clipShape(RoundedRectangle(cornerRadius: Look.large, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline))))
         p.setFrameOrigin(NSPoint(x: (parent.frame.midX - size.width / 2).rounded(), y: (parent.frame.midY - size.height / 2).rounded()))
         b.addChildWindow(p, ordered: .above)
         p.makeKeyAndOrderFront(nil)
@@ -144,21 +146,21 @@ struct SettingsView: View {
 
     struct Page: Identifiable { let id, title, symbol: String }
     /// By what you came to change, not by which part of Shannon does it: Shannon is the browser, so its
-    /// settings sit with the rest (the default browser in General, how pages look in Appearance).
+    /// settings sit with the rest (the default browser in Get started, how pages look in Appearance).
     private static let pages: [(title: String?, pages: [Page])] = [
         (nil, [
-            Page(id: "setup", title: "Get Started", symbol: "checklist"),
+            Page(id: "setup", title: "Get started", symbol: "checklist"),
             Page(id: "general", title: "General", symbol: "gearshape"),
-            Page(id: "appearance", title: "Appearance", symbol: "paintbrush"),
+            Page(id: "appearance", title: "Appearance", symbol: "circle.lefthalf.filled"),
             Page(id: "chat", title: "Chat", symbol: "bubble.left"),
-            Page(id: "commands", title: "Commands", symbol: "command"),
+            Page(id: "commands", title: "Commands", symbol: "bolt"),
             Page(id: "ai", title: "AI", symbol: "sparkle"),
-            Page(id: "permissions", title: "Permissions", symbol: "lock.shield"),
+            Page(id: "permissions", title: "Permissions", symbol: "checkmark.shield"),
         ]),
-        ("Autofill and privacy", [
+        ("Filled in for you", [
             Page(id: "browser.passwords", title: "Passwords", symbol: "key"),
             Page(id: "browser.cards", title: "Cards", symbol: "creditcard"),
-            Page(id: "browser.entries", title: "Form Entries", symbol: "character.cursor.ibeam"),
+            Page(id: "browser.entries", title: "Form entries", symbol: "text.cursor"),
             Page(id: "browser.privacy", title: "Privacy", symbol: "hand.raised"),
         ]),
     ]
@@ -175,27 +177,28 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(Array(Self.pages.enumerated()), id: \.offset) { i, section in
-                    if let title = section.title {
-                        Text(title).font(Look.labelStrong).foregroundStyle(.look(Look.muted)).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 10).padding(.top, i == 0 ? 0 : 14).padding(.bottom, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(Self.pages.enumerated()), id: \.offset) { _, section in
+                        if let title = section.title { SettingsHeading(title).padding(.leading, 10).padding(.top, 16).padding(.bottom, 6) }
+                        ForEach(section.pages) { page in SettingsNavRow(title: page.title, on: current == page.id) { tab = page.id } }
                     }
-                    ForEach(section.pages) { page in SettingsNavRow(title: page.title, symbol: page.symbol, on: current == page.id) { tab = page.id } }
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 14)
             }
-            .padding(12)
-            .padding(.top, 8)
-            .frame(width: 176)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: 208)
             .background(.look(Look.chrome))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Settings pages")
             page
-                .buttonStyle(.look(.plain, height: 28))
+                .buttonStyle(.look)
                 .id(current) // each page starts at its top
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color(Theme.terminal))
+                .background(.look(Look.card))
         }
-        .foregroundStyle(Color(Theme.text))
+        .foregroundStyle(.look(Look.text))
         .tint(Color(Theme.accent))
         .focusEffectDisabled()
         .overlay { DialogLayer() }
@@ -203,14 +206,9 @@ struct SettingsView: View {
 
     @ViewBuilder private var page: some View {
         switch current {
-        case "setup": SettingsPage("Get Started") { SetupGuide(windowID: windowID, model: model) }
+        case "setup": SettingsPage("Get started") { SetupGuide(windowID: windowID, model: model) }
         case "features": SettingsPage("What Shannon can do") { FeaturesGuide() }
-        case "permissions":
-            SettingsPage("Permissions") {
-                SettingsGroup(footer: "Change any of these later in System Settings → Privacy & Security. Shannon only checks whether each is on.") {
-                    PermissionList()
-                }
-            }
+        case "permissions": SettingsPage("Permissions") { PermissionGroups() }
         case let id where id.hasPrefix("browser."): AtlastHost.settingsView(String(id.dropFirst(8)))
         default: SettingsList(windowID: windowID, model: model, commands: model.commands, page: current)
         }
@@ -219,22 +217,18 @@ struct SettingsView: View {
 
 private struct SettingsNavRow: View {
     let title: String
-    let symbol: String
     let on: Bool
     let pick: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: pick) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(Color(on ? Theme.text : Theme.textMuted)).frame(width: 18)
-                Text(title).font(on ? Look.bodyOn : Look.body).foregroundStyle(Color(Theme.text))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .lookRow(selected: on, hovering: hovering)
-            .contentShape(Rectangle())
+            Text(title).font(Look.body).foregroundStyle(.look(Look.text))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(on || hovering ? 1 : 0))
+                .contentShape(.rect)
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
@@ -265,34 +259,29 @@ private struct SettingsList: View {
     private var general: some View {
         SettingsPage("General") {
             SettingsGroup("When Shannon opens") {
-                SettingsLine("Pick up where you left off", "Windows, chats and pages come back, and Claude goes on where it was.") {
+                SettingsLine("Pick up where you left off", "Windows, chats and pages come back") {
                     Toggle("Pick up where you left off", isOn: $model.resumeOnLaunch).settingsSwitch()
                 }
-                SettingsLine("Open new sessions in Chat", "Showing Claude’s answers. Off shows the terminal.") {
+                SettingsLine("Open new sessions in Chat", "Off shows the terminal") {
                     Toggle("Open new sessions in Chat", isOn: $model.startInGodMode).settingsSwitch()
                 }
             }
-            SettingsGroup("Long tasks") {
+            AtlastHost.settingsView("general.browser")
+            SettingsGroup("Long jobs") {
                 SettingsLine("Keep this Mac awake", keepAwakeDetail) {
-                    Picker("Keep this Mac awake", selection: Bindable(KeepAwake.shared).choice) {
-                        Text("While AI works").tag(StayAwake.Choice.working)
-                        Text("Always").tag(StayAwake.Choice.always)
-                        Text("Never").tag(StayAwake.Choice.never)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    LookSwitch([.init(StayAwake.Choice.working, "While AI works"), .init(.always, "Always"), .init(.never, "Never")],
+                               on: KeepAwake.shared.choice, box: Look.card) { KeepAwake.shared.choice = $0 }
                 }
             }
-            AtlastHost.settingsView("general.browser")
-            ImportGroup(windowID: windowID, model: model)
         }
     }
 
     private var keepAwakeDetail: String {
         let awake = KeepAwake.shared
         let what = switch awake.choice {
-        case .working: "Work goes on all night, on battery too. The screen still turns off. Closing the lid stops it."
-        case .always: "As long as Shannon is open, so scheduled tasks run on time. Uses more battery. Closing the lid stops it."
-        case .never: "The Mac goes to sleep as usual, and work stops until it wakes."
+        case .working: "Work goes on all night. The screen still turns off, and closing the lid stops it."
+        case .always: "As long as Shannon is open, so scheduled jobs run on time. Uses more battery."
+        case .never: "Your Mac sleeps as usual, and work stops until it wakes."
         }
         return [what, awake.now].compactMap { $0 }.joined(separator: " ")
     }
@@ -301,42 +290,30 @@ private struct SettingsList: View {
         SettingsPage("Appearance") {
             SettingsGroup {
                 SettingsLine("Light or dark") {
-                    Picker("Light or dark", selection: Binding(get: { Appearance.shared.light }, set: { model.setLightMode($0) })) {
-                        Text("As the Mac").tag(Bool?.none)
-                        Text("Light").tag(Bool?.some(true))
-                        Text("Dark").tag(Bool?.some(false))
+                    LookSwitch([.init(Bool?.none, "Like my Mac"), .init(.some(true), "Light"), .init(.some(false), "Dark")],
+                               on: Optional(Appearance.shared.light), box: Look.card) { model.setLightMode($0) }
+                }
+                SettingsLine("Color of switches and what’s picked") { AccentSwatches(model: model) }
+                SettingsLine("Text size", "Chat and terminal") {
+                    HStack(spacing: 2) {
+                        if abs(ReaderZoom.shared.scale - 1) > 0.01 { Button("Reset") { model.sessions.setFontSize(nil) }.buttonStyle(.look(.quiet)) }
+                        LookIcon("minus", "Smaller text", keys: "⌘−", size: 12) { model.sessions.setFontSize(model.sessions.fontSize - 1) }
+                        Text("\(Int((14 * ReaderZoom.shared.scale).rounded()))").font(Look.body).monospacedDigit().foregroundStyle(.look(Look.text)).frame(minWidth: 22)
+                            .accessibilityLabel("Text size \(Int((14 * ReaderZoom.shared.scale).rounded()))")
+                        LookIcon("plus", "Bigger text", keys: "⌘+", size: 12) { model.sessions.setFontSize(model.sessions.fontSize + 1) }
                     }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-                SettingsLine("Accent color", "The cursor, switches and what’s selected.") {
-                    AccentSwatches(model: model)
-                }
-                SettingsLine("Text size", "The chat and the terminal (⌘+ and ⌘−).") {
-                    if abs(ReaderZoom.shared.scale - 1) > 0.01 { Button("Reset") { model.sessions.setFontSize(nil) } }
-                    Stepper("\(Int((13 * ReaderZoom.shared.scale).rounded())) pt",
-                            onIncrement: { model.sessions.setFontSize(model.sessions.fontSize + 1) },
-                            onDecrement: { model.sessions.setFontSize(model.sessions.fontSize - 1) })
-                        .fixedSize()
                 }
             }
-            SettingsGroup("Web pages") {
-                BrowserStyles(model: model)
-                SettingsLine("Chat on a page", "When a page has the window to itself. ⌘J shows or hides it.") {
-                    Picker("Chat on a page", selection: $model.pageChat) {
-                        Text("Floating").tag(AppModel.PageChat.floating)
-                        Text("Below").tag(AppModel.PageChat.below)
-                        Text("Hidden").tag(AppModel.PageChat.hidden)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+            SettingsGroup("Browser style") { BrowserStyles(model: model) }
+            SettingsGroup("On a page") {
+                SettingsLine("Chat on a page", "⌘J shows or hides it") {
+                    LookSwitch([.init(AppModel.PageChat.floating, "Floating"), .init(.below, "Below"), .init(.hidden, "Hidden")],
+                               on: model.pageChat, box: Look.card) { model.pageChat = $0 }
                 }
             }
-            SettingsGroup("Sidebar") {
-                SettingsLine("Sessions on the left", "Off puts them in a strip along the top.") {
-                    Toggle("Sessions on the left", isOn: $model.tabsOnLeft).settingsSwitch()
-                }
-                SettingsLine("Compact", "Smaller text and tighter rows, to see more at once.") {
-                    Toggle("Compact sidebar", isOn: $compactSidebar).settingsSwitch()
-                }
+            SettingsGroup("Sessions") {
+                SettingsLine("On the left", "Off puts them in a row at the top") { Toggle("Sessions on the left", isOn: $model.tabsOnLeft).settingsSwitch() }
+                SettingsLine("Smaller rows") { Toggle("Smaller rows", isOn: $compactSidebar).settingsSwitch() }
             }
         }
     }
@@ -344,22 +321,15 @@ private struct SettingsList: View {
     private var chat: some View {
         SettingsPage("Chat") {
             SettingsGroup {
-                SettingsLine("Answer Claude’s questions in Chat", "Its questions, /model and /permissions. Off switches to the terminal for them.") {
+                SettingsLine("Answer Claude’s questions in Chat", "Off shows them in the terminal") {
                     Toggle("Answer Claude’s questions in Chat", isOn: $model.dialogsInGodMode).settingsSwitch()
                 }
-                SettingsLine("Show agents and shells", "As cards under the session that started them.") {
-                    Toggle("Show agents and shells", isOn: $model.showAgentStrip).settingsSwitch()
-                }
-                SettingsLine("Copy on select", "Selecting text copies it, as in the terminal.") {
-                    Toggle("Copy on select", isOn: $model.copyOnSelect).settingsSwitch()
-                }
+                SettingsLine("Show agents", "Under the session that started them") { Toggle("Show agents", isOn: $model.showAgentStrip).settingsSwitch() }
+                SettingsLine("Copy what I select") { Toggle("Copy what I select", isOn: $model.copyOnSelect).settingsSwitch() }
             }
             SettingsGroup("Terminal") {
-                SettingsLine("Pane below", "Its height, for ⇧⌘D and the terminal a Run button opens.") {
-                    Picker("Pane below", selection: $model.bottomPaneHeight) {
-                        ForEach(AppModel.bottomPaneHeights, id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                SettingsLine("Height of the lower pane", "The one ⇧⌘D and Run in terminal open") {
+                    LookSwitch(AppModel.bottomPaneHeights.map { .init($0, "\(Int(($0 * 100).rounded()))%") }, on: model.bottomPaneHeight, box: Look.card) { model.bottomPaneHeight = $0 }
                 }
             }
         }
@@ -369,93 +339,41 @@ private struct SettingsList: View {
     private var claude: some View {
         SettingsPage("AI") {
             AIAccountsGroup(windowID: windowID)
-            ClaudeAccountGroup(windowID: windowID)
             AtlastHost.settingsView("claude.apps")
         }
     }
 
-    /// The same list as the right panel's, made and changed the same way.
+    /// The same list as the + menu's in the message field, made and changed here.
     private var commandsPage: some View {
         VStack(spacing: 0) {
             SettingsTitle("Commands") { EmptyView() }
-            Text("Click one in the right panel (⌃⌘S), or find it with ⌘K.").font(Look.body).foregroundStyle(.look(Look.muted))
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 12)
-            CommandsPanel(windowID: windowID, model: model, commands: commands).padding(.horizontal, 12)
+            CommandsPanel(windowID: windowID, model: model, commands: commands)
         }
     }
 }
 
-/// Bringing your old browser over: Chrome's profiles, Safari's export.
-struct ImportGroup: View {
-    let windowID: UUID
-    let model: AppModel
-    var title: String? = "Import"
-
-    var body: some View {
-        let imported = AtlastHost.importedProfiles
-        SettingsGroup(title) {
-            if AtlastHost.hasChrome {
-                SettingsLine("Chrome", imported > 0 ? "\(imported) profile\(imported == 1 ? "" : "s") brought over. Each keeps its sign-ins, passwords, history, bookmarks and tabs."
-                                                    : "Each profile with its sign-ins, passwords, history, bookmarks and open tabs.") {
-                    Button(imported > 0 ? "Add More…" : "Import…") {
-                        SettingsPanel.shared.close()
-                        model.atlast(windowID).importFromChrome()
-                    }
-                }
-            }
-            SettingsLine("Safari", "Bookmarks, history and passwords, into the profile on screen.") {
-                Button("Import…") { model.atlast(windowID).importFromSafari() }
-            }
-        }
-    }
-}
-
-/// Signed in or not, and until when.
-private struct ClaudeAccountGroup: View {
-    let windowID: UUID
-    private var account: ClaudeAccount { .shared }
-
-    var body: some View {
-        let status = account.status
-        SettingsGroup("Account", footer: "Your chats run on Claude Code, signed in with this account.") {
-            if account.state == .notInstalled {
-                SettingsLine("Claude Code", "Not installed yet. It takes about a minute.") {
-                    Button("Install") { SettingsPanel.shared.close(); account.install(in: windowID) }
-                }
-            } else if status?.signedIn == true {
-                SettingsLine(status?.email ?? "Signed in", status?.expires.map { "Signed in until " + $0.formatted(date: .abbreviated, time: .omitted) }) {
-                    Button("Renew") { SettingsPanel.shared.close(); account.signIn() }
-                }
-            } else {
-                SettingsLine("Not signed in", "The page opens in Shannon’s browser.") {
-                    Button("Sign In") { SettingsPanel.shared.close(); account.signIn() }
-                }
-            }
-        }
-        .onAppear { account.refresh() }
-    }
-}
-
-/// The accent colors, as swatches.
+/// The colors for switches and what's picked, as swatches.
 struct AccentSwatches: View {
     let model: AppModel
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 8) {
             ForEach(Appearance.swatches, id: \.hex) { swatch in
                 let on = Appearance.shared.accent == swatch.hex
                 Button {
                     Appearance.shared.accent = swatch.hex
                     model.sessions.applyAccent()
                 } label: {
-                    Circle().fill(Color(NSColor(hex: swatch.hex))).padding(5)
-                        .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(on ? 1 : 0))
+                    Circle().fill(.look(swatch.hex == Appearance.plain ? Look.main : NSColor(hex: swatch.hex)))
+                        .overlay(Circle().strokeBorder(Color.gray.opacity(0.5)))
+                        .frame(width: 18, height: 18)
                         .frame(width: 28, height: 28)
+                        .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(on ? 1 : 0))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.pointer)
                 .help(swatch.name)
-                .accessibilityLabel("Accent: \(swatch.name)")
+                .accessibilityLabel(swatch.name)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
@@ -465,20 +383,16 @@ struct AccentSwatches: View {
 /// The three ways the browser can sit in the window, drawn small.
 struct BrowserStyles: View {
     @Bindable var model: AppModel
-    var alignment: Alignment = .center
 
     var body: some View {
-        HStack(spacing: 18) {
+        HStack(alignment: .top, spacing: 16) {
             ForEach(BrowserVibe.allCases, id: \.self) { vibe in
-                VibeChoice(vibe: vibe, on: model.browserVibe == vibe) { model.browserVibe = vibe }
+                StyleChoice(vibe: vibe, on: model.browserVibe == vibe) { model.browserVibe = vibe }
             }
         }
-        .frame(maxWidth: .infinity, alignment: alignment)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 }
-
-// MARK: - Building blocks
 
 // MARK: - Features
 
@@ -547,111 +461,89 @@ private struct FeaturesGuide: View {
     }
 }
 
-/// One way Atlast can sit in the window, drawn small: Chrome's tabs on top of a toolbar, or
-/// Safari's floating capsules.
-struct VibeChoice: View {
+/// One style of the browser: the window drawn small, its name, and where the tabs and the address go.
+private struct StyleChoice: View {
     let vibe: BrowserVibe
     let on: Bool
     let pick: () -> Void
 
     var body: some View {
         Button(action: pick) {
-            VStack(spacing: 6) {
-                preview
-                    .frame(width: 92, height: 58)
-                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(on ? Color(Theme.accent) : Color(Theme.hairline), lineWidth: on ? 2 : 1))
-                Text(vibe.title)
-                    .fixedSize()
-                    .font(Theme.ui(12, on ? .semibold : .regular))
-                    .foregroundStyle(Color(on ? Theme.text : Theme.textMuted))
+            VStack(alignment: .leading, spacing: 2) {
+                StyleDrawing(vibe: vibe)
+                    .aspectRatio(180 / 112, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: Look.small, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
+                        .strokeBorder(.look(on ? Theme.accent : Look.hairline), lineWidth: on ? 2 : 1).padding(on ? -2 : -1))
+                    .padding(.bottom, 8)
+                Text(vibe.title).font(Look.bodyStrong).foregroundStyle(.look(Look.text))
+                Text(vibe.help).font(Look.label).foregroundStyle(.look(Look.muted)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.pointer)
-        .help(vibe.help)
-        .accessibilityLabel(vibe.title)
+        .accessibilityLabel("\(vibe.title). \(vibe.help)")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
+}
 
-    @ViewBuilder private var preview: some View {
-        let page = Color(Theme.terminal)
-        if vibe == .chrome {
-            VStack(spacing: 0) {
-                HStack(spacing: 3) {
-                    Circle().fill(Color.red.opacity(0.8)).frame(width: 4)
-                    Circle().fill(Color.yellow.opacity(0.8)).frame(width: 4)
-                    Circle().fill(Color.green.opacity(0.8)).frame(width: 4)
-                    UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3).fill(page).frame(width: 22, height: 9)
-                        .padding(.leading, 4)
-                    RoundedRectangle(cornerRadius: 2).fill(Color.blue).frame(width: 10, height: 5)
-                    Spacer()
-                }
-                .padding(.horizontal, 5)
-                .frame(height: 12, alignment: .bottom)
-                HStack(spacing: 3) {
-                    Capsule().fill(Color(Theme.raised)).frame(height: 5)
-                    Circle().fill(Color.blue).frame(width: 5)
-                }
-                .padding(.horizontal, 5)
-                .frame(height: 10)
-                .background(page)
-                HStack(spacing: 0) {
-                    Rectangle().fill(Color(Theme.raised)).frame(width: 20)
-                    Rectangle().fill(page)
+/// A window in one of the styles, in a frame of 180 by 112, in the colors the window has now.
+private struct StyleDrawing: View {
+    let vibe: BrowserVibe
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.scaleBy(x: size.width / 180, y: size.height / 112)
+            let ground = Color.look(Look.chrome), card = Color.look(Look.card), raised = Color.look(Look.raised), on = Color.look(Look.on)
+            let line = Color.look(Look.faint), paper = Color(nsColor: NSColor(hex: 0xF6F2EC)), ink = Color(nsColor: NSColor(hex: 0x22201D))
+            func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color, _ radius: CGFloat = 2) {
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: radius), with: .color(color))
+            }
+            func round(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color, top: CGFloat = 0, bottom: CGFloat = 0) {
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadii: .init(topLeading: top, bottomLeading: bottom, bottomTrailing: bottom, topTrailing: top)), with: .color(color))
+            }
+            func lights(_ x: CGFloat, _ y: CGFloat) {
+                for (i, hex) in [UInt32(0xFF5F57), 0xFEBC2E, 0x28C840].enumerated() {
+                    ctx.fill(Path(ellipseIn: CGRect(x: x + CGFloat(i) * 5 - 1.6, y: y - 1.6, width: 3.2, height: 3.2)), with: .color(Color(nsColor: NSColor(hex: hex))))
                 }
             }
-            .background(Color(Theme.chrome))
-        } else if vibe == .safariFull {
-            ZStack(alignment: .leading) {
-                VStack(spacing: 0) {
-                    HStack(spacing: 3) {
-                        Capsule().fill(Color(Theme.raised)).frame(width: 12, height: 5)
-                        Spacer(minLength: 2)
-                        Capsule().fill(Color(Theme.raised)).frame(width: 24, height: 5)
-                        Spacer(minLength: 2)
-                    }
-                    .padding(.leading, 30)
-                    .frame(height: 12)
-                    // The page, from edge to edge behind the sidebar.
-                    LinearGradient(colors: [Color.blue.opacity(0.55), Color.cyan.opacity(0.35)], startPoint: .leading, endPoint: .trailing)
-                        .background(page)
-                }
-                RoundedRectangle(cornerRadius: 4).fill(Color(Theme.chrome).opacity(0.85))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color(Theme.hairline), lineWidth: 0.5))
-                    .overlay(alignment: .topLeading) {
-                        HStack(spacing: 2) {
-                            Circle().fill(Color.red.opacity(0.8)).frame(width: 3)
-                            Circle().fill(Color.yellow.opacity(0.8)).frame(width: 3)
-                            Circle().fill(Color.green.opacity(0.8)).frame(width: 3)
-                        }
-                        .frame(height: 3)
-                        .padding(4)
-                    }
-                    .frame(width: 24)
-                    .padding(3)
+            func sidebar(_ x: CGFloat, _ y: CGFloat) { for (i, w) in [CGFloat(22), 18, 24, 16].enumerated() { box(x, y + CGFloat(i) * 8, w, 2.5, line, 1.2) } }
+            func chat(_ x: CGFloat, _ y: CGFloat) {
+                box(x + 14, y, 22, 7, raised, 3.5)
+                box(x, y + 13, 30, 2.5, line, 1.2); box(x, y + 19, 24, 2.5, line, 1.2); box(x, y + 25, 28, 2.5, line, 1.2)
             }
-            .background(Color(Theme.chrome))
-        } else {
-            VStack(spacing: 3) {
-                HStack(spacing: 3) {
-                    Capsule().fill(Color(Theme.raised)).frame(width: 18, height: 6)
-                    Spacer(minLength: 2)
-                    Capsule().fill(Color(Theme.raised)).frame(width: 30, height: 6)
-                    Spacer(minLength: 2)
-                }
-                .padding(.leading, 14)
-                HStack(spacing: 3) {
-                    RoundedRectangle(cornerRadius: 3).fill(Color(Theme.raised)).frame(width: 20)
-                    VStack(spacing: 3) {
-                        RoundedRectangle(cornerRadius: 2).fill(Color(Theme.raised)).frame(height: 6)
-                        RoundedRectangle(cornerRadius: 3).fill(page)
-                    }
-                }
+            func page(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
+                box(x, y, w * 0.7, 5, ink, 1)
+                for (i, hex) in [UInt32(0x8B3F2C), 0x8E9C86, 0x5B7FA6].enumerated() { box(x + CGFloat(i) * (w / 3 + 1), y + 13, w / 3 - 3, 18, Color(nsColor: NSColor(hex: hex)), 1.5) }
             }
-            .padding(4)
-            .background(Color(Theme.chrome))
+            box(0, 0, 180, 112, ground, 0)
+            switch vibe {
+            case .safari:
+                lights(8, 9)
+                box(46, 5, 26, 8, on, 3); box(76, 5, 28, 8, on, 3)
+                sidebar(8, 24)
+                box(42, 18, 48, 89, card, 5); chat(48, 30)
+                round(94, 18, 81, 12, on, top: 5); box(99, 21.5, 60, 5, line, 2.5)
+                round(94, 30, 81, 77, paper, bottom: 5); page(101, 40, 66)
+            case .safariFull:
+                lights(8, 9)
+                box(64, 5, 80, 8, on, 4); box(70, 8, 40, 2.5, line, 1.2)
+                box(48, 17, 60, 7, on, 3); box(112, 17, 60, 7, raised, 3)
+                box(0, 28, 180, 84, paper, 0); page(54, 40, 110)
+                box(4, 20, 40, 88, card, 6)
+                ctx.stroke(Path(roundedRect: CGRect(x: 4, y: 20, width: 40, height: 88), cornerRadius: 6), with: .color(.look(Look.fieldEdge)), lineWidth: 0.7)
+                sidebar(11, 30)
+            case .chrome:
+                lights(8, 8)
+                round(31, 4, 36, 11, on, top: 3); box(74, 8, 22, 2.5, line, 1.2)
+                box(0, 15, 180, 12, on, 0); box(6, 18, 24, 6, ground, 3); box(38, 18, 120, 6, ground, 3)
+                sidebar(8, 36)
+                box(42, 27, 1, 85, on, 0); box(43, 27, 48, 85, card, 0); chat(50, 37)
+                box(92, 27, 88, 85, paper, 0); page(100, 38, 70)
+            }
         }
+        .accessibilityHidden(true)
     }
 }

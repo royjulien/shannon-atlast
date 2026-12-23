@@ -589,7 +589,7 @@ final class DebugChannel {
             guard let w = keyWindowID ?? model.layout.windows.first?.id else { return }
             if !a2.isEmpty { UserDefaults.standard.set(a2, forKey: "settingsTab") }
             let host = NSHostingView(rootView: SettingsView(windowID: w, model: model))
-            host.frame = NSRect(x: 0, y: 0, width: 820, height: 640)
+            host.frame = NSRect(x: 0, y: 0, width: 900, height: 640)
             let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             holder.isReleasedWhenClosed = false // ARC owns it
             holder.contentView = host

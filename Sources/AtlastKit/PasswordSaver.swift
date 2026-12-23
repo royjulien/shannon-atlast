@@ -142,7 +142,7 @@ final class PasswordSaver {
     }
 
     func dismiss(_ offer: Offer) {
-        withAnimation(.spring(duration: 0.3)) { offers.removeAll { $0.id == offer.id } }
+        offers.removeAll { $0.id == offer.id }
     }
 
     func never(_ offer: Offer) {

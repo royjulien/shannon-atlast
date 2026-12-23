@@ -22,7 +22,7 @@ final class PasskeyNotice: NSObject, WKScriptMessageHandler {
         MainActor.assumeIsolated {
             guard message.frameInfo.isMainFrame || message.webView?.url?.host() != nil, let page = message.webView,
                   let site = page.url?.host() else { return }
-            withAnimation(.spring(duration: 0.35)) { askedOn[ObjectIdentifier(page)] = site }
+            askedOn[ObjectIdentifier(page)] = site
         }
     }
 }

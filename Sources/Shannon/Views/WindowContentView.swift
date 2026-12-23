@@ -34,7 +34,10 @@ struct WindowContentView: View {
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
             .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID).padding(.top, 100) }
             // Under the browser's own sheets: importing from Chrome opens one over it.
-            .overlay { if model.welcoming == windowID { Welcome(windowID: windowID, model: model).transition(.opacity) } }
+            .overlay {
+                ZStack { if model.welcoming == windowID { Welcome(windowID: windowID, model: model).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.22), value: model.welcoming)
+            }
             .overlay { atlast.layers }
             .overlay { if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID { SessionCard(paneID: pane, model: model) } }
             .overlay { if model.searching == windowID { SearchPalette(windowID: windowID, model: model) } }
@@ -43,7 +46,12 @@ struct WindowContentView: View {
             .overlay { if let importing = model.importing, importing.windowID == windowID { importDialog(importing.candidates) } }
             .overlay { PopLayer() }
             .overlay { DialogLayer() }
-            .overlay { if model.launching { LaunchSplash(windowID: windowID, model: model).transition(.opacity) } }
+            .overlay {
+                // The motion is here and not where the change is made: that comes from a timer, and SwiftUI can miss
+                // a change made inside `withAnimation` from there. The window would stay behind this for good.
+                ZStack { if model.launching { LaunchSplash(windowID: windowID, model: model).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.5), value: model.launching)
+            }
             .background(Color(Theme.chrome))
             .ignoresSafeArea()
             .frame(minWidth: 560, minHeight: 420)

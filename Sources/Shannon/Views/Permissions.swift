@@ -25,27 +25,27 @@ enum MacPermission: String, CaseIterable, Identifiable {
         case .speech: "Speech recognition"
         case .camera: "Camera"
         case .location: "Location"
-        case .screen: "Screen recording"
-        case .accessibility: "Control other apps"
+        case .screen: "Screen"
+        case .accessibility: "Other apps"
         }
     }
 
     var detail: String {
         switch self {
-        case .notifications: "Know when Claude finishes or needs you, even when you’re in another app."
-        case .files: "Claude works in any folder, and macOS stops asking about Documents, Desktop and Downloads."
-        case .microphone: "For calls, voice notes and dictation on websites, like Meet or Zoom."
-        case .speech: "So websites that listen, like voice search, can turn what you say into text."
-        case .camera: "For video calls on websites."
-        case .location: "For maps, weather and store finders on websites. Each site still asks you first."
-        case .screen: "So Claude can take a screenshot when you ask, and you can share your screen in calls."
-        case .accessibility: "So Claude can click and type in other apps when you ask it to."
+        case .notifications: "Know when Claude is done or has a question"
+        case .files: "Work in your Documents and Desktop"
+        case .microphone: "Calls, voice notes and talking to Claude"
+        case .speech: "Turns what you say into text"
+        case .camera: "Video calls"
+        case .location: "Maps and store finders. Each site still asks you first"
+        case .screen: "Screenshots, and sharing your screen in a call"
+        case .accessibility: "Let Claude click and type in them"
         }
     }
 
     var symbol: String {
         switch self {
-        case .notifications: "bell.badge"
+        case .notifications: "bell"
         case .files: "folder"
         case .microphone: "mic"
         case .speech: "waveform"
@@ -292,86 +292,78 @@ final class MacPermissions {
 
 // MARK: - The list, in the welcome and in Settings
 
-struct PermissionList: View {
-    private var permissions: MacPermissions { .shared }
+extension MacPermission {
+    /// What Claude works better with from the start. The rest is asked the first time a site or Claude needs it.
+    static let first: [MacPermission] = [.notifications, .files]
+}
 
+/// Settings → Permissions.
+struct PermissionGroups: View {
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(MacPermission.allCases.enumerated()), id: \.element) { i, p in
-                if i > 0 { Divider().padding(.leading, 52) }
-                PermissionRow(permission: p)
-            }
+        SettingsGroup("Claude works better with these") { ForEach(MacPermission.first) { PermissionRow(permission: $0) } }
+        SettingsGroup("Asked the first time they’re needed", footer: "Change your mind any time in System Settings, under Privacy & Security.") {
+            ForEach(MacPermission.allCases.filter { !MacPermission.first.contains($0) }) { PermissionRow(permission: $0) }
         }
-        .onAppear { permissions.refresh() }
+        .onAppear { MacPermissions.shared.refresh() }
     }
 }
 
-private struct PermissionRow: View {
+/// One thing to allow: what it's for, and a button until your Mac says yes.
+struct PermissionRow: View {
     let permission: MacPermission
+    /// In the welcome: with its icon, what it's for in more words, and the button standing out.
+    var welcome = false
     private var permissions: MacPermissions { .shared }
 
     var body: some View {
         let on = permissions.allowed.contains(permission)
         let waiting = permissions.waiting == permission
-        HStack(spacing: 12) {
-            Image(systemName: permission.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(on ? Color(Theme.blue) : .look(Look.muted))
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.look(Look.raised)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(permission.title).font(Look.bodyStrong)
-                Text(waiting ? "Waiting for you in System Settings → \(permission.settingsName)…" : permission.detail)
-                    .font(Look.label).foregroundStyle(.look(Look.muted))
+        HStack(spacing: 14) {
+            if welcome { Image(systemName: permission.symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(.look(Look.text)).frame(width: 22) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(permission.title).font(welcome ? Look.bodyStrong : Look.body).foregroundStyle(.look(Look.text))
+                Text(waiting ? "Waiting for you in System Settings, \(permission.settingsName)" : welcome ? longer : permission.detail)
+                    .font(welcome ? Look.body : Look.label).foregroundStyle(.look(Look.muted))
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
             }
             Spacer(minLength: 12)
             Group {
                 if on {
-                    Label("Allowed", systemImage: "checkmark.circle.fill")
-                        .labelStyle(AllowedLabel())
-                        .symbolEffect(.bounce, value: permissions.justAllowed == permission)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    SettingsValue("Allowed").transition(.opacity)
                 } else if waiting {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
-                        Button("Cancel") { permissions.stopWaiting() }.buttonStyle(.look(.plain, height: 28))
+                        Button("Stop") { permissions.stopWaiting() }.buttonStyle(.look)
                     }
                     .transition(.opacity)
                 } else {
-                    Button(permissions.declined.contains(permission) || permission.settingsOnly ? "Open Settings…" : "Allow") {
-                        permissions.ask(permission)
-                    }
-                    .buttonStyle(.look(.plain, height: 28))
-                    .transition(.opacity)
+                    Button(permissions.declined.contains(permission) ? "Open System Settings" : "Allow") { permissions.ask(permission) }
+                        .buttonStyle(.look(welcome ? .main : .plain))
+                        .transition(.opacity)
                 }
             }
-            .animation(.snappy(duration: 0.3), value: on)
-            .animation(.snappy(duration: 0.3), value: waiting)
+            .animation(.easeOut(duration: 0.2), value: on)
+            .animation(.easeOut(duration: 0.2), value: waiting)
         }
-        .padding(.vertical, 9)
         .accessibilityElement(children: .combine)
         .accessibilityValue(on ? "Allowed" : waiting ? "Waiting in System Settings" : "Not allowed")
     }
-}
 
-private struct AllowedLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) {
-            configuration.icon.foregroundStyle(Color(Theme.blue)).font(.system(size: 14))
-            configuration.title.font(Look.label).foregroundStyle(.look(Look.muted))
+    private var longer: String {
+        switch permission {
+        case .notifications: "So you know when Claude is done or has a question"
+        case .files: "So Claude can work in your Documents and Desktop"
+        default: permission.detail
         }
-        .frame(height: 28)
     }
 }
 
-/// Allowed so far, for Get Started.
+/// Allowed so far, for Get started.
 struct PermissionSummary {
     @MainActor static var line: String {
-        let s = MacPermissions.shared
-        let n = s.allowed.count, all = MacPermission.allCases.count
-        return n == all ? "Everything Shannon uses is allowed." : "\(n) of \(all) allowed. Allow what you’ll use; each one is asked once."
+        let n = MacPermissions.shared.allowed.count, all = MacPermission.allCases.count
+        return n == all ? "Everything is allowed" : "\(n) of \(all) allowed"
     }
 }
 
@@ -460,7 +452,7 @@ struct GuideCard: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: drags ? "arrow.up" : "togglepower")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Color(Theme.blue))
+                    .foregroundStyle(.look(Look.text))
                     .symbolEffect(.bounce.up, options: .repeat(.periodic(delay: 0.8)))
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 3) {
@@ -471,12 +463,7 @@ struct GuideCard: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 10) {
-                Button { MacPermissions.shared.giveUp() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                        .frame(width: 28, height: 28).contentShape(Rectangle())
-                }
-                .buttonStyle(.pointer)
-                .help("Back to Shannon")
+                LookIcon("chevron.left", "Back to Shannon", size: 13) { MacPermissions.shared.giveUp() }
                 if drags {
                     tile.overlay { AppDragSource() }
                 } else {
@@ -486,8 +473,8 @@ struct GuideCard: View {
         }
         .padding(14)
         .frame(width: 460)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.look(Look.hairline)))
+        .background(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).fill(.look(Look.card)))
+        .overlay(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
         .foregroundStyle(.look(Look.text))
     }
 
@@ -525,8 +512,8 @@ struct GuideCard: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.look(Look.field)))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
+        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
         .offset(y: lift ? -3 : 0)
         .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lift = true } }
     }
@@ -537,16 +524,14 @@ struct GuideCard: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 26, height: 26)
             Text(permission == .notifications ? "Allow notifications" : appName).font(.system(size: 13, weight: .medium))
             Spacer(minLength: 0)
-            Capsule().fill(lift ? Color(Theme.blue) : Color.gray.opacity(0.35))
+            Capsule().fill(.look(lift ? Look.main : Look.fieldEdge))
                 .frame(width: 32, height: 18)
-                .overlay(alignment: lift ? .trailing : .leading) {
-                    Circle().fill(.white).frame(width: 15).padding(1.5).shadow(radius: 0.5)
-                }
+                .overlay(alignment: lift ? .trailing : .leading) { Circle().fill(lift ? .look(Look.mainInk) : .white).frame(width: 14).padding(2) }
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.look(Look.field)))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
+        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
         .onAppear { withAnimation(.easeInOut(duration: 0.35).delay(0.6).repeatForever(autoreverses: true)) { lift = true } }
     }
 

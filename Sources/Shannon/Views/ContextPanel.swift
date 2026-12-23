@@ -30,8 +30,8 @@ struct ContextPanel: View {
         let window = info?.contextSize ?? usage?.contextWindow.tokens ?? 200_000
         let probe = agent?.cwd.flatMap { ContextProbe.shared.reports[$0] }
         let rows = Self.rows(usage: usage, probe: probe, used: info?.contextUsed ?? usage?.contextTokens ?? 0, window: window)
-        VStack(alignment: .leading, spacing: 6) {
-            bar(rows.used + [rows.buffer], window: window).padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 7) {
+            bar(rows.used + [rows.buffer], window: window).padding(.bottom, 5)
             ForEach(rows.used + [rows.buffer, rows.free]) { row(window: window, $0) }
             if !rows.deferred.isEmpty {
                 Spacer().frame(height: 3)
@@ -49,45 +49,47 @@ struct ContextPanel: View {
         GeometryReader { geo in
             HStack(spacing: 1.5) {
                 ForEach(rows.filter { ($0.tokens ?? 0) > 0 }) { r in
-                    Capsule().fill(Color(r.color))
+                    Rectangle().fill(.look(r.color))
                         .frame(width: max(3, geo.size.width * CGFloat(r.tokens ?? 0) / CGFloat(max(1, window))))
                 }
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(Capsule().fill(Color(Theme.raised)))
+            .background(Capsule().fill(.look(Look.on)))
             .clipShape(Capsule())
         }
-        .frame(height: 5)
+        .frame(height: 6)
+        .accessibilityHidden(true)
     }
 
     private func row(window: Int, _ r: Row) -> some View {
         HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: 3).fill(Color(r.color)).frame(width: 9, height: 9)
-            Text(r.name).lineLimit(1).truncationMode(.tail)
-                .foregroundStyle(Color(r.faint ? Theme.textFaint : Theme.text))
+            RoundedRectangle(cornerRadius: 3).fill(.look(r.color)).frame(width: 9, height: 9)
+            Text(Self.title(r.name)).lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(.look(r.faint ? Look.faint : Look.text))
             Spacer(minLength: 4)
             Text(r.tokens.map(Self.tokens) ?? "—")
-                .foregroundStyle(Color(r.faint ? Theme.textFaint : Theme.textMuted))
+                .foregroundStyle(.look(r.faint ? Look.faint : Look.muted))
             Text(r.faint ? "—" : r.tokens.map { Self.share($0, of: window) } ?? "—")
-                .foregroundStyle(Color(r.faint ? Theme.textFaint : Theme.text))
-                .frame(width: 42, alignment: .trailing)
+                .foregroundStyle(.look(r.faint ? Look.faint : Look.muted))
+                .frame(width: 48, alignment: .trailing)
         }
         .font(Look.label.monospacedDigit())
         .help(r.help ?? "")
+        .accessibilityElement(children: .combine)
     }
 
     /// MCP tools by server, memory files and skills, folded.
     @ViewBuilder private func lists(_ own: ContextReport?, _ probe: ContextReport?) -> some View {
         let servers = Dictionary(grouping: probe?.mcpTools ?? [], by: { $0.detail ?? "?" })
-            .map { ContextReport.Item(name: $0.key, detail: "\($0.value.count) tools", tokens: $0.value.reduce(0) { $0 + $1.tokens }) }
+            .map { ContextReport.Item(name: $0.key, detail: $0.value.count == 1 ? "1 tool" : "\($0.value.count) tools", tokens: $0.value.reduce(0) { $0 + $1.tokens }) }
             .sorted { $0.tokens > $1.tokens }
         let memory = (probe?.memoryFiles ?? []).map {
             ContextReport.Item(name: ($0.name as NSString).lastPathComponent, detail: $0.name, tokens: $0.tokens)
         }
         let skills = (probe?.skills ?? []).sorted { $0.tokens > $1.tokens }
         VStack(alignment: .leading, spacing: 5) {
-            fold("MCP tools", count: own?.mcpToolCount ?? probe?.mcpToolCount, items: servers)
+            fold("Connected tools", count: own?.mcpToolCount ?? probe?.mcpToolCount, items: servers)
             fold("Memory files", count: own?.memoryFileCount ?? probe?.memoryFileCount, items: memory)
             fold("Skills", count: own?.skillCount ?? probe?.skillCount, items: skills)
         }
@@ -104,15 +106,17 @@ struct ContextPanel: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .semibold))
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                         .frame(width: 9)
+                        .opacity(items.isEmpty ? 0 : 1)
                     Text(title)
                     Spacer(minLength: 4)
                     Text("\(count)")
                 }
                 .font(Look.label.monospacedDigit())
-                .foregroundStyle(Color(Theme.textMuted))
+                .foregroundStyle(.look(Look.muted))
+                .frame(minHeight: 22)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pointer)
@@ -123,9 +127,9 @@ struct ContextPanel: View {
                         ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                             HStack(spacing: 6) {
                                 Text(item.name).lineLimit(1).truncationMode(.middle)
-                                    .foregroundStyle(Color(Theme.textMuted))
+                                    .foregroundStyle(.look(Look.muted))
                                 Spacer(minLength: 4)
-                                Text(Self.tokens(item.tokens)).foregroundStyle(Color(Theme.textFaint))
+                                Text(Self.tokens(item.tokens)).foregroundStyle(.look(Look.faint))
                             }
                             .help(item.detail.map { "\(item.name) · \($0)" } ?? item.name)
                         }
@@ -153,35 +157,50 @@ struct ContextPanel: View {
             }
             let rest = max(0, base - parts.reduce(0) { $0 + ($1.tokens ?? 0) })
             fixed = [Row(name: "System prompt & tools", tokens: rest, color: color("System tools"),
-                         help: "Claude's system prompt, its tools and MCP tools, measured from this session's first reply. Run /context in the session to split it.")] + parts
+                         help: "Measured from this session’s first answer. Type /context in the chat to see it split.")] + parts
         } else {
             fixed = (probe?.fixedCategories ?? []).map { Row(name: $0.name, tokens: $0.tokens, color: color($0.name)) }
         }
         let fixedTotal = fixed.reduce(0) { $0 + ($1.tokens ?? 0) }
         let used = used > 0 ? used : fixedTotal // before the first reply: what's there already
         let messages = Row(name: "Messages", tokens: max(0, used - fixedTotal), color: color("Messages"),
-                           help: "Your prompts, Claude's replies and its tools' results")
+                           help: "What you and Claude wrote, and what its tools found")
         let usedRows = (fixed + [messages]).filter { ($0.tokens ?? 0) > 0 }
             .sorted { ($0.tokens ?? 0) > ($1.tokens ?? 0) }
         let bufferTokens = own?.tokens("Autocompact buffer") ?? probe?.tokens("Autocompact buffer") ?? 33_000
         let buffer = Row(name: "Autocompact buffer", tokens: bufferTokens, color: color("Autocompact buffer"),
-                         help: "Kept free: Claude compacts the conversation when the context reaches it")
+                         help: "When the conversation reaches this, Claude sums up its start and goes on")
         let free = Row(name: "Free space", tokens: max(0, window - used - bufferTokens), color: color("Free space"))
         let deferred = ((own?.categories.contains { $0.name.contains("(deferred)") } == true ? own : probe)?.categories ?? [])
             .filter { $0.name.contains("(deferred)") }
-            .map { Row(name: $0.name, tokens: $0.tokens, color: color("deferred"), help: "Not in the context until Claude looks them up", faint: true) }
+            .map { Row(name: $0.name, tokens: $0.tokens, color: color("deferred"), help: "Takes no room until Claude looks them up", faint: true) }
         return (usedRows, buffer, free, deferred, used)
     }
 
+    /// The parts are told apart by how bright they are: every color in the window means something else already.
     static func color(_ name: String) -> NSColor {
         switch name {
-        case "System tools": Theme.blue
-        case "MCP tools": Theme.claudeOrange
-        case "Messages": NSColor.themed(0x3FB950)
-        case "System prompt": Theme.amber
-        case "Autocompact buffer": Theme.dot
-        case "Free space", "deferred": Theme.raised
-        default: Theme.textMuted
+        case "Messages": Look.text
+        case "System tools", "System prompt": Look.muted
+        case "Autocompact buffer": Look.fieldEdge
+        case "Free space", "deferred": Look.on
+        default: Look.quiet
+        }
+    }
+
+    /// The names `/context` uses, in words.
+    static func title(_ name: String) -> String {
+        switch name {
+        case "Messages": "This conversation"
+        case "System prompt": "How Claude works"
+        case "System tools": "Claude’s own tools"
+        case "System prompt & tools": "How Claude works, and its tools"
+        case "MCP tools": "Connected tools"
+        case "MCP server instructions": "How to use connected tools"
+        case "Custom agents": "Your agents"
+        case "Autocompact buffer": "Kept free to sum up"
+        case "Free space": "Free"
+        default: name.hasSuffix(" (deferred)") ? title(String(name.dropLast(11))) + ", when needed" : name
         }
     }
 
@@ -189,18 +208,9 @@ struct ContextPanel: View {
     static func note(_ usage: ClaudeUsage?) -> String? {
         guard let usage else { return nil }
         if usage.contextReport != nil, let at = usage.contextReportAt {
-            return "Split from /context at \(at.formatted(date: .omitted, time: .shortened))"
+            return "As /context said at \(at.formatted(date: .omitted, time: .shortened))"
         }
-        return usage.baseContextTokens == nil ? "Estimated until Claude's first reply" : nil
-    }
-
-    static func levelColor(_ used: Int, _ window: Int) -> NSColor {
-        let p = Double(used) / Double(max(1, window))
-        return p > 0.8 ? NSColor.themed(0xFF7B72) : p > 0.6 ? Theme.amber : Theme.text
-    }
-
-    static func percent(_ used: Int, of window: Int) -> String {
-        "\(Int((Double(used) * 100 / Double(max(1, window))).rounded()))%"
+        return usage.baseContextTokens == nil ? "A guess until Claude’s first answer" : nil
     }
 
     static func share(_ tokens: Int, of window: Int) -> String {

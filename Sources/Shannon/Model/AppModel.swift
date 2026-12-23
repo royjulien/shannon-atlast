@@ -54,6 +54,8 @@ final class AppModel {
     var launching = true
     /// The window showing the welcome, the first time Shannon opens (Welcome.swift).
     var welcoming: UUID?
+    /// A new Shannon's one session, until Claude starts in it (`startFirstChat`).
+    @ObservationIgnored var firstChat: UUID?
     /// The chats resumed as Shannon opened, which the opening waits for.
     @ObservationIgnored var resumingAtLaunch: [UUID] = []
     /// The chats out of sight as Shannon opened, waiting their turn to resume behind the ones you see.
@@ -67,7 +69,7 @@ final class AppModel {
     /// The browser in each window, made the first time the window shows.
     @ObservationIgnored var atlastWindows: [UUID: AtlastWindow] = [:]
     /// Where the tabs and the address sit (Settings → Appearance).
-    var browserVibe: BrowserVibe = BrowserVibe(rawValue: UserDefaults.standard.string(forKey: BrowserVibe.key) ?? "") ?? .safariFull {
+    var browserVibe = BrowserVibe.current {
         didSet {
             UserDefaults.standard.set(browserVibe.rawValue, forKey: BrowserVibe.key)
             NotificationCenter.default.post(name: BrowserVibe.changed, object: nil)
@@ -135,6 +137,8 @@ final class AppModel {
     /// Until when a pane's Claude is still starting up: loading a resumed session.
     /// Work begun before then isn't an answer (`agentStatusChanged`).
     @ObservationIgnored private var startupUntil: [UUID: Date] = [:]
+    /// When you last looked at a session, since Shannon opened.
+    @ObservationIgnored private(set) var lastSeen: [UUID: Date] = [:]
     /// Panes whose Claude was started with a message (a routine, Design, "Ask Claude"): its first turn,
     /// however quick, is the answer you're waiting for.
     @ObservationIgnored var askedAtStart: Set<UUID> = []
@@ -1295,6 +1299,7 @@ final class AppModel {
     /// The other panes of a split tab keep their color until you go to them.
     func clearIndicators(_ tabID: UUID, allPanes: Bool = false, reason: String = "select") {
         guard let tab = layout.location(ofPane: tabID)?.tab else { return }
+        lastSeen[tab.id] = Date()
         for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] { clearAttention(pane: pane, reason: reason) }
         if activity.contains(tabID) { activity.remove(tabID) }
         if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }

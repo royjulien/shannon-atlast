@@ -8,20 +8,31 @@ extension AppModel {
         Task { @MainActor [weak self] in
             while self?.launching == true { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .milliseconds(300))
-            withAnimation(.easeOut(duration: 0.25)) { self?.welcoming = windowID }
+            self?.welcoming = windowID // WindowContentView fades it
         }
     }
 
     func endWelcome() {
         UserDefaults.standard.removeObject(forKey: Welcome.resumeKey)
-        withAnimation(.easeOut(duration: 0.2)) { welcoming = nil }
+        welcoming = nil
         MacPermissions.shared.stopWaiting()
         MacPermissions.shared.askNotificationsIfNew()
+        startFirstChat()
+    }
+
+    /// A new Shannon opens on a chat with Claude, not on a bare terminal: once the welcome is over and you're
+    /// signed in, and only while nothing was done in the session it opened with.
+    func startFirstChat() {
+        guard let pane = firstChat, welcoming == nil, ClaudeAccount.shared.status?.signedIn == true else { return }
+        firstChat = nil
+        guard layout.location(ofPane: pane) != nil, agents[pane] == nil, let session = sessions.existing(pane),
+              session.runningCommand == nil, session.screenRows().filter({ !$0.isEmpty }).count <= 3 else { return }
+        session.view.send(txt: "claude\r")
     }
 }
 
-/// The first time Shannon opens: four short steps over the window. Hello; how it looks; your old browser
-/// brought over; the few things worth knowing. Every step can be skipped, and all of it is in Settings later.
+/// The first time Shannon opens: five short steps over the whole window. Hello; light or dark; your old browser
+/// brought over; the two things Claude needs from your Mac; what the circles mean. All of it is in Settings later.
 struct Welcome: View {
     let windowID: UUID
     let model: AppModel
@@ -29,198 +40,199 @@ struct Welcome: View {
     static let resumeKey = "welcomeStep"
     @MainActor static var resumed = false
     @State private var step = Step(rawValue: UserDefaults.standard.integer(forKey: Welcome.resumeKey)) ?? .hello
-    private var account: ClaudeAccount { .shared }
+    private var browserHere: DefaultBrowser { .shared }
 
-    enum Step: Int, CaseIterable { case hello, look, browser, access, tour }
+    enum Step: Int, CaseIterable { case hello, look, browser, access, set }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea()
+            Color.look(Look.chrome).ignoresSafeArea()
             VStack(spacing: 0) {
-                Group {
-                    switch step {
-                    case .hello: hello
-                    case .look: look
-                    case .browser: browser
-                    case .access: access
-                    case .tour: tour
-                    }
+                ScrollView {
+                    page
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .containerRelativeFrame(.vertical, alignment: step == .hello ? .center : .top) { height, _ in max(height, 0) }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 16)), removal: .opacity))
+                .scrollBounceBehavior(.basedOnSize)
+                .transition(.opacity)
                 .id(step)
-                if step != .hello { footer }
+                footer
             }
-            .padding(28)
-            .frame(width: 640, height: 540)
-            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
-            .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-            .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+            .frame(maxWidth: 680, maxHeight: 620)
+            .padding(24)
             .foregroundStyle(.look(Look.text))
             .tint(Color(Theme.accent))
         }
-        .onAppear { account.refresh() }
+        .onAppear { ClaudeAccount.shared.refresh(); browserHere.check(); MacPermissions.shared.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in browserHere.check() }
         .onReceive(NotificationCenter.default.publisher(for: .init("welcomeStep"))) { note in
             if let n = note.object as? Int, let s = Step(rawValue: n) { step = s }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .onChange(of: step, initial: true) { UserDefaults.standard.set(step.rawValue, forKey: Welcome.resumeKey) }
     }
 
     // MARK: Steps
 
-    private var hello: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            WordmarkMark().frame(width: 340, height: 340 * Wordmark.viewBox.height / Wordmark.viewBox.width)
-            Text("Claude and the web, in one window.")
-                .font(Theme.ui(22, .semibold))
-                .padding(.top, 36)
-            Text("Chat with Claude, browse signed in as yourself, and let Claude work in the pages beside you. Setting it up takes a minute.")
-                .font(Look.reading).foregroundStyle(.look(Look.muted))
-                .multilineTextAlignment(.center).frame(maxWidth: 420)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-            Spacer(minLength: 0)
-            Button("Set Up Shannon") { go(.look) }
-                .buttonStyle(.look(.main, height: 36))
-                .keyboardShortcut(.defaultAction)
-            Button { model.endWelcome() } label: {
-                Text("Skip, I’ll look around").font(Look.body).foregroundStyle(.look(Look.muted))
-                    .frame(minHeight: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.pointer)
-            .padding(.top, 10)
+    @ViewBuilder private var page: some View {
+        switch step {
+        case .hello: hello
+        case .look: look
+        case .browser: browser
+        case .access: access
+        case .set: set
         }
     }
 
+    private var hello: some View {
+        VStack(spacing: 0) {
+            VoiceRing(mode: .working).frame(width: 128, height: 128)
+            WordmarkMark().frame(width: 288, height: 288 * Wordmark.viewBox.height / Wordmark.viewBox.width).padding(.top, 52)
+            Text("Claude and the web, in one window").title(Look.hero).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 44).accessibilityAddTraits(.isHeader)
+            Text("Talk to Claude, open any site, and let Claude use the page beside you. Setting up takes a minute.")
+                .font(Look.reading).lineSpacing(3).foregroundStyle(.look(Look.muted))
+                .multilineTextAlignment(.center).frame(maxWidth: 440)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private var look: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            heading("Make it yours", "Change any of this later in Settings → Appearance.")
-            HStack(spacing: 14) {
-                ThemeTile(title: "As the Mac", light: nil, on: Appearance.shared.light == nil) { model.setLightMode(nil) }
+        VStack(alignment: .leading, spacing: 24) {
+            heading("How should it look?", "You can change this later in Settings.")
+            HStack(spacing: 16) {
                 ThemeTile(title: "Light", light: true, on: Appearance.shared.light == true) { model.setLightMode(true) }
                 ThemeTile(title: "Dark", light: false, on: Appearance.shared.light == false) { model.setLightMode(false) }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                label("Accent color")
-                AccentSwatches(model: model)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                label("Web pages")
-                BrowserStyles(model: model, alignment: .leading)
+                ThemeTile(title: "Like my Mac", light: nil, on: Appearance.shared.light == nil) { model.setLightMode(nil) }
             }
         }
     }
 
     private var browser: some View {
         let imported = AtlastHost.importedProfiles
-        return VStack(alignment: .leading, spacing: 22) {
-            heading("Bring your browser over", "Shannon is your browser now: Claude uses it too, signed in as you. Bring over what you already have.")
+        return VStack(alignment: .leading, spacing: 24) {
+            heading("Bring your browser over", "Your sign-ins, passwords, history and bookmarks. Shannon is your browser now.")
             VStack(spacing: 0) {
                 if AtlastHost.hasChrome {
-                    BrowserRow(app: "com.google.Chrome", title: "Chrome",
-                               detail: imported > 0 ? "\(imported) profile\(imported == 1 ? "" : "s") brought over, signed in as before."
-                                                    : "Each profile, still signed in, with its passwords, history, bookmarks and tabs.",
-                               done: imported > 0, button: imported > 0 ? "Add More…" : "Import…") {
-                        model.atlast(windowID).importFromChrome()
+                    row("From Chrome", imported > 0 ? "\(imported == 1 ? "1 profile" : "\(imported) profiles") brought over" : "Every profile, still signed in") {
+                        Button(imported > 0 ? "Bring more over" : "Bring it over") { model.atlast(windowID).importFromChrome() }.buttonStyle(.look(imported > 0 ? .plain : .main))
                     }
-                    Divider().padding(.leading, 52)
+                    line
                 }
-                BrowserRow(app: "com.apple.Safari", title: "Safari", detail: "Bookmarks, history and passwords, from a file Safari makes for you.",
-                           done: false, button: "Import…") {
-                    model.atlast(windowID).importFromSafari()
+                row("From Safari", "From a file Safari makes for you") {
+                    Button("Bring it over") { model.atlast(windowID).importFromSafari() }.buttonStyle(.look(AtlastHost.hasChrome ? .plain : .main))
                 }
-                Divider().padding(.leading, 52)
-                DefaultBrowserRow()
+                line
+                row("Open links here", "From Mail, Messages and other apps") {
+                    if browserHere.isShannon { SettingsValue("On") } else { Button("Make it my browser") { browserHere.make() }.buttonStyle(.look) }
+                }
             }
-            .padding(.horizontal, 14)
-            .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
+            .settingsBox()
         }
     }
 
-    /// What macOS asks you for, all in one place, in the order you'd meet them.
+    /// The two things worth allowing from the start. The rest is asked when it's needed.
     private var access: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top) {
-                heading("Let Shannon work for you", "macOS asks once for each. Allow what you’ll use; the rest can wait for Settings → Permissions.")
-                Spacer(minLength: 16)
-                if !MacPermissions.shared.missing.isEmpty {
-                    Button("Allow All") { MacPermissions.shared.allowAll() }
-                        .buttonStyle(.look(.plain, height: 30))
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Two things Claude needs", "Your Mac asks once for each.").padding(.bottom, 24)
+            VStack(spacing: 0) {
+                ForEach(MacPermission.first) { p in
+                    if p != MacPermission.first.first { line }
+                    PermissionRow(permission: p, welcome: true).padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 68)
                 }
             }
-            PermissionList()
-                .padding(.horizontal, 14)
-                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised).opacity(0.5)))
+            .settingsBox()
+            Text("Microphone, camera, location and screen can wait. Shannon asks the first time a site or Claude needs one.")
+                .font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true).padding(.top, 18)
         }
     }
 
-    private var tour: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            heading("Four things worth knowing", "The rest is in Help → What Shannon Can Do.")
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                GridRow {
-                    TourCard(symbol: "rectangle.split.2x1", title: "Chat, side by side, or web",
-                             detail: "Switch views at the top left. ⌘\\ goes back to the last one, as ⌘Tab does.", keys: ["⌃⌘1", "⌃⌘2", "⌃⌘3"])
-                    TourCard(symbol: "magnifyingglass", title: "Find anything",
-                             detail: "Chats, tabs, history, commands and settings, or ask Claude right there.", keys: ["⌘K"])
-                }
-                GridRow {
-                    TourCard(symbol: "link", title: "Tie a chat to its page",
-                             detail: "The knob between them links the two: switch one and the other follows.", keys: [])
-                    TourCard(symbol: "books.vertical", title: "What Claude made",
-                             detail: "Pages, designs and docs from your chats, and routines it runs for you, in the sidebar.", keys: [])
-                }
+    private var set: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("You’re set", "The circle beside each chat tells you what Claude is doing.").padding(.bottom, 24)
+            VStack(spacing: 0) {
+                circle(.working, "Working", "Nothing for you to do")
+                line
+                circle(.needsYou, "Needs you", "Claude has a question, or wants a yes")
+                line
+                circle(.done, "Done", "There’s an answer you haven’t read")
+                line
+                circle(.background, "Still running", "You can talk to Claude, its helpers keep going")
             }
+            .settingsBox()
+            (Text("Lost something? Press ") + Text("⌘K").fontWeight(.semibold).foregroundStyle(.look(Look.text)) + Text(" and type its name."))
+                .font(Look.body).foregroundStyle(.look(Look.muted)).padding(.top, 18)
         }
     }
 
     // MARK: Parts
 
+    private var line: some View { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
+
+    private func row(_ title: String, _ detail: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Look.bodyStrong)
+                Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            control()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 68)
+    }
+
+    private func circle(_ mode: VoiceRing.Mode, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: 14) {
+            VoiceRing(mode: mode).frame(width: 28, height: 28).accessibilityHidden(true)
+            Text(title).font(Look.bodyStrong).frame(width: 130, alignment: .leading)
+            Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 60)
+        .accessibilityElement(children: .combine)
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                ForEach(Step.allCases.dropFirst(), id: \.self) { s in
-                    Capsule().fill(s == step ? Color(Theme.accent) : Color(Theme.textFaint).opacity(0.5))
-                        .frame(width: s == step ? 18 : 6, height: 6)
+                ForEach(Step.allCases, id: \.self) { s in
+                    Capsule().fill(.look(s == step ? Look.text : Look.fieldEdge)).frame(width: s == step ? 18 : 6, height: 6)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step.rawValue) of \(Step.allCases.count - 1)")
+            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
             Spacer(minLength: 0)
-            Button("Back") { go(Step(rawValue: step.rawValue - 1) ?? .hello) }
-                .buttonStyle(.look(.plain, height: 34))
-            if step == .tour {
-                if account.status?.signedIn == true || account.state == .notInstalled {
-                    Button("Start Using Shannon") { model.endWelcome() }
-                        .buttonStyle(.look(.main, height: 34)).keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Sign In to Claude") { model.endWelcome(); account.signIn() }
-                        .buttonStyle(.look(.main, height: 34)).keyboardShortcut(.defaultAction)
-                }
-            } else {
-                Button("Continue") { go(Step(rawValue: step.rawValue + 1) ?? .tour) }
-                    .buttonStyle(.look(.main, height: 34)).keyboardShortcut(.defaultAction)
+            Button(step == .hello ? "Skip for now" : "Back") {
+                if let before = Step(rawValue: step.rawValue - 1) { go(before) } else { model.endWelcome() }
             }
+            .buttonStyle(.look(.quiet))
+            Button(step == .hello ? "Set up Shannon" : step == .set ? "Start using Shannon" : "Continue") {
+                if let next = Step(rawValue: step.rawValue + 1) { go(next) } else { model.endWelcome() }
+            }
+            .buttonStyle(.look(.main))
+            .keyboardShortcut(.defaultAction)
         }
+        .padding(.horizontal, 4)
         .animation(.snappy(duration: 0.25), value: step)
-        .padding(.top, 16)
+        .frame(height: 64)
     }
 
-    private func go(_ next: Step) {
-        withAnimation(.easeOut(duration: 0.22)) { step = next }
-    }
+    private func go(_ next: Step) { withAnimation(.easeOut(duration: 0.2)) { step = next } }
 
     private func heading(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(Theme.ui(22, .semibold)).accessibilityAddTraits(.isHeader)
+            Text(title).title(Look.hero).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(detail).font(Look.reading).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text).font(Look.labelStrong).foregroundStyle(.look(Look.muted))
     }
 }
 
@@ -236,7 +248,7 @@ struct WordmarkMark: View {
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             let ink = scheme == .dark ? Color(nsColor: NSColor(hex: 0xF3F1EF)) : Color(nsColor: NSColor(hex: 0x1A1715))
             for glyph in shapes.glyphs { context.fill(glyph.path.applying(place), with: .color(ink)) }
-            context.fill(shapes.swash.applying(place), with: .color(Color(nsColor: NSColor(hex: 0xD97757))))
+            context.fill(shapes.swash.applying(place), with: .color(Color(nsColor: Look.claude)))
         }
         .accessibilityLabel("Shannon Atlast")
     }
@@ -251,18 +263,15 @@ private struct ThemeTile: View {
 
     var body: some View {
         Button(action: pick) {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 ZStack {
-                    if let light { window(light: light) } else {
-                        window(light: true)
-                            .overlay(window(light: false).mask(DiagonalHalf()))
-                    }
+                    if let light { window(light: light) } else { window(light: true).overlay(window(light: false).mask(RightHalf())) }
                 }
-                .frame(height: 96)
-                .clipShape(.rect(cornerRadius: Look.small, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
-                    .strokeBorder(on ? Color(Theme.accent) : Color(Theme.hairline), lineWidth: on ? 2 : 1))
-                Text(title).font(on ? Look.bodyOn : Look.body).foregroundStyle(.look(on ? Look.text : Look.muted))
+                .aspectRatio(200 / 130, contentMode: .fit)
+                .clipShape(.rect(cornerRadius: Look.medium, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Look.medium, style: .continuous)
+                    .strokeBorder(.look(on ? Look.text : Look.hairline), lineWidth: on ? 2 : 1).padding(on ? -2 : -1))
+                Text(title).font(on ? Look.bodyStrong : Look.body).foregroundStyle(.look(on ? Look.text : Look.muted))
             }
             .contentShape(Rectangle())
         }
@@ -272,147 +281,35 @@ private struct ThemeTile: View {
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
+    /// In a frame of 200 by 130: the sidebar with a chat at work, and the card beside it.
     private func window(light: Bool) -> some View {
-        let base = light ? Color(white: 0.96) : Color(white: 0.13)
-        let side = light ? Color(white: 0.90) : Color(white: 0.09)
-        let line = light ? Color(white: 0.80) : Color(white: 0.26)
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 3) {
-                    Circle().fill(Color.red.opacity(0.8)).frame(width: 5)
-                    Circle().fill(Color.yellow.opacity(0.8)).frame(width: 5)
-                    Circle().fill(Color.green.opacity(0.8)).frame(width: 5)
-                }
-                .padding(.bottom, 4)
-                ForEach(0..<4, id: \.self) { i in
-                    Capsule().fill(i == 0 ? Color(Theme.accent).opacity(0.8) : line).frame(width: i == 0 ? 34 : 28, height: 5)
-                }
-                Spacer(minLength: 0)
+        func color(_ light_: UInt32, _ dark: UInt32) -> Color { Color(nsColor: NSColor(hex: light ? light_ : dark)) }
+        return Canvas { ctx, size in
+            ctx.scaleBy(x: size.width / 200, y: size.height / 130)
+            func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ c: Color) {
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r), with: .color(c))
             }
-            .padding(8)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(side)
-            VStack(alignment: .leading, spacing: 6) {
-                Capsule().fill(line).frame(width: 70, height: 6)
-                Capsule().fill(line).frame(width: 90, height: 6)
-                Capsule().fill(line).frame(width: 54, height: 6)
-                Spacer(minLength: 0)
-                RoundedRectangle(cornerRadius: 4).strokeBorder(line).frame(height: 14)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(base)
+            let ink = color(0x1A1715, 0xF3F1EF), dim = color(0xD8D2CC, 0x4A4641)
+            box(0, 0, 200, 130, 0, color(0xEFECE9, 0x000000))
+            box(58, 16, 134, 106, 8, color(0xFFFFFF, 0x1C1A18))
+            ctx.stroke(Path(ellipseIn: CGRect(x: 14, y: 22, width: 8, height: 8)), with: .color(color(0xB5502E, 0xF08A5D)), lineWidth: 2)
+            box(28, 24, 22, 4, 2, ink); box(28, 40, 18, 4, 2, dim); box(28, 56, 22, 4, 2, dim)
+            box(116, 30, 62, 16, 8, dim)
+            box(72, 58, 90, 4, 2, ink); box(72, 70, 70, 4, 2, ink)
+            ctx.stroke(Path(roundedRect: CGRect(x: 72, y: 98, width: 106, height: 14), cornerRadius: 7), with: .color(dim), lineWidth: 1)
         }
     }
 }
 
-/// The bottom right half of a rectangle.
-private struct DiagonalHalf: Shape {
+/// The right half of a rectangle, cut on a slant.
+private struct RightHalf: Shape {
     func path(in rect: CGRect) -> Path {
         Path { p in
-            p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.move(to: CGPoint(x: rect.midX + rect.width * 0.08, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.midX - rect.width * 0.08, y: rect.maxY))
             p.closeSubpath()
         }
-    }
-}
-
-/// A browser on this Mac to bring over, with its icon.
-private struct BrowserRow: View {
-    let app: String
-    let title: String
-    let detail: String
-    let done: Bool
-    let button: String
-    let action: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            AppIcon(bundleID: app).frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).font(Look.bodyStrong)
-                    if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(Theme.blue)).font(.system(size: 12)) }
-                }
-                Text(detail).font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            Button(button, action: action).buttonStyle(.look(.plain, height: 30))
-        }
-        .padding(.vertical, 12)
-    }
-}
-
-/// Shannon as the browser links from other apps open in.
-private struct DefaultBrowserRow: View {
-    @State private var isDefault = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("Your default browser").font(Look.bodyStrong)
-                    if isDefault { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(Theme.blue)).font(.system(size: 12)) }
-                }
-                Text(isDefault ? "Links in Mail, Messages and other apps open in Shannon." : "So links in Mail, Messages and other apps open here.")
-                    .font(Look.label).foregroundStyle(.look(Look.muted))
-            }
-            Spacer(minLength: 12)
-            if !isDefault {
-                Button("Make Default…") {
-                    Task {
-                        for scheme in ["http", "https"] {
-                            try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: scheme)
-                        }
-                        check()
-                    }
-                }
-                .buttonStyle(.look(.plain, height: 30))
-            }
-        }
-        .padding(.vertical, 12)
-        .onAppear(perform: check)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in check() }
-    }
-
-    private func check() {
-        isDefault = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)?.standardizedFileURL
-            == Bundle.main.bundleURL.standardizedFileURL
-    }
-}
-
-/// An app's icon by its bundle id, or a globe if it isn't on this Mac.
-private struct AppIcon: View {
-    let bundleID: String
-    var body: some View {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
-        } else {
-            Image(systemName: "globe").font(.system(size: 20)).foregroundStyle(.look(Look.muted))
-        }
-    }
-}
-
-private struct TourCard: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    let keys: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Color(Theme.accent)).frame(height: 22)
-            Text(title).font(Look.bodyStrong)
-            Text(detail).font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if !keys.isEmpty {
-                HStack(spacing: 4) { ForEach(keys, id: \.self) { LookKey($0) } }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
     }
 }

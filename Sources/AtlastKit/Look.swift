@@ -373,11 +373,15 @@ public struct LookField: View {
     let prompt: String
     let symbol: String?
     @Binding var text: String
+    let height: CGFloat
+    /// What's typed shows as dots.
+    let secret: Bool
     let focus: FocusState<Bool>.Binding?
     let submit: () -> Void
 
-    public init(_ prompt: String, text: Binding<String>, symbol: String? = nil, focus: FocusState<Bool>.Binding? = nil, submit: @escaping () -> Void = {}) {
-        self.prompt = prompt; _text = text; self.symbol = symbol; self.focus = focus; self.submit = submit
+    public init(_ prompt: String, text: Binding<String>, symbol: String? = nil, height: CGFloat = 36, secret: Bool = false,
+                focus: FocusState<Bool>.Binding? = nil, submit: @escaping () -> Void = {}) {
+        self.prompt = prompt; _text = text; self.symbol = symbol; self.height = height; self.secret = secret; self.focus = focus; self.submit = submit
     }
 
     public var body: some View {
@@ -385,14 +389,15 @@ public struct LookField: View {
             if let symbol { Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.look(Look.muted)) }
             if let focus { input.focused(focus) } else { input }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
+        .padding(.horizontal, height < 36 ? 10 : 12)
+        .frame(height: height)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
         .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
     }
 
     private var input: some View {
-        TextField(prompt, text: $text).textFieldStyle(.plain).font(Look.body).onSubmit(submit).accessibilityLabel(prompt)
+        Group { if secret { SecureField(prompt, text: $text) } else { TextField(prompt, text: $text) } }
+            .textFieldStyle(.plain).font(Look.body).onSubmit(submit).accessibilityLabel(prompt)
     }
 }
 
@@ -540,5 +545,82 @@ extension View {
         background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
             .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
             .shadow(color: .black.opacity(0.35), radius: 25, y: 12)
+    }
+}
+
+// MARK: - Switches and choices
+
+/// The one switch: 38 by 22, filled with the color you picked for them (Settings → Appearance).
+public struct LookSwitchStyle: ToggleStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View { Drawn(configuration: configuration) }
+
+    private struct Drawn: View {
+        let configuration: ToggleStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            Button { configuration.isOn.toggle() } label: {
+                Capsule().fill(configuration.isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.look(Look.fieldEdge)))
+                    .frame(width: 38, height: 22)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle().fill(configuration.isOn ? .look(Look.mainInk) : .white).frame(width: 18, height: 18).padding(2)
+                    }
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .opacity(enabled ? 1 : 0.45)
+            .animation(.snappy(duration: 0.16), value: configuration.isOn)
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+        }
+    }
+}
+
+/// A box to tick, with its words.
+public struct LookCheckStyle: ToggleStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(alignment: .top, spacing: 10) {
+                LookCheck(on: configuration.isOn, fill: .accentColor).padding(.top, 1)
+                configuration.label
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// One of a list, in a field: what's picked, and a menu of the rest.
+public struct LookPick<Value: Hashable>: View {
+    let name: String
+    let options: [(value: Value, title: String)]
+    @Binding var value: Value
+    @State private var hovering = false
+
+    public init(_ name: String, _ options: [(value: Value, title: String)], selection: Binding<Value>) {
+        self.name = name; self.options = options; _value = selection
+    }
+
+    public var body: some View {
+        Menu {
+            Picker(name, selection: $value) { ForEach(options, id: \.value) { Text($0.title).tag($0.value) } }
+                .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                Text(options.first { $0.value == value }?.title ?? "").font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.look(Look.muted))
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Look.button)
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(hovering ? Look.on : Look.field)))
+            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+            .contentShape(.rect)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { hovering = $0 }
+        .accessibilityLabel("\(name): \(options.first { $0.value == value }?.title ?? "")")
     }
 }

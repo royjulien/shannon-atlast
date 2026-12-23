@@ -127,7 +127,7 @@ extension AppModel {
             let page = await EmbeddedPage.open(thing.url, in: browser)
             // Gone elsewhere meanwhile: not wanted any more.
             guard let place = self.place(of: windowID), place == .library || place == .design, self.viewing[windowID] == nil else { return page.close() }
-            withAnimation(.snappy(duration: 0.18)) { self.viewing[windowID] = Viewed(thing: thing, page: page) }
+            self.viewing[windowID] = Viewed(thing: thing, page: page)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { page.focus() }
         }
     }
@@ -143,6 +143,41 @@ extension AppModel {
     func moveViewerToTabs(in windowID: UUID) {
         guard let viewed = viewing.removeValue(forKey: windowID) else { return }
         viewed.page.moveToTabs()
+    }
+
+    /// A private window's first tab, where you browse.
+    func openPrivate(in windowID: UUID) {
+        showPage(in: windowID)
+        atlast(windowID).newPrivateTab()
+    }
+
+    /// What a new tab offers to go back to: the chats that wait for you or work, then the ones you were in last.
+    /// Not the one you're on.
+    func chatsToPickUp(in windowID: UUID) -> [RecentChat] {
+        let on = window(windowID)?.activeTabID
+        let tabs = layout.windows.flatMap(\.tabs).filter { $0.id != on && status(ofTab: $0) != .none }
+        let order = tabs.enumerated().sorted { a, b in
+            let x = status(ofTab: a.element), y = status(ofTab: b.element)
+            func rank(_ s: PaneStatus) -> Int { switch s { case .needsYou: 0; case .finished, .activity: 1; case .working: 2; case .background: 3; default: 4 } }
+            if rank(x) != rank(y) { return rank(x) < rank(y) }
+            let seenA = lastSeen[a.element.id] ?? .distantPast, seenB = lastSeen[b.element.id] ?? .distantPast
+            return seenA == seenB ? a.offset < b.offset : seenA > seenB
+        }
+        return order.prefix(3).map { _, tab in
+            let status = status(ofTab: tab)
+            let ring: VoiceRing.Mode = switch status {
+            case .needsYou: .needsYou
+            case .finished, .activity: .done
+            case .working: .working
+            case .background: .background
+            default: .quiet
+            }
+            return RecentChat(id: tab.id, title: tab.displayTitle, project: project(ofTab: tab)?.name, ring: ring, turning: status == .finished && hasBackgroundWork(pane: tab.focusedPaneID)) { [weak self] in
+                guard let self else { return }
+                if let home = self.windowID(containingTab: tab.id), home != windowID { self.windows?.focusWindow(for: home) }
+                self.open(tab.id)
+            }
+        }
     }
 
     /// Back to a view saved before (Go back on a page a chat opened).

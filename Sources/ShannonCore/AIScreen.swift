@@ -80,7 +80,10 @@ public struct AIScreen: Equatable, Sendable {
 
     /// The row of Claude Code's message box, if it's up. "!" and "#" are its shell and memory modes.
     public static func claudeField(_ rows: [String]) -> Int? {
-        for row in stride(from: rows.count - 1, through: max(1, rows.count - 30), by: -1) {
+        // Counted from the last row with something on it: at the start of a session the box is near the top of a
+        // tall terminal, with nothing under it.
+        guard let end = rows.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }) else { return nil }
+        for row in stride(from: end, through: max(1, end - 29), by: -1) {
             guard let first = rows[row].first(where: { $0 != " " }) else { continue }
             if first == "❯" ? rows[row - 1].contains("──") : ("!#".contains(first) && isRule(rows[row - 1])) { return row }
         }

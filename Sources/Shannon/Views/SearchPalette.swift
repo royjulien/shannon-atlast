@@ -16,13 +16,13 @@ struct SearchPalette: View {
         let sections = results
         let flat = sections.flatMap(\.items)
         ZStack(alignment: .top) {
-            Color.black.opacity(0.45).contentShape(.rect).onTapGesture { close() }.accessibilityHidden(true)
+            Color.look(Look.dim).contentShape(.rect).onTapGesture { close() }.accessibilityHidden(true)
                 .background(EscapeKey { close() })
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.look(Look.muted))
-                    TextField("Search sessions, tabs, sites and commands", text: $query)
-                        .textFieldStyle(.plain).font(.system(size: 17)).focused($focused)
+                    Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.text))
+                    TextField("Find a session, a tab, a site or a command", text: $query)
+                        .textFieldStyle(.plain).font(Look.reading).focused($focused)
                         .onSubmit { run(flat, at: selection) }
                         .onKeyPress(.downArrow) { move(1, flat.count) }
                         .onKeyPress(.upArrow) { move(-1, flat.count) }
@@ -31,18 +31,19 @@ struct SearchPalette: View {
                             if press.modifiers.contains(.shift) { askClaude() } else { searchWeb() }
                             return .handled
                         }
-                        .accessibilityLabel("Search")
-                    LookKey("esc")
+                        .accessibilityLabel("Search sessions, tabs, sites and commands")
+                    Button("esc") { close() }.buttonStyle(.look(.plain, height: 28)).accessibilityLabel("Close search")
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 50)
+                .padding(.leading, 18)
+                .padding(.trailing, 12)
+                .frame(height: 56)
                 Rectangle().fill(.look(Look.hairline)).frame(height: 1)
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections) { section in
-                                Text(section.title).font(Look.labelStrong).foregroundStyle(.look(Look.muted))
-                                    .padding(.leading, 12).padding(.top, 8).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+                                Text(section.title).font(Look.labelStrong).foregroundStyle(.look(Look.faint))
+                                    .padding(.leading, 12).padding(.top, section.id == sections.first?.id ? 8 : 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                                 ForEach(section.items) { item in
                                     let index = flat.firstIndex { $0.id == item.id } ?? 0
                                     PaletteRow(item: item, selected: index == selection) { run(flat, at: index) }
@@ -54,7 +55,7 @@ struct SearchPalette: View {
                         }
                         .padding(8)
                     }
-                    .frame(maxHeight: 420)
+                    .frame(maxHeight: 520)
                     .fixedSize(horizontal: false, vertical: true)
                     .onChange(of: selection) { _, i in if flat.indices.contains(i) { proxy.scrollTo(flat[i].id) } }
                 }
@@ -65,7 +66,8 @@ struct SearchPalette: View {
             .clipShape(.rect(cornerRadius: Look.large, style: .continuous))
             .shadow(color: .black.opacity(0.35), radius: 30, y: 14)
             .padding(.horizontal, 24)
-            .padding(.top, 88)
+            .padding(.top, 96)
+            .padding(.bottom, 24)
         }
         .ignoresSafeArea()
         .onAppear { focused = true }
@@ -101,21 +103,24 @@ struct SearchPalette: View {
             text.isEmpty || text.split(separator: " ").allSatisfy { part in words.contains { $0.localizedCaseInsensitiveContains(part) } }
         }
         // Every window's sessions, this one's first.
-        let windows = model.layout.windows.sorted { a, _ in a.id == windowID }
-        let sessions = windows.flatMap(\.tabs).filter { (!text.isEmpty || $0.id != model.window(windowID)?.activeTabID) && matches($0.displayTitle, model.project(ofTab: $0)?.name ?? "") }.prefix(text.isEmpty ? 6 : 8).map { tab in
+        let windows = model.layout.windows.filter { $0.id == windowID } + model.layout.windows.filter { $0.id != windowID }
+        let all = windows.flatMap(\.tabs)
+        // What needs you first.
+        let asking = all.filter { model.status(ofTab: $0) == .needsYou }, rest = all.filter { model.status(ofTab: $0) != .needsYou }
+        let sessions = (asking + rest).filter { (!text.isEmpty || $0.id != model.window(windowID)?.activeTabID) && matches($0.displayTitle, model.project(ofTab: $0)?.name ?? "") }.prefix(text.isEmpty ? 5 : 8).map { tab in
             PaletteItem(id: "s-\(tab.id)", icon: .status(model.status(ofTab: tab)), title: tab.displayTitle, detail: model.project(ofTab: tab)?.name) {
                 if let home = model.windowID(containingTab: tab.id), home != windowID { model.windows?.focusWindow(for: home) }
                 model.open(tab.id)
             }
         }
         let pages = atlast.openPages.filter { matches($0.title, $0.address, $0.chat ?? "") }.prefix(text.isEmpty ? 4 : 6).map { page in
-            PaletteItem(id: "t-\(page.id)", icon: .page(page), title: page.title, detail: page.chat.map { "Claude’s tab, \($0)" } ?? page.host) { atlast.show(page: page) }
+            PaletteItem(id: "t-\(page.id)", icon: .page(page), title: page.title, detail: page.chat.map { "Claude’s, for \($0)" } ?? page.host) { atlast.show(page: page) }
         }
         let places = text.isEmpty ? [] : atlast.places(matching: text).map { page in
             PaletteItem(id: "p-\(page.address)", icon: .page(page), title: page.title, detail: page.host) { if let url = URL(string: page.address) { atlast.open(url) } }
         }
         let commands = text.isEmpty ? [] : model.commands.items.filter { matches($0.title, $0.text) }.map { command in
-            PaletteItem(id: "c-\(command.id)", icon: .symbol("terminal"), title: command.title, detail: command.name == nil ? "Your command" : command.text) { model.leavePlace(in: windowID); model.run(command, inWindow: windowID) }
+            PaletteItem(id: "c-\(command.id)", icon: .symbol("bolt"), title: command.title, detail: command.name == nil ? "Your command" : command.text) { model.leavePlace(in: windowID); model.run(command, inWindow: windowID) }
         }
         let made = text.isEmpty ? [] : ClaudeLibrary.shared.things.filter { matches($0.title) }.prefix(5).map { thing in
             PaletteItem(id: "m-\(thing.id)", icon: .symbol(MadeList.symbol(thing.kind)), title: thing.title,
@@ -124,16 +129,16 @@ struct SearchPalette: View {
         let routines = text.isEmpty ? [] : RoutineBook.shared.routines.filter { matches($0.name, $0.prompt) }.prefix(4).map { routine in
             PaletteItem(id: "r-\(routine.id)", icon: .symbol("clock"), title: routine.name, detail: routine.schedule()) { model.go(to: .scheduled, in: windowID) }
         }
-        let actions = text.isEmpty ? [] : self.actions.filter { matches($0.title, $0.detail ?? "") }.prefix(5)
-        var out = [PaletteSection(title: "Sessions", items: Array(sessions)), PaletteSection(title: "Open web tabs", items: Array(pages)),
-                   PaletteSection(title: "Your library", items: Array(made)), PaletteSection(title: "Routines", items: Array(routines)),
-                   PaletteSection(title: "Places", items: places), PaletteSection(title: "Your commands", items: commands),
-                   PaletteSection(title: "Shannon", items: Array(actions))].filter { !$0.items.isEmpty }
+        let actions = text.isEmpty ? self.usual : Array(self.actions.filter { matches($0.title, $0.detail ?? "") }.prefix(6))
+        var out = [PaletteSection(title: "Sessions", items: Array(sessions)), PaletteSection(title: "Web tabs", items: Array(pages)),
+                   PaletteSection(title: "Library", items: Array(made)), PaletteSection(title: "Scheduled", items: Array(routines)),
+                   PaletteSection(title: "Sites", items: places), PaletteSection(title: "Your commands", items: commands),
+                   PaletteSection(title: "Do something", items: actions)].filter { !$0.items.isEmpty }
         if AtlastWindow.isAddress(text) {
             out.insert(PaletteSection(title: "Go to", items: [PaletteItem(id: "go", icon: .symbol("globe"), title: text, detail: nil, action: searchWeb)]), at: 0)
         }
         if !text.isEmpty {
-            out.append(PaletteSection(title: "Do", items: [
+            out.append(PaletteSection(title: "Or", items: [
                 PaletteItem(id: "ask", icon: .claude, title: "Ask Claude “\(text)”", detail: newSessionPlace, keys: "⇧↩", action: askClaude),
             ] + (AtlastWindow.isAddress(text) ? [] : [
                 PaletteItem(id: "web", icon: .symbol("globe"), title: "Search the web for “\(text)”", detail: nil, keys: "⌘↩", action: searchWeb),
@@ -147,13 +152,23 @@ struct SearchPalette: View {
         return "New session" + (project.map { " in \($0.name)" } ?? "")
     }
 
+    private func act(_ title: String, _ symbol: String, keys: String? = nil, detail: String? = nil, _ action: @escaping () -> Void) -> PaletteItem {
+        PaletteItem(id: "a-\(title)", icon: .symbol(symbol), title: title, detail: detail, keys: keys, action: action)
+    }
+
+    /// Before you type: two things with no button of their own in the window.
+    private var usual: [PaletteItem] {
+        let light = Appearance.shared.showsLight
+        return [
+            PaletteItem(id: "a-private", icon: .secret, title: "Open a private window", detail: nil, keys: "⌥⌘N") { model.openPrivate(in: windowID) },
+            act(light ? "Use dark mode" : "Use light mode", light ? "moon" : "sun.max") { model.setLightMode(!light) },
+        ]
+    }
+
     /// What the window can do, and the pages of Settings.
     private var actions: [PaletteItem] {
-        func act(_ title: String, _ symbol: String, keys: String? = nil, detail: String? = nil, _ action: @escaping () -> Void) -> PaletteItem {
-            PaletteItem(id: "a-\(title)", icon: .symbol(symbol), title: title, detail: detail, keys: keys, action: action)
-        }
         let atlast = model.atlast(windowID)
-        return [
+        return usual + [
             act("New session", "plus", keys: "⇧⌘N") { model.newSession(in: windowID) },
             act("New terminal", "terminal", keys: "⌥⌘T") { model.newTab(in: windowID) },
             act("New web tab", "globe", keys: "⌘T") { model.showPage(in: windowID); atlast.newTab() },
@@ -169,7 +184,7 @@ struct SearchPalette: View {
             act("History", "clock", keys: "⌘Y") { atlast.showLibrary(.history) },
             act("Bookmarks", "star", keys: "⌥⌘B") { atlast.showLibrary(.bookmarks) },
             act("Downloads", "arrow.down.to.line") { atlast.showLibrary(.downloads) },
-            act("Clipboard and commands", "sidebar.right", keys: "⌃⌘S", detail: "Right panel") { model.setSidebar(windowID, open: true) },
+            act("Your project’s files and changes", "sidebar.right", keys: "⌃⌘S", detail: "Right panel") { model.setSidebar(windowID, open: true) },
         ] + SettingsView.allPages.map { page in
             act(page.title, page.symbol, detail: "Settings") { SettingsPanel.shared.show(tab: page.id, model: model) }
         }
@@ -183,7 +198,7 @@ struct PaletteSection: Identifiable {
 }
 
 struct PaletteItem: Identifiable {
-    enum Icon { case status(AppModel.PaneStatus), page(OpenPage), symbol(String), claude }
+    enum Icon { case status(AppModel.PaneStatus), page(OpenPage), symbol(String), claude, secret }
     let id: String
     let icon: Icon
     let title: String
@@ -199,24 +214,25 @@ private struct PaletteRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Group {
                     switch item.icon {
                     case .status(let status): StatusDot(status: status, active: false, tint: Color(Theme.blue))
+                    case .secret: VoiceRing(mode: .secret).frame(width: 14, height: 14)
                     case .page(let page): PageIcon(page)
-                    case .symbol(let name): Image(systemName: name).font(.system(size: 13)).foregroundStyle(.look(Look.muted))
-                    case .claude: Image(systemName: "asterisk").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color(Theme.claudeOrange))
+                    case .symbol(let name): Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(.look(Look.text))
+                    case .claude: VoiceRing(mode: .quiet).frame(width: 14, height: 14)
                     }
                 }
-                .frame(width: 18)
-                Text(item.title).font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.text)).lineLimit(1).layoutPriority(1)
-                if let detail = item.detail { Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1) }
+                .frame(width: 16)
+                Text(item.title).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1).layoutPriority(1)
+                if let detail = item.detail { Text(detail).font(Look.body).foregroundStyle(.look(Look.faint)).lineLimit(1) }
                 Spacer(minLength: 8)
                 if selected, item.keys == nil { LookKey("↩") } else if let keys = item.keys { LookKey(keys) }
             }
             .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.done)).opacity(selected ? 0.22 : 0))
+            .frame(height: 40)
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(selected ? 1 : 0))
             .contentShape(.rect)
         }
         .buttonStyle(.pointer)

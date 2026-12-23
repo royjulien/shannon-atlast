@@ -98,17 +98,15 @@ public final class Dialogs {
         if window.isMiniaturized { window.deminiaturize(nil) }
         watchKeys()
         return await withCheckedContinuation { continuation in
-            withAnimation(.snappy(duration: 0.18)) {
-                asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, detail: detail, choices: choices, safe: safe, input: input, quiet: quiet, list: list) {
-                    continuation.resume(returning: ($0, $1))
-                })
-            }
+            asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, detail: detail, choices: choices, safe: safe, input: input, quiet: quiet, list: list) {
+                continuation.resume(returning: ($0, $1))
+            })
         }
     }
 
     func answer(_ ask: Ask, _ choice: Int, text: String = "") {
         guard asks.contains(where: { $0.id == ask.id }) else { return }
-        withAnimation(.snappy(duration: 0.15)) { asks.removeAll { $0.id == ask.id } }
+        asks.removeAll { $0.id == ask.id }
         if asks.isEmpty, let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         ask.done(choice, text)
     }
@@ -177,6 +175,7 @@ public struct DialogLayer: View {
                 DialogCard(ask: ask).id(ask.id).transition(.scale(scale: 0.97).combined(with: .opacity))
             }
         }
+        .animation(.snappy(duration: 0.18), value: dialogs.current(in: window)?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WindowFinder { window = $0; dialogs.host($0) }.allowsHitTesting(false))
         .allowsHitTesting(dialogs.current(in: window) != nil)

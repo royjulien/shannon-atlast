@@ -96,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return }
             model.newSession(in: id, message: text, anyAI: false)
         }
+        AtlastHost.onPickUp { [model] browser in
+            guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return [] }
+            return model.chatsToPickUp(in: id)
+        }
         AtlastHost.onOpenPage { [weak self] url, caller in
             guard let self else { return false }
             if let pane = model.sessions.pane(ofProcess: caller.pid), openForChat(url, pane) { return true }
@@ -365,9 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// ⌥⌘N: a private tab (⇧⌘N, Chrome's and Safari's, is a new session here). Nothing it does is kept.
     @objc func newPrivatePage(_ sender: Any?) {
-        let id = keyWindowID ?? model.newWindow()
-        model.showPage(in: id)
-        model.atlast(id).newPrivateTab()
+        model.openPrivate(in: keyWindowID ?? model.newWindow())
     }
 
     /// ⇧⌘N: a new Claude session in the project you're in, shown at once.
