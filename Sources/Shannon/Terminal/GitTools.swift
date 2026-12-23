@@ -32,9 +32,9 @@ enum GitTools {
 
     /// Looks, and changes nothing: takes no lock a chat's own git would trip over, and starts no program the
     /// repository's settings name.
-    static func look(_ args: [String], in folder: String, timeout: TimeInterval = 15) -> String? {
+    static func look(_ args: [String], in folder: String, input: String? = nil, timeout: TimeInterval = 15) -> String? {
         let quiet = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]
-        let done = git(quiet + args, in: folder, timeout: timeout, extra: ["GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1"])
+        let done = git(quiet + args, in: folder, input: input, timeout: timeout, extra: ["GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1"])
         return done.ok ? done.out : nil
     }
 

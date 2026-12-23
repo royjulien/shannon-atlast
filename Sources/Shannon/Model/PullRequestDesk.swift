@@ -294,9 +294,16 @@ final class ProjectDesk: Identifiable {
         if l.head.isEmpty { l.from = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" }
         do {
             // Its words come from no setting of yours: a prefix or an outside diff tool would change them.
-            let diff = GitTools.look(["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", l.from], in: root, timeout: 30) ?? ""
+            let diff = GitTools.look(["diff", "--raw", "--no-abbrev", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", l.from], in: root, timeout: 30) ?? ""
             let status = GitTools.look(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], in: root, timeout: 30) ?? ""
             l.files = ChangedFile.read(diff: diff, status: status)
+            // An empty file is like any other empty file.
+            let before = ChangedFile.heldBefore(diff: diff).filter { !$0.value.hasPrefix("e69de29bb2d1") }
+            let new = l.files.filter { $0.untracked && size($0, in: root) < 5_000_000 && !$0.path.contains("\n") }.map(\.path)
+            if !before.isEmpty, !new.isEmpty, new.count <= 300,
+               let holds = GitTools.look(["hash-object", "--no-filters", "--stdin-paths"], in: root, input: new.map { $0 + "\n" }.joined())?.split(separator: "\n").map(String.init), holds.count == new.count {
+                l.files = ChangedFile.joiningMoves(l.files, before: before, now: Dictionary(zip(new, holds)) { a, _ in a })
+            }
             if l.from != "HEAD", !l.head.isEmpty {
                 l.commits = GitTools.look(["log", "--format=%s", "-n", "500", "\(l.from)..HEAD"], in: root)?.split(separator: "\n").map(String.init) ?? []
             }
@@ -440,7 +447,8 @@ final class ProjectDesk: Identifiable {
                 result = .failure(Problem(title: "This branch was merged already", text: "It has new commits since. They need a branch of their own.",
                                           ask: "The pull request of this branch was merged, and there are commits made after it. Move only the new commits to a new branch from the latest \(local.base), and tell me its name. Don't push."))
             case .success(let steps):
-                say(.planned(steps.map(Self.words)))
+                let files = local.uncommitted.count { !out.contains($0.path) }
+                say(.planned(steps.map { Self.words($0, files: files) }))
                 result = Self.take(steps, local: local, slug: slug, root: root, title: title, body: body, draft: draft, message: message,
                                    newFiles: local.uncommitted.count { $0.isNew && !out.contains($0.path) }, main: main, say: say)
             }
@@ -451,10 +459,11 @@ final class ProjectDesk: Identifiable {
     /// What the button gets to, for the panel.
     enum Progress: Sendable { case planned([String]), at(Int), says(String) }
 
-    nonisolated private static func words(_ step: ShipStep) -> String {
+    /// `files`: as they're listed. A moved one is one file and two paths.
+    nonisolated private static func words(_ step: ShipStep, files: Int) -> String {
         switch step {
         case .branch, .branchFromBase: "Make a new branch"
-        case .commit(let paths): paths.count == 1 ? "Save 1 file" : "Save \(paths.count) files"
+        case .commit: files == 1 ? "Save 1 file" : "Save \(files) files"
         case .push: "Send them to GitHub"
         case .create: "Open the pull request"
         }
@@ -759,7 +768,9 @@ final class ProjectDesk: Identifiable {
             // Never the text of a file that may hold keys, whether it's sent or not.
             for file in files where !file.mayHoldSecrets && !file.binary && !ChangedFile.isGenerated(file.path) {
                 guard text.count < 60_000 else { break }
-                if file.untracked {
+                if let old = file.movedFrom, file.added + file.removed == 0 {
+                    text += "\n\(old) moved to \(file.path)"
+                } else if file.untracked {
                     let new = try? String(contentsOfFile: "\(root)/\(file.path)", encoding: .utf8)
                     text += "\nNew file \(file.path):\n\((new ?? "").prefix(6000))"
                 } else {

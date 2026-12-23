@@ -93,10 +93,45 @@ public struct ChangedFile: Equatable, Hashable, Sendable, Identifiable {
                                           uncommitted: true, untracked: untracked, movedFrom: from)
             }
         }
-        // Those that may hold a password come last: they're the ones that stay here.
-        return files.values.sorted {
-            $0.mayHoldSecrets != $1.mayHoldSecrets ? $1.mayHoldSecrets : $0.path.localizedStandardCompare($1.path) == .orderedAscending
+        return sorted(Array(files.values))
+    }
+
+    /// Those that may hold a password come last: they're the ones that stay here.
+    private static func sorted(_ files: [ChangedFile]) -> [ChangedFile] {
+        files.sorted { $0.mayHoldSecrets != $1.mayHoldSecrets ? $1.mayHoldSecrets : $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+
+    /// What each deleted file held, as git names it, from a `git diff --raw --no-abbrev -z`.
+    public static func heldBefore(diff: String) -> [String: String] {
+        var held: [String: String] = [:]
+        var parts = diff.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)[...]
+        while let head = parts.popFirst() {
+            guard head.hasPrefix(":") else { continue }
+            let columns = head.split(separator: " ")
+            guard columns.count == 5, let path = parts.popFirst() else { break }
+            if columns[4].first == "D" { held[path] = String(columns[2]) }
         }
+        return held
+    }
+
+    /// Git only knows a move it's told of (`git mv`, or once both places are added). One a chat or the Finder made is a
+    /// file that's gone and a new one that holds the same: they're one line here too, sent or left out together.
+    public static func joiningMoves(_ files: [ChangedFile], before: [String: String], now: [String: String]) -> [ChangedFile] {
+        var gone: [String: [ChangedFile]] = [:]
+        for file in files where file.kind == .deleted && file.uncommitted {
+            if let held = before[file.path] { gone[held, default: []].append(file) }
+        }
+        guard !gone.isEmpty else { return files }
+        var joined: [String: ChangedFile] = [:], left: Set<String> = []
+        for file in files where file.untracked {
+            guard let holds = now[file.path], var candidates = gone[holds], !candidates.isEmpty else { continue }
+            // Of several that held the same, the one with the same name.
+            let old = candidates.remove(at: candidates.firstIndex { $0.name == file.name } ?? 0)
+            gone[holds] = candidates
+            left.insert(old.path)
+            joined[file.path] = ChangedFile(path: file.path, oldPath: old.path, kind: .renamed, binary: old.binary, uncommitted: true, isNew: true, movedFrom: old.path)
+        }
+        return sorted(files.filter { !left.contains($0.path) }.map { joined[$0.path] ?? $0 })
     }
 
     // MARK: What not to send without asking

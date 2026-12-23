@@ -97,7 +97,7 @@ struct StagePanes: View {
                     StackEdge(windowID: windowID, model: model, side: side, inset: vibe == .chrome ? 0 : 10, radius: radius) { model.raiseCard(side, in: windowID) }
                         .frame(width: Self.edge, height: geo.size.height)
                         .offset(x: pageOnTop ? 0 : total - Self.edge)
-                        .zIndex(2)
+                        .zIndex(pageOnTop ? 0.5 : 2) // over the card it's the edge of, under the one on top
                 }
                 if view == .both || reviewBeside {
                     Seam(windowID: windowID, model: model, kept: kept, offered: review == nil, atEdge: vibe == .chrome)
@@ -382,6 +382,9 @@ private struct StackCard: ViewModifier {
     let radius: CGFloat
     /// The side its edge is on: the chat's at the left, the page's at the right.
     let strip: HorizontalEdge
+    @Environment(\.colorScheme) private var scheme
+
+    private static func shade(light: Bool) -> Color { light ? Color(red: 60 / 255, green: 45 / 255, blue: 30 / 255).opacity(0.28) : .black.opacity(0.5) }
 
     // One shape whether stacked or not, never an if/else: two branches are two views, and while the switch
     // animates both are there, each with the same terminal, pulling it to its own size on every layout pass
@@ -392,7 +395,12 @@ private struct StackCard: ViewModifier {
             .clipShape(shape)
             .overlay { shape.stroke(.look(Look.hairline), lineWidth: 1).opacity(on && top ? 1 : 0).allowsHitTesting(false) }
             // The shadow from a shape behind the card, not from the card: its terminal or page stays as drawn.
-            .background { shape.fill(.black.opacity(on && top ? 1 : 0)).shadow(color: .black.opacity(on && top ? 0.5 : 0), radius: 7) }
+            // Without corners (Chrome's look) it lies under the row above, which keeps the shadow off.
+            .background {
+                shape.fill(.look(Look.card).opacity(on && top ? 1 : 0))
+                    .shadow(color: Self.shade(light: scheme == .light).opacity(on && top ? 1 : 0), radius: 7)
+                    .mask { Rectangle().padding(.horizontal, -24).padding(.bottom, -24).padding(.top, radius > 0 ? -24 : 0) }
+            }
             // Coming up, it opens; going under, it's covered at once.
             .animation(top ? .timingCurve(0.3, 0.8, 0.3, 1, duration: 0.26) : nil, value: top)
     }

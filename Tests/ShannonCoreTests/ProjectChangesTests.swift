@@ -29,6 +29,20 @@ import Testing
         #expect(edited.map(\.gitPaths) == [["new"]])
     }
 
+    @Test func aFileMovedWithoutTellingGitIsOneLine() {
+        let raw = ":100644 000000 aaaa 0000000 D\0guide.md\0:100644 000000 bbbb 0000000 D\0logo.png\0:100644 000000 aaaa 0000000 D\0copy.md\0"
+        let files = ChangedFile.read(diff: raw + "0\t24\tguide.md\0-\t-\tlogo.png\0" + "0\t24\tcopy.md\0",
+                                     status: " D guide.md\0 D logo.png\0 D copy.md\0?? docs/guide.md\0?? other.png\0?? .env\0")
+        let before = ChangedFile.heldBefore(diff: raw + "0\t24\tguide.md\0")
+        #expect(before == ["guide.md": "aaaa", "logo.png": "bbbb", "copy.md": "aaaa"])
+        let joined = ChangedFile.joiningMoves(files, before: before, now: ["docs/guide.md": "aaaa", "other.png": "cccc", ".env": "dddd"])
+        #expect(joined.map(\.path) == ["copy.md", "docs/guide.md", "logo.png", "other.png", ".env"])
+        #expect(joined[1].kind == .renamed && joined[1].oldPath == "guide.md" && joined[1].gitPaths == ["docs/guide.md", "guide.md"])
+        #expect(joined[1].uncommitted && !joined[1].untracked && joined[1].added == 0 && joined[1].removed == 0)
+        #expect(joined[0].kind == .deleted, "it held the same, but the new one is guide.md")
+        #expect(ChangedFile.joiningMoves(files, before: [:], now: [:]) == files)
+    }
+
     @Test func aFileChangedBackIsStillAChangeToSend() {
         // Added and committed on the branch, then deleted: no difference from the base, but the branch has it.
         let files = ChangedFile.read(diff: "", status: " D gone.txt\0 M back.txt\0")
