@@ -35,6 +35,13 @@ struct PageChat: View {
         nonmutating set { if newValue { model.seamlessAnswerOpen.insert(windowID) } else { model.seamlessAnswerOpen.remove(windowID) } }
     }
     private var agent: AgentSnapshot? { pane.flatMap { model.agents[$0] } }
+    /// The tab you're on runs a Claude that asks something before its chat starts (TerminalSession.claudeAsksFirst).
+    private var askingFirst: UUID? {
+        guard pane == nil, let tab = model.window(windowID)?.activeTab else { return nil }
+        return tab.paneIDs.first { model.claudeAsking.contains($0) }
+    }
+    /// No Claude in this window at all: what you type starts one.
+    private var startsClaude: Bool { pane == nil && askingFirst == nil && model.claudePanes(in: windowID).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -265,7 +272,7 @@ struct PageChat: View {
     /// Which Claude it talks to isn't written here: it's the tab highlighted in the sidebar. Only
     /// without the sidebar (tabs along the top, hidden by the page) is there a menu to pick one.
     private var composer: some View {
-        let canSend = pane != nil && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+        let canSend = (pane != nil || startsClaude) && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
         let shape = RoundedRectangle(cornerRadius: Look.large, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
             if !attachments.isEmpty {
@@ -283,7 +290,7 @@ struct PageChat: View {
                     sessionMenu.frame(height: Composer.row)
                     Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 18).padding(.bottom, 6)
                 }
-                field
+                if let asking = askingFirst { askingButton(asking) } else { field }
                 if let pane { SessionMeter(paneID: pane, model: model) }
                 PageChatMenu(model: model)
                 if pane != nil { DictationButton { focusRequest += 1 } }
@@ -329,15 +336,36 @@ struct PageChat: View {
             .padding(.vertical, Composer.inset(Self.font))
             .contentShape(Rectangle())
             .onTapGesture { focusRequest += 1 }
-            .allowsHitTesting(pane != nil)
+            .allowsHitTesting(pane != nil || startsClaude)
+    }
+
+    /// Its question shows only in the terminal: the field takes you there.
+    private func askingButton(_ asking: UUID) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) {
+                if let tab = model.window(windowID)?.tab(containingPane: asking) { model.open(tab.id) }
+                model.showChat(in: windowID)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text("Claude is asking something before it starts").foregroundStyle(.primary).lineLimit(1)
+                Text("Open the chat").fontWeight(.semibold).foregroundStyle(Color(Theme.blue)).fixedSize()
+                Spacer(minLength: 0)
+            }
+            .font(Font(Self.font))
+            .frame(minHeight: Composer.row)
+            .padding(.leading, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .handCursor()
     }
 
     private var placeholder: String {
         if question != nil { return "Type your answer…" }
         if agent?.status == .waiting { return pane.flatMap(model.ask(in:))?.isPermission == true ? Composer.instead : "Type your answer…" }
         if pane != nil { return Composer.placeholder }
-        return model.claudePanes(in: windowID).isEmpty ? "Start Claude in a project to talk to it here"
-            : "Pick a Claude in the sidebar to talk to it here"
+        return startsClaude ? "Ask Claude anything: a new chat starts" : "Pick a Claude in the sidebar to talk to it here"
     }
 
     private var sessionMenu: some View {
@@ -384,6 +412,11 @@ struct PageChat: View {
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if pane == nil, startsClaude, !text.isEmpty {
+            model.newSession(in: windowID, message: text, anyAI: false)
+            draft = ""
+            return
+        }
         guard !text.isEmpty || !attachments.isEmpty, let pane else { return }
         if let question, attachments.isEmpty {
             question.reply(text)

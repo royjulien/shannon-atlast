@@ -97,25 +97,23 @@ struct WebViewHost: NSViewRepresentable {
     private func attach(to container: NSView) {
         (container as? WebContainer)?.wants = webView
         guard webView.superview !== container else { return }
-        // Two windows in the same profile show the same tab, and a page can only be in one place: the window
-        // you're using keeps it. The other takes it when you go to it (WebContainer.windowBecameKey).
-        if let holder = webView.superview as? WebContainer, holder.wants === webView, let theirs = holder.window,
-           theirs.isKeyWindow, container.window !== theirs { return }
         let window = container.window
         var typing = false
-        for view in container.subviews {
-            if let other = view as? WKWebView {
+        // The page's Web Inspector, docked beside it, comes along (WebContainer.place).
+        let docked = WebInspector.dockedView(of: webView)
+        for view in container.subviews where view !== docked {
+            if let other = view as? WKWebView, !WebInspector.isInspectorView(other) {
                 // Leaving a page you were typing in: it gets the keyboard back when you come back to it.
                 let had = Self.holdsKeyboard(other, in: window)
                 Self.hadKeyboard.setObject(had as NSNumber, forKey: other)
                 typing = typing || had
                 Offscreen.stash(other)
-            } else { view.removeFromSuperview() }
+            } else {
+                // Anything else, another page's docked inspector too: it's back beside its page when that is.
+                view.removeFromSuperview()
+            }
         }
-        webView.removeFromSuperview()
-        webView.frame = container.bounds
-        webView.autoresizingMask = [.width, .height]
-        container.addSubview(webView)
+        (container as? WebContainer)?.place(webView)
         // As Chrome and Safari do: back on a tab whose page had the keyboard, it has it again, in the field
         // you were in (a code to paste from another tab goes straight in). A page seen for the first time
         // takes it if the page you left had it; the address bar keeps it if it had it.
@@ -154,7 +152,7 @@ class WebContainer: NSView {
     override init(frame: NSRect) { super.init(frame: frame); Self.all.add(self); Self.watchKeyWindows() }
     required init?(coder: NSCoder) { super.init(coder: coder); Self.all.add(self); Self.watchKeyWindows() }
 
-    /// The window you go to shows its page, taken back from another window in the same profile.
+    /// The window you go to shows its page, wherever it was.
     private static var watching = false
     private static func watchKeyWindows() {
         guard !watching else { return }
@@ -169,11 +167,41 @@ class WebContainer: NSView {
         }
     }
 
-    func take(_ webView: WKWebView) {
+    func take(_ webView: WKWebView) { place(webView) }
+
+    /// Puts the page here, filling it; with its Web Inspector beside it when it's docked, as wide as it was.
+    func place(_ webView: WKWebView) {
+        let docked = WebInspector.dockedView(of: webView)
         webView.removeFromSuperview()
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
         addSubview(webView)
+        if let docked {
+            if docked.superview !== self { docked.removeFromSuperview(); addSubview(docked) }
+            WebInspector.layOut(page: webView, inspector: docked, in: bounds)
+        }
+        watch(webView)
+    }
+
+    /// The room a docked inspector takes from the page, for what floats over the page to stay clear of it.
+    private func watch(_ webView: WKWebView) {
+        frameWatch.map(NotificationCenter.default.removeObserver)
+        webView.postsFrameChangedNotifications = true
+        frameWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: webView, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.measure() }
+        }
+        measure()
+    }
+    private var frameWatch: NSObjectProtocol?
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        measure()
+    }
+
+    private func measure() {
+        guard let page = wants, page.superview === self else { return }
+        WebInspector.setRoom(trailing: max(0, bounds.width - page.frame.maxX), bottom: max(0, page.frame.minY), for: page)
     }
 
     override func keyDown(with event: NSEvent) {}

@@ -1,4 +1,5 @@
 import SwiftUI
+import AtlastKit
 import ShannonCore
 
 /// Under a pane whose Claude started subagents or background shells: one card each,
@@ -82,6 +83,8 @@ struct AgentStrip: View {
         let running = agents.filter { $0.status == .running }.count + shells.filter { $0.status == .running }.count
         let done = agents.filter { $0.status == .completed }.count + shells.filter { $0.status == .completed || $0.status == .stopped }.count
         let failed = agents.filter { $0.status == .failed }.count + shells.filter { $0.status == .failed }.count
+        // Orange only for agents the chat itself waits for; what runs beside it is green, as its O is.
+        let held = agents.contains { $0.status == .running && !$0.background }
         let title = shells.isEmpty ? "Agents" : agents.isEmpty ? "Shells" : "Agents & shells"
         return Button {
             withAnimation(.snappy) { model.toggleAgentStrip(paneID) }
@@ -89,7 +92,7 @@ struct AgentStrip: View {
             HStack(spacing: 8) {
                 Text(title).font(Theme.ui(12, .semibold)).foregroundStyle(Color(Theme.textMuted))
                 if running > 0 {
-                    Text("\(running) running").foregroundStyle(Color(Theme.claudeOrange))
+                    Text("\(running) running").foregroundStyle(.look(held ? Look.claude : Look.running))
                 }
                 if done > 0 { Text("\(done) done").foregroundStyle(Color(Theme.textFaint)) }
                 if failed > 0 { Text("\(failed) failed").foregroundStyle(Color(NSColor.themed(0xFF7B72))) }
@@ -187,7 +190,7 @@ private struct AgentCard: View {
     @ViewBuilder private var statusDot: some View {
         switch agent.status {
         case .running:
-            VoiceRing(mode: .working).frame(width: 11, height: 11)
+            VoiceRing(mode: agent.background ? .background : .working).frame(width: 11, height: 11)
         case .completed:
             // Done and idle: the grey O, so only agents still at work draw the eye.
             VoiceRing(mode: .quiet).frame(width: 11, height: 11)

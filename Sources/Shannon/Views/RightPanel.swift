@@ -3,18 +3,19 @@ import SwiftUI
 import QuickLookThumbnailing
 import AtlastKit
 
-enum SidebarPane: String { case clipboard, commands }
+enum SidebarPane: String { case pullRequests, clipboard, commands }
 
-/// The right panel: what you copied, and your commands.
+/// The right panel: the project's pull requests (shown first), what you copied, and your commands.
 struct SidebarView: View {
     let windowID: UUID
     let model: AppModel
-    @AppStorage("sidebarPane") private var pane: SidebarPane = .clipboard
+    @AppStorage("sidebarPane") private var pane: SidebarPane = .pullRequests
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                LookSwitch([.init(SidebarPane.clipboard, "Clipboard", symbol: "doc.on.clipboard"), .init(.commands, "Commands", symbol: "bolt")],
+                LookSwitch([.init(SidebarPane.pullRequests, "PRs", symbol: "arrow.triangle.pull"),
+                            .init(.clipboard, "Clipboard", symbol: "doc.on.clipboard"), .init(.commands, "Commands", symbol: "bolt")],
                            on: pane) { pane = $0 }
                 Spacer(minLength: 4)
                 if pane == .clipboard, !model.clipboard.entries.isEmpty {
@@ -25,11 +26,18 @@ struct SidebarView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
             switch pane {
+            case .pullRequests: PullRequestsPanel(windowID: windowID, model: model)
             case .clipboard: ClipboardPanel(windowID: windowID, model: model, history: model.clipboard)
             case .commands: CommandsPanel(windowID: windowID, model: model, commands: model.commands)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            // Pull requests came first: shown once to everyone, whatever was picked before; then as you leave it.
+            guard !UserDefaults.standard.bool(forKey: "sidebarPane.pullRequestsShown") else { return }
+            UserDefaults.standard.set(true, forKey: "sidebarPane.pullRequestsShown")
+            pane = .pullRequests
+        }
     }
 }
 

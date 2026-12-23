@@ -8,7 +8,7 @@ final class TerminalWindow: NSWindow {
     /// Which half took the keyboard: the chat or the page.
     var onSide: ((WindowStage.Side) -> Void)?
 
-    private static func side(of view: NSView) -> WindowStage.Side? {
+    static func side(of view: NSView) -> WindowStage.Side? {
         var v: NSView? = view
         while let current = v {
             if AtlastHost.isPage(current) { return .page }
@@ -44,6 +44,14 @@ final class TerminalWindow: NSWindow {
 
     /// Whether a point (from the content's top left) is on a row of web tabs.
     var onTabRow: ((CGPoint) -> Bool)?
+    /// Where the pointer is over the window, from the content's top left (nil: it left), active or not.
+    var onPointer: ((CGPoint?) -> Void)?
+
+    fileprivate func pointer(at location: NSPoint?) {
+        guard let onPointer else { return }
+        guard let location, let contentView else { return onPointer(nil) }
+        onPointer(CGPoint(x: location.x, y: contentView.bounds.height - location.y))
+    }
     private var pointerWatch: PointerWatch?
 
     /// The window holds still while the pointer is on a row of web tabs, so dragging a tab moves the tab.
@@ -57,7 +65,18 @@ final class TerminalWindow: NSWindow {
         if isMovable == still { isMovable = !still }
     }
 
-    /// Follows the pointer over the window, active or not, for `holdStill`.
+    /// Closed for good. AppKit can keep the window itself for long; what was in it goes now, or its views would
+    /// go on being drawn, and ask for a browser that's gone.
+    func letGo() {
+        onTabRow = nil
+        onPointer = nil
+        onSide = nil
+        pageForKeys = nil
+        pointerWatch = nil
+        contentView = NSView()
+    }
+
+    /// Follows the pointer over the window, active or not, for `holdStill` and `onPointer`.
     func watchTabRows() {
         guard let contentView, pointerWatch == nil else { return }
         let watch = PointerWatch(frame: contentView.bounds)
@@ -78,10 +97,15 @@ final class TerminalWindow: NSWindow {
             }
         }
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateTrackingAreas() }
-        override func mouseMoved(with event: NSEvent) { (window as? TerminalWindow)?.holdStill(at: event.locationInWindow) }
-        override func mouseEntered(with event: NSEvent) { (window as? TerminalWindow)?.holdStill(at: event.locationInWindow) }
+        override func mouseMoved(with event: NSEvent) { moved(to: event.locationInWindow) }
+        override func mouseEntered(with event: NSEvent) { moved(to: event.locationInWindow) }
+        private func moved(to location: NSPoint) {
+            (window as? TerminalWindow)?.holdStill(at: location)
+            (window as? TerminalWindow)?.pointer(at: location)
+        }
         override func mouseExited(with event: NSEvent) {
             if NSEvent.pressedMouseButtons & 1 == 0, window?.isMovable == false { window?.isMovable = true }
+            (window as? TerminalWindow)?.pointer(at: nil)
         }
     }
 
@@ -151,6 +175,7 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         window.windowID = windowID
         window.onSide = { [weak model] in model?.use($0, in: windowID) }
         window.onTabRow = { [weak model] point in model?.atlast(windowID).tabRowContains(point) ?? false }
+        window.onPointer = { [weak model] point in model?.pointer(at: point, in: windowID) }
         window.pageForKeys = { [weak model] in
             guard let model, model.stage(windowID).side == .page || !model.stage(windowID).showsChat else { return nil }
             return model.atlast(windowID).shownPage
@@ -201,7 +226,12 @@ final class WindowController: NSWindowController, NSWindowDelegate {
 
     private func updateTitle() {
         window?.titleVisibility = .hidden // Atlast's window: no title, the backdrop runs under the buttons
-        guard let w = model.window(windowID), let tab = w.activeTab else { return }
+        guard let w = model.window(windowID) else { return }
+        guard let tab = w.activeTab else { // web tabs alone: the page's
+            let page = model.atlast(windowID).title ?? "New Tab"
+            if window?.title != page { window?.title = page }
+            return
+        }
         let group = tab.groupID.flatMap { w.group($0) }
         // Terminal.app's layout: folder — program title (verbatim, so Claude Code's ✳ / ◐◓◑◒
         // animation plays here) — process ◂ command — cols×rows. Group and tab name go in front.
@@ -232,6 +262,11 @@ final class WindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) { storeFrame() }
     func windowDidBecomeKey(_ notification: Notification) {
+        // It can come up right under the pointer, on its tabs (one just dropped there): the next press drags the tab.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let window = self?.window as? TerminalWindow else { return }
+            window.holdStill(at: window.mouseLocationOutsideOfEventStream)
+        }
         model.seen(windowID: windowID, reason: "window key")
         model.windowBecameKey(windowID)
     }
@@ -260,7 +295,8 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         if !closingProgrammatically, !(NSApp.delegate as? AppDelegate)!.isTerminating {
             model.windowClosedByUser(windowID)
         }
-        model.closeAtlast(windowID)
+        let window = window as? TerminalWindow
+        model.closeAtlast(windowID) { window?.letGo() }
         if let window { Dialogs.shared.closed(window) }
         (NSApp.delegate as? AppDelegate)?.controllerDidClose(self)
     }

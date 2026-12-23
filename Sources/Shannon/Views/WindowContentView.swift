@@ -19,7 +19,12 @@ struct WindowContentView: View {
     static let tabsRow: CGFloat = 36
 
     private var narrow: Bool { size.width < WindowStage.roomForTwo }
-    private var room: ToolbarRoom { size.width < 700 ? .small : narrow ? .medium : .wide }
+    /// What the toolbar has: the whole width in the Chrome style, what an open sidebar leaves in the others.
+    private var room: ToolbarRoom {
+        let width = size.width - (chrome || folded || !model.tabsOnLeft ? 0 : sidebarWidth)
+        return width < (narrow ? 700 : 780) ? .small : // four views from there on, three in a narrow window
+            width < WindowStage.roomForTwo ? .medium : .wide
+    }
     private var folded: Bool { model.isRail(windowID) || narrow }
     private var chrome: Bool { model.browserVibe == .chrome }
 
@@ -81,7 +86,7 @@ struct WindowContentView: View {
                     .padding(.leading, model.tabsOnLeft ? side : 84)
                     .padding(.trailing, Self.gap)
                 if page {
-                    atlast.tabStrip.frame(height: Self.tabsRow * model.interfaceScale)
+                    atlast.tabStrip.frame(height: Self.tabsRow * model.interfaceScale("tabs"))
                         .zoomable("tabs", model)
                         .padding(.leading, side).padding(.trailing, Self.gap)
                 }
@@ -311,7 +316,8 @@ struct ViewSwitch: View {
         switch view {
         case .chat: .init(.chat, "Chat", symbol: "bubble.left", help: "Only the chat (⌃⌘1). ⌘\\ goes back to the view before")
         case .both: .init(.both, "Side by side", symbol: "rectangle.split.2x1", help: "The chat beside the page (⌃⌘2). ⌘\\ goes back to the view before")
-        case .web: .init(.web, "Web", symbol: "globe", help: "Only the page (⌃⌘3). ⌘\\ goes back to the view before")
+        case .stack: .init(.stack, "Stacked", symbol: "rectangle.on.rectangle", help: "The chat and the page as two cards, the one you're using on top: rest the pointer on the other's edge to bring it up (⌃⌘3). ⌘\\ goes back to the view before")
+        case .web: .init(.web, "Web", symbol: "globe", help: "Only the page (⌃⌘4). ⌘\\ goes back to the view before")
         }
     }
 }
@@ -333,28 +339,63 @@ struct StagePanes<Chat: View, Page: View>: View {
     static var leastChat: CGFloat { 340 }
     static var leastPage: CGFloat { 400 }
 
+    /// Stacked: how much of the chat shows beside the page, and of the page beside the chat, as shares of the
+    /// width. Each card's own edge sets its own: drag it for a wider or narrower card.
+    @AppStorage("stackChatPeek") private var chatPeekShare = StackPeek.usual
+    @AppStorage("stackPagePeek") private var pagePeekShare = StackPeek.usual
+
+    /// Stacked: where resting the pointer brings up the card underneath, in the window: what shows of it, less the
+    /// strip along the edge that's for dragging.
+    static func edge(of stage: CGRect, peek: CGFloat, pageOnTop: Bool) -> CGRect {
+        let room = max(peek - StackPeek.grip, 0)
+        return CGRect(x: pageOnTop ? stage.minX : stage.maxX - room, y: stage.minY, width: room, height: stage.height)
+    }
+
     var body: some View {
         // Read here, not inside the GeometryReader: a change read only in there could leave the halves as
         // they were while the switch above already showed the new view.
         let view = model.view(of: windowID)
+        let stacked = view == .stack
+        let pageOnTop = model.stage(windowID).side == .page
         GeometryReader { geo in
             let total = geo.size.width
             let both = min(max(Self.leastChat, (total - gap) * share), max(Self.leastChat, total - gap - Self.leastPage))
-            let chatWidth = view == .chat ? total : view == .both ? both : min(lastChat ?? total, total)
-            let pageX = view == .both ? both + gap : 0
+            // Stacked, each card is as wide as the window less what shows of the other, and neither moves: the
+            // one you use comes on top, the other stays put under it, so nothing rewraps or reloads.
+            let peeks = StackPeek.points(chat: chatPeekShare, page: pagePeekShare, total: total)
+            let peek = pageOnTop ? peeks.chat : peeks.page
+            let chatWidth = view == .chat ? total : view == .both ? both : stacked ? max(total - peeks.page, 1) : min(lastChat ?? total, total)
+            let pageX = view == .both ? both + gap : stacked ? peeks.chat : 0
             ZStack(alignment: .topLeading) {
                 chat
                     .frame(width: max(chatWidth, 1))
+                    .modifier(StackCard(on: stacked, top: !pageOnTop, radius: radius, anchor: .leading))
                     .opacity(view == .web ? 0 : 1)
                     .allowsHitTesting(view != .web)
                     .accessibilityHidden(view == .web)
+                    .zIndex(stacked && !pageOnTop ? 2 : 0)
                     .onChange(of: chatWidth, initial: true) { _, width in if view != .web { lastChat = width } }
                 if view != .chat {
                     PageWithChat(windowID: windowID, model: model, alone: view == .web) { page }
-                        .clipShape(StageClip(radius: view == .both ? radius : nil))
+                        .clipShape(StageClip(radius: view.isPair ? radius : nil))
+                        .modifier(StackCard(on: stacked, top: pageOnTop, radius: radius, anchor: .trailing))
                         .frame(width: max(total - pageX, 1))
                         .offset(x: pageX)
                         .zIndex(1)
+                }
+                if stacked {
+                    // The edge of the card underneath, for a click (resting the pointer there is read below).
+                    StackEdge(side: pageOnTop ? .chat : .page) { model.raiseCard($0, in: windowID) }
+                    .frame(width: peek, height: geo.size.height)
+                    .frame(width: total, alignment: pageOnTop ? .leading : .trailing)
+                    .zIndex(4)
+                    // The top card's edge, to drag: mostly over the other card, so the top one's scroll bar stays free.
+                    let at = pageOnTop ? peek : total - peek
+                    EdgeResizer(drag: { dragCard($0, from: at, total: total, pageOnTop: pageOnTop) }, ended: { dragStart = nil },
+                                toggle: { withAnimation(.snappy(duration: 0.2)) { resetCard(pageOnTop: pageOnTop) } },
+                                help: "Drag to make this card wider or narrower. Double-click for the usual width")
+                        .offset(x: pageOnTop ? at - EdgeResizer.grab + 3 : at - 3)
+                        .zIndex(5)
                 }
                 if view == .both {
                     EdgeResizer(drag: { drag($0, from: both, total: total) }, ended: { dragStart = nil },
@@ -367,7 +408,16 @@ struct StagePanes<Chat: View, Page: View>: View {
                         .zIndex(3)
                 }
             }
+            .frame(width: total, height: geo.size.height, alignment: .topLeading)
+            // Stacked, where the edge of the card underneath is in the window: the window's own pointer tracking
+            // reads it (AppModel.pointer), as SwiftUI's hovering lost the pointer over the terminal and the page.
+            .onChange(of: stacked ? Self.edge(of: geo.frame(in: .global), peek: peek, pageOnTop: pageOnTop) : .null, initial: true) { _, rect in
+                model.setStackEdge(rect.isNull ? nil : (rect, pageOnTop ? .chat : .page), in: windowID)
+            }
         }
+        // Whatever brought the other card up (the pointer, a page a chat opened, a chat picked), the keyboard
+        // goes with it.
+        .onChange(of: stacked ? pageOnTop : nil) { _, _ in model.keysToTopCard(in: windowID) }
     }
 
     /// On the line between the chat and the page: keeps this page with this chat, or lets it go. Kept, picking
@@ -405,6 +455,20 @@ private struct LinkKnob: View {
     }
 }
 
+    /// Stacked: the edge of the card on top follows the pointer; the other card keeps its size.
+    private func dragCard(_ dx: CGFloat, from current: CGFloat, total: CGFloat, pageOnTop: Bool) {
+        let start = dragStart ?? current
+        dragStart = start
+        model.holdCards(in: windowID)
+        let shares = StackPeek.dragged(to: start + dx, pageOnTop: pageOnTop, chat: chatPeekShare, page: pagePeekShare, total: total)
+        chatPeekShare = shares.chat
+        pagePeekShare = shares.page
+    }
+
+    private func resetCard(pageOnTop: Bool) {
+        if pageOnTop { chatPeekShare = StackPeek.usual } else { pagePeekShare = StackPeek.usual }
+    }
+
 /// Past the smallest either side can be, that side goes.
     private func drag(_ dx: CGFloat, from current: CGFloat, total: CGFloat) {
         let start = dragStart ?? current
@@ -413,6 +477,69 @@ private struct LinkKnob: View {
         if wanted < Self.leastChat * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.pick(.web, in: windowID) }; return }
         if total - wanted < Self.leastPage * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.pick(.chat, in: windowID) }; return }
         share = min(max(Self.leastChat, wanted), total - gap - Self.leastPage) / (total - gap)
+    }
+}
+
+/// Stacked, a card: the one on top lifted off the other by a shadow; the one underneath dimmed, its edge
+/// peeking out on its own side. Not stacked, it adds nothing.
+private struct StackCard: ViewModifier {
+    let on: Bool
+    let top: Bool
+    let radius: CGFloat
+    let anchor: UnitPoint
+
+    // One shape whether stacked or not, never an if/else: two branches are two views, and while the switch
+    // animates both are there, each with the same terminal, pulling it to its own size on every layout pass
+    // until AppKit gives up.
+    func body(content: Content) -> some View {
+        content
+            .clipShape(StageClip(radius: on ? radius : nil))
+            .overlay {
+                // Dimmed underneath; an edge on each, so the two read as cards in the dark too.
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.black.opacity(on && !top ? 0.3 : 0))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(.look(Look.fieldEdge), lineWidth: 1)
+                            .opacity(on ? 1 : 0)
+                    }
+                    .animation(.snappy(duration: 0.22), value: top)
+                    .allowsHitTesting(false)
+            }
+            // The shadow from a shape behind the card, not from the card: its terminal or page stays as drawn.
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.black.opacity(on ? 1 : 0))
+                    .shadow(color: .black.opacity(on && top ? 0.4 : 0), radius: 16, x: anchor == .leading ? 6 : -6)
+                    .animation(.snappy(duration: 0.22), value: top)
+            }
+    }
+}
+
+/// Stacked, over what shows of the card underneath: a click brings that card up. A button, not a tap gesture, so the
+/// click counts even when it's also the one that brings Shannon to the front.
+private struct StackEdge: View {
+    let side: WindowStage.Side
+    let raise: (WindowStage.Side) -> Void
+
+    var body: some View {
+        Button { raise(side) } label: { Color.clear.contentShape(.rect) }
+            .buttonStyle(.plain)
+            .help(side == .chat ? "The chat" : "The page")
+            .accessibilityLabel(side == .chat ? "Bring up the chat" : "Bring up the page")
+    }
+}
+
+/// What floats over the page, kept clear of the Web Inspector docked beside it. The room is read here alone,
+/// so a change to it redraws only this: read by the page's own view, each change moved the page again,
+/// which changed the room again, without end.
+private struct ClearOfInspector<Content: View>: View {
+    let atlast: AtlastWindow
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let room = atlast.inspectorRoom
+        content.padding(.trailing, room.trailing).padding(.bottom, room.bottom)
     }
 }
 
@@ -444,9 +571,11 @@ struct PageWithChat<Page: View>: View {
         VStack(spacing: 0) {
             // Always the same view, whatever the chat does, so the page never reloads.
             page.overlay(alignment: .bottom) {
-                if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
-                if alone, model.pageChat == .hidden {
-                    AttentionLine(windowID: windowID, model: model, place: .alone).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 18)
+                ClearOfInspector(atlast: model.atlast(windowID)) {
+                    if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
+                    if alone, model.pageChat == .hidden {
+                        AttentionLine(windowID: windowID, model: model, place: .alone).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 18)
+                    }
                 }
             }
             if alone, model.pageChat == .below {
@@ -580,12 +709,13 @@ struct ResumeBar: View {
 }
 
 extension View {
-    /// Drawn at the sidebar's and tabs' size (`AppModel.interfaceScale`), and telling the model when the pointer is
-    /// over it, so ⌘+ and ⌘− there size it, as they zoom a page or Chat with the pointer over those.
+    /// Drawn at its region's size (`AppModel.interfaceScales`: the sidebar and the tabs each have their own),
+    /// and telling the model when the pointer is over it, so ⌘+ and ⌘− there size it alone, as they zoom a page
+    /// or Chat with the pointer over those.
     func zoomable(_ region: String, _ model: AppModel, upTo most: CGFloat = .infinity) -> some View {
-        environment(\.interfaceScale, min(model.interfaceScale, most))
+        environment(\.interfaceScale, min(model.interfaceScale(region), most))
             .onHover { inside in
-                if inside { model.pointerOver.insert(region) } else { model.pointerOver.remove(region) }
+                if inside { model.pointerOver.insert(region); model.pointerRegion = region } else { model.pointerOver.remove(region) }
             }
     }
 }

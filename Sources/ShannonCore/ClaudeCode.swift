@@ -201,6 +201,22 @@ public struct ClaudeShell: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Something else Claude starts that runs beside the chat: a workflow (a script running agents of its own), or a
+/// monitor (a command it watches, told of each thing that happens).
+public struct ClaudeTask: Identifiable, Equatable, Sendable {
+    public enum Kind: String, Sendable { case workflow, monitor }
+
+    /// The tool call's id; its result and the notification that ends it refer back to it.
+    public let id: String
+    public let kind: Kind
+    public var running = true
+    /// Claude Code's id for it, which TaskStop and some notifications name instead.
+    public var taskID: String?
+    public var startedAt: Date?
+
+    public init(id: String, kind: Kind, startedAt: Date? = nil) { self.id = id; self.kind = kind; self.startedAt = startedAt }
+}
+
 /// Token use and turn timing, accumulated from a session transcript.
 ///
 /// One API response is logged as several lines (one per content block), each
@@ -254,6 +270,8 @@ public struct ClaudeUsage: Sendable {
     /// Background shells, in launch order. Finished ones go when a new prompt starts another.
     public var shells: [ClaudeShell] = []
     private var promptsAtLastShell = 0
+    /// Workflows and monitors, in launch order.
+    public var tasks: [ClaudeTask] = []
     /// TaskStop calls awaiting their result: call id → the task it stops.
     private var pendingStops: [String: String] = [:]
     /// When this Claude process started. A subagent launched before it (the session
@@ -276,6 +294,11 @@ public struct ClaudeUsage: Sendable {
         return start < processStart
     }
 
+    public func isStale(_ t: ClaudeTask) -> Bool {
+        guard t.running, let start = t.startedAt, let processStart else { return false }
+        return start < processStart
+    }
+
     /// Claude's last turn ended after the last thing that happened (your prompt, its reply):
     /// it answered, whatever still runs in the background. A turn Claude started itself (an
     /// agent reported back) has no prompt, but its replies come after the previous turn's end.
@@ -292,6 +315,13 @@ public struct ClaudeUsage: Sendable {
     /// Background shells and agents still running (not ones a resume left behind).
     public var runningShells: Int { shells.filter { $0.status == .running && !isStale($0) }.count }
     public var runningAgents: Int { subagents.filter { $0.status == .running && !isStale($0) }.count }
+    public func running(_ kind: ClaudeTask.Kind) -> Int { tasks.filter { $0.kind == kind && $0.running && !isStale($0) }.count }
+
+    /// What runs beside the chat now, counted: ["1 shell", "2 agents"].
+    public var runningNow: [String] {
+        [(runningShells, "shell"), (runningAgents, "agent"), (running(.workflow), "workflow"), (running(.monitor), "monitor")]
+            .compactMap { count, name in count == 0 ? nil : "\(count) \(name)\(count == 1 ? "" : "s")" }
+    }
 
     /// Claude woke itself up: a background shell or agent reported back while it was idle.
     public var lastWakeAt: Date?
@@ -377,6 +407,9 @@ public struct ClaudeUsage: Sendable {
                     let command = input["command"] as? String ?? ""
                     let description = (input["description"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? command
                     shells.append(ClaudeShell(id: id, description: description, command: command, startedAt: time))
+                case "Workflow", "Monitor":
+                    guard !tasks.contains(where: { $0.id == id }) else { continue }
+                    tasks.append(ClaudeTask(id: id, kind: name == "Workflow" ? .workflow : .monitor, startedAt: time))
                 case "TaskStop", "KillShell", "KillBash":
                     if let task = input["task_id"] as? String ?? input["shell_id"] as? String { pendingStops[id] = task }
                 default:
@@ -468,7 +501,17 @@ public struct ClaudeUsage: Sendable {
                 }
                 continue
             }
+            if let i = tasks.firstIndex(where: { $0.id == toolID }) {
+                if !isError, let task = r["taskId"] as? String {
+                    tasks[i].taskID = task
+                    if let time { tasks[i].startedAt = time }
+                } else {
+                    tasks[i].running = false // refused, or over already
+                }
+                continue
+            }
             if let task = pendingStops.removeValue(forKey: toolID) {
+                if !isError, let i = tasks.firstIndex(where: { $0.taskID == task }) { tasks[i].running = false }
                 if !isError, let i = shells.firstIndex(where: { $0.taskID == task }), shells[i].status == .running {
                     shells[i].status = .stopped
                     shells[i].finishedAt = time
@@ -503,6 +546,13 @@ public struct ClaudeUsage: Sendable {
     /// one for a subagent wins, so a queued notification delivered later isn't counted twice.
     private mutating func finishSubagents(notifications text: String, time: Date?) {
         for chunk in text.components(separatedBy: "<task-notification>").dropFirst() {
+            // A monitor reports each event as it comes, with no status: only one with a status ends it. Stopped, it's
+            // named by its task alone.
+            if let i = tasks.firstIndex(where: { $0.id == Self.tag("tool-use-id", in: chunk) })
+                ?? Self.tag("task-id", in: chunk).flatMap({ task in tasks.firstIndex { $0.taskID == task } }) {
+                if Self.tag("status", in: chunk) != nil { tasks[i].running = false }
+                continue
+            }
             if let toolID = Self.tag("tool-use-id", in: chunk), let i = shells.firstIndex(where: { $0.id == toolID }) {
                 guard shells[i].status == .running else { continue }
                 shells[i].status = switch Self.tag("status", in: chunk) {
@@ -613,7 +663,7 @@ extension ClaudeUsage: Equatable {
             && a.lastReplyAt == b.lastReplyAt && a.lastStopReason == b.lastStopReason && a.lastWakeAt == b.lastWakeAt && a.lastTurnDuration == b.lastTurnDuration && a.lastTurnEndAt == b.lastTurnEndAt
             && a.declaredWindow == b.declaredWindow && a.lastUsedWindow == b.lastUsedWindow && a.catalogWindow == b.catalogWindow
             && a.declaredWindowIsGuess == b.declaredWindowIsGuess && a.focusView == b.focusView && a.signedOut == b.signedOut
-            && a.subagents == b.subagents && a.shells == b.shells
+            && a.subagents == b.subagents && a.shells == b.shells && a.tasks == b.tasks
     }
 }
 
@@ -634,7 +684,7 @@ public struct AgentSnapshot: Equatable, Sendable {
     public var transcriptPath: String?
     /// Claude's working folder, from its session file.
     public var cwd: String?
-    /// Claude answered, but shells or agents it started still run in the background.
+    /// Claude answered, but what it started (agents, shells, a workflow, a monitor) still runs beside the chat.
     public var backgroundWork = false
     /// The AI answering, when it isn't Claude (its session read through `AIMirror`).
     public var ai: AIProvider?
@@ -642,12 +692,10 @@ public struct AgentSnapshot: Equatable, Sendable {
     /// "2 shells and 1 agent still running", when Claude answered with work left running.
     public var backgroundSummary: String? {
         guard backgroundWork else { return nil }
-        let shells = usage?.runningShells ?? 0, agents = usage?.runningAgents ?? 0
-        var parts: [String] = []
-        if shells > 0 { parts.append(shells == 1 ? "1 shell" : "\(shells) shells") }
-        if agents > 0 { parts.append(agents == 1 ? "1 agent" : "\(agents) agents") }
-        if parts.isEmpty { return "a shell still running" }
-        return parts.joined(separator: " and ") + " still running"
+        let parts = usage?.runningNow ?? []
+        guard let last = parts.last else { return "a shell still running" }
+        let list = parts.count == 1 ? last : parts.dropLast().joined(separator: ", ") + " and " + last
+        return list + " still running"
     }
 
     public init(status: AgentStatus, title: String? = nil, lastPrompt: String? = nil,
@@ -665,9 +713,12 @@ public struct AgentSnapshot: Equatable, Sendable {
         // running (older versions also while Claude ran a command). The first is an answer:
         // the shells are their own work, shown apart, and don't keep the session working.
         // Same for "busy" while only background agents run: Claude Code counts them as the
-        // session working, but its turn is over and the agents report back on their own.
+        // session working, but its turn is over and the agents report back on their own. A workflow or a
+        // monitor is the same, whichever way the file puts it.
+        let tasks = (usage?.running(.workflow) ?? 0) + (usage?.running(.monitor) ?? 0)
         let backgroundWork = usage?.turnEnded == true && (record?.status == "shell"
-            || (record?.status == "busy" && (usage?.runningAgents ?? 0) > 0))
+            || (record?.status == "busy" && (usage?.runningAgents ?? 0) + tasks > 0)
+            || (record?.status == "idle" && tasks > 0))
         if backgroundWork { status = .idle }
         let candidates: [String?] = [transcript?.customTitle, transcript?.aiTitle, transcript?.agentName,
                                      record?.meaningfulName, terminalTitle?.title]

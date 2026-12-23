@@ -38,6 +38,8 @@ public enum Look {
     public static let needsYou = pair(dark: 0xF2B84B, light: 0x9A6400)
     /// Done while you were away, and what's selected.
     public static let done = pair(dark: 0x4DA3FF, light: 0x0A6AD6)
+    /// Runs on its own beside a chat that's free: agents, shells, a workflow Claude started.
+    public static let running = pair(dark: 0x4FD1A5, light: 0x0F7D62)
     /// Can't be undone.
     public static let danger = pair(dark: 0xFF8A80, light: 0xB3261E)
     public static let dangerFill = NSColor(srgbRed: 0xB3 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1)

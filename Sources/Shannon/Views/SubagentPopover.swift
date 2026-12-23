@@ -124,7 +124,7 @@ struct SubagentPopover: View {
                 HStack(spacing: 6) {
                     Text(agent.status == .running && !stale ? "Now" : "Last")
                         .font(Look.label.weight(.semibold))
-                        .foregroundStyle(agent.status == .running && !stale ? Color(Theme.claudeOrange) : .secondary)
+                        .foregroundStyle(agent.status == .running && !stale ? .look(agent.background ? Look.running : Look.claude) : .secondary)
                     Text("\(now.name)(\(now.summary))")
                         .font(.system(size: 12, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle)

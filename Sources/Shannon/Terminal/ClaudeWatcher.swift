@@ -6,7 +6,7 @@ import ShannonCore
 /// the session JSON is tiny, and the transcript is tailed from a byte offset.
 @MainActor
 final class ClaudeWatcher {
-    private static var claudeDir: URL {
+    static var claudeDir: URL {
         if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: dir, isDirectory: true)
         }
@@ -167,7 +167,7 @@ final class ClaudeWatcher {
     }
 
     /// The models Claude Code offers this account, as it last fetched them (one file per account).
-    private static func modelCatalog() -> Data? {
+    static func modelCatalog() -> Data? {
         let folder = claudeDir.appendingPathComponent("cache/model-catalog", isDirectory: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         func modified(_ url: URL) -> Date {

@@ -13,8 +13,10 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public private(set) var groups: [UUID: TabGroup]
     public private(set) var activeTabID: UUID?
     public var frame: WindowFrame?
-    /// The browser profile the window was in, and its view (chat, both, web): it opens the same way.
+    /// The browser profile the window was in, which of its tabs if they're not the profile's own (another window
+    /// has those), and its view (chat, both, web): it opens the same way.
     public var browserProfile: String?
+    public var browserTabs: String?
     public var view: String?
 
     public init(id: UUID = UUID(), tabs: [TerminalTab] = [], groups: [TabGroup] = [],
@@ -28,7 +30,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     }
 
     // Groups are stored as an array in JSON; a UUID-keyed dictionary encodes as a flat key/value list.
-    private enum CodingKeys: String, CodingKey { case id, tabs, groups, activeTabID, frame, browserProfile, view }
+    private enum CodingKeys: String, CodingKey { case id, tabs, groups, activeTabID, frame, browserProfile, browserTabs, view }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,6 +40,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
                   activeTabID: try c.decodeIfPresent(UUID.self, forKey: .activeTabID),
                   frame: try c.decodeIfPresent(WindowFrame.self, forKey: .frame))
         browserProfile = try c.decodeIfPresent(String.self, forKey: .browserProfile)
+        browserTabs = try c.decodeIfPresent(String.self, forKey: .browserTabs)
         view = try c.decodeIfPresent(String.self, forKey: .view)
     }
 
@@ -49,6 +52,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         try c.encodeIfPresent(activeTabID, forKey: .activeTabID)
         try c.encodeIfPresent(frame, forKey: .frame)
         try c.encodeIfPresent(browserProfile, forKey: .browserProfile)
+        try c.encodeIfPresent(browserTabs, forKey: .browserTabs)
         try c.encodeIfPresent(view, forKey: .view)
     }
 

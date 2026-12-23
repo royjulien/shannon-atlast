@@ -50,6 +50,10 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         if navigationAction.shouldPerformDownload { return .download }
         if navigationAction.targetFrame?.isMainFrame == true { asked = navigationAction.request.url }
+        if navigationAction.targetFrame?.isMainFrame == true, let host = navigationAction.request.url?.host(),
+           Browser.startsWithoutServiceWorker(host) {
+            await Browser.forgetServiceWorkers(ofHost: host, in: webView.configuration.websiteDataStore)
+        }
         if navigationAction.navigationType == .linkActivated,
            navigationAction.modifierFlags.contains(.command),
            let url = navigationAction.request.url, let browser, let profile, session == nil {
@@ -72,17 +76,34 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled), !(error.domain == "WebKitErrorDomain" && error.code == 102),
               let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
                 ?? (error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String).flatMap(URL.init(string:)) ?? asked else { return }
+        if profile?.isPrivate != true { LoadFailures.note(url: url, error: error) }
+        // A network that blinked (offline for a moment, a connection dropped, the Wi-Fi or VPN changing):
+        // tried again by itself, as Chrome and Safari do, before the page says it couldn't load.
+        if LoadFailures.isPassing(error), retries < 3 {
+            retries += 1
+            let wait = Double(retries * retries)
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak webView] in
+                // Only if nothing was asked for since: you may have gone elsewhere.
+                guard let self, let webView, self.asked == url, !webView.isLoading else { return }
+                webView.load(URLRequest(url: url))
+            }
+            if retries == 1 { return } // the first blink doesn't show at all
+        }
         tab?.failure = PageFailure(url: url, reason: error.localizedDescription)
         if let profile, session == nil { browser?.save(profile) }
     }
 
+    /// Tries made by itself after the network blinked, since the last page that loaded.
+    private var retries = 0
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        retries = 0
         Autofill.shared.navigated(webView)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if let profile, session == nil { browser?.save(profile) }
-        if let url = webView.url, let profile, tab?.loadingAhead != true { browser?.history.record(url, title: webView.title ?? "", profile: profile.home.id) }
+        if let url = webView.url, let profile, !profile.isPrivate, tab?.loadingAhead != true { browser?.history.record(url, title: webView.title ?? "", profile: profile.home.id) }
         loadFavicon(webView)
     }
 
@@ -148,7 +169,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// A call, a voice note: the card on the page asks you (`SiteAccess`).
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
                  type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
-        SiteAccess.shared.request(.init(type), site: SiteAccess.site(origin), on: webView, profile: profile?.id ?? "") {
+        SiteAccess.shared.request(.init(type), site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "") {
             decisionHandler($0 ? .grant : .deny)
         }
     }
@@ -157,14 +178,14 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// WebKit asks its delegate with this, not the method above.
     @objc(_webView:requestSpeechRecognitionPermissionForOrigin:decisionHandler:)
     func webView(_ webView: WKWebView, requestSpeechRecognitionPermissionFor origin: WKSecurityOrigin, decisionHandler: @escaping (Bool) -> Void) {
-        SiteAccess.shared.request(.microphone, site: SiteAccess.site(origin), on: webView, profile: profile?.id ?? "", decide: decisionHandler)
+        SiteAccess.shared.request(.microphone, site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", decide: decisionHandler)
     }
 
     /// Where you are, for a map or a store finder: WebKit asks its delegate with this.
     @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo,
                  decisionHandler: @escaping (Bool) -> Void) {
-        SiteAccess.shared.request(.location, site: SiteAccess.site(origin), on: webView, profile: profile?.id ?? "", decide: decisionHandler)
+        SiteAccess.shared.request(.location, site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", decide: decisionHandler)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {

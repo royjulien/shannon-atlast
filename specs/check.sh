@@ -9,9 +9,10 @@ TLA2TOOLS="${TLA2TOOLS:-$(ls ~/.local/share/mise/installs/http-tla2tools/*/tla2t
 [ -x "$JAVA" ] && [ -f "$TLA2TOOLS" ] || { echo "needs Java 11+ and tla2tools.jar: set JAVA and TLA2TOOLS"; exit 2; }
 results=$(mktemp -d)
 run() { # cfg spec expect(pass|fail)
-    # Each run in a copy of its own: Window and Windows checked side by side sometimes failed to parse.
+    # Each run in a copy of its own, its temporary files too (TLC unpacks its own modules there): runs side by side
+    # sometimes failed to parse.
     local dir; dir=$(mktemp -d); cp ./*.tla "$1" "$dir/"
-    local out; out=$(cd "$dir" && "$JAVA" -XX:+UseParallelGC -cp "$TLA2TOOLS" tlc2.TLC -workers auto -metadir states -config "$1" "$2" 2>&1)
+    local out; out=$(cd "$dir" && "$JAVA" -XX:+UseParallelGC -Djava.io.tmpdir="$dir" -cp "$TLA2TOOLS" tlc2.TLC -workers auto -metadir states -config "$1" "$2" 2>&1)
     rm -rf "$dir"
     local got=fail; grep -q "No error has been found" <<<"$out" && got=pass
     local why; why=$(grep -m1 -E "Invariant .* is violated|Temporal properties were violated|^Error: [^T]" <<<"$out")

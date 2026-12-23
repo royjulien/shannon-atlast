@@ -35,6 +35,7 @@ final class SessionRegistry {
             self?.model?.sessionUpdated(paneID: s.paneID, autoTitle: s.autoTitle, cwd: s.currentDirectory)
             self?.model?.agentUpdated(paneID: s.paneID, agent: s.agent, ref: s.agentRef,
                                       agentStillRunning: s.agentStillRunning, tmux: s.tmuxSession)
+            self?.model?.claudeAsksFirst(pane: s.paneID, s.claudeAsksFirst)
         }
         s.onTerminalTitle = { [weak self] s in
             self?.model?.titleBarChanged(paneID: s.paneID, info: TitleBarInfo(
@@ -68,6 +69,28 @@ final class SessionRegistry {
     }
 
     private var outsideProcesses: [pid_t: Date] = [:]
+
+    /// The pane a process already gone most likely came from (`open`, run by a tool to show a sign-in page):
+    /// the one holding the newest process started just before it. Pids go up as processes start, so the
+    /// program that ran it is the closest one below it still running in a pane. Only processes started in
+    /// the last 10 minutes, at most `gap` pids before it: past that, nil rather than a guess.
+    func pane(startedJustBefore pid: pid_t, gap: pid_t = 600) -> UUID? {
+        guard pid > gap else { return nil }
+        let now = Date.now.timeIntervalSince1970
+        var best: (pid: pid_t, pane: UUID)?
+        for session in sessions.values where session.shellPid > 0 {
+            var stack = ProcessInspector.children(of: session.shellPid)
+            var looked = 0
+            while let p = stack.popLast(), looked < 500 {
+                looked += 1
+                stack += ProcessInspector.children(of: p)
+                guard p < pid, pid - p <= gap, p > (best?.pid ?? 0),
+                      let start = ProcessInspector.startTime(of: p), now - start < 600 else { continue }
+                best = (p, session.paneID)
+            }
+        }
+        return best?.pane
+    }
 
     private func findPane(ofProcess pid: pid_t) -> UUID? {
         let shells = Dictionary(sessions.values.filter { $0.shellPid > 0 }.map { ($0.shellPid, $0.paneID) }, uniquingKeysWith: { a, _ in a })

@@ -222,7 +222,7 @@ enum StatusStyle {
         switch agent.status {
         case .busy: lines = ["Claude Code · working"]
         case .waiting: lines = ["Claude Code · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? "")]
-        case .idle: lines = ["Claude Code · idle"]
+        case .idle: lines = ["Claude Code · " + (agent.backgroundSummary ?? "idle")]
         }
         if let p = agent.lastPrompt { lines.append("Last prompt: " + String(p.prefix(140))) }
         if let n = agent.prNumber { lines.append("PR #\(n)" + (agent.prURL.map { " · \($0)" } ?? "")) }
@@ -232,21 +232,21 @@ enum StatusStyle {
 
 /// The O in front of every tab and pane name (VoiceRing). Orange lines always changing shape: the AI is
 /// working, and only then. Yellow, swelling slowly: needs you. Blue and still: it finished (or a shell printed
-/// something) while you were elsewhere. A grey circle: nothing new.
+/// something) while you were elsewhere. Green, turning slowly: the chat is free and what it started (agents,
+/// shells, a workflow) still runs. A grey circle: nothing new.
 struct StatusDot: View {
     @Environment(\.interfaceScale) private var scale
     let status: AppModel.PaneStatus
     let active: Bool
     let tint: Color
-    /// Claude answered but a shell it started still runs: the O keeps its color and fades in and out.
+    /// What it started still runs: an answer you haven't seen stays blue, and turns as the green O does.
     var background = false
     /// Big enough for the three lines to read.
     static let side: CGFloat = 12
 
     var body: some View {
-        if background && status != .working && status != .needsYou {
-            ring(status == .finished || status == .activity ? .done : .quiet, fading: true)
-                .help(status == .finished ? "Claude finished · a shell is still running" : "A shell is still running")
+        if background && (status == .finished || status == .activity) {
+            ring(.done, turning: true).help("Claude answered. What it started is still running")
         } else {
             dotForStatus
         }
@@ -258,13 +258,14 @@ struct StatusDot: View {
         case .finished: ring(.done).help("Claude finished")
         case .working: ring(.working).help("Claude is working")
         case .activity: ring(.done).help("New output")
+        case .background: ring(.background).help("Still running in the background")
         case .idle: ring(.quiet).help("Claude is idle")
         case .none: ring(.quiet)
         }
     }
 
-    private func ring(_ mode: VoiceRing.Mode, fading: Bool = false) -> some View {
-        VoiceRing(mode: mode, fading: fading).frame(width: Self.side * scale, height: Self.side * scale)
+    private func ring(_ mode: VoiceRing.Mode, turning: Bool = false) -> some View {
+        VoiceRing(mode: mode, turning: turning).frame(width: Self.side * scale, height: Self.side * scale)
     }
 }
 

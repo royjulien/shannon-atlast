@@ -339,6 +339,7 @@ struct ProjectRail: View {
         case .needsYou: .needsYou
         case .working: .working
         case .finished: .done
+        case .background: .background
         default: nil
         }
     }

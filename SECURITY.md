@@ -57,6 +57,10 @@ Useful context if you are assessing risk.
   icons, the sites and usernames of saved passwords, and a summary of saved cards. Cookies and site data
   are in WebKit's own store, one per profile.
 - Passwords and cards, in the macOS keychain, one item per profile and kind.
+- `load-failures.log` in the same folder: for a page that didn't load, the site's name, the error and the time;
+  at most 200 KB.
+- Nothing for private tabs: their history, tabs, icons and permissions are kept in memory only. Files you download
+  stay in Downloads.
 - Your routines (name, prompt, schedule), in `routines.json` next to the layout file.
 - What the Library found (above), in `made.json` next to the layout file, so it doesn't read everything again.
 - **Claude Code's user settings**: when Shannon starts and its browser isn't registered, it adds an MCP
@@ -84,6 +88,8 @@ Useful context if you are assessing risk.
   `install` or `uninstall` for the plugin you turn on or off, add or remove there. An install the marketplace
   wants you to approve is typed into a new tab instead, where Claude Code asks you.
 - Your login shell (`$SHELL`) in each tab.
+- While the pull requests tab is open: `git` (read only) and GitHub's `gh auth status`, `gh pr list` and
+  `gh pr view` in the project's folder, every minute and after each turn. None of them changes anything.
 - A command Claude gave you, only when you click its **Run** (or **▶ run**) in Chat:
   `. <script>` is typed into a terminal below Claude. When it ends (or is still running
   after 20 s), Shannon types into that Claude session how it went, with the output and
@@ -115,7 +121,8 @@ Useful context if you are assessing risk.
 - sends anything to a Terminal.app tab you did not select in the import sheet.
 
 **Over the network:** the pages you and Claude open in the browser (a search goes to Google), those sites'
-icons, and whatever Claude Code and your shells do themselves.
+icons, a check for a new version on GitHub once a day, `gh`'s requests to GitHub for pull requests, and whatever
+Claude Code and your shells do themselves.
 
 **What Claude can do in the browser:** it works in its own tabs, signed in as the profile its project is
 bound to, so it can do what you could do on those sites. Another profile needs your approval. It has no tool

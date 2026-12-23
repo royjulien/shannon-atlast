@@ -350,7 +350,8 @@ struct SidebarTabRow: View {
         .simultaneousGesture(TapGesture().onEnded { if !overClose { model.open(tab.id) } })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.displayTitle)
-        .accessibilityValue(status == .needsYou ? "Needs you" : status == .working ? "Working" : status == .finished ? "Done" : "")
+        .accessibilityValue(status == .needsYou ? "Needs you" : status == .working ? "Working" : status == .finished ? "Done"
+            : status == .background ? "Running in the background" : "")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.open(tab.id) }
         .accessibilityAction(named: "Close session") { model.requestCloseTab(tab.id) }
@@ -419,6 +420,7 @@ struct SidebarTabRow: View {
     private func dotColor(_ s: AppModel.PaneStatus, focused: Bool) -> Color {
         if let alert = StatusStyle.alertColor(s) { return alert }
         if s == .working { return Color(Theme.claudeOrange) }
+        if s == .background { return .look(Look.running) }
         return focused ? Color(Theme.accent) : Color(Theme.dot)
     }
 

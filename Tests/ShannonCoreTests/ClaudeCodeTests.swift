@@ -220,6 +220,47 @@ import Testing
         #expect(AgentSnapshot.make(record: busy, transcript: nil, terminalTitle: nil, usage: v)!.status == .busy)
     }
 
+    @Test func answeredWhileAWorkflowOrAMonitorRuns() {
+        let busy = ClaudeSessionRecord(pid: 1, sessionId: "s", cwd: nil, status: "busy", name: nil, nameSource: nil)
+        let idle = ClaudeSessionRecord(pid: 1, sessionId: "s", cwd: nil, status: "idle", name: nil, nameSource: nil)
+        func make(_ r: ClaudeSessionRecord, _ u: ClaudeUsage) -> AgentSnapshot { AgentSnapshot.make(record: r, transcript: nil, terminalTitle: nil, usage: u)! }
+        var u = ClaudeUsage()
+        u.ingest(line: #"{"type":"user","timestamp":"2026-12-01T10:00:00.000Z","message":{"role":"user","content":"review it and watch the deploy"}}"#)
+        u.ingest(line: #"{"type":"assistant","timestamp":"2026-12-01T10:00:05.000Z","message":{"id":"m1","stop_reason":"tool_use","content":[{"type":"tool_use","id":"w1","name":"Workflow","input":{"script":"x"}},{"type":"tool_use","id":"n1","name":"Monitor","input":{"command":"tail -f log","description":"deploy"}}],"usage":{"input_tokens":1}}}"#)
+        u.ingest(line: #"{"type":"user","timestamp":"2026-12-01T10:00:06.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"launched"}]},"toolUseResult":{"status":"async_launched","taskId":"k1"}}"#)
+        u.ingest(line: #"{"type":"user","timestamp":"2026-12-01T10:00:06.500Z","message":{"content":[{"type":"tool_result","tool_use_id":"n1","content":"watching"}]},"toolUseResult":{"taskId":"k2","persistent":true,"timeoutMs":0}}"#)
+        // Mid-turn, Claude itself is working.
+        #expect(make(busy, u).status == .busy && !make(busy, u).backgroundWork)
+        u.ingest(line: #"{"type":"assistant","timestamp":"2026-12-01T10:00:09.000Z","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"Both started."}],"usage":{"input_tokens":1}}}"#)
+        for record in [busy, idle] {
+            #expect(make(record, u).status == .idle && make(record, u).backgroundWork)
+            #expect(make(record, u).backgroundSummary == "1 workflow and 1 monitor still running")
+        }
+        // Something the monitor saw, with no status, doesn't end it; the workflow's own ending does.
+        u.ingest(line: #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-01T10:01:00.000Z","content":"<task-notification>\n<task-id>k2</task-id>\n<summary>Monitor event</summary>\n<event>deployed</event>\n</task-notification>"}"#)
+        #expect(u.running(.monitor) == 1)
+        u.ingest(line: #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-01T10:02:00.000Z","content":"<task-notification>\n<task-id>k1</task-id>\n<tool-use-id>w1</tool-use-id>\n<status>completed</status>\n</task-notification>"}"#)
+        #expect(u.runningNow == ["1 monitor"])
+        // Stopped, it's named by its task alone.
+        u.ingest(line: #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-01T10:03:00.000Z","content":"<task-notification>\n<task-id>k2</task-id>\n<status>stopped</status>\n</task-notification>"}"#)
+        #expect(u.runningNow.isEmpty && !make(idle, u).backgroundWork)
+    }
+
+    @Test func aMonitorClaudeStopsOrARefusedWorkflowDoesNotRun() {
+        var u = ClaudeUsage()
+        u.ingest(line: #"{"type":"assistant","timestamp":"2026-12-01T10:00:05.000Z","message":{"id":"m1","content":[{"type":"tool_use","id":"w1","name":"Workflow","input":{}},{"type":"tool_use","id":"n1","name":"Monitor","input":{}}],"usage":{}}}"#)
+        u.ingest(line: #"{"type":"user","timestamp":"2026-12-01T10:00:06.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"w1","is_error":true,"content":"The user refused"}]},"toolUseResult":"Error: refused"}"#)
+        u.ingest(line: #"{"type":"user","timestamp":"2026-12-01T10:00:07.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"n1","content":"watching"}]},"toolUseResult":{"taskId":"k2"}}"#)
+        #expect(u.runningNow == ["1 monitor"])
+        u.ingest(line: #"{"type":"assistant","timestamp":"2026-12-01T10:05:00.000Z","message":{"id":"m2","content":[{"type":"tool_use","id":"s1","name":"TaskStop","input":{"task_id":"k2"}}],"usage":{}}}"#)
+        u.ingest(line: #"{"type":"user","timestamp":"2026-12-01T10:05:01.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"stopped"}]},"toolUseResult":{"task_id":"k2"}}"#)
+        #expect(u.runningNow.isEmpty)
+        // One left running by the Claude before this one never reports back.
+        var v = ClaudeUsage(processStart: ISO8601DateFormatter().date(from: "2026-12-01T11:00:00Z"))
+        v.ingest(line: #"{"type":"assistant","timestamp":"2026-12-01T10:00:05.000Z","message":{"id":"m1","content":[{"type":"tool_use","id":"n9","name":"Monitor","input":{}}],"usage":{}}}"#)
+        #expect(v.runningNow.isEmpty)
+    }
+
     @Test func answeredWithABackgroundShellIsIdle() {
         let shell = ClaudeSessionRecord(pid: 1, sessionId: "s", cwd: nil, status: "shell", name: nil, nameSource: nil)
         var u = ClaudeUsage()

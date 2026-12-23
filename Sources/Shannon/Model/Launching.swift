@@ -46,8 +46,11 @@ extension AppModel {
     }
 
     func watchLaunch() {
-        let began = Date.now
         Task { @MainActor [weak self] in
+            // Opening the windows keeps the app busy, and the writing starts on screen when that's done: the
+            // time counts from the first moment the app is free, so the end of it isn't cut.
+            try? await Task.sleep(for: .milliseconds(100))
+            let began = Date.now
             while let self, self.launching {
                 try? await Task.sleep(for: .milliseconds(200))
                 let elapsed = Date.now.timeIntervalSince(began)

@@ -331,6 +331,18 @@ func render(_ w: WindowLayout) -> String {
         #expect(app.closedWindows.count == AppLayout.closedWindowLimit)
     }
 
+    @Test func aWindowComesBackOnItsWebTabs() throws {
+        // A tab pulled out: a window with web tabs alone, a set of their own.
+        var w = WindowLayout()
+        w.browserProfile = "me"
+        w.browserTabs = "me~1a2b3c4d"
+        w.view = "web"
+        #expect(try JSONDecoder().decode(WindowLayout.self, from: JSONEncoder().encode(w)) == w)
+        // Saved before windows had tabs of their own.
+        let old = try JSONDecoder().decode(WindowLayout.self, from: Data(#"{"id":"\#(UUID().uuidString)","tabs":[],"groups":[],"browserProfile":"me"}"#.utf8))
+        #expect(old.browserTabs == nil && old.browserProfile == "me")
+    }
+
     @Test func layoutWithOnlyClosedWindowsStillLoads() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = LayoutStore(url: dir.appendingPathComponent("layout.json"))

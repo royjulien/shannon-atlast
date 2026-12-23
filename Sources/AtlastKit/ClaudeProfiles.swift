@@ -228,6 +228,11 @@ extension AtlastHost {
         }
     }
 
+    /// How web tabs get a window of their own, there on the screen (`fill` puts them in before it shows).
+    public static func onOpenPageWindow(_ open: @escaping (_ frame: CGRect, _ fill: (AtlastWindow) -> Void) -> Void) {
+        AppState.shared.openPageWindow = { frame, fill in open(frame) { fill($0.browser) } }
+    }
+
     public static var profiles: [BrowserProfile] { AppState.shared.profiles.map { BrowserProfile(id: $0.id, name: $0.name) } }
 
     public static func profileName(_ id: String?) -> String? { AppState.shared.profiles.first { $0.id == id }?.name }

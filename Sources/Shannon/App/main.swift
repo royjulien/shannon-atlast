@@ -10,5 +10,10 @@ MainActor.assumeIsolated {
     #else
     app.setActivationPolicy(.regular)
     #endif
+    // Each time you switch to an app with Accessibility › Zoom on, macOS asks it, on its main thread, which element has
+    // the keyboard. With the keyboard in a web page it passes that on to the page's process, which first checks with
+    // Shannon, which is waiting for the page: neither answers, and the window came up 1.5 s late, or 3. Shannon asks
+    // other processes nothing else this way, so it never waits longer than a blink.
+    AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.05)
     app.run()
 }

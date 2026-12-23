@@ -29,7 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         MainActor.assumeIsolated {
             if sender > 1, sender != getpid() {
                 // `open` is usually gone before its link gets here; then the chats themselves say which.
-                let pane = model.sessions.pane(ofProcess: sender) ?? (ProcessInspector.parent(of: sender) == nil ? model.likelyOpener(of: url) : nil)
+                let pane = model.sessions.pane(ofProcess: sender) ?? (ProcessInspector.parent(of: sender) == nil ? model.likelyOpener(of: url, sender: sender) : nil)
+                DebugLog.write("link \(url.host() ?? "") from \(sender)\(ProcessInspector.parent(of: sender) == nil ? " (gone)" : ""): chat \(pane.map { String($0.uuidString.prefix(4)) } ?? "none")")
                 if let pane, openForChat(url, pane) { return }
             }
             openWhenReady(url)
@@ -83,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Updater.start()
         AtlastHost.setProfileKeeper(model)
         AtlastHost.onOpenProfileWindow { [model] in model.openProfileWindow() }
+        AtlastHost.onOpenPageWindow { [model] frame, fill in model.openPageWindow(frame: frame, fill) }
         NotificationCenter.default.addObserver(forName: AtlastHost.keyboardLost, object: nil, queue: .main) { [weak self] note in
             let number = (note.object as? NSWindow)?.windowNumber
             MainActor.assumeIsolated {
@@ -275,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func openInAtlast(_ url: URL) { model.atlast(keyWindowID ?? model.newWindow()).open(url) }
 
     @objc func flipView(_ sender: Any?) { if let id = keyWindowID { withAnimation(.snappy(duration: 0.2)) { model.flipView(in: id) } } }
-    /// ⌃⌘1 Chat, ⌃⌘2 Side by side, ⌃⌘3 Web.
+    /// ⌃⌘1 Chat, ⌃⌘2 Side by side, ⌃⌘3 Stacked, ⌃⌘4 Web.
     @objc func pickView(_ sender: NSMenuItem) {
         guard let id = keyWindowID, WindowStage.View.allCases.indices.contains(sender.tag) else { return }
         withAnimation(.snappy(duration: 0.2)) { model.pick(WindowStage.View.allCases[sender.tag], in: id) }
@@ -290,6 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func goBackPage(_ sender: Any?) { pageInView?.goBack() }
     @objc func goForwardPage(_ sender: Any?) { pageInView?.goForward() }
     @objc func findOnPage(_ sender: Any?) { pageInView?.find() }
+    /// ⌥⌘I, ⇧⌘C and ⌥⌘J, as in Chrome: the page's Web Inspector, picking an element, its console.
+    @objc func toggleInspector(_ sender: Any?) { pageInView?.inspect(.toggle) }
+    @objc func inspectElement(_ sender: Any?) { pageInView?.inspect(.pickElement) }
+    @objc func showConsole(_ sender: Any?) { pageInView?.inspect(.console) }
     @objc func showBrowserHistory(_ sender: Any?) { keyAtlast?.showLibrary(.history) }
     @objc func showBookmarks(_ sender: Any?) { keyAtlast?.showLibrary(.bookmarks) }
     @objc func showDownloads(_ sender: Any?) { keyAtlast?.showLibrary(.downloads) }
@@ -344,6 +350,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let id = keyWindowID ?? model.newWindow()
         model.showPage(in: id)
         model.atlast(id).newTab()
+    }
+
+    /// ⌥⌘N: a private tab (⇧⌘N, Chrome's and Safari's, is a new session here). Nothing it does is kept.
+    @objc func newPrivatePage(_ sender: Any?) {
+        let id = keyWindowID ?? model.newWindow()
+        model.showPage(in: id)
+        model.atlast(id).newPrivateTab()
     }
 
     /// ⇧⌘N: a new Claude session in the project you're in, shown at once.
@@ -556,10 +569,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return NSApp.keyWindow != nil
         case #selector(togglePageChat(_:)):
             guard let wid else { return false }
-            item.title = model.view(of: wid) == .both || (model.view(of: wid) == .web && model.pageChat != .hidden) ? "Hide Chat" : "Show Chat Beside the Page"
+            item.title = model.view(of: wid).isPair || (model.view(of: wid) == .web && model.pageChat != .hidden) ? "Hide Chat" : "Show Chat Beside the Page"
             if model.view(of: wid) == .web, model.pageChat == .hidden { item.title = "Show Chat" }
             return model.stage(wid).allowsToggleChat
-        case #selector(reloadPage(_:)), #selector(findOnPage(_:)), #selector(toggleDevices(_:)), #selector(goBackPage(_:)), #selector(goForwardPage(_:)):
+        case #selector(reloadPage(_:)), #selector(findOnPage(_:)), #selector(toggleDevices(_:)), #selector(goBackPage(_:)), #selector(goForwardPage(_:)),
+             #selector(toggleInspector(_:)), #selector(inspectElement(_:)), #selector(showConsole(_:)):
             return pageInView != nil
         case #selector(reopenClosedPage(_:)):
             return keyAtlast?.canReopenClosedTab == true

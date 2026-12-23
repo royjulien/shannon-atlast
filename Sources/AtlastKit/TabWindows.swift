@@ -1,439 +1,209 @@
 import SwiftUI
 
-// Tabs between windows, as in other browsers: drag a tab (or a sidebar group) out of its window and it
-// opens in a window of its own; drag it onto another window of the same profile and it joins that
-// window's tabs where it's dropped.
+// Tabs and windows, as in other browsers: each window has tabs of its own, and a tab can go to a window of its
+// own or to another window of its profile (dragged: TabPull; or from its menu).
 //
-// A window of its own is a "space": a Profile with an owner. It shares the owner's sign-ins, history,
-// bookmarks, name and colour; only its tabs, groups and selection are its own. Closing its window closes
-// its tabs (⌘⇧T brings them back together); quitting keeps it, and it opens again at the next launch.
+// A profile's first window shows the profile's own tabs. Any other window on that profile has a "space": a
+// Profile with an owner. It shares the owner's sign-ins, history, bookmarks, name and colour; only its tabs,
+// groups and selection are its own. No two windows ever show the same tabs. Closing a space's window closes its
+// tabs (⌘⇧T brings them back together); quitting keeps them, and its window opens on them again.
+
+extension AppState {
+    /// The window on a set of tabs.
+    func window(on tabs: Profile) -> Browser? { windows.lazy.compactMap(\.browser).first { $0.claimed && $0.currentProfile === tabs } }
+
+    /// Shannon's windows are back, each on its tabs. The spaces whose window isn't go back to their profile, and
+    /// a profile no window is on takes the place of a space of its own that one is: nothing stays out of reach.
+    func windowsAreBack() {
+        for space in spaces where window(on: space) == nil { space.owner.map { _ in anyBrowser?.mergeSpace(space) } }
+        for browser in windows.compactMap(\.browser) where browser.claimed {
+            guard let owner = browser.currentProfile.owner, window(on: owner) == nil else { continue }
+            browser.switchProfile(owner, remember: false)
+        }
+    }
+
+    private var anyBrowser: Browser? { windows.lazy.compactMap(\.browser).first }
+}
 
 extension Browser {
     // MARK: Spaces
 
     private static let spacesKey = "spaces"
 
-    func saveSpaces() {
-        let records = app.spaces.compactMap { space in space.owner.map { ["id": space.id, "owner": $0.id] } }
+    private func saveSpaces() {
+        let records = app.spaces.filter { !$0.isPrivate }.compactMap { space in space.owner.map { ["id": space.id, "owner": $0.id] } }
         Atlast.defaults.set(records, forKey: Self.spacesKey)
     }
 
-    /// At launch, after the profiles: the tabs of each window of its own are back with their profile's, as
-    /// Shannon's windows come back on a profile.
+    /// At launch, after the profiles. Each waits for its window (AppState.windowsAreBack).
     func restoreSpaces() {
         let records = Atlast.defaults.array(forKey: Self.spacesKey) as? [[String: String]] ?? []
         for record in records {
-            guard let id = record["id"], let owner = profiles.first(where: { $0.id == record["owner"] }) else { continue }
+            guard let id = record["id"], !app.spaces.contains(where: { $0.id == id }),
+                  let owner = profiles.first(where: { $0.id == record["owner"] }) else { continue }
             let space = Profile(space: id, of: owner)
             restore(space)
             app.spaces.append(space)
-            mergeSpace(space)
-        }
-        saveSpaces()
-    }
-
-    /// At launch: every window that was open at quit, each on its profile and where it was, front one last
-    /// so it ends up in front; then any window of its own (space) not among them.
-    func restoreWindows() {
-        let records = Atlast.defaults.array(forKey: AppState.openWindowsKey) as? [[String: String]] ?? []
-        var opening = Set(app.openBrowsers.map(\.currentProfile.id))
-        for record in records.reversed() {
-            guard let id = record["id"], let frame = record["frame"].map(NSRectFromString), frame.width > 0 else { continue }
-            if currentProfile.id == id {
-                window?.setFrame(frame, display: true)
-                continue
-            }
-            let known = profiles.contains { $0.id == id } || app.spaces.contains { $0.id == id }
-            guard known, !opening.contains(id) else { continue }
-            opening.insert(id)
-            app.placements[id] = frame
-            app.openWindow?(id)
-        }
-        for space in app.spaces where !opening.contains(space.id) {
-            app.openWindow?(space.id)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            self.app.windowsRestored = true
-            self.app.saveOpenWindows()
-        }
-        // The window that was in front stays in front.
-        if let front = records.first?["id"], front == currentProfile.id {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.window?.makeKeyAndOrderFront(nil) }
         }
     }
 
-    private func makeSpace(for profile: Profile) -> Profile {
-        let space = Profile(space: "\(profile.home.id)~\(UUID().uuidString.prefix(8).lowercased())", of: profile.home)
+    func makeSpace(for profile: Profile) -> Profile {
+        let space = Profile(space: profile.home.id + Profile.spaceMark + UUID().uuidString.prefix(8).lowercased(), of: profile.home)
         app.spaces.append(space)
         saveSpaces()
         return space
     }
 
-    private func forget(_ space: Profile) {
-        for key in ["tabs.v2.", "selected.", "groups."] { Atlast.defaults.removeObject(forKey: key + space.id) }
-    }
-
-    private func removeSpace(_ space: Profile) {
+    func removeSpace(_ space: Profile) {
+        guard app.spaces.contains(where: { $0 === space }) else { return }
         app.spaces.removeAll { $0 === space }
-        forget(space)
+        for key in ["tabs.v2.", "selected.", "groups."] { Atlast.defaults.removeObject(forKey: key + space.id) }
         saveSpaces()
         scheduleSessionBackup()
-    }
-
-    /// A space's last tab went: its window closes, and the space with it.
-    func closeSpace(_ space: Profile) {
-        if let browser = app.openBrowsers.first(where: { $0.currentProfile === space }), let window = browser.window {
-            DispatchQueue.main.async { window.performClose(nil) }
-        } else {
-            removeSpace(space)
-        }
+        if space.isPrivate { endPrivateBrowsing() }
     }
 
     /// A space's tabs back with its profile's own (after them), and the space gone.
     func mergeSpace(_ space: Profile) {
         guard let owner = space.owner else { return }
-        let tabs = space.tabs
-        let groups = space.groups
-        space.tabs = []
-        for group in groups where !owner.groups.contains(where: { $0.id == group.id }) { owner.groups.append(group) }
-        for tab in tabs { tab.delegate?.profile = owner }
-        owner.tabs += tabs
-        keepPinsFirst(owner)
+        move(space.tabs, from: space, to: owner)
+        if owner.selectedTab == nil { owner.selectedTabID = owner.tabs.first?.id }
         save(owner)
         removeSpace(space)
     }
 
-    /// This window is closing. A space's tabs close with it (remembered together for ⌘⇧T), unless the app
-    /// is quitting, when they're kept for the next launch.
+    /// What this window shows when it goes to a profile: the tabs it left there, else the profile's own, else,
+    /// when another window is on those, a new set.
+    func tabs(for profile: Profile) -> Profile {
+        guard profile.owner == nil else { return taken(profile) ? makeSpace(for: profile) : profile }
+        if let kept = parked.removeValue(forKey: profile.id), app.spaces.contains(where: { $0 === kept }) { return kept }
+        if !taken(profile) { return profile }
+        return currentProfile !== profile && currentProfile.home === profile ? currentProfile : makeSpace(for: profile)
+    }
+
+    private func taken(_ tabs: Profile) -> Bool {
+        app.windows.contains { $0.browser !== self && $0.browser?.claimed == true && $0.browser?.currentProfile === tabs }
+    }
+
+    /// Leaving a space for `next`: empty, it goes; for its own profile, it takes its tabs there; else it waits here
+    /// for this window to come back to that profile.
+    func leaveSpace(_ space: Profile, for next: Profile) {
+        guard let owner = space.owner, app.spaces.contains(where: { $0 === space }) else { return }
+        if space.tabs.isEmpty { removeSpace(space) }
+        else if next === owner {
+            let selected = space.selectedTabID
+            mergeSpace(space)
+            owner.selectedTabID = selected
+            save(owner)
+        } else { parked[owner.id] = space }
+    }
+
+    /// The last tab of a set left it. A window with nothing else in it goes too, as in Chrome; Shannon says.
+    func tabsGone(from tabs: Profile) {
+        guard tabs.tabs.isEmpty, closingBatch == nil else { return }
+        let shown = app.window(on: tabs)
+        if shown?.onTabsGone?() == true { return }
+        if tabs.isPrivate { endPrivateBrowsing() } else if shown == nil, tabs.owner != nil { removeSpace(tabs) }
+    }
+
+    /// This window closed. A space's tabs close with it (remembered together for ⌘⇧T), unless the app is
+    /// quitting, when they're kept for the next launch. The profile's own always stay with the profile.
     func windowClosed() {
         window = nil
-        if !app.terminating { DispatchQueue.main.async { self.app.saveOpenWindows() } }
+        claimed = false
+        TabPull.windowClosed(self)
+        guard !app.terminating else { return }
+        for space in parked.values where app.spaces.contains(where: { $0 === space }) { mergeSpace(space) }
+        parked = [:]
         let space = currentProfile
-        guard space.owner != nil, app.spaces.contains(where: { $0 === space }), !app.terminating else { return }
-        closeTogether(space.tabs)
+        guard space.owner != nil else {
+            if space.isPrivate, space.tabs.isEmpty { endPrivateBrowsing() }
+            return
+        }
+        closeTogether(space.tabs, window: true)
         removeSpace(space)
     }
 
     // MARK: Moving tabs between windows
 
-    /// The tabs a drag carries: one tab, or a group's.
-    fileprivate func carried(_ item: String, in profile: Profile) -> (tabs: [BrowserTab], group: TabGroup?) {
-        if item.hasPrefix("g-") {
-            let id = String(item.dropFirst(2))
-            return (profile.tabs.filter { $0.groupID == id }, profile.groups.first { $0.id == id })
-        }
-        return (profile.tabs.filter { "t-\($0.id)" == item }, nil)
-    }
-
-    /// Takes tabs out of a list; the selection moves to a neighbour, as when closing.
-    fileprivate func detach(_ tabs: [BrowserTab], from profile: Profile) {
+    /// Tabs from one set to the end of another, with the groups that come along whole. Nothing is saved.
+    private func move(_ tabs: [BrowserTab], from source: Profile, to target: Profile) {
         let ids = Set(tabs.map(\.id))
-        let selected = profile.tabs.firstIndex { $0.id == profile.selectedTabID }
-        profile.tabs.removeAll { ids.contains($0.id) }
-        if let id = profile.selectedTabID, ids.contains(id) {
-            let index = min(selected ?? 0, profile.tabs.count - 1)
-            profile.selectedTabID = profile.tabs.indices.contains(index) ? profile.tabs[index].id : nil
+        let selected = source.tabs.firstIndex { $0.id == source.selectedTabID } ?? 0
+        source.tabs.removeAll { ids.contains($0.id) }
+        if let id = source.selectedTabID, ids.contains(id) {
+            source.selectedTabID = source.tabs.isEmpty ? nil : source.tabs[min(selected, source.tabs.count - 1)].id
         }
-        save(profile)
-    }
-
-    /// Puts tabs at the end of a list (a group keeps its name and colour); the drop then places them.
-    fileprivate func attach(_ tabs: [BrowserTab], group: TabGroup?, to profile: Profile, browser: Browser?) {
-        if let group {
-            if !profile.groups.contains(where: { $0.id == group.id }) { profile.groups.append(group) }
-        }
+        let left = Set(source.tabs.compactMap(\.groupID))
+        for group in source.groups where !left.contains(group.id) && tabs.contains(where: { $0.groupID == group.id })
+            && !target.groups.contains(where: { $0.id == group.id }) { target.groups.append(group) }
+        let window = app.window(on: target)
         for tab in tabs {
-            if group == nil { tab.groupID = nil }
-            tab.pinned = false
-            tab.delegate?.profile = profile
-            if let browser { tab.delegate?.home = browser }
+            if left.contains(tab.groupID ?? "") || !target.groups.contains(where: { $0.id == tab.groupID }) { tab.groupID = nil }
+            tab.delegate?.profile = target
+            if let window { tab.delegate?.home = window }
         }
-        profile.tabs += tabs
+        target.tabs += tabs
+        keepPinsFirst(target)
     }
 
-    /// The topmost Atlast window under a point on screen.
-    fileprivate func browser(atScreen point: CGPoint) -> Browser? {
-        let browsers = app.openBrowsers
-        for window in NSApp.orderedWindows where window.isVisible && window.frame.contains(point) {
-            if let browser = browsers.first(where: { $0.window === window }) { return browser }
-        }
-        return nil
+    /// Tabs from another window's set into this one's.
+    func takeIn(_ tabs: [BrowserTab], from source: Profile) {
+        move(tabs, from: source, to: currentProfile)
+        // Where they went first: cut short, they'd be saved twice rather than not at all.
+        save(currentProfile)
+        save(source)
     }
 
-    fileprivate func screenPoint(_ point: CGPoint) -> CGPoint? {
-        guard let window else { return nil }
-        return CGPoint(x: window.frame.minX + point.x, y: window.frame.maxY - point.y)
-    }
-
-    fileprivate func windowPoint(_ point: CGPoint) -> CGPoint? {
-        guard let window else { return nil }
-        return CGPoint(x: point.x - window.frame.minX, y: window.frame.maxY - point.y)
-    }
-
-    /// While a tab is dragged: whether the pointer has left this window, for another one of the same
-    /// profile (which then shows where it would land) or for no window at all (a window of its own).
-    /// Returns true when the pointer is away from this window.
-    func dragAcrossWindows(_ drag: inout TabDrag) -> Bool {
-        guard let screen = screenPoint(drag.location) else { return false }
-        let under = browser(atScreen: screen)
-        let peer = under === self ? nil : under
-        if dragPeer !== peer {
-            dragPeer?.tabDrag = nil
-            dragPeer = nil
-        }
-        drag.outside = false
-        drag.away = under !== self
-        if under === self {
-            TearOffGhost.shared.hide()
-            return false
-        }
-        drag.target = nil
-        drag.intoGroup = nil
-        if let peer {
-            TearOffGhost.shared.hide()
-            // Tabs only go to another window of their own profile, which has their sign-ins.
-            guard peer.currentProfile.home === currentProfile.home, let local = peer.windowPoint(screen) else { return true }
-            dragPeer = peer
-            peer.foreignDragMoved(drag, location: local)
-            return true
-        }
-        drag.outside = true
-        if !drag.isGroup, let tab = tab(forItem: drag.item) {
-            TearOffGhost.shared.show(title: tab.displayTitle, url: tab.address, at: screen, grab: drag.grab, size: drag.size)
-        } else if drag.isGroup, let group = group(String(drag.item.dropFirst(2))) {
-            TearOffGhost.shared.show(title: group.title(count: members(of: group.id).count), url: nil, at: screen,
-                                     grab: drag.grab, size: drag.size, tint: group.tint)
-        }
-        return true
-    }
-
-    /// Another window's tab over this one: the lists here open a gap where it would land.
-    private func foreignDragMoved(_ source: TabDrag, location: CGPoint) {
-        var drag = tabDrag?.foreign == true && tabDrag?.item == source.item ? tabDrag! :
-            TabDrag(item: source.item, source: "elsewhere", from: 0, target: nil, to: 0, location: location,
-                    grab: source.grab, size: source.size, origin: source.origin, foreign: true)
-        drag.location = location
-        let (target, to, into) = dropTarget(for: drag)
-        let moved = target != drag.target || to != drag.to || into != drag.intoGroup
-        drag.target = target
-        drag.to = to
-        drag.intoGroup = into
-        if moved { withAnimation(.snappy(duration: 0.2)) { tabDrag = drag } } else { tabDrag = drag }
-    }
-
-    /// Let go away from this window. Returns whether it went somewhere (otherwise it glides back).
-    func finishDragAcrossWindows(_ drag: TabDrag) -> Bool {
-        TearOffGhost.shared.hide()
-        let peer = dragPeer
-        dragPeer = nil
-        if let peer, let foreign = peer.tabDrag, foreign.foreign {
-            peer.tabDrag = nil
-            moveAcross(drag.item, to: peer, drop: foreign)
-            return true
-        }
-        if drag.outside, let screen = screenPoint(drag.location) {
-            tearOff(drag, at: screen)
-            return true
-        }
-        return false
-    }
-
-    /// Dropped on another window: the tabs join its list where they were dropped (or at the end, if
-    /// dropped on its page), and that window comes forward showing them.
-    private func moveAcross(_ item: String, to peer: Browser, drop: TabDrag) {
-        let source = currentProfile, target = peer.currentProfile
-        let (tabs, group) = carried(item, in: source)
-        guard !tabs.isEmpty, source !== target else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            detach(tabs, from: source)
-            peer.attach(tabs, group: group, to: target, browser: peer)
-            if drop.target != nil || drop.intoGroup != nil { peer.drop(drop) }
-            peer.keepPinsFirst(target)
-            target.selectedTabID = tabs.first?.id
-            peer.focusedClaudeTabID = nil
-            peer.save(target)
-        }
-        NSApp.activate()
-        peer.window?.makeKeyAndOrderFront(nil)
-        if source.owner != nil, source.tabs.isEmpty { closeSpace(source) }
-    }
-
-    /// Dropped where there's no Atlast window: the tabs open in a window of their own, under the pointer.
-    /// A window's only tabs can't leave it; the window moves there instead.
-    private func tearOff(_ drag: TabDrag, at screen: CGPoint) {
-        guard let window else { return }
-        let source = currentProfile
-        let (tabs, group) = carried(drag.item, in: source)
-        guard !tabs.isEmpty else { return }
-        // Keep the tab under the pointer where it was in its window.
-        let grab = CGPoint(x: drag.origin.x + drag.grab.width, y: drag.origin.y + drag.grab.height)
-        let frame = NSRect(x: screen.x - grab.x, y: screen.y + grab.y - window.frame.height,
-                           width: window.frame.width, height: window.frame.height)
-        if tabs.count == source.tabs.count {
-            window.setFrame(frame, display: true, animate: false)
-            return
-        }
-        // The window first: without one the tabs stay where they are.
-        guard let other = app.openProfileWindow?(source.home.id) else { return }
-        let space = makeSpace(for: source)
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            detach(tabs, from: source)
-            attach(tabs, group: group, to: space, browser: nil)
-            space.selectedTabID = tabs.first?.id
-            save(space)
-        }
-        other.switchProfile(space, remember: false)
-        for tab in space.tabs { tab.delegate?.home = other }
-        other.window?.setFrame(frame, display: true)
-        other.window?.makeKeyAndOrderFront(nil)
-    }
-
-    /// A window that just opened: placed where its tab was dropped, and its tabs answer to it.
-    func windowOpened(_ window: NSWindow) {
-        for tab in currentProfile.tabs { tab.delegate?.home = self }
-        if let frame = app.placements.removeValue(forKey: currentProfile.id) {
-            window.setFrame(frame, display: true)
-        }
-        if !app.terminating { DispatchQueue.main.async { self.app.saveOpenWindows() } }
-        // A second window on the same tabs (macOS bringing one back that was already reopened) would fight
-        // over their pages: it goes.
-        if app.openBrowsers.contains(where: { $0 !== self && $0.currentProfile === currentProfile }) {
-            DispatchQueue.main.async { window.close() }
-        } else {
-            // Links handed over while Atlast was still opening.
-            DispatchQueue.main.async { self.app.openLinks([]) }
+    /// A tab in a window of its own, `frame` on the screen. The tab only moves once there's a window for it.
+    func openWindow(for tab: BrowserTab, from source: Profile, frame: CGRect) {
+        app.openPageWindow?(frame) { [self] other in
+            other.switchProfile(makeSpace(for: source), remember: false)
+            tab.groupID = nil
+            other.takeIn([tab], from: source)
+            other.currentProfile.selectedTabID = tab.id
+            other.save(other.currentProfile)
         }
     }
-}
 
-extension AppState {
-    static let openWindowsKey = "windows.open"
-
-    /// Which windows are open, front first, with the profile each shows and its frame: quitting and
-    /// opening Atlast again brings them all back (macOS doesn't when "Close windows when quitting an
-    /// application" is on, its default).
-    func saveOpenWindows() {
-        // Not before last time's windows are back: the first window alone would overwrite the list.
-        guard windowsRestored else { return }
-        let order = NSApp.orderedWindows
-        let browsers = openBrowsers.sorted { a, b in
-            (a.window.flatMap { order.firstIndex(of: $0) } ?? .max) < (b.window.flatMap { order.firstIndex(of: $0) } ?? .max)
-        }
-        let records = browsers.compactMap { browser -> [String: String]? in
-            guard let window = browser.window, window.isVisible || window.isMiniaturized else { return nil }
-            return ["id": browser.currentProfile.id, "frame": NSStringFromRect(window.frame)]
-        }
-        Atlast.defaults.set(records, forKey: Self.openWindowsKey)
+    /// "Move Tab to New Window": beside this one.
+    func moveToNewWindow(_ tab: BrowserTab) {
+        guard let window, let set = profile(holding: tab.id) else { return }
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        openWindow(for: tab, from: set, frame: TabBand.window(at: CGPoint(x: window.frame.minX + 40, y: window.frame.maxY - 40), grab: .zero,
+                                                             from: window.frame.size, screen: screen))
+        tabsGone(from: set)
     }
 
-    /// Links from other apps (Shannon, `open -a Atlast <url>`), each in a new tab of the front window.
-    /// Before a window is up they wait for the first one.
-    func openLinks(_ urls: [URL]) {
-        pendingLinks += urls.filter { ["http", "https", "file"].contains($0.scheme?.lowercased() ?? "") }
-        guard !pendingLinks.isEmpty,
-              let browser = openBrowsers.first(where: { $0.window?.isKeyWindow == true })
-                ?? openBrowsers.first(where: { $0.window?.isMainWindow == true }) ?? openBrowsers.first
-        else {
-            if !pendingLinks.isEmpty { openWindowForLinks() }
-            return
-        }
-        let links = pendingLinks
-        pendingLinks = []
-        for url in links {
-            if url.isFileURL {
-                let tab = browser.newTab(select: true)
-                tab.webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-            } else {
-                browser.newTab(url: url)
-            }
-        }
-        browser.window?.makeKeyAndOrderFront(nil)
-        if let page = browser.currentTab?.webView { browser.window?.makeFirstResponder(page) }
-        NSApp.activate()
-    }
-}
+    /// Whether a tab has a window to leave: a window's only tab, with nothing else in it, is there already.
+    var canMoveToNewWindow: Bool { app.openPageWindow != nil && !(currentProfile.tabs.count == 1 && holdsOnlyTabs?() == true) }
 
-extension AppState {
-    /// Links waiting and no window: launched by a link, macOS doesn't have SwiftUI open its first window
-    /// (or every window was closed). One opens, and takes the links when it's up (Browser.windowOpened).
-    fileprivate func openWindowForLinks() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
-            guard !pendingLinks.isEmpty, openBrowsers.isEmpty else { return }
-            if let openWindow {
-                openWindow(Atlast.defaults.string(forKey: "currentProfile") ?? "personal")
-            } else {
-                // No window has ever been up: ask the app to reopen, which has SwiftUI open its window.
-                let me = NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier)
-                let reopen = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEReopenApplication),
-                                                    targetDescriptor: me, returnID: AEReturnID(kAutoGenerateReturnID),
-                                                    transactionID: AETransactionID(kAnyTransactionID))
-                _ = try? reopen.sendEvent(options: [.noReply], timeout: 2)
-            }
-        }
-    }
-}
+    // MARK: For a tab being dragged (TabPull)
 
-/// The dragged tab, shown on its own while it's outside every Atlast window: let go and it opens there.
-@MainActor
-final class TearOffGhost {
-    static let shared = TearOffGhost()
-    private var panel: NSPanel?
+    func tab(_ id: BrowserTab.ID) -> BrowserTab? { tabLists.lazy.flatMap(\.tabs).first { $0.id == id } }
 
-    func show(title: String, url: URL?, at screen: CGPoint, grab: CGSize, size: CGSize, tint: Color? = nil) {
-        let width = max(size.width, 220), height = max(size.height, 36)
-        let panel = self.panel ?? {
-            let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.hasShadow = false
-            panel.ignoresMouseEvents = true
-            panel.level = .floating
-            panel.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
-            self.panel = panel
-            return panel
-        }()
-        let grabX = min(grab.width, width - 12)
-        panel.contentView = NSHostingView(rootView: TearOffCard(title: title, url: url, tint: tint)
-            .frame(width: width, height: height)
-            .padding(20))
-        panel.setFrame(NSRect(x: screen.x - grabX - 20, y: screen.y - (height - grab.height) - 20,
-                              width: width + 40, height: height + 40), display: true)
-        if !panel.isVisible { panel.orderFrontRegardless() }
+    /// A row's items, but for one tab: what the others are counted by.
+    func others(than tab: BrowserTab, in row: TabRowPlace.Kind) -> Int {
+        row == .pins ? currentProfile.tabs.count { $0.pinned && $0 !== tab } : topItems(currentProfile).count { $0.id != "t-\(tab.id)" }
     }
 
-    func hide() {
-        panel?.orderOut(nil)
+    func index(of tab: BrowserTab, in row: TabRowPlace.Kind) -> Int? {
+        row == .pins ? currentProfile.tabs.filter(\.pinned).firstIndex { $0 === tab } : topItems(currentProfile).firstIndex { $0.id == "t-\(tab.id)" }
     }
-}
 
-private struct TearOffCard: View {
-    let title: String
-    let url: URL?
-    let tint: Color?
-    @Environment(\.colorScheme) private var scheme
+    func place(_ tab: BrowserTab, at index: Int) {
+        guard self.index(of: tab, in: tab.pinned ? .pins : .tabs) != index else { return }
+        if tab.pinned { placePinned(tab, at: index) } else { placeTop(tab, at: index) }
+    }
 
-    var body: some View {
-        HStack(spacing: 10) {
-            if let tint {
-                RoundedRectangle(cornerRadius: 4.5).fill(tint).frame(width: 16, height: 16)
-            } else {
-                Favicon(url: url, title: title)
-            }
-            Text(title).font(.system(size: 13)).lineLimit(1)
-            Spacer(minLength: 0)
-            Image(systemName: "macwindow.badge.plus")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(scheme == .dark ? Color(white: 0.24) : Color.white)
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
-        )
+    /// The band the tabs' row takes on the screen: the window's whole width.
+    var tabBand: CGRect? {
+        guard let window, let strip = tabStrip, strip.height > 0 else { return nil }
+        return CGRect(x: window.frame.minX, y: window.frame.maxY - strip.maxY, width: window.frame.width, height: strip.height)
+    }
+
+    /// A point on the screen, from the window's top left.
+    func windowPoint(_ point: CGPoint) -> CGPoint? {
+        window.map { CGPoint(x: point.x - $0.frame.minX, y: $0.frame.maxY - point.y) }
     }
 }

@@ -11,27 +11,29 @@ public enum AtlastHost {
     private static var primary: Browser?
     private static var keyMonitor: Any?
 
-    /// Atlast's window state for one Shannon window.
-    /// In `profileID` (the one the window was in last time), when that profile still exists.
-    public static func makeWindow(profileID: String? = nil) -> AtlastWindow {
-        let window: AtlastWindow
-        if primary == nil {
+    /// Atlast's window state for one Shannon window, with tabs of its own.
+    /// In `profileID` (the one the window was in last time), when that profile still exists, on the tabs it had
+    /// there (`tabs`); otherwise in the first window's profile.
+    public static func makeWindow(profileID: String? = nil, tabs: String? = nil) -> AtlastWindow {
+        let browser: Browser
+        if let primary {
+            browser = primary.claimed || primary.closing ? Browser(profileID: primary.currentProfile.home.id) : primary
+        } else {
             Moving.prepare()
-            let browser = Browser()
+            browser = Browser()
             primary = browser
             installKeyMonitor()
-            window = AtlastWindow(browser: browser)
-        } else if let primary, !primary.claimed {
-            window = AtlastWindow(browser: primary)
-        } else {
-            window = AtlastWindow(browser: Browser(profileID: primary?.currentProfileID))
         }
-        if let profileID, window.browser.currentProfile.home.id != profileID,
-           let profile = AppState.shared.profiles.first(where: { $0.id == profileID }) {
-            window.browser.switchProfile(profile, remember: false)
-        }
+        let window = AtlastWindow(browser: browser), app = AppState.shared
+        let profile = app.profiles.first { $0.id == profileID } ?? app.profiles.first { $0 === browser.currentProfile.home } ?? app.profiles[0]
+        let own = app.spaces.first { $0.id == tabs && $0.home === profile && app.window(on: $0) == nil }
+        browser.switchProfile(own ?? profile, remember: false)
+        if own == nil, let tabs { browser.reopenTabs(ofWindow: tabs) }
         return window
     }
+
+    /// Once the windows open at the last quit are back, each made with its profile and tabs.
+    public static func windowsAreBack() { AppState.shared.windowsAreBack() }
 
     /// One of the browser's pages (general, passwords, cards, history, privacy), for Shannon's Settings.
     public static func settingsView(_ pane: String) -> AnyView {
@@ -95,7 +97,7 @@ public enum AtlastHost {
     /// Saves every profile's tabs; call when the app quits.
     public static func willTerminate() {
         MediaResume.flush()
-        AppState.shared.saveOpenWindows()
+        primary?.backUpSession()
         AppState.shared.history.flush()
         AppState.shared.terminating = true
     }
@@ -168,8 +170,8 @@ public final class AtlastWindow {
     /// that profile if there is one, else among that profile's tabs for later). Returns the tab.
     public func openAside(_ url: URL, for opener: PageOpener, profile id: String?) -> UUID? {
         let profile = AppState.shared.profiles.first { $0.id == id } ?? browser.currentProfile.home
-        if let other = browser.app.openBrowsers.first(where: { $0.currentProfile === profile }) {
-            let tab = other.newTab(url: url, in: profile, select: false)
+        if let other = browser.currentProfile.home === profile ? browser : browser.window(showing: profile) {
+            let tab = other.newTab(url: url, in: other.currentProfile, select: false)
             tab.opener = opener
             return tab.id
         }
@@ -180,11 +182,33 @@ public final class AtlastWindow {
 
     /// Called when the user picks a tab to look at (a click in the tab strip, a new tab, Claude's tab),
     /// so Shannon can bring the page forward.
-    /// The window went to another profile (its home profile's id), to open in it next time.
-    public var onProfileChange: ((String) -> Void)? {
+    /// The window went to another profile, or to other tabs of it (`savedProfile`), to open there next time.
+    public var onProfileChange: (() -> Void)? {
         get { browser.onProfileChange }
         set { browser.onProfileChange = newValue }
     }
+
+    /// What `makeWindow` takes to come back to this window's profile and tabs; nil in private browsing.
+    public var savedProfile: (profile: String, tabs: String?)? {
+        let tabs = browser.currentProfile
+        return tabs.isPrivate ? nil : (tabs.home.id, tabs.owner == nil ? nil : tabs.id)
+    }
+
+    /// Whether the window has nothing but its web tabs: it goes with its last one, and dragging its only one
+    /// moves the window.
+    public var holdsOnlyTabs: (() -> Bool)? {
+        get { browser.holdsOnlyTabs }
+        set { browser.holdsOnlyTabs = newValue }
+    }
+
+    /// Its last web tab is gone (closed, or dragged to another window). Returns whether the window goes too.
+    public var onTabsGone: (() -> Bool)? {
+        get { browser.onTabsGone }
+        set { browser.onTabsGone = newValue }
+    }
+
+    /// The window has web tabs open.
+    public var hasTabs: Bool { !browser.currentProfile.tabs.isEmpty }
 
     public var onShowPage: (() -> Void)? {
         get { browser.onShowPage }
@@ -197,10 +221,16 @@ public final class AtlastWindow {
         for tab in browser.currentProfile.tabs { tab.delegate?.home = browser }
     }
 
+    /// The window closed: its tabs go where they go. Its views can still be drawn for a moment (`gone`).
     public func detach() {
-        browser.claimed = false
+        isClosed = true
+        browser.closing = true
         browser.windowClosed()
     }
+    public private(set) var isClosed = false
+
+    /// The closed window's views are gone, too.
+    public func gone() { browser.closing = false }
 
     // MARK: Views
 
@@ -214,7 +244,7 @@ public final class AtlastWindow {
     /// Whether a point (from the window's top left) is on a row of tabs that can be dragged: the window
     /// must hold still for that drag, even where the row sits in its title bar.
     public func tabRowContains(_ point: CGPoint) -> Bool {
-        browser.dragLists.values.contains { $0.frame.insetBy(dx: -2, dy: -2).contains(point) }
+        browser.tabRows.values.contains { $0.frame.insetBy(dx: -2, dy: -2).contains(point) }
     }
     /// The page, its corners this round, and carried on `reach` points to the left of its frame, under the
     /// sidebar (Safari full browser).
@@ -234,6 +264,10 @@ public final class AtlastWindow {
     public var title: String? { browser.navTab?.displayTitle }
 
     public func newTab() { browser.newTab() }
+    /// ⌥⌘N: a private tab, in this window.
+    public func newPrivateTab() { browser.newPrivateTab() }
+    /// The window is in private browsing.
+    public var isPrivate: Bool { browser.currentProfile.isPrivate }
     public func closeTab() { browser.closeCurrentTab() }
     public func reopenClosedTab() { browser.reopenClosedTab() }
     public func focusAddress() { browser.focusAddress() }
@@ -245,6 +279,23 @@ public final class AtlastWindow {
         return page
     }
     public func reload() { browser.reload() }
+    /// The page's Web Inspector: shown or put away, picking an element on the page, or its console.
+    public func inspect(_ part: WebInspector.Part) {
+        guard let page = browser.currentTab?.webView else { return }
+        WebInspector.show(part, for: page)
+    }
+    public var canInspect: Bool { browser.currentTab?.webView != nil }
+    /// The room the page's docked Web Inspector takes on the right and at the bottom: what floats over the
+    /// page (the message field) stays clear of it.
+    public var inspectorRoom: (trailing: CGFloat, bottom: CGFloat) {
+        browser.currentTab.map { WebInspector.room(for: $0.webView) } ?? (0, 0)
+    }
+    #if DEBUG
+    public func debugInspector() async -> String {
+        guard let page = browser.currentTab?.webView else { return "no page" }
+        return await WebInspector.debugState(of: page)
+    }
+    #endif
     #if DEBUG
     /// The page's own process, to end it as macOS does under memory pressure and see the page come back.
     public func debugStoreCheck() -> String {
@@ -337,8 +388,10 @@ public final class AtlastWindow {
         guard let tab = browser.currentProfile.selectedTab, browser.focusedClaudeTab == nil, Self.samePage(tab.address, url) else { return }
         tab.webView.reload()
     }
+    /// A profile, or the tabs a window had in one (`profileID`): if those are gone, their profile.
     public func show(profile id: String) {
-        if let profile = AppState.shared.profiles.first(where: { $0.id == id }) ?? AppState.shared.spaces.first(where: { $0.id == id }) {
+        let app = AppState.shared, home = id.components(separatedBy: Profile.spaceMark)[0]
+        if let profile = app.spaces.first(where: { $0.id == id }) ?? app.profiles.first(where: { $0.id == home }) {
             browser.switchProfile(profile, remember: false)
         }
     }
@@ -378,28 +431,40 @@ public final class AtlastWindow {
     }
 
     #if DEBUG
-    /// For Shannon's debug channel: a web tab picked up, moved over another and let go.
-    public func debugTearOff(_ index: Int) {
-        let items = browser.topItems(browser.currentProfile)
-        guard let list = browser.dragLists["top"], items.indices.contains(index), let window = browser.window else { return }
-        let at = list.layout.origin(index), frame = CGRect(origin: at, size: list.layout.size).offsetBy(dx: list.frame.minX, dy: list.frame.minY)
-        let start = CGPoint(x: frame.midX, y: frame.midY)
-        for y in [start.y + 20, window.frame.height + 60] {
-            browser.dragChanged(item: items[index].id, list: "top", index: index, frame: frame, start: start, location: CGPoint(x: start.x, y: y))
-        }
-        browser.dragEnded()
+    /// For Shannon's debug channel: where a web tab is on the screen, for a test to press on it.
+    public func debugTab(_ index: Int) -> CGPoint? {
+        let tabs = browser.currentProfile.tabs
+        guard tabs.indices.contains(index), let window = browser.window else { return nil }
+        let kind: TabRowPlace.Kind = tabs[index].pinned ? .pins : .tabs
+        guard let row = browser.tabRows[kind], let slot = browser.index(of: tabs[index], in: kind) else { return nil }
+        let at = row.origin(slot)
+        return CGPoint(x: window.frame.minX + at.x + row.size.width * 0.4, y: window.frame.maxY - at.y - row.size.height / 2)
     }
-
-    public func debugDrag(from: Int, to: Int) {
-        let items = browser.topItems(browser.currentProfile)
-        guard let list = browser.dragLists["top"], items.indices.contains(from) else { return }
-        func frame(_ i: Int) -> CGRect { CGRect(origin: list.layout.origin(i), size: list.layout.size).offsetBy(dx: list.frame.minX, dy: list.frame.minY) }
-        let start = CGPoint(x: frame(from).midX, y: frame(from).midY), end = CGPoint(x: frame(to).midX, y: frame(to).midY)
-        for step in 1...10 {
-            let at = CGPoint(x: start.x + (end.x - start.x) * Double(step) / 10, y: start.y)
-            browser.dragChanged(item: items[from].id, list: "top", index: from, frame: frame(from), start: start, location: at)
-        }
-        browser.dragEnded()
+    /// "Move Tab to New Window".
+    public func debugMoveToNewWindow(_ n: Int) { if browser.currentProfile.tabs.indices.contains(n) { browser.moveToNewWindow(browser.currentProfile.tabs[n]) } }
+    /// The row's band on the screen.
+    public var debugBand: CGRect? { browser.tabBand }
+    /// Its tabs, what's drawn of a drag, and the page it shows.
+    public var debugTabs: String {
+        let tabs = browser.currentProfile
+        let page = browser.currentTab?.webView
+        return "\(tabs.id) [\(tabs.tabs.map { "\($0.pinned ? "*" : "")\($0.address?.absoluteString ?? "blank")" }.joined(separator: " "))]"
+            + " on \(tabs.selectedTab?.address?.absoluteString ?? "-")"
+            + " drag \(browser.tabDrag.map { "\($0.phase) \($0.to.map(String.init) ?? "out")" } ?? "-")"
+            + " page \(page == nil ? "none" : page?.window === browser.window ? "here" : "elsewhere")"
+            + " parked \(browser.parked.count)"
+    }
+    /// Sets no window is on, the drag under way, and its picture.
+    public static var debugTabsElsewhere: String {
+        let app = AppState.shared
+        let left = (app.profiles + app.spaces).filter { app.window(on: $0) == nil && !$0.tabs.isEmpty }
+        return "elsewhere \(left.map { "\($0.id) \($0.tabs.count)" }) spaces \(app.spaces.count)"
+            + " pull \(TabPull.current == nil ? "-" : "on") picture \(TabPicturePanel.shared.window == nil ? "-" : "on") private \(app.privateProfile?.tabs.count ?? 0)"
+    }
+    /// The pointer as a test puts it, on the screen; nil: the real one.
+    public static var debugPointer: CGPoint? {
+        get { TabPull.debugPointer }
+        set { TabPull.debugPointer = newValue }
     }
     #endif
 

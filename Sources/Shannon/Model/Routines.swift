@@ -136,10 +136,13 @@ extension AppModel {
     }
 
     /// Earlier runs of a routine that are done and seen give way to the new one: one run per routine stays
-    /// listed, plus any still working, waiting for you, or done and not looked at yet.
+    /// listed, plus any still working (its agents or a workflow too, though the chat is free), waiting for you, or
+    /// done and not looked at yet.
     private func retireRuns(of routine: UUID) {
         for window in layout.windows {
-            for old in window.tabs where old.routineID == routine && status(ofTab: old) < .working && old.paneIDs.allSatisfy({ agents[$0]?.status != .busy }) {
+            for old in window.tabs where old.routineID == routine && status(ofTab: old) < .working && old.paneIDs.allSatisfy({ pane in
+                agents[pane]?.status != .busy && (agents[pane]?.usage).map { $0.runningAgents + $0.running(.workflow) == 0 } != false
+            }) {
                 closeTab(old.id)
             }
         }

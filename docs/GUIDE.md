@@ -2,9 +2,11 @@
 
 Everything the app does, with its shortcuts, settings and limits. New here? Start with the [README](../README.md).
 
-## The three views and what goes with them
+## The four views and what goes with them
 
-- **Three views**, at the start of the toolbar: **Chat**, **Side by side** and **Web**.
+- **Four views**, at the start of the toolbar: **Chat**, **Side by side**, **Stacked** and **Web**. In Stacked the
+  chat and the page are two cards, the one you use nearly full width; rest the pointer on the edge of the other and it
+  comes up. Drag the edge of the top card to resize it.
   `⌘\` goes to the next one. The toolbar only shows what acts on what you can see.
 - **The chat on a page.** In Web the message field floats on the page, sits below it, or
   stays away (`⌘J`). Whatever Claude needs comes up right above it: a question, a permission,
@@ -26,7 +28,7 @@ when one you can't see needs an answer.
 
 Download the latest **Shannon DMG** from
 [Releases](https://github.com/royjulien/shannon-atlast/releases/latest), open it, and
-drag Shannon to Applications. It is a signed and notarized universal build
+drag Shannon to Applications. It checks for a new version once a day and installs it when you quit. It is a signed and notarized universal build
 (Apple silicon + Intel) that needs **macOS 26 (Tahoe)** or later.
 
 macOS may ask for two permissions, each the first time it is needed:
@@ -45,16 +47,20 @@ open tabs over (see [below](#import-from-terminalapp)).
 | --- | --- |
 | Search sessions, web tabs, history, commands and settings, or hand what you typed to Claude | `⌘K` |
 | Back to the view you were in before (chat ↔ web), as `⌘Tab` does with apps | `⌘\` |
-| Chat, Side by side, Web | `⌃⌘1`, `⌃⌘2`, `⌃⌘3` |
+| Chat, Side by side, Stacked, Web | `⌃⌘1`, `⌃⌘2`, `⌃⌘3`, `⌃⌘4` |
 | Show or hide the chat with a page | `⌘J` |
 | New web tab, from anywhere | `⌘T`, then type an address, a search, or a task for Claude (`⇧Return`) |
-| Reopen the web tab you closed last (again for the one before) | `⇧⌘T` |
+| Reopen the web tab, or window of tabs, you closed last (again for the one before) | `⇧⌘T` |
+| Move a web tab to a window of its own | drag it out of the row, or right-click → *Move Tab to New Window* |
+| Move a web tab to another window of the same profile | drag it onto that window's tabs (Esc puts it back) |
 | New Claude session in the project you're in | `⇧⌘N` |
 | New terminal, same project and folder | `⌥⌘T` |
 | Next and previous window | `` ⌘` `` `` ⇧⌘` `` |
 | History, bookmarks | `⌘Y`, `⌥⌘B` |
 | Reload, find on the page, see it on several devices | `⌘R`, `⌥⌘F`, `⌥⌘R` |
 | Claude's web tab | `⇧⌘K` |
+| Private tab: no history, nothing saved, gone when the last one closes | `⌥⌘N` |
+| Web Inspector, pick an element, console | `⌥⌘I`, `⇧⌘C`, `⌥⌘J` |
 | Rename a session | double-click it, or `⇧⌘I` |
 | Switch sessions (or web tabs, while you use the page) | `⌘1`…`⌘8`, `⌘9` for the last, `⌃Tab` / `⌃⇧Tab`, `⇧⌘]` / `⇧⌘[` |
 | Put a session in a group, collapse the group | `⌥⌘G`, `⌥⌘C` |
@@ -107,7 +113,7 @@ stays at the top of its project. Drag sessions to reorder or regroup them, onto 
 to move them, or onto the desktop for a new window; drag a project by its name to move it.
 
 The button at the top folds the sidebar to a tile per project, with a dot when a session in it
-needs you (amber), is done (blue) or is working (orange). Under 1000 points wide the window
+needs you (amber), is done (blue), is working (orange) or left something running (green). Under 1000 points wide the window
 folds it by itself. **View → Sessions on the Left** off puts the sessions along the top instead.
 
 ### Sessions
@@ -123,6 +129,7 @@ A dot in front of the name says what the session is doing:
 | amber | Needs you: Claude asks something or waits for a permission, or a bell rang |
 | blue, name in bold | Done while you weren't looking at it |
 | orange | Claude is working |
+| green, turning slowly | The chat is free, but agents, shells or a workflow Claude started still run beside it |
 | grey | Nothing going on |
 
 Each color means only that, everywhere in the app. It stays until you go to the session. When
@@ -211,10 +218,11 @@ bar, and savvy-flow's workers report their steps:
 Shannon reads all of this from the transcript, where every call Claude makes to the
 mod's tools is logged. A flow is still there after a restart.
 
-### The right panel: clipboard and commands
+### The right panel: pull requests, clipboard and commands
 
-`⌃⌘S`, or the button at the right end of the toolbar, opens a panel on the right, with two
-tabs. **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
+`⌃⌘S`, or the button at the right end of the toolbar, opens a panel on the right, with three
+tabs. **Pull requests** shows the one of the branch you're on, with its checks and reviews, and the
+repository's open ones; it needs GitHub's `gh`, signed in. **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
 finds them too). **Clipboard** is a history. Every copy lands there and flashes as it
 arrives: text (including `pbcopy` from a shell, a script or Claude Code), images
 (screenshots, *Copy Image*) and files copied in Finder, shown with a Quick Look preview. If the
@@ -312,7 +320,8 @@ Claude, and `tmux list-clients` to map a tty to a tmux session.
 
 **No analytics, no account with us, and no server of ours.** What goes over the network is what you'd
 expect: the pages you and Claude open, their icons, and Claude Code talking to Anthropic as it does in any
-terminal, plus a short Haiku request of Shannon's own to sum up a finished turn, on your Claude plan. Passwords and cards you save or import are in your Mac's keychain; filling one takes Touch ID or
+terminal, the check for a new version and pull requests on GitHub,
+plus a short Haiku request of Shannon's own to sum up a finished turn, on your Claude plan. Passwords and cards you save or import are in your Mac's keychain; filling one takes Touch ID or
 your Mac password, and Claude has no tool that reads the saved ones. Notifications are local. The clipboard
 history is kept in memory. An image is written to a temporary file only when you paste
 it into a tab. What it reads,
@@ -350,7 +359,6 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **`⌃←` `⌃→` are taken by macOS** for switching Spaces by default. Turn off *Move
   left/right a space* in System Settings → Keyboard → Keyboard Shortcuts → Mission
   Control, or use `⌃⌥←` `⌃⌥→`.
-- **No automatic updates yet.** Watch the repository's releases.
 - **Processes don't survive quitting the app.** Only the layout (panes included) and
   Claude sessions (via resume) come back.
 - **Clipboard sources are a best guess.** macOS doesn't say who wrote to the

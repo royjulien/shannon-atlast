@@ -107,7 +107,7 @@ extension Browser {
         ahead.tab.webView.removeFromSuperview()
         let tab = ahead.tab
         tab.loadingAhead = false
-        if let url = tab.webView.url, !tab.webView.isLoading {
+        if let url = tab.webView.url, !tab.webView.isLoading, !profile.isPrivate {
             history.record(url, title: tab.webView.title ?? "", profile: profile.home.id)
         }
         if let current {

@@ -1,12 +1,19 @@
 import Foundation
 
-/// What a window shows: the chat, a web page, or both side by side, and where its commands go. Kept apart
+/// What a window shows: the chat, a web page, or both (side by side, or stacked as two cards), and where its
+/// commands go. Kept apart
 /// from the views so its rules can be checked: every command shows its effect, and a window too narrow for
 /// two never tries to show two. (specs/Window.tla says the same, checked over every order of events.)
 /// A place from the sidebar (Library, Design, Scheduled, Plugins) can cover all of it; the chat and the
 /// page stay as they were underneath, and anything that shows one of them leaves the place.
 public struct WindowStage: Equatable, Sendable, Codable {
-    public enum View: String, CaseIterable, Sendable, Codable { case chat, both, web }
+    /// `stack`: both as two cards, the one you're using on top at nearly the window's width, the other peeking
+    /// out at its edge; the pointer resting on that edge brings it up.
+    public enum View: String, CaseIterable, Sendable, Codable {
+        case chat, both, stack, web
+        /// Shows the chat and the page.
+        public var isPair: Bool { self == .both || self == .stack }
+    }
     /// The sidebar's own pages.
     public enum Place: String, CaseIterable, Sendable, Codable { case library, design, scheduled, plugins }
     /// The half you used last: where ⌘W, ⌘1…9 and zoom go while both show.
@@ -26,6 +33,9 @@ public struct WindowStage: Equatable, Sendable, Codable {
     public private(set) var place: Place?
     /// The view shown before the one now, for ⌘\ to go back to, as ⌘Tab goes back to the app before.
     public private(set) var previous: View?
+    /// The way to show both you picked last; a page opened from the chat comes up that way.
+    private var pairPicked: View?
+    public var pair: View { pairPicked ?? .both }
 
     public init(_ view: View = .chat, narrow: Bool = false) {
         wanted = view
@@ -38,13 +48,14 @@ public struct WindowStage: Equatable, Sendable, Codable {
     public var showsPage: Bool { view != .chat }
     public var showsChat: Bool { view != .web }
     /// Commands that exist for both, like ⌘W, go to the page.
-    public var onPage: Bool { view == .web || (view == .both && side == .page) }
+    public var onPage: Bool { view == .web || (view.isPair && side == .page) }
     /// The chat can be seen: not behind the page, nor under a place.
     public var chatOnScreen: Bool { showsChat && place == nil }
     /// The chat is the half you're using, and it's on screen: it may take the keyboard.
     public var chatInUse: Bool { place == nil && !onPage }
     /// The views there's room for.
-    public var offered: [View] { narrow ? [.chat, .web] : [.chat, .both, .web] }
+    /// Stacked fits any window: each card takes nearly all of it.
+    public var offered: [View] { narrow ? [.chat, .stack, .web] : [.chat, .both, .stack, .web] }
 
     // MARK: What you do
 
@@ -62,6 +73,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
             $0.place = nil
             $0.wanted = view
             $0.beside = nil
+            if view.isPair { $0.pairPicked = view }
             if view == .chat { $0.side = .chat }
             if view == .web { $0.side = .page }
         }
@@ -85,7 +97,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
 
     /// You clicked or typed in one half.
     public mutating func use(_ side: Side) {
-        guard view == .both, place == nil else { return }
+        guard view.isPair, place == nil else { return }
         self.side = side
     }
 
@@ -95,7 +107,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
             $0.place = nil
             $0.side = .page
             $0.beside = nil
-            if $0.wanted == .chat { $0.wanted = .both }
+            if $0.wanted == .chat { $0.wanted = $0.pair }
         }
     }
 
@@ -115,7 +127,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
             $0.place = nil
             $0.side = .chat
             $0.beside = nil
-            if $0.wanted == .web { $0.wanted = .both }
+            if $0.wanted == .web { $0.wanted = $0.pair }
         }
     }
 
@@ -127,7 +139,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
         defer { if view != was { previous = was } }
         switch view {
         case .chat: return hidden
-        case .both:
+        case .both, .stack:
             wanted = .web
             side = .page
             beside = hidden
@@ -135,7 +147,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
         case .web:
             guard hidden else { beside = nil; return true }
             guard let before = beside else { return false }
-            (wanted, side, beside) = (.both, .chat, nil)
+            (wanted, side, beside) = (pair, .chat, nil)
             return before
         }
     }

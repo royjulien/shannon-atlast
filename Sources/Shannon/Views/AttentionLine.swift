@@ -229,11 +229,11 @@ private struct QuestionBox: View {
                 }
                 Spacer(minLength: 0)
                 if question.pages.count == 1 {
-                    QuietButton("Show the page") { model.atlast(windowID).showPage(of: question) }
+                    QuietButton("Show the page", tint: VoiceRing.Mode.needsYou.ink()) { model.atlast(windowID).showPage(of: question) }
                 } else {
                     // A question about several pages: a button for each, by its site.
                     ForEach(Array(question.pages.enumerated()), id: \.element.id) { index, page in
-                        QuietButton("Show \(page.site)") { model.atlast(windowID).showPage(of: question, at: index) }
+                        QuietButton("Show \(page.site)", tint: VoiceRing.Mode.needsYou.ink()) { model.atlast(windowID).showPage(of: question, at: index) }
                     }
                 }
                 QuietButton("Not now") { question.dismiss() }
@@ -273,11 +273,13 @@ private struct WordsField: View {
 
 struct QuietButton: View {
     let title: String
+    /// A color of its own: "Show the page" is in the yellow of Needs you.
+    var tint: Color?
     let action: () -> Void
-    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+    init(_ title: String, tint: Color? = nil, action: @escaping () -> Void) { self.title = title; self.tint = tint; self.action = action }
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.look(Look.muted)).lineLimit(1).frame(height: 28).contentShape(.rect)
+            Text(title).font(.system(size: 12, weight: tint == nil ? .medium : .semibold)).foregroundStyle(tint ?? Color(nsColor: Look.muted)).lineLimit(1).frame(height: 28).contentShape(.rect)
         }
         .buttonStyle(.pointer)
     }

@@ -76,6 +76,10 @@ final class OutcomeStore {
 
     /// The `claude` command line tool, where its installers put it.
     nonisolated static let claudePath: String? = {
+        #if DEBUG
+        // A test copy told of a stand-in never starts the real one.
+        if let fake = ProcessInfo.processInfo.environment["SHANNON_CLAUDE"] { return fake }
+        #endif
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [home + "/.local/bin/claude", home + "/.claude/local/claude", home + "/.npm-global/bin/claude",
                 home + "/.bun/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]

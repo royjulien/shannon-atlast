@@ -73,7 +73,7 @@ The [guide](docs/GUIDE.md) has the rest.
 2. Sign in to Claude, and add your other AIs in Settings › AI. Each uses its plan or an API key.
 3. Bring over two Chrome profiles, and give each one a job.
 
-It costs nothing, and your Chrome stays the way it is. Don't like it? Drop it in the trash.
+It costs nothing, it updates itself, and your Chrome stays the way it is. Don't like it? Drop it in the trash.
 
 Did your AI stay in the right account? **Give this a star**, so other people find it.
 
@@ -81,7 +81,6 @@ Did your AI stay in the right account? **Give this a star**, so other people fin
 
 - It only runs on a Mac, with **macOS 26** or newer (Apple silicon and Intel).
 - The browser uses Safari's engine. Chrome add-ons don't run in it, and passkeys don't work yet.
-- No automatic updates yet. Watch the releases to hear about new ones.
 - Claude gets the most. The other AIs run in a terminal view, and Gemini can't use the browser yet.
 
 ## Is it safe?

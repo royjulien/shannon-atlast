@@ -541,7 +541,8 @@ private struct RoutineRow: View {
             let status = model.status(ofTab: tab)
             let ran = "Ran " + (routine.lastRun ?? Date()).formatted(.relative(presentation: .named))
             let (word, color): (String, NSColor) = status == .needsYou ? ("Needs you", Look.needsYou)
-                : status == .working ? ("Working", Look.claude) : status == .finished ? ("Done", Look.done) : (ran, Look.muted)
+                : status == .working ? ("Working", Look.claude) : status == .finished ? ("Done", Look.done)
+                : status == .background ? ("Still running", Look.running) : (ran, Look.muted)
             Button { model.open(tab.id) } label: {
                 HStack(spacing: 6) {
                     if color != Look.muted { LookDot(color, size: 7) }

@@ -41,10 +41,8 @@ struct ChromeTabShape: Shape {
     }
 }
 
-/// The tabs, Chrome's way, for the top of the window.
-/// The tabs along the top, Chrome's way. They're the same list as the other styles' top row ("top", with
-/// "pins-top" for pinned tabs), so a tab drags along the row, out into a window of its own, or into another
-/// window's row (TabDragging).
+/// The tabs along the top, Chrome's way: a tab drags along the row, out into a window of its own, or into another
+/// window's row (TabDragging), as in the other styles.
 struct ChromeTabStrip: View {
     @Environment(\.interfaceScale) private var scale
     @Environment(Browser.self) private var browser
@@ -54,14 +52,14 @@ struct ChromeTabStrip: View {
         let pins = browser.currentProfile.tabs.filter(\.pinned)
         let items = browser.topItems(browser.currentProfile)
         let hasClaude = !browser.claudeGroups.isEmpty || !browser.claudeElsewhere.isEmpty
-        let drag = browser.tabDrag
-        let pinsIncoming = drag.map { $0.target == "pins-top" && $0.source != "pins-top" } ?? false
-        let topIncoming = drag.map { $0.target == "top" && $0.source != "top" } ?? false
+        let pinShift = browser.shift(in: .pins, pins.map { "t-\($0.id)" })
+        let shift = browser.shift(in: .tabs, items.map(\.id))
+        let slide = browser.rowSlide
         GeometryReader { geo in
             let pinPitch: CGFloat = 44
             let claudeRoom = hasClaude ? min(claudeWidth, geo.size.width * 0.5) : 0
-            let count = items.count + (topIncoming ? 1 : 0)
-            let room = geo.size.width - CGFloat(pins.count + (pinsIncoming ? 1 : 0)) * pinPitch - 44 - claudeRoom - 12
+            let count = items.count + shift.extra
+            let room = geo.size.width - CGFloat(pins.count + pinShift.extra) * pinPitch - 44 - claudeRoom - 12
             let width = min(220, max(56, room / CGFloat(max(count, 1))))
             let fits = CGFloat(count) * width <= room + 1
             HStack(alignment: .bottom, spacing: 0) {
@@ -73,36 +71,26 @@ struct ChromeTabStrip: View {
                         HStack(alignment: .bottom, spacing: 0) {
                             ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
                                 ChromeTab(tab: tab, width: pinPitch, iconOnly: true)
-                                    .dragItem("t-\(tab.id)", list: "pins-top", index: index)
+                                    .draggable(tab)
+                                    .tabSlot(index, pinShift, pitch: pinPitch)
                             }
                         }
-                        .dragList("pins-top", layout: .row(pitch: pinPitch, size: CGSize(width: pinPitch, height: 36)), count: pins.count)
-                        .padding(.trailing, pinsIncoming ? pinPitch : 0)
+                        .tabRow(.pins, pitch: pinPitch, size: CGSize(width: pinPitch, height: 36), shift: pinShift, slide: slide)
                         HStack(alignment: .bottom, spacing: 0) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 switch item {
                                 case .label(let group, let count):
                                     ChromeGroupChip(group: group, count: count, width: width)
-                                        .dragItem(item.id, list: "top", index: index, draggable: false)
+                                        .tabSlot(index, shift, pitch: width)
                                 case .tab(let tab):
                                     ChromeTab(tab: tab, width: width, groupColor: browser.group(tab.groupID)?.tint)
-                                        .dragItem(item.id, list: "top", index: index)
+                                        .draggable(tab)
+                                        .tabSlot(index, shift, pitch: width)
                                 }
                             }
                         }
-                        .dragList("top", layout: .row(pitch: width, size: CGSize(width: width, height: 36)), count: items.count)
-                        .padding(.trailing, topIncoming ? width : 0)
-                        Button { browser.newTab() } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 13 * scale, weight: .medium))
-                                .frame(width: 30 * scale, height: 30 * scale)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("New tab (⌘T)")
-                        .padding(.leading, 6)
-                        .padding(.bottom, 3)
+                        .tabRow(.tabs, pitch: width, size: CGSize(width: width, height: 36), shift: shift, slide: slide)
+                        if fits { newTab }
                     }
                     .frame(height: 36 * scale)
                     .padding(.leading, 10) // room for the selected tab's flared foot
@@ -116,6 +104,7 @@ struct ChromeTabStrip: View {
                     if let id, !fits { withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo("t-\(id)") } }
                 }
                 }
+                if !fits { newTab } // the row scrolls: it stays in sight, past its end
                 Spacer(minLength: 6)
                 if hasClaude {
                     ScrollView(.horizontal) {
@@ -129,7 +118,21 @@ struct ChromeTabStrip: View {
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .onPreferenceChange(DragListsKey.self) { [browser] lists in MainActor.assumeIsolated { browser.dragLists = lists } }
+        .tabStripPlace()
+    }
+
+    private var newTab: some View {
+        Button { browser.newTab() } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 13 * scale, weight: .medium))
+                .frame(width: 30 * scale, height: 30 * scale)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help("New tab (⌘T)")
+        .padding(.leading, 6)
+        .padding(.bottom, 3)
     }
 }
 
@@ -178,31 +181,42 @@ struct ChromeTab: View {
         return browser.focusedClaudeTabID == nil && browser.currentProfile.selectedTabID == tab.id
     }
 
+    /// The tab you're on always has its close button, however narrow the tabs get; another shows it under the
+    /// pointer, unless it's so narrow that a click to go there could close it.
+    private var closable: Bool { !iconOnly && (selected || (hovering && width >= 72)) }
+    /// The title gives way first, as in Chrome: never down to "…" with the close button gone.
+    private var titled: Bool { !iconOnly && width - (closable ? 76 : 48) >= 28 }
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: titled ? 8 : 0) {
             Favicon(url: tab.address, title: tab.displayTitle)
+                .opacity(tab.isLoading && !titled && !iconOnly ? 0.35 : 1)
+                .overlay { if tab.isLoading && !titled && !iconOnly { ProgressView().controlSize(.mini) } }
                 .overlay(alignment: .bottomTrailing) {
-                    if (iconOnly || width <= 70) && tab.showsSound { TabSoundButton(tab: tab, size: 8).offset(x: 8, y: 7) }
+                    if !titled && tab.showsSound { TabSoundButton(tab: tab, size: 8).offset(x: 8, y: 7) }
                 }
-            if !iconOnly {
+            if titled {
                 Text(tab.displayTitle)
                     .font(.system(size: 13 * scale, weight: selected ? .medium : .regular))
                     .lineLimit(1)
                 Spacer(minLength: 2)
-                if tab.showsSound && width > 70 { TabSoundButton(tab: tab) }
+                if tab.showsSound { TabSoundButton(tab: tab) }
                 if tab.isLoading { ProgressView().controlSize(.mini) }
-                if (hovering || selected) && width > 90 {
-                    Button { browser.close(tab) } label: {
-                        Image(systemName: "xmark").font(.system(size: 9 * scale, weight: .bold)).frame(width: 16 * scale, height: 16 * scale)
-                            .background(Circle().fill(Color.primary.opacity(hovering ? 0.08 : 0)))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Close tab")
+            } else if closable {
+                Spacer(minLength: 0)
+            }
+            if closable {
+                Button { browser.close(tab) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9 * scale, weight: .bold)).frame(width: 16 * scale, height: 16 * scale)
+                        .background(Circle().fill(Color.primary.opacity(hovering ? 0.08 : 0)))
+                        .contentShape(Rectangle().inset(by: -4))
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Close tab")
             }
         }
-        .padding(.horizontal, iconOnly ? 0 : 12)
+        .padding(.horizontal, iconOnly ? 0 : titled ? 12 : 10)
         .frame(maxWidth: .infinity, alignment: iconOnly ? .center : .leading)
         .frame(width: width, height: 36)
         .background(alignment: .bottom) {
@@ -228,6 +242,7 @@ struct ChromeTab: View {
         .onTapGesture { browser.select(tab) }
         .onHover { hovering = $0 }
         .help(tab.displayTitle)
+        .contextMenu { TabMenu(tab: tab) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }

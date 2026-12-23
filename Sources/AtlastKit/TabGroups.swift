@@ -34,25 +34,6 @@ struct GroupEditRequest: Identifiable {
     var tabID: BrowserTab.ID?
 }
 
-/// A row of the sidebar: a tab, or a group folded into one row.
-enum SideItem: Identifiable {
-    case tab(BrowserTab)
-    case group(TabGroup, [BrowserTab])
-
-    var id: String {
-        switch self {
-        case .tab(let tab): "t-\(tab.id)"
-        case .group(let group, _): "g-\(group.id)"
-        }
-    }
-    var tabs: [BrowserTab] {
-        switch self {
-        case .tab(let tab): [tab]
-        case .group(_, let members): members
-        }
-    }
-}
-
 /// An item of the top bar: a group's label, or a tab (a folded group's tabs aren't shown).
 enum TopItem: Identifiable {
     case label(TabGroup, count: Int)
@@ -74,19 +55,6 @@ extension Browser {
 
     func members(of groupID: String, in profile: Profile? = nil) -> [BrowserTab] {
         (profile ?? currentProfile).tabs.filter { $0.groupID == groupID }
-    }
-
-    func sideItems(_ profile: Profile) -> [SideItem] {
-        var items: [SideItem] = []
-        var seen = Set<String>()
-        for tab in profile.tabs where !tab.pinned {
-            guard let id = tab.groupID, let group = group(id, in: profile) else {
-                items.append(.tab(tab))
-                continue
-            }
-            if seen.insert(id).inserted { items.append(.group(group, members(of: id, in: profile))) }
-        }
-        return items
     }
 
     func topItems(_ profile: Profile) -> [TopItem] {
@@ -205,39 +173,6 @@ extension Browser {
         var pins = profile.tabs.filter { $0.pinned && $0.id != tab.id }
         pins.insert(tab, at: min(max(index, 0), pins.count))
         profile.tabs = pins + profile.tabs.filter { !$0.pinned }
-        save(profile)
-    }
-
-    /// Puts a tab or a whole group at a place among the sidebar's rows. A tab brought in from a group or
-    /// the pinned tabs leaves them.
-    func placeSideItem(_ item: String, at index: Int) {
-        let profile = currentProfile
-        let moving: SideItem
-        if let tab = tab(forItem: item) {
-            tab.pinned = false
-            tab.groupID = nil
-            moving = .tab(tab)
-        } else if let group = group(String(item.dropFirst(2))) {
-            moving = .group(group, members(of: group.id))
-        } else { return }
-        var items = sideItems(profile).filter { $0.id != item }
-        items.insert(moving, at: min(max(index, 0), items.count))
-        profile.tabs = profile.tabs.filter(\.pinned) + items.flatMap(\.tabs)
-        save(profile)
-    }
-
-    /// Puts a tab at a place among a group's tabs, from the group itself or from anywhere else.
-    func placeInGroup(_ tab: BrowserTab, _ groupID: String, at index: Int) {
-        let profile = currentProfile
-        tab.pinned = false
-        var rest = profile.tabs.filter { !$0.pinned && $0.id != tab.id }
-        var members = rest.filter { $0.groupID == groupID }
-        let start = rest.firstIndex { $0.groupID == groupID } ?? rest.count
-        rest.removeAll { $0.groupID == groupID }
-        members.insert(tab, at: min(max(index, 0), members.count))
-        rest.insert(contentsOf: members, at: min(start, rest.count))
-        tab.groupID = groupID
-        profile.tabs = profile.tabs.filter { $0.pinned && $0.id != tab.id } + rest
         save(profile)
     }
 

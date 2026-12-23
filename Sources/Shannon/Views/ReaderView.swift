@@ -415,9 +415,15 @@ struct ReaderView: View {
                         }
                         if feed.following {
                             if let summary = agent?.backgroundSummary {
-                                Label("Claude answered · " + summary, systemImage: "play.circle")
-                                    .font(Theme.reader(12))
-                                    .foregroundStyle(Color(Theme.textFaint))
+                                // The O and the words as beside the chat's name: what still runs, in green.
+                                HStack(spacing: 8) {
+                                    VoiceRing(mode: .background)
+                                        .frame(width: 14 * ReaderZoom.shared.scale, height: 14 * ReaderZoom.shared.scale)
+                                    Text(summary.prefix(1).uppercased() + summary.dropFirst())
+                                }
+                                .font(Theme.reader(12))
+                                .foregroundStyle(VoiceRing.Mode.background.ink())
+                                .accessibilityElement(children: .combine)
                             }
                             // At the end of the conversation, like a new message: showing it
                             // doesn't shrink the scroll view and shift everything above.
@@ -1430,7 +1436,7 @@ private struct TurnView: View, Equatable {
                 Text(text)
             }
             .font(Theme.reader(12))
-            .foregroundStyle(Color(Theme.textFaint))
+            .foregroundStyle(VoiceRing.Mode.done.ink())
         }
     }
 
@@ -2084,7 +2090,7 @@ private struct SpinnerLine: View {
             }
         }
         .font(Theme.reader(12))
-        .foregroundStyle(Color(Theme.claudeOrange))
+        .foregroundStyle(VoiceRing.Mode.working.inkGradient)
     }
 }
 

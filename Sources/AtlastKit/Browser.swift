@@ -422,6 +422,9 @@ final class Profile: Identifiable {
     private var ownColor: UInt32
     let storeID: UUID
     let chromeID: String?
+    /// Private browsing: nothing it does is kept (history, tabs, sign-ins, cookies, storage), and it's
+    /// gone, all of it, when its last tab closes.
+    let isPrivate: Bool
     /// Each profile keeps its own cookies, storage and cache.
     let dataStore: WKWebsiteDataStore
     var tabs: [BrowserTab] = []
@@ -438,6 +441,7 @@ final class Profile: Identifiable {
         ownColor = record.color
         storeID = record.store
         chromeID = record.chrome
+        isPrivate = false
         dataStore = WKWebsiteDataStore(forIdentifier: record.store)
         Atlast.signInsLikeChrome(dataStore)
         let folder = Atlast.directory(for: record.id)
@@ -454,8 +458,25 @@ final class Profile: Identifiable {
         ownColor = owner.color
         storeID = owner.storeID
         chromeID = owner.chromeID
+        isPrivate = owner.isPrivate
         dataStore = owner.dataStore
     }
+
+    /// Private browsing, with a store of its own that's only ever in memory.
+    init(privateBrowsing: ()) {
+        id = Profile.privateID
+        owner = nil
+        ownName = "Private"
+        ownColor = 0xFF48484A
+        storeID = UUID()
+        chromeID = nil
+        isPrivate = true
+        dataStore = .nonPersistent()
+        Atlast.signInsLikeChrome(dataStore)
+    }
+    static let privateID = "private"
+    /// Between a profile's id and what tells one of its spaces from another.
+    static let spaceMark = "~"
 
     /// The profile itself: this one, or the one a window's tabs belong to.
     var home: Profile { owner ?? self }
@@ -493,14 +514,12 @@ final class AppState {
     static let shared = AppState()
 
     var profiles: [Profile] = []
-    /// Windows of their own for some of a profile's tabs, made by dragging tabs out of a window.
+    /// Private browsing, while it has tabs open: never among `profiles`, never saved.
+    var privateProfile: Profile?
+    /// The tabs of a profile's other windows, each window its own (TabWindows).
     var spaces: [Profile] = []
-    /// Where a window just made by dragging a tab out should open, by the id of what it shows.
-    @ObservationIgnored var placements: [String: NSRect] = [:]
     /// Quitting: windows closing now keep their tabs.
     @ObservationIgnored var terminating = false
-    /// Set once the windows open at the last quit are back (see restoreWindows).
-    @ObservationIgnored var windowsRestored = false
     var sessions: [Session] = []
     /// Where each Claude is pointing, by tab: several can work at once, each in its own.
     var pointers: [BrowserTab.ID: ClaudePointer] = [:]
@@ -512,10 +531,10 @@ final class AppState {
     /// Every open window's state, and the first one, which owns the Claude server.
     @ObservationIgnored var windows: [WeakBrowser] = []
     @ObservationIgnored var loaded = false
-    /// Opens a window on a profile (set by the windows, from SwiftUI's openWindow).
-    @ObservationIgnored var openWindow: ((String) -> Void)?
     /// Shannon: makes a window on a profile.
     @ObservationIgnored var openProfileWindow: ((String) -> Browser?)?
+    /// Shannon: makes a window for web pages alone, there on the screen, filled before it shows.
+    @ObservationIgnored var openPageWindow: ((CGRect, (Browser) -> Void) -> Void)?
     /// Which profile each project's Claude uses (Shannon's projects).
     @ObservationIgnored weak var profileKeeper: (any ProfileKeeper)?
     /// Shannon: a new session with this as its first message.
@@ -524,8 +543,6 @@ final class AppState {
     @ObservationIgnored var openPage: ((URL, ClaudeCaller) -> Bool)?
     /// Opens Settings (set by the windows, from SwiftUI's openSettings).
     @ObservationIgnored var openSettings: ((String) -> Void)?
-    /// Links from other apps waiting for a window (see openLinks).
-    @ObservationIgnored var pendingLinks: [URL] = []
 
     var openBrowsers: [Browser] { windows.compactMap(\.browser).filter { $0.window != nil } }
 
@@ -565,12 +582,14 @@ final class Browser {
     /// The "Add profile from Chrome" sheet; set to a Chrome folder name to preselect it.
     var importRequest: ImportRequest?
     var findVisible = false
-    /// The tab being dragged to a new place in the tab list.
+    /// The tab held over this window's row, from here or from another window (TabPull).
     var tabDrag: TabDrag?
-    /// The other window a dragged tab is over.
-    @ObservationIgnored weak var dragPeer: Browser?
-    /// Where each list tabs can be dropped on is, reported by the lists themselves.
-    @ObservationIgnored var dragLists: [String: DragList] = [:]
+    /// Where its floating copy is, in the window.
+    var tabPicture: CGRect = .zero
+    /// Where the rows of tabs are, and the strip they're in (nil: no tabs on show), as the strip itself reports.
+    @ObservationIgnored var tabRows: [TabRowPlace.Kind: TabRowPlace] = [:]
+    @ObservationIgnored var tabStrip: CGRect?
+    @ObservationIgnored var tabStripID: UUID?
     /// Closed tabs, newest last, for ⌘⇧T. Tabs closed together (a group, "Close Other Tabs") come back together.
     var closedTabs: [String: [[ClosedTab]]] {
         get { app.closedTabs }
@@ -585,7 +604,6 @@ final class Browser {
         get { app.preloaded }
         set { app.preloaded = newValue }
     }
-    @ObservationIgnored private var mouseUpMonitor: Any?
     /// The new or edit profile sheet.
     var profileEditor: ProfileEditRequest?
     /// The new or edit tab group sheet.
@@ -596,9 +614,17 @@ final class Browser {
     /// The window showing this, once it's on screen.
     @ObservationIgnored weak var window: NSWindow?
     /// Taken by a window (the first browser is reused by the next window opened after its own closes).
-    /// Shannon keeps each window's profile, to open it the same way next time.
-    @ObservationIgnored var onProfileChange: ((String) -> Void)?
     @ObservationIgnored var claimed = false
+    /// Its window closed, but its views aren't gone yet: no other window takes it over before.
+    @ObservationIgnored var closing = false
+    /// Shannon keeps each window's profile and which of its tabs it's on, to open it the same way next time.
+    @ObservationIgnored var onProfileChange: (() -> Void)?
+    /// Shannon: whether the window has nothing but its web tabs.
+    @ObservationIgnored var holdsOnlyTabs: (() -> Bool)?
+    /// Shannon: the window's last web tab is gone. Returns whether the window goes too.
+    @ObservationIgnored var onTabsGone: (() -> Bool)?
+    /// The tabs this window has in profiles it's not in now, by profile (TabWindows.leaveSpace).
+    @ObservationIgnored var parked: [String: Profile] = [:]
     @ObservationIgnored private var server: ClaudeServer?
     /// Called when a tab is chosen to be shown, so a host (Shannon) can bring the page forward.
     @ObservationIgnored var onShowPage: (() -> Void)?
@@ -610,11 +636,6 @@ final class Browser {
         currentProfileID = profileID ?? Atlast.defaults.string(forKey: "currentProfile") ?? "personal"
         app.windows.removeAll { $0.browser == nil }
         app.windows.append(WeakBrowser(browser: self))
-        // A tab drag whose view went away mid-drag still ends when the button comes up.
-        mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            MainActor.assumeIsolated { self?.dragMouseUp() }
-            return event
-        }
         guard !app.loaded else {
             if !tabLists.contains(where: { $0.id == currentProfileID }) { currentProfileID = profiles[0].id }
             preload(currentProfile)
@@ -630,6 +651,7 @@ final class Browser {
         app.profiles = (records.isEmpty ? [ProfileRecord.builtIn[0]] : records).map(Profile.init)
         profiles.forEach(restore)
         restoreSpaces()
+        Atlast.defaults.removeObject(forKey: "closed.\(Profile.privateID)") // older versions noted private tabs there
         recoverLostTabs()
         scheduleSessionBackup()
         if !complete { saveProfiles() }
@@ -647,58 +669,48 @@ final class Browser {
 
     /// The profile, or a window's own set of tabs, a tab of yours is in.
     func profile(holding tabID: BrowserTab.ID) -> Profile? {
-        (app.openBrowsers.map(\.currentProfile) + profiles).first { $0.tabs.contains { $0.id == tabID } }
+        tabLists.first { $0.tabs.contains { $0.id == tabID } }
     }
 
     /// The newest page a chat opened for you, in any profile.
     func newestPage(openedFor chat: UUID) -> BrowserTab? {
-        (app.openBrowsers.map(\.currentProfile) + profiles).flatMap(\.tabs)
+        tabLists.flatMap(\.tabs)
             .filter { $0.opener?.chat.id == chat }
             .max { $0.opener!.at < $1.opener!.at }
     }
 
-    /// One of your tabs, wherever it is: in the window already showing its profile, else here.
+    /// One of your tabs, wherever it is: in the window whose tab it is, else here.
     func reveal(_ tab: BrowserTab) {
-        guard let profile = profile(holding: tab.id) else { return }
-        if profile !== currentProfile, let other = app.openBrowsers.first(where: { $0.currentProfile === profile }) {
-            other.window?.makeKeyAndOrderFront(nil)
-            return other.select(tab)
-        }
-        if profile !== currentProfile { switchProfile(profile.home, remember: false) }
-        select(tab)
+        guard let tabs = profile(holding: tab.id) else { return }
+        let other = app.window(on: tabs) ?? app.openBrowsers.first { $0.parked[tabs.home.id] === tabs }
+        if let other, other !== self { other.window?.makeKeyAndOrderFront(nil) }
+        let browser = other ?? self
+        browser.show(tabs)
+        browser.select(tab)
     }
 
-    /// The window already showing a profile, other than this one.
+    /// Another window of a profile: on the profile's own tabs if there is one, else on any of its tabs.
     func window(showing profile: Profile) -> Browser? {
-        app.openBrowsers.first { $0 !== self && $0.currentProfileID == profile.id }
+        let others = app.openBrowsers.filter { $0 !== self }
+        return others.first { $0.currentProfile === profile } ?? others.first { $0.currentProfile.home === profile.home }
     }
 
-    /// Shows a profile: brings its window forward if it has one, otherwise switches this window to it.
+    /// Shows a profile: here if this window has tabs in it, or if no window is on the profile's own; otherwise
+    /// brings its window forward.
     func showProfile(_ profile: Profile) {
-        if let other = window(showing: profile) {
-            other.window?.makeKeyAndOrderFront(nil)
+        if parked[profile.id] == nil, let other = window(showing: profile), other.currentProfile === profile || profile.tabs.isEmpty {
+            if currentProfile.home !== profile { other.window?.makeKeyAndOrderFront(nil) }
         } else {
             switchProfile(profile)
         }
     }
 
-    /// A profile in a window of its own (⌘` goes between windows). One window per profile: if it's
-    /// already open, that window comes forward.
+    /// A profile in a window of its own (⌘` goes between windows). If it has one already, that one comes forward.
     func openInNewWindow(_ profile: Profile) {
         if let other = window(showing: profile) {
             other.window?.makeKeyAndOrderFront(nil)
-        } else if currentProfileID != profile.id {
-            if let open = app.openWindow { open(profile.id) } else { app.openProfileWindow?(profile.id)?.window?.makeKeyAndOrderFront(nil) }
-        }
-    }
-
-    /// ⌘N: a window for the first profile that doesn't have one.
-    func openNextProfileWindow() {
-        let shown = Set(app.openBrowsers.map(\.currentProfileID))
-        if let profile = profiles.first(where: { !shown.contains($0.id) }) {
-            app.openWindow?(profile.id)
-        } else {
-            NSSound.beep()
+        } else if currentProfile.home !== profile {
+            app.openProfileWindow?(profile.id)?.window?.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -708,10 +720,21 @@ final class Browser {
     }
 
     var currentProfile: Profile {
-        profiles.first { $0.id == currentProfileID } ?? app.spaces.first { $0.id == currentProfileID } ?? profiles[0]
+        profiles.first { $0.id == currentProfileID } ?? app.spaces.first { $0.id == currentProfileID }
+            ?? app.privateProfile.flatMap { $0.id == currentProfileID ? $0 : nil } ?? profiles[0]
     }
-    /// Every list of tabs: each profile's, then each window of its own.
-    var tabLists: [Profile] { profiles + app.spaces }
+    /// Whether only private tabs are on this site, so nothing about it is written.
+    static func isPrivate(_ host: String) -> Bool {
+        let app = AppState.shared
+        func on(_ lists: [Profile]) -> Bool {
+            lists.contains { $0.tabs.contains { ($0.webView.url ?? $0.url).flatMap(FaviconStore.key) == host } }
+        }
+        return on([app.privateProfile].compactMap { $0 } + app.spaces.filter(\.isPrivate))
+            && !on(app.profiles + app.spaces.filter { !$0.isPrivate })
+    }
+
+    /// Every list of tabs: each profile's, then each window of its own, then private browsing's.
+    var tabLists: [Profile] { profiles + app.spaces + [app.privateProfile].compactMap { $0 } }
 
     /// The selected tab's devices, when it's in device mode and no Claude tab is being watched.
     var canvas: DeviceCanvas? {
@@ -755,8 +778,23 @@ final class Browser {
 
     /// The site's service workers go: the next load gets the site afresh.
     static func forgetServiceWorkers(of webView: WKWebView) async {
-        guard let host = webView.url?.host()?.lowercased() else { return }
-        let store = webView.configuration.websiteDataStore
+        guard let host = webView.url?.host() else { return }
+        await forgetServiceWorkers(ofHost: host, in: webView.configuration.websiteDataStore)
+    }
+
+    /// Sites whose service worker, left from an earlier visit, keeps the next one from ever loading in Safari's
+    /// engine: Facebook's (Ads Manager stays on "Loading your ad account" for good, even signed out and in again,
+    /// as clearing cookies leaves it). Each visit to one of them starts without it; the site sets up a new one,
+    /// which works for that visit. Reloading twice did the same for any site, but no one should have to know that.
+    static let noLastServiceWorker = ["facebook.com"]
+
+    static func startsWithoutServiceWorker(_ host: String) -> Bool {
+        let host = host.lowercased()
+        return noLastServiceWorker.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    static func forgetServiceWorkers(ofHost host: String, in store: WKWebsiteDataStore) async {
+        let host = host.lowercased()
         let types: Set<String> = [WKWebsiteDataTypeServiceWorkerRegistrations]
         let records = await store.dataRecords(ofTypes: types)
         let site = records.filter { host == $0.displayName || host.hasSuffix("." + $0.displayName) }
@@ -795,8 +833,7 @@ final class Browser {
     /// never see a page signed in as someone else than the toolbar says.
     func focusClaudeTab(_ tab: BrowserTab) {
         if let profile = tab.profile, currentProfile.home !== profile {
-            // A window of torn-off tabs stays what it is; the tab shows in its profile's own window.
-            if let other = window(showing: profile) ?? (currentProfile.owner != nil ? app.openProfileWindow?(profile.id) : nil) {
+            if let other = window(showing: profile) {
                 other.window?.makeKeyAndOrderFront(nil)
                 other.focusClaudeTab(tab)
                 return
@@ -882,6 +919,8 @@ final class Browser {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = profile.dataStore
             config.preferences.isElementFullscreenEnabled = true
+            // The Web Inspector (Elements, Console, Network, Storage), and "Inspect Element" when you right-click.
+            WebInspector.enable(config.preferences)
             #if DEBUG
             if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { Offscreen.keepAwake(config.preferences) }
             #endif
@@ -981,8 +1020,7 @@ final class Browser {
             }
         }
         save(profile)
-        // A window of its own goes with its last tab.
-        if profile.owner != nil, profile.tabs.isEmpty, closingBatch == nil { closeSpace(profile) }
+        tabsGone(from: profile)
     }
 
     func closeCurrentTab() {
@@ -993,10 +1031,6 @@ final class Browser {
         onShowPage?()
         focusedClaudeTabID = nil
         Autofill.shared.hide()
-        // A click that wobbled the mouse a few points also starts a drag; the click wins.
-        if let drag = tabDrag, !drag.settling, drag.target == drag.source, drag.to == drag.from, drag.intoGroup == nil {
-            tabDrag = nil
-        }
         // Leaving a tab for another forgets where it would have gone back to.
         if let leaving = currentProfile.selectedTab, leaving.id != tab.id { leaving.returnTo = nil }
         currentProfile.selectedTabID = tab.id
@@ -1027,8 +1061,8 @@ final class Browser {
     private func openDevices(for tab: BrowserTab, in profile: Profile) {
         let canvas = DeviceCanvas(profile: profile, url: tab.url ?? tab.pendingURL)
         // Keep the tab's saved address current as you browse on the devices.
-        canvas.onNavigate = { [weak self, weak profile] in
-            if let self, let profile { self.save(profile) }
+        canvas.onNavigate = { [weak self, weak tab] in
+            if let self, let profile = tab?.delegate?.profile { self.save(profile) }
         }
         tab.canvas = canvas
     }
@@ -1047,17 +1081,54 @@ final class Browser {
         select(tabs[(index + step + tabs.count) % tabs.count])
     }
 
+    /// Goes to a profile, on this window's own tabs in it (TabWindows.tabs(for:)).
     /// `remember: false` leaves the profile Shannon opens on next time as it was.
-    func switchProfile(_ profile: Profile, remember: Bool = true) {
-        // A window of its own that's switched to a profile gives its tabs back to its profile first.
+    func switchProfile(_ profile: Profile, remember: Bool = true) { show(tabs(for: profile), remember: remember) }
+
+    /// Goes to a set of tabs no other window is on.
+    func show(_ profile: Profile, remember: Bool = false) {
         let leaving = currentProfile
-        if leaving.owner != nil, leaving !== profile { mergeSpace(leaving) }
         focusedClaudeTabID = nil
+        if !leaving.isPrivate { beforePrivate = leaving.home.id }
+        parked = parked.filter { $0.value !== profile }
         currentProfileID = profile.id
-        onProfileChange?(profile.home.id)
-        if remember { Atlast.defaults.set(profile.id, forKey: "currentProfile") }
-        window?.title = profile.name
+        if leaving !== profile { leaveSpace(leaving, for: profile) }
+        // Private browsing is never what a window comes back in.
+        if !profile.isPrivate {
+            onProfileChange?()
+            if remember { Atlast.defaults.set(profile.home.id, forKey: "currentProfile") }
+        }
         preload(profile)
+    }
+
+    /// The profile the window was in before private browsing, to go back to when it ends.
+    @ObservationIgnored var beforePrivate: String?
+
+    /// ⌥⌘N: a private tab, in this window: private browsing starts if it hasn't.
+    func newPrivateTab() {
+        let profile = app.privateProfile ?? {
+            let made = Profile(privateBrowsing: ())
+            app.privateProfile = made
+            return made
+        }()
+        if currentProfile.home !== profile { switchProfile(profile, remember: false) }
+        _ = newTab()
+    }
+
+    /// Private tabs ran out: a window with none left goes back to where it was, and once no window has any,
+    /// everything they kept goes.
+    func endPrivateBrowsing() {
+        guard let own = app.privateProfile else { return }
+        let sets = [own] + app.spaces.filter { $0.owner === own }
+        for tabs in sets where tabs.tabs.isEmpty {
+            guard let browser = app.window(on: tabs) else { continue }
+            browser.switchProfile(profiles.first { $0.id == browser.beforePrivate } ?? profiles[0], remember: false)
+        }
+        guard app.privateProfile === own, sets.allSatisfy(\.tabs.isEmpty) else { return }
+        app.spaces.removeAll { $0.owner === own }
+        app.closedTabs[own.id] = nil
+        app.privateProfile = nil
+        SiteAccess.shared.endPrivate()
     }
 
     // MARK: Profiles
@@ -1124,8 +1195,9 @@ final class Browser {
     func remove(_ profile: Profile) {
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }),
               let fallback = profiles.first(where: { $0.id != profile.id }) else { return }
-        for browser in app.openBrowsers + [self] where browser.currentProfile.home === profile { browser.switchProfile(fallback) }
+        for browser in app.windows.compactMap(\.browser) where browser.currentProfile.home === profile { browser.switchProfile(fallback) }
         for space in app.spaces where space.owner === profile { mergeSpace(space) }
+        for browser in app.windows.compactMap(\.browser) { browser.parked[profile.id] = nil }
         for tab in sessions.flatMap(\.tabs) where tab.profile === profile { close(tab) }
         for tab in profile.tabs {
             tab.webView.shutDown()
@@ -1176,6 +1248,7 @@ final class Browser {
     }
 
     func save(_ profile: Profile) {
+        guard !profile.isPrivate else { return }
         // A group goes when its last tab does.
         let used = Set(profile.tabs.compactMap(\.groupID))
         if profile.groups.contains(where: { !used.contains($0.id) }) { profile.groups.removeAll { !used.contains($0.id) } }

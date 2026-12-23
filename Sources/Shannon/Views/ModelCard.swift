@@ -42,7 +42,10 @@ struct ModelCard: View {
     }
 
     private var card: some View {
-        let index = sliding ?? efforts.firstIndex { $0.id == effort }
+        // The slider gets the effort as picked, not the one under the knob: it picks when you let go on
+        // another stop, and the knob held there was always "the same".
+        let picked = efforts.firstIndex { $0.id == effort }
+        let index = sliding ?? picked
         return VStack(spacing: 12) {
             ZStack {
                 HStack {
@@ -71,12 +74,12 @@ struct ModelCard: View {
                 }
             }
             if efforts.count > 1 {
-                EffortSlider(count: efforts.count, index: index, sliding: $sliding) { pickEffort(efforts[$0].id) }
+                EffortSlider(count: efforts.count, index: picked, sliding: $sliding) { pickEffort(efforts[$0].id) }
                     .accessibilityElement()
                     .accessibilityLabel("Effort")
                     .accessibilityValue(index.map { efforts[$0].name } ?? "")
                     .accessibilityAdjustableAction { direction in
-                        let now = index ?? 0
+                        let now = picked ?? 0
                         let next = direction == .increment ? min(efforts.count - 1, now + 1) : max(0, now - 1)
                         if next != now { pickEffort(efforts[next].id) }
                     }

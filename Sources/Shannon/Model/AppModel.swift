@@ -59,7 +59,8 @@ final class AppModel {
     /// The chats out of sight as Shannon opened, waiting their turn to resume behind the ones you see.
     @ObservationIgnored var resumingLater: [UUID] = []
     /// Pages chats opened while you were elsewhere, by the chat's pane: they come up when you go to it.
-    @ObservationIgnored var pagesWaiting: [UUID: UUID] = [:]
+    /// A page a chat opened while you were elsewhere (a sign-in), by chat: the chat needs you until you see it.
+    var pagesWaiting: [UUID: UUID] = [:]
     /// A design or page from the Library, open inside it.
     struct Viewed { let thing: MadeThing; let page: EmbeddedPage }
     var viewing: [UUID: Viewed] = [:]
@@ -139,6 +140,8 @@ final class AppModel {
     /// asked nothing since then has nothing new to say: the turns it ends (Claude loading, a transcript that
     /// stopped mid-turn) aren't answers, so a relaunch leaves every conversation gray.
     @ObservationIgnored var promptedPanes: Set<UUID> = []
+    /// Panes whose Claude asks something in the terminal before its chat starts.
+    private(set) var claudeAsking: Set<UUID> = []
     /// Messages for another AI that came while it worked, in order (`send`).
     @ObservationIgnored private var heldMessages: [UUID: [(text: String, focus: Bool)]] = [:]
     /// When another AI was last given a message.
@@ -247,9 +250,16 @@ final class AppModel {
     /// profile's window leaves the others as they were.
     private var railByProfile = UserDefaults.standard.dictionary(forKey: "sidebarRailByProfile") as? [String: Bool] ?? [:]
 
-    func isRail(_ windowID: UUID) -> Bool { railByProfile[atlast(windowID).homeProfileID] ?? false }
+    /// In a window of web tabs alone it starts folded, and opening it there is for that window.
+    private var railOfPages: [UUID: Bool] = [:]
+
+    func isRail(_ windowID: UUID) -> Bool {
+        if window(windowID)?.isEmpty == true { return railOfPages[windowID] ?? true }
+        return railByProfile[atlast(windowID).homeProfileID] ?? false
+    }
 
     func setRail(_ windowID: UUID, _ rail: Bool) {
+        if window(windowID)?.isEmpty == true { railOfPages[windowID] = rail; return }
         railByProfile[atlast(windowID).homeProfileID] = rail
         UserDefaults.standard.set(railByProfile, forKey: "sidebarRailByProfile")
     }
@@ -401,19 +411,43 @@ final class AppModel {
     @ObservationIgnored var openedRunnerPanes: Set<UUID> = []
 
     /// Projects whose Scheduled (routine runs) is open in the sidebar, by id ("" for no project). Folded by default.
-    /// How big the sidebar and the web tabs are drawn: ⌘+ and ⌘− with the pointer over them, as the page and Chat
-    /// zoom with it over them. Kept across launches.
-    var interfaceScale: CGFloat = UserDefaults.standard.object(forKey: "interfaceScale") as? CGFloat ?? 1 {
-        didSet { UserDefaults.standard.set(interfaceScale == 1 ? nil : interfaceScale, forKey: "interfaceScale") }
+    /// How big the sidebar and the web tabs are drawn, each on its own ("sidebar", "tabs"): ⌘+ and ⌘− with the
+    /// pointer over one size that one, as the page and Chat zoom with it over them. Kept across launches.
+    var interfaceScales: [String: CGFloat] = AppModel.savedScales() {
+        didSet {
+            for region in Self.zoomRegions {
+                let scale = interfaceScales[region] ?? 1
+                UserDefaults.standard.set(scale == 1 ? nil : scale, forKey: "interfaceScale.\(region)")
+            }
+        }
     }
+    static let zoomRegions = ["sidebar", "tabs"]
+    func interfaceScale(_ region: String) -> CGFloat { interfaceScales[region] ?? 1 }
+
+    /// Each region's size; one size for both, from before they were apart, goes to each.
+    private static func savedScales() -> [String: CGFloat] {
+        let defaults = UserDefaults.standard
+        if let both = defaults.object(forKey: "interfaceScale") as? CGFloat {
+            defaults.removeObject(forKey: "interfaceScale")
+            for region in zoomRegions where both != 1 { defaults.set(both, forKey: "interfaceScale.\(region)") }
+        }
+        var scales: [String: CGFloat] = [:]
+        for region in zoomRegions { scales[region] = defaults.object(forKey: "interfaceScale.\(region)") as? CGFloat }
+        return scales
+    }
+
     /// Where the pointer is among the sidebar and the tab strips (each says when it comes and goes).
     @ObservationIgnored var pointerOver: Set<String> = []
+    /// The one the pointer went into last: a leave can be missed while a region resizes under it.
+    @ObservationIgnored var pointerRegion: String?
     var pointerOnChrome: Bool { !pointerOver.isEmpty }
 
-    /// One step bigger or smaller (nil: back to as designed), from 80% to 160%.
-    func zoomInterface(by step: CGFloat?) {
-        guard let step else { interfaceScale = 1; return }
-        interfaceScale = min(1.6, max(0.8, ((interfaceScale + step) * 10).rounded() / 10))
+    /// The region under the pointer one step bigger or smaller (nil: back to as designed), from 80% to 160%.
+    func zoomInterface(by step: CGFloat?, regions: Set<String>? = nil) {
+        for region in regions ?? Set([pointerRegion].compactMap { $0 }.filter(pointerOver.contains)) {
+            guard let step else { interfaceScales[region] = nil; continue }
+            interfaceScales[region] = min(1.6, max(0.8, ((interfaceScale(region) + step) * 10).rounded() / 10))
+        }
     }
 
     var scheduledOpen = Set(UserDefaults.standard.stringArray(forKey: "scheduledOpen") ?? []) {
@@ -526,7 +560,14 @@ final class AppModel {
         let order = Self.savedWindowOrder
         let ids = layout.windows.map(\.id).sorted { (order.firstIndex(of: $0) ?? .max) > (order.firstIndex(of: $1) ?? .max) }
         restoringWindows = true
-        for id in ids { windows?.openWindow(for: id) }
+        // Their tabs first, the front one's before the others': two windows never share any.
+        for id in ids.reversed() { _ = atlast(id) }
+        AtlastHost.windowsAreBack()
+        for id in ids {
+            // Nothing in it any more (it only had private tabs).
+            if window(id)?.isEmpty == true, !atlast(id).hasTabs, layout.windows.count > 1 { mutate { $0.removeWindow(id) }; closeAtlast(id); continue }
+            windows?.openWindow(for: id)
+        }
         if let front = ids.last {
             // Whatever else comes up while Shannon opens (a page, a session starting) leaves it in front.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -589,7 +630,7 @@ final class AppModel {
         update(windowID) { $0.frame = frame }
     }
 
-    private func closeIfEmptied(_ emptied: UUID?) {
+    func closeIfEmptied(_ emptied: UUID?) {
         guard let emptied else { return }
         mutate { $0.removeWindow(emptied) }
         windows?.closeWindow(for: emptied)
@@ -648,6 +689,7 @@ final class AppModel {
     private func forgetPane(_ paneID: UUID) {
         sessions.terminate(paneID)
         agents[paneID] = nil
+        claudeAsking.remove(paneID)
         startupUntil[paneID] = nil
         askedAtStart.remove(paneID)
         promptedPanes.remove(paneID)
@@ -1118,6 +1160,10 @@ final class AppModel {
     var pickedEffort: [UUID: (level: String, at: Date)] = [:]
     /// Per pane, a model or effort picked while it answered, sent once it's done.
     var queuedPick: [UUID: QueuedPick] = [:]
+    /// Stacked: each window's edge of the card underneath, and the card the pointer is resting on there.
+    @ObservationIgnored var stackEdges: [UUID: (rect: CGRect, side: WindowStage.Side)] = [:]
+    @ObservationIgnored var stackHeld: Set<UUID> = []
+    @ObservationIgnored var stackResting: [UUID: (side: WindowStage.Side, task: Task<Void, Never>)] = [:]
     /// While Shannon puts last time's windows back, their coming to the front isn't you choosing one.
     @ObservationIgnored var restoringWindows = false
     /// When you last typed a key (not a shortcut), anywhere in Shannon.
@@ -1223,21 +1269,34 @@ final class AppModel {
 
     /// What a pane's (or tab's) dot and color say, most urgent first.
     enum PaneStatus: Int, Comparable {
-        case none, idle, activity, working, finished, needsYou
+        /// `background`: the chat is free, and what it started (agents, shells, a workflow) still runs.
+        case none, idle, background, activity, working, finished, needsYou
         static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// A Claude asking something before its chat starts (TerminalSession.claudeAsksFirst): it needs you.
+    func claudeAsksFirst(pane paneID: UUID, _ asks: Bool) {
+        guard asks != claudeAsking.contains(paneID) else { return }
+        if asks {
+            claudeAsking.insert(paneID)
+            DebugLog.write("claude \(paneID.uuidString.prefix(4)) asks something before its chat starts")
+        } else {
+            claudeAsking.remove(paneID)
+        }
     }
 
     func status(ofPane paneID: UUID, in tab: TerminalTab) -> PaneStatus {
         let agent = agents[paneID]
-        if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) { return .needsYou }
+        if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) || claudeAsking.contains(paneID)
+            || pagesWaiting[paneID] != nil { return .needsYou }
         if attentionPanes.contains(paneID) { return agent == nil ? .needsYou : .finished } // bell, or Claude done
         if agent?.status == .busy { return .working }
         // Claude's own status says it all: what it printed while loading isn't news.
-        if agent != nil { return .idle }
+        if let agent { return agent.backgroundWork ? .background : .idle }
         return !tab.isSplit && activity.contains(tab.id) ? .activity : .none
     }
 
-    /// Claude answered in this pane, but a shell it started still runs in the background.
+    /// Claude answered in this pane, but what it started still runs beside the chat.
     func hasBackgroundWork(pane paneID: UUID) -> Bool { agents[paneID]?.backgroundWork == true }
 
     func hasBackgroundWork(_ tab: TerminalTab) -> Bool { tab.paneIDs.contains { hasBackgroundWork(pane: $0) } }

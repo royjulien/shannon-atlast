@@ -49,7 +49,7 @@ extension AppModel {
         guard let chat = openChat(session: thing.session, folder: thing.folder, in: windowID) else { return viewed.page.close() }
         link(chat, to: thing.url)
         viewed.page.moveToTabs()
-        pick(.both, in: windowID)
+        pick(stage(windowID).pair, in: windowID)
         use(.chat, in: windowID)
     }
 }

@@ -60,7 +60,7 @@ struct SessionMeter: View {
         if let ai = model.ai(ofPane: paneID), ai != .claude {
             return model.otherModel(ofPane: paneID, ai: ai)?.name ?? agent?.usage?.model ?? ai.name
         }
-        if let alias = model.pickedModelAlias(ofPane: paneID) { return ModelChoice.models.first { $0.alias == alias }?.name }
+        if let picked = model.pickedClaudeModel(ofPane: paneID) { return ModelChoice.name(of: picked) }
         return info?.model ?? agent?.usage?.model.map(Self.modelName)
     }
 
@@ -227,27 +227,27 @@ struct SessionNotices: View {
 
     var body: some View {
         let agent = model.agents[paneID]
-        let shells = AgentStrip.shells(of: agent).filter { $0.status == .running }.count
-        let agents = agent.map { AgentStrip.agents(of: $0).filter { $0.status == .running }.count } ?? 0
+        // In the green of the O that stands for it.
+        let counted = agent?.usage?.runningNow ?? []
+        let running = counted.isEmpty && agent?.backgroundWork == true ? ["1 shell"] : counted
         let ai = model.ai(ofPane: paneID) ?? .claude
         let mode = model.queuedPermission[paneID] == nil ? (model.permission(ofPane: paneID, ai: ai) ?? permissionMode) : permissionMode
         let risky = ai.permissions.first { $0.id == mode }?.risky == true
         let notes = [
             mode == "plan" ? "Plan mode: \(ai.name) changes nothing yet" : risky ? "\(ai.name) never asks before acting" : nil,
-            shells > 0 || agent?.backgroundWork == true ? (shells > 1 ? "\(shells) shells running" : "A shell is running") : nil,
-            agents > 0 ? "\(agents) agent\(agents == 1 ? "" : "s") running" : nil,
         ].compactMap { $0 }
         HStack(spacing: 14) {
             ForEach(notes, id: \.self) { note in
                 Text(note).foregroundStyle(.look(risky && note == notes.first ? Look.danger : Look.muted))
             }
+            if !running.isEmpty { Text(running.joined(separator: ", ") + " running").foregroundStyle(.look(Look.running)) }
             Spacer(minLength: 0)
         }
         .font(Theme.reader(12))
         .lineLimit(1)
         .padding(.horizontal, 26)
-        .padding(.top, notes.isEmpty ? 0 : 4)
-        .padding(.bottom, notes.isEmpty ? 14 : 10)
+        .padding(.top, notes.isEmpty && running.isEmpty ? 0 : 4)
+        .padding(.bottom, notes.isEmpty && running.isEmpty ? 14 : 10)
     }
 }
 
@@ -266,8 +266,8 @@ struct ContextRing: View {
     }
 }
 
-/// The model and the effort, picked in place: each a row of choices, applied as you pick (Claude Code's
-/// `/model` and `/effort`). Between answers only, as Claude Code allows.
+/// The model, by version, and the effort, picked in place and applied as you pick (Claude Code's `/model`
+/// and `/effort`). Between answers only, as Claude Code allows.
 struct ModelPicker: View {
     let paneID: UUID
     let model: AppModel
@@ -276,11 +276,14 @@ struct ModelPicker: View {
 
     var body: some View {
         let ready = model.canChangeModel(ofPane: paneID)
-        let alias = model.pickedModelAlias(ofPane: paneID) ?? current.flatMap(ModelChoice.alias(ofModel:))
-        ModelCard(models: ModelChoice.models.map { .init(id: $0.alias, name: $0.name, detail: $0.detail) },
-                  model: alias,
-                  efforts: ModelChoice.efforts.map { .init(id: $0.level, name: $0.name) },
-                  effort: model.effort(ofPane: paneID),
+        let now = model.pickedClaudeModel(ofPane: paneID) ?? current
+        let options = ModelChoice.options(including: now)
+        let selected = now.flatMap { now in options.first { ClaudeModels.same($0.id, now) } }
+        let effort = model.effort(ofPane: paneID) ?? selected.flatMap { ModelChoice.savedEffort(model: $0.id) ?? $0.defaultEffort }
+        ModelCard(models: options.map { .init(id: $0.id, name: $0.name, detail: ModelChoice.detail(of: $0, in: options)) },
+                  model: selected?.id,
+                  efforts: ModelChoice.efforts(of: selected).map { .init(id: $0.level, name: $0.name) },
+                  effort: effort,
                   ready: ready,
                   note: !ready ? "Start Claude in this chat to pick these." : model.pickWaits(inPane: paneID) ? "Claude switches as soon as it’s done with this answer." : nil,
                   pickModel: { model.pickModel($0, inPane: paneID) },

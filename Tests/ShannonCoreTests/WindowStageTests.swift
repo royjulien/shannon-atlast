@@ -17,7 +17,7 @@ struct WindowStageTests {
         var s = WindowStage()
         s.resize(width: 900)
         s.openPage()
-        #expect(s.view == .web && s.offered == [.chat, .web])
+        #expect(s.view == .web && s.offered == [.chat, .stack, .web])
         s.openChat()
         #expect(s.view == .chat)
         s.resize(width: 1400)
@@ -25,6 +25,33 @@ struct WindowStageTests {
         s.resize(width: 600)
         s.pick(.both)
         #expect(s.view != .both)
+    }
+
+    @Test func stackedIsTheWayBothShowOnceYouPickIt() {
+        var s = WindowStage()
+        s.pick(.stack)
+        #expect(s.view == .stack && !s.onPage && s.showsPage && s.showsChat)
+        s.use(.page)
+        #expect(s.onPage)
+        s.pick(.chat)
+        // A page opened from the chat comes up stacked, as you last showed both.
+        s.openPage()
+        #expect(s.view == .stack && s.onPage)
+        // ⌘J puts the chat away and brings it back stacked.
+        let hidden = s.toggleChat(hidden: false)
+        #expect(s.view == .web)
+        _ = s.toggleChat(hidden: hidden)
+        #expect(s.view == .stack && !s.onPage)
+        // Narrow, stacked still fits.
+        s.resize(width: 700)
+        #expect(s.view == .stack)
+        s.pick(.both)
+        #expect(s.view == .stack)
+        s.resize(width: 1400)
+        s.pick(.both)
+        s.pick(.chat)
+        s.openPage()
+        #expect(s.view == .both)
     }
 
     @Test func pickingAChatLeavesThePageAndANewOneStaysBesideIt() {
@@ -79,7 +106,7 @@ struct WindowStageTests {
     @Test func rulesHoldWhateverHappens() {
         var seen: [WindowStage] = [WindowStage(), WindowStage(.web), WindowStage(.both)], layer = seen
         let events: [(inout WindowStage) -> Void] = [
-            { $0.pick(.chat) }, { $0.pick(.both) }, { $0.pick(.web) }, { $0.flip() }, { $0.openPage() }, { $0.openChat() }, { $0.newChat() },
+            { $0.pick(.chat) }, { $0.pick(.both) }, { $0.pick(.stack) }, { $0.pick(.web) }, { $0.flip() }, { $0.openPage() }, { $0.openChat() }, { $0.newChat() },
             { _ = $0.toggleChat(hidden: true) }, { _ = $0.toggleChat(hidden: false) }, { $0.use(.page) }, { $0.use(.chat) },
             { $0.resize(width: 700) }, { $0.resize(width: 1500) },
         ]
@@ -101,7 +128,7 @@ struct WindowStageTests {
             }
             layer = next
         }
-        #expect(seen.count < 40)
+        #expect(seen.count < 120)
     }
 
     @Test func mostUrgentFirst() {

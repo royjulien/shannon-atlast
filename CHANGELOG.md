@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.1
+
+New:
+
+- Web tabs drag as in Chrome. Pull one out of its row and it gets a window of its own; drop it on another window of the same profile and it joins that one. Esc puts it back. Each window now has web tabs of its own, they all come back when Shannon reopens, and ⇧⌘T reopens a closed window with its tabs.
+- A fourth view, Stacked (⌃⌘3; Web moves to ⌃⌘4): the chat and the page as two cards, the one you're using nearly full width. Rest the pointer on the edge of the other and it comes up. Drag the edge of the top card to resize it.
+- Private browsing (⌥⌘N): no history, no saved tabs or passwords, and its cookies and sign-ins are gone when its last tab closes.
+- The Web Inspector: ⌥⌘I shows it beside the page, ⇧⌘C picks an element, ⌥⌘J opens the console.
+- Pull requests in the right panel (⌃⌘S): your branch's pull request with its checks and reviews, and the repository's open ones. When a check fails or a review asks for changes, one button asks the chat's AI to fix it. It uses GitHub's own tool, gh, signed in as you.
+- A green circle for a chat that's free while agents, shells or a workflow it started still run.
+- The model list has every version Claude Code offers, and the chat names the one it uses.
+- The opening screen: the circle draws itself, settles, and keeps moving while your chats and pages come back.
+
+Fixed:
+
+- Switching to Shannon took a second or more on a Mac with Accessibility › Zoom on.
+- Facebook's Ads Manager stuck on "Loading your ad account".
+- A page that fails because the network blinked now tries again by itself before it says it couldn't open.
+- The effort slider went back to where it was after you let go.
+- A sign-in page a program opens from a chat goes to that chat, in its profile, and says who opened it, even with several chats at work.
+- A Claude that asks something before its chat starts (resume from a summary, trust a folder) shows as Needs you.
+- ⌘+ and ⌘− size the sidebar and the web tabs separately: the one under the pointer.
+- The web tab you're on always shows its close button, and the Chrome style's New Tab button stays in sight when the row is full.
+- The toolbar was cut off in windows about 1,000 to 1,150 points wide with the sidebar open.
+- An answer about the camera, microphone or location holds for the profile, whichever window you're in.
+
 ## 0.1.0
 
 The first version of Shannon.

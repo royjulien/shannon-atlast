@@ -8,6 +8,8 @@ struct ClosedTab: Codable {
     var pinned: Bool
     /// The group it was in, kept whole so a closed group comes back with its name and colour.
     var group: TabGroup?
+    /// The set of tabs whose window closed with it: they come back in a window of their own.
+    var window: String?
 }
 
 extension Browser {
@@ -24,27 +26,36 @@ extension Browser {
         }
     }
 
-    /// Closes several tabs as one: ⌘⇧T brings them all back.
-    func closeTogether(_ tabs: [BrowserTab]) {
+    /// Closes several tabs as one: ⌘⇧T brings them all back. `window`: theirs closes, and they're all it had.
+    func closeTogether(_ tabs: [BrowserTab], window: Bool = false) {
         guard !tabs.isEmpty else { return }
         let profile = currentProfile
         closingBatch = []
         for tab in tabs { close(tab, in: profile) }
-        if let batch = closingBatch, !batch.isEmpty { pushClosed(batch, in: profile) }
+        if var batch = closingBatch, !batch.isEmpty {
+            if window { for i in batch.indices { batch[i].window = profile.id } }
+            pushClosed(batch, in: profile)
+        }
         closingBatch = nil
-        if profile.owner != nil, profile.tabs.isEmpty, app.spaces.contains(where: { $0 === profile }) { closeSpace(profile) }
+        tabsGone(from: profile)
     }
 
     private func pushClosed(_ batch: [ClosedTab], in profile: Profile) {
         var stack = closedStack(profile)
         stack.append(batch)
         if stack.count > 30 { stack.removeFirst(stack.count - 30) }
+        keep(stack, for: profile)
+    }
+
+    /// Private tabs can be reopened while private browsing lasts; they're never written down.
+    private func keep(_ stack: [[ClosedTab]], for profile: Profile) {
         closedTabs[profile.home.id] = stack
-        Atlast.defaults.set(try? JSONEncoder().encode(stack), forKey: "closed.\(profile.home.id)")
+        if !profile.isPrivate { Atlast.defaults.set(try? JSONEncoder().encode(stack), forKey: "closed.\(profile.home.id)") }
     }
 
     private func closedStack(_ profile: Profile) -> [[ClosedTab]] {
         if let stack = closedTabs[profile.home.id] { return stack }
+        if profile.isPrivate { return [] }
         let stack = Atlast.defaults.data(forKey: "closed.\(profile.home.id)")
             .flatMap { try? JSONDecoder().decode([[ClosedTab]].self, from: $0) } ?? []
         closedTabs[profile.home.id] = stack
@@ -53,8 +64,22 @@ extension Browser {
 
     var canReopenClosedTab: Bool { !closedStack(currentProfile).isEmpty }
 
-    /// ⌘⇧T: the last closed tab (or tabs closed together) back in place, loaded.
-    func reopenClosedTab() { reopen(batch: closedStack(currentProfile).count - 1) }
+    /// ⌘⇧T: the last closed tab (or tabs closed together) back in place, loaded; a closed window's in a window again.
+    func reopenClosedTab() {
+        let stack = closedStack(currentProfile), last = stack.count - 1
+        guard stack.last?.first?.window != nil, let window, let open = app.openPageWindow else { return reopen(batch: last) }
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame, from = currentProfile
+        open(TabBand.window(at: CGPoint(x: window.frame.minX + 40, y: window.frame.maxY - 40), grab: .zero, from: window.frame.size, screen: screen)) { [self] other in
+            other.switchProfile(makeSpace(for: from), remember: false)
+            other.reopen(batch: last)
+        }
+    }
+
+    /// "Reopen Closed Window": the tabs that closed with it, by the set it had.
+    func reopenTabs(ofWindow id: String) {
+        guard let batch = closedStack(currentProfile).lastIndex(where: { $0.first?.window == id }) else { return }
+        reopen(batch: batch)
+    }
 
     /// The last pages you closed in a profile, newest first.
     func closedRecently(in profile: Profile, limit: Int = 3) -> [ClosedPage] {
@@ -80,8 +105,7 @@ extension Browser {
         var stack = closedStack(profile)
         guard stack.indices.contains(index) else { return }
         let batch = stack.remove(at: index)
-        closedTabs[profile.home.id] = stack
-        Atlast.defaults.set(try? JSONEncoder().encode(stack), forKey: "closed.\(profile.home.id)")
+        keep(stack, for: profile)
         focusedClaudeTabID = nil
         var last: BrowserTab?
         // Closing went from the first tab on, so each index was counted after the earlier ones left;
@@ -131,17 +155,21 @@ extension Browser {
         sessionBackup?.cancel()
         sessionBackup = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, let self else { return }
-            var backup = Backup(tabs: [:], groups: [:], selected: [:])
-            for profile in self.tabLists {
-                backup.tabs[profile.id] = self.records(profile)
-                backup.groups[profile.id] = profile.groups
-                backup.selected[profile.id] = Atlast.defaults.integer(forKey: "selected.\(profile.id)")
-            }
-            guard let data = try? JSONEncoder().encode(backup) else { return }
-            try? FileManager.default.createDirectory(at: Atlast.support, withIntermediateDirectories: true)
-            try? data.write(to: Self.backupFile, options: .atomic)
+            if !Task.isCancelled { self?.backUpSession() }
         }
+    }
+
+    /// Now: before quitting, too, so what the last second changed isn't brought back from an older copy.
+    func backUpSession() {
+        var backup = Backup(tabs: [:], groups: [:], selected: [:])
+        for profile in tabLists where !profile.isPrivate {
+            backup.tabs[profile.id] = records(profile)
+            backup.groups[profile.id] = profile.groups
+            backup.selected[profile.id] = Atlast.defaults.integer(forKey: "selected.\(profile.id)")
+        }
+        guard let data = try? JSONEncoder().encode(backup) else { return }
+        try? FileManager.default.createDirectory(at: Atlast.support, withIntermediateDirectories: true)
+        try? data.write(to: Self.backupFile, options: .atomic)
     }
 
     /// If the saved tabs are gone (settings lost, a crash mid-write) but the backup still has them, every
@@ -150,9 +178,15 @@ extension Browser {
         guard let data = try? Data(contentsOf: Self.backupFile),
               let backup = try? JSONDecoder().decode(Backup.self, from: data) else { return }
         for profile in profiles where profile.tabs.isEmpty {
-            guard let records = backup.tabs[profile.id], !records.isEmpty else { continue }
-            restore(profile, records: records, groups: backup.groups[profile.id] ?? [], selected: backup.selected[profile.id] ?? 0)
-            save(profile)
+            // Those its other windows had, too, unless they're back already.
+            let sets = [profile.id] + backup.tabs.keys.filter { id in
+                id.hasPrefix(profile.id + Profile.spaceMark) && !app.spaces.contains { $0.id == id }
+            }.sorted()
+            for id in sets {
+                guard let records = backup.tabs[id], !records.isEmpty else { continue }
+                restore(profile, records: records, groups: profile.groups + (backup.groups[id] ?? []), selected: id == profile.id ? backup.selected[id] ?? 0 : -1)
+            }
+            if !profile.tabs.isEmpty { save(profile) }
         }
     }
 

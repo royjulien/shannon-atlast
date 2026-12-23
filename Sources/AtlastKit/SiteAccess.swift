@@ -51,6 +51,8 @@ final class SiteAccess {
     /// The question open on each page.
     private var asks: [ObjectIdentifier: Ask] = [:]
     private var refused: Set<String> = []
+    /// What private browsing allowed: never written, and forgotten when it ends.
+    private var privately: Set<String> = []
 
     func ask(on page: WKWebView) -> Ask? {
         guard let ask = asks[ObjectIdentifier(page)] else { return nil }
@@ -90,15 +92,22 @@ final class SiteAccess {
         return local + entry[space...]
     }
 
-    private func allowed(_ site: String, _ kind: Kind, profile: String) -> Bool {
-        let kept = Set((Atlast.defaults.stringArray(forKey: Self.key(profile)) ?? []).map(Self.kept))
+    func allowed(_ site: String, _ kind: Kind, profile: String) -> Bool {
+        let kept = profile == Profile.privateID ? privately : Set((Atlast.defaults.stringArray(forKey: Self.key(profile)) ?? []).map(Self.kept))
         return kind.parts.allSatisfy { kept.contains("\(site) \($0.rawValue)") }
     }
 
-    private func keep(_ site: String, _ kind: Kind, profile: String) {
+    func keep(_ site: String, _ kind: Kind, profile: String) {
+        if profile == Profile.privateID { return privately.formUnion(kind.parts.map { "\(site) \($0.rawValue)" }) }
         var kept = Atlast.defaults.stringArray(forKey: Self.key(profile)) ?? []
         for part in kind.parts where !kept.contains("\(site) \(part.rawValue)") { kept.append("\(site) \(part.rawValue)") }
         Atlast.defaults.set(kept, forKey: Self.key(profile))
+    }
+
+    /// Private browsing ended: its answers go with it.
+    func endPrivate() {
+        privately = []
+        refused = refused.filter { !$0.hasPrefix(Profile.privateID + " ") }
     }
 
     func request(_ kind: Kind, site: String, on page: WKWebView, profile: String, decide: @escaping (Bool) -> Void) {
@@ -135,7 +144,7 @@ struct SiteAccessCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(ask.label) wants to use \(ask.kind.words)").font(.system(size: 14, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(ask.site == "file" || ask.site == SiteAccess.local ? "Shannon remembers your answer for pages on your Mac." : "Shannon remembers if you allow it for this site.")
+                    Text(ask.profile == Profile.privateID ? "Your answer is forgotten when you close your private tabs." : ask.site == "file" || ask.site == SiteAccess.local ? "Shannon remembers your answer for pages on your Mac." : "Shannon remembers if you allow it for this site.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

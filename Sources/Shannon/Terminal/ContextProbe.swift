@@ -32,6 +32,10 @@ import ShannonCore
 
     /// Claude's installer puts it in ~/.local/bin; Homebrew and npm elsewhere.
     static let claudePath: String? = {
+        #if DEBUG
+        // A test copy told of a stand-in never starts the real one.
+        if let fake = ProcessInfo.processInfo.environment["SHANNON_CLAUDE"] { return fake }
+        #endif
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return ["\(home)/.local/bin/claude", "\(home)/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
             .first { FileManager.default.isExecutableFile(atPath: $0) }

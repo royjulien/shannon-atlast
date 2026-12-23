@@ -104,8 +104,7 @@ struct ShellCard: View {
     @ViewBuilder private var statusDot: some View {
         switch shell.status {
         case .running:
-            PulsingCircle(color: ShellStyle.nsColor)
-                .frame(width: 7, height: 7)
+            VoiceRing(mode: .background).frame(width: 11, height: 11)
         case .completed, .stopped:
             Circle().fill(Color(Theme.dot)).frame(width: 7, height: 7)
         case .failed:

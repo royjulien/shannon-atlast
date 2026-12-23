@@ -41,6 +41,7 @@ enum MainMenu {
         // File
         _ = submenu("File", [
             item("New Web Tab", #selector(AppDelegate.newPage(_:)), "t"),
+            item("New Private Tab", #selector(AppDelegate.newPrivatePage(_:)), "n", [.command, .option]),
             item("New Session", #selector(AppDelegate.newSession(_:)), "n", [.command, .shift]),
             item("New Terminal", #selector(AppDelegate.newTab(_:)), "t", [.command, .option]),
             item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),
@@ -92,7 +93,8 @@ enum MainMenu {
             .separator(),
             item("Chat", #selector(AppDelegate.pickView(_:)), "1", [.command, .control], tag: 0),
             item("Side by Side", #selector(AppDelegate.pickView(_:)), "2", [.command, .control], tag: 1),
-            item("Web", #selector(AppDelegate.pickView(_:)), "3", [.command, .control], tag: 2),
+            item("Stacked", #selector(AppDelegate.pickView(_:)), "3", [.command, .control], tag: 2),
+            item("Web", #selector(AppDelegate.pickView(_:)), "4", [.command, .control], tag: 3),
             item("Switch Back to the Last View", #selector(AppDelegate.flipView(_:)), "\\"),
             item("Show Chat", #selector(AppDelegate.togglePageChat(_:)), "j"),
             item("Show Right Panel", #selector(AppDelegate.toggleSidebar(_:)), "s", [.command, .control]),
@@ -118,6 +120,10 @@ enum MainMenu {
             item("Bookmarks", #selector(AppDelegate.showBookmarks(_:)), "b", [.command, .option]),
             item("Downloads", #selector(AppDelegate.showDownloads(_:))),
             item("Show on Several Devices", #selector(AppDelegate.toggleDevices(_:)), "r", [.command, .option]),
+            .separator(),
+            item("Web Inspector", #selector(AppDelegate.toggleInspector(_:)), "i", [.command, .option]),
+            item("Inspect an Element", #selector(AppDelegate.inspectElement(_:)), "c", [.command, .shift]),
+            item("Console", #selector(AppDelegate.showConsole(_:)), "j", [.command, .option]),
             .separator(),
             item("Show Claude’s Web Tab", #selector(AppDelegate.showClaudesTab(_:)), "k", [.command, .shift]),
         ])

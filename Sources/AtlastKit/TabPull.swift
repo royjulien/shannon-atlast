@@ -1,0 +1,445 @@
+import SwiftUI
+import WebKit
+
+/// Which window's row of tabs a held tab belongs to. Screen coordinates (y up). (specs/TabWindows.tla says what
+/// follows from it, checked over every order of events.)
+enum TabBand {
+    /// A window tabs can go to, and the band its row takes: the window's whole width.
+    struct Place<ID: Hashable> {
+        let id: ID
+        let window: CGRect
+        let band: CGRect
+    }
+
+    /// How far past its row a tab can stray before it comes out of it, as in Chrome.
+    static let slack: CGFloat = 16
+
+    /// `top`: the window under the pointer, if it's one of `places`. `over`: the one the tab is in now.
+    static func at<ID>(_ point: CGPoint, places: [Place<ID>], top: ID?, over: ID?) -> ID? {
+        if let top, let place = places.first(where: { $0.id == top }), place.band.contains(point) { return top }
+        // A little off the row it's in, still in it: over the page below, or just past the window's edge. Not where
+        // another window lies over it.
+        if let over, let place = places.first(where: { $0.id == over }), place.band.insetBy(dx: -slack, dy: -slack).contains(point),
+           top == over || !place.window.contains(point) { return over }
+        return nil
+    }
+
+    /// The window a tab gets when it's let go at `point`: as big as the one it left, or three quarters of the
+    /// screen if that one filled it (you'd see no second window otherwise), with the tab under the pointer and
+    /// all of it on the screen. `grab`: the pointer from the window's top left.
+    static func window(at point: CGPoint, grab: CGPoint, from size: CGSize, screen: CGRect) -> CGRect {
+        var size = size
+        if fills(size, screen) { size = CGSize(width: (screen.width * 0.75).rounded(), height: (screen.height * 0.8).rounded()) }
+        size = CGSize(width: min(size.width, screen.width), height: min(size.height, screen.height))
+        let grab = CGPoint(x: min(grab.x, size.width - 40), y: grab.y)
+        let x = min(max(point.x - grab.x, screen.minX), screen.maxX - size.width)
+        let y = min(max(point.y + grab.y - size.height, screen.minY), screen.maxY - size.height)
+        return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+    }
+
+    static func fills(_ size: CGSize, _ screen: CGRect) -> Bool { size.width >= screen.width * 0.9 && size.height >= screen.height * 0.9 }
+}
+
+/// A tab held by the mouse, from the moment it's picked up to the moment the button comes up. It follows the
+/// mouse itself, not the view the tab was picked up on: rows, windows and tabs can come and go meanwhile.
+///
+/// Nothing in the tab lists changes until it's let go, and then all at once. Esc gives it up.
+@MainActor
+final class TabPull {
+    private(set) static var current: TabPull?
+    static let glide = 0.18
+
+    private let tab: BrowserTab
+    /// The window it was picked up in, and the tabs it's among until it's let go.
+    private let browser: Browser
+    private let home: Profile
+    /// The pointer on the tab, as a share of its width, and from its top.
+    private let hold: CGSize
+    /// The pointer from its window's top left, as it was picked up.
+    private let grab: CGPoint
+    /// The window whose row it's in now; nil: it's out, and gets a window of its own.
+    private var over: Browser?
+    /// The only tab of a window with nothing else in it: the window itself moves, as in Chrome.
+    private let carried: NSWindow?
+    private let carriedFrom: NSRect
+    /// Let go or given up: waiting for the button to come up.
+    private var finished = false
+    private var monitor: Any?
+    private var watch: Timer?
+    /// How many times in a row the button was up.
+    private var up = 0
+
+    #if DEBUG
+    /// Tests: where the pointer is on the screen (the real one stays put).
+    static var debugPointer: CGPoint?
+    #endif
+
+    private static var pressed: Bool {
+        #if DEBUG
+        if debugPointer != nil { return true }
+        #endif
+        return NSEvent.pressedMouseButtons & 1 == 1
+    }
+
+    /// The tab's view saw a press turn into a drag. Called on every move from then on; only the first counts.
+    static func pickUp(_ tab: BrowserTab, at start: CGPoint, frame: CGRect, in browser: Browser) {
+        guard current == nil, pressed, let window = browser.window, frame.width > 0,
+              browser.currentProfile.tabs.contains(where: { $0 === tab }) else { return }
+        current = TabPull(tab, at: start, frame: frame, in: browser, window)
+        current?.move()
+    }
+
+    private init(_ tab: BrowserTab, at start: CGPoint, frame: CGRect, in browser: Browser, _ window: NSWindow) {
+        self.tab = tab
+        self.browser = browser
+        home = browser.currentProfile
+        hold = CGSize(width: min(max((start.x - frame.minX) / frame.width, 0), 1), height: start.y - frame.minY)
+        grab = start
+        over = browser
+        let only = home.tabs.count == 1 && browser.holdsOnlyTabs?() == true && !window.styleMask.contains(.fullScreen)
+        carried = only ? window : nil
+        carriedFrom = window.frame
+        Autofill.shared.hide()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) { [weak self] event in
+            let type = event.type, escape = type == .keyDown && event.keyCode == 53
+            return MainActor.assumeIsolated { self?.saw(type, escape: escape) ?? false } ? nil : event
+        }
+        let watch = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(watch, forMode: .common)
+        self.watch = watch
+    }
+
+    /// Whether the event was for the drag alone.
+    private func saw(_ type: NSEvent.EventType, escape: Bool) -> Bool {
+        switch type {
+        case .leftMouseDragged: move()
+        case .leftMouseUp: release()
+        case .keyDown where escape && !finished: giveUp(); return true
+        default: break
+        }
+        return false
+    }
+
+    private func tick() {
+        // A release nobody told the app about (another app took the mouse, the window went): it ends all the same.
+        up = Self.pressed ? 0 : up + 1
+        if up > 6 { release() } else { scrollRow() }
+    }
+
+    private var pointer: CGPoint {
+        #if DEBUG
+        if let point = Self.debugPointer { return point }
+        #endif
+        return NSEvent.mouseLocation
+    }
+
+    // MARK: While it's held
+
+    /// The windows it can go to: those of its profile, whose sign-ins it has.
+    private var places: [TabBand.Place<ObjectIdentifier>] {
+        browser.app.openBrowsers.compactMap { other in
+            guard other.currentProfile.home === home.home, let window = other.window, window !== carried, window.isVisible,
+                  let band = other.tabBand else { return nil }
+            return .init(id: ObjectIdentifier(other), window: window.frame, band: band)
+        }
+    }
+
+    /// The window under the pointer, among all apps' windows: a tab isn't dropped into one you can't see.
+    private func browser(under point: CGPoint) -> Browser? {
+        var below = (carried ?? TabPicturePanel.shared.window)?.windowNumber ?? 0
+        #if DEBUG
+        if Self.debugPointer != nil, below == 0 { below = Self.lowestOfOthers } // a copy that stays under your windows
+        #endif
+        let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: below)
+        return browser.app.openBrowsers.first { $0.window?.windowNumber == number }
+    }
+
+    #if DEBUG
+    /// The bottom one of other apps' windows: what's under it is as if nothing covered this copy's.
+    private static var lowestOfOthers: Int {
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let mine = Int(ProcessInfo.processInfo.processIdentifier)
+        return all.last { ($0[kCGWindowLayer as String] as? Int ?? 0) >= 0 && $0[kCGWindowOwnerPID as String] as? Int != mine }?[kCGWindowNumber as String] as? Int ?? 0
+    }
+    #endif
+
+    private func move() {
+        guard !finished else { return }
+        guard home.tabs.contains(where: { $0 === tab }) else { return stop() } // its page closed it
+        let point = pointer
+        let id = TabBand.at(point, places: places, top: browser(under: point).map(ObjectIdentifier.init), over: over.map(ObjectIdentifier.init))
+        let next = id.flatMap { id in browser.app.openBrowsers.first { ObjectIdentifier($0) == id } }
+        if next !== over { leave(over) }
+        over = next
+        if let next { hover(next, point) } else { pullOut(point) }
+    }
+
+    /// In a window's row: its tabs make room, and the tab slides along with the pointer.
+    private func hover(_ browser: Browser, _ point: CGPoint) {
+        TabPicturePanel.shared.hide()
+        carried?.alphaValue = 0 // it's about to join the other window
+        let kind: TabRowPlace.Kind = tab.pinned ? .pins : .tabs
+        guard let row = browser.tabRows[kind], let strip = browser.tabStrip, let at = browser.windowPoint(point) else { return }
+        let left = min(max(at.x - hold.width * row.size.width, strip.minX), max(strip.minX, strip.maxX - row.size.width))
+        let to = row.index(at: left + row.size.width / 2, others: browser.others(than: tab, in: kind))
+        let drag = TabDrag(tab: tab.id, row: kind, to: to)
+        browser.tabPicture = CGRect(origin: CGPoint(x: left, y: row.frame.minY), size: row.size)
+        if browser.tabDrag != drag { browser.tabDrag = drag }
+    }
+
+    /// Held at an end of a row that's longer than its strip: the row scrolls under it.
+    private func scrollRow() {
+        guard !finished, !tab.pinned, let over, let window = over.window, let content = window.contentView, let at = over.windowPoint(pointer),
+              let row = over.tabRows[.tabs]?.frame, let strip = over.tabStrip,
+              let view = Self.scroller(of: row, strip, in: content, height: window.frame.height) else { return }
+        let clip = view.contentView, seen = view.convert(view.bounds, to: nil), most = (view.documentView?.frame.width ?? 0) - clip.bounds.width
+        let way: CGFloat = at.x > seen.maxX - 32 ? 1 : at.x < seen.minX + 32 ? -1 : 0
+        let x = min(max(clip.bounds.minX + way * 7, 0), max(most, 0))
+        guard way != 0, abs(x - clip.bounds.minX) > 0.5 else { return }
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        view.reflectScrolledClipView(clip)
+    }
+
+    /// The scroll view a row lies in (both from the window's top left).
+    private static func scroller(of row: CGRect, _ strip: CGRect, in view: NSView, height: CGFloat) -> NSScrollView? {
+        let frame = view.convert(view.bounds, to: nil), mine = CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+        guard !view.isHidden, mine.intersects(strip) else { return nil }
+        if let scroll = view as? NSScrollView, let page = scroll.documentView {
+            let all = page.convert(page.bounds, to: nil)
+            if all.minX <= row.minX + 1, all.maxX >= row.maxX - 1, all.width >= row.width { return scroll }
+        }
+        for child in view.subviews { if let found = scroller(of: row, strip, in: child, height: height) { return found } }
+        return nil
+    }
+
+    /// Out of every row: a picture of the window it would get, or that window itself.
+    private func pullOut(_ point: CGPoint) {
+        if let carried {
+            let screen = Self.screen(at: point)
+            if TabBand.fills(carried.frame.size, screen) {
+                carried.setFrame(TabBand.window(at: point, grab: grab, from: carried.frame.size, screen: screen), display: true)
+            }
+            let size = carried.frame.size
+            carried.setFrameOrigin(CGPoint(x: point.x - min(grab.x, size.width - 40), y: point.y + grab.y - size.height))
+            carried.alphaValue = 1
+            return
+        }
+        let out = TabDrag(tab: tab.id, row: tab.pinned ? .pins : .tabs, to: nil)
+        if browser.currentProfile === home, browser.tabDrag != out { browser.tabDrag = out }
+        TabPicturePanel.shared.show(tab, at: point, hold: hold.width)
+    }
+
+    private func leave(_ browser: Browser?) {
+        guard let browser, browser.tabDrag?.tab == tab.id, browser.tabDrag?.phase == .held else { return }
+        browser.tabDrag = nil
+    }
+
+    // MARK: Letting go
+
+    private func release() {
+        if !finished {
+            move() // to where the button came up
+            if !finished { drop() }
+        }
+        end()
+    }
+
+    private func drop() {
+        finished = true
+        let point = pointer
+        if let over, let to = over.tabDrag?.to {
+            if over !== browser { browser.tabDrag = nil }
+            if over.currentProfile !== home { over.takeIn([tab], from: home) }
+            over.place(tab, at: to)
+            land(in: over, .dropped)
+            if over !== browser {
+                over.window?.makeKeyAndOrderFront(nil)
+                over.select(tab)
+            }
+        } else if over == nil {
+            browser.tabDrag = nil
+            if carried == nil {
+                let screen = Self.screen(at: point), strip = browser.tabStrip?.minX ?? 0
+                // The tab is the new window's first: that's where the pointer holds it.
+                let width = browser.tabRows[tab.pinned ? .pins : .tabs]?.size.width ?? 0
+                browser.openWindow(for: tab, from: home,
+                                   frame: TabBand.window(at: point, grab: CGPoint(x: strip + 10 + hold.width * width, y: grab.y), from: carriedFrom.size, screen: screen))
+            } else if let carried {
+                // Its title bar stays where you can take it again.
+                let screen = Self.screen(at: point), top = min(max(carried.frame.maxY, screen.minY + 60), screen.maxY)
+                carried.setFrameOrigin(CGPoint(x: carried.frame.minX, y: top - carried.frame.height))
+            }
+        } else {
+            browser.tabDrag = nil
+        }
+        tidy()
+        browser.tabsGone(from: home)
+    }
+
+    /// Esc: everything as it was.
+    private func giveUp() {
+        guard !finished else { return }
+        finished = true
+        if over !== browser { leave(over) }
+        if let carried {
+            carried.setFrame(carriedFrom, display: true)
+        } else if browser.currentProfile === home, let local = browser.windowPoint(pointer), let row = browser.tabRows[tab.pinned ? .pins : .tabs] {
+            if over == nil { // from where it's held back into its row
+                browser.tabPicture = CGRect(origin: CGPoint(x: local.x - hold.width * row.size.width, y: local.y - hold.height), size: row.size)
+            }
+            land(in: browser, .cancelled)
+        }
+        tidy()
+    }
+
+    /// The tab, or a window it needs, went while it was held: there's nothing left to drop.
+    private func stop() {
+        guard !finished else { return }
+        finished = true
+        leave(over)
+        if browser.tabDrag?.tab == tab.id { browser.tabDrag = nil }
+        tidy()
+    }
+
+    private func tidy() {
+        TabPicturePanel.shared.hide()
+        carried?.alphaValue = 1
+        over = nil
+    }
+
+    /// The tab is where it goes; its picture glides there.
+    private func land(in browser: Browser, _ phase: TabDrag.Phase) {
+        let kind: TabRowPlace.Kind = tab.pinned ? .pins : .tabs
+        guard let row = browser.tabRows[kind], let index = browser.index(of: tab, in: kind) else { browser.tabDrag = nil; return }
+        browser.tabPicture = CGRect(origin: row.origin(index), size: row.size)
+        let landing = TabDrag(tab: tab.id, row: kind, to: nil, phase: phase)
+        browser.tabDrag = landing
+        // On a timer, not when the animation says it's done, which it doesn't always: a tab left hidden would be lost.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.glide + 0.01) { [weak browser] in
+            if browser?.tabDrag == landing { browser?.tabDrag = nil }
+        }
+    }
+
+    /// The button is up. The press's own last events find it still there, so they don't start it again.
+    private func end() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        watch?.invalidate()
+        watch = nil
+        DispatchQueue.main.async { if Self.current === self { Self.current = nil } }
+    }
+
+    // MARK: What happens meanwhile
+
+    /// The row it's held over was laid out anew (it made room, a tab opened, the window was resized): the tab in
+    /// hand takes its size and place from it, though the mouse didn't move.
+    static func rowsChanged(in browser: Browser) {
+        guard let pull = current, !pull.finished, browser === pull.over else { return }
+        DispatchQueue.main.async { if browser === pull.over { pull.move() } }
+    }
+
+    /// A window closed.
+    static func windowClosed(_ browser: Browser) {
+        guard let pull = current, !pull.finished else { return }
+        if browser === pull.browser { pull.stop() }
+        else if browser === pull.over { pull.over = nil; pull.move() }
+    }
+
+    static func screen(at point: CGPoint) -> CGRect {
+        (NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
+    }
+}
+
+// MARK: The picture of a tab that's out
+
+/// The window a tab would get, small, at the pointer: its tab, and its page if it's on screen.
+@MainActor
+final class TabPicturePanel {
+    static let shared = TabPicturePanel()
+    fileprivate static let card = CGSize(width: 260, height: 196)
+    fileprivate static let bar: CGFloat = 34
+    private static let margin: CGFloat = 30 // for its shadow
+
+    @Observable fileprivate final class Content {
+        var title = ""
+        var url: URL?
+        var page: NSImage?
+    }
+    private let content = Content()
+    private var panel: NSPanel?
+    private var tab: BrowserTab.ID?
+    var window: NSWindow? { panel?.isVisible == true ? panel : nil }
+
+    func show(_ tab: BrowserTab, at point: CGPoint, hold: CGFloat) {
+        let panel = self.panel ?? make()
+        if self.tab != tab.id {
+            self.tab = tab.id
+            content.title = tab.displayTitle
+            content.url = tab.address
+            content.page = nil
+            if tab.webView.window != nil, tab.address != nil {
+                let setup = WKSnapshotConfiguration()
+                setup.snapshotWidth = NSNumber(value: Double(Self.card.width))
+                setup.afterScreenUpdates = false
+                tab.webView.takeSnapshot(with: setup) { [weak self] image, _ in
+                    MainActor.assumeIsolated { if self?.tab == tab.id { self?.content.page = image } }
+                }
+            }
+        }
+        let x = min(max(hold * Self.card.width, 20), Self.card.width - 20)
+        panel.setFrameOrigin(CGPoint(x: point.x - x - Self.margin, y: point.y + Self.bar / 2 - Self.card.height - Self.margin))
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    func hide() {
+        guard tab != nil else { return }
+        tab = nil
+        panel?.orderOut(nil)
+        content.page = nil
+    }
+
+    private func make() -> NSPanel {
+        let size = CGSize(width: Self.card.width + Self.margin * 2, height: Self.card.height + Self.margin * 2)
+        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.level = .floating
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.contentView = NSHostingView(rootView: TabPicture(content: content).padding(Self.margin))
+        self.panel = panel
+        return panel
+    }
+}
+
+private struct TabPicture: View {
+    let content: TabPicturePanel.Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Favicon(url: content.url, title: content.title)
+                Text(content.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: TabPicturePanel.bar)
+            .background(ChromeColors.toolbar)
+            Rectangle().fill(ChromeColors.hairline).frame(height: 1)
+            ZStack {
+                Rectangle().fill(.look(Look.card))
+                if let page = content.page {
+                    Color.clear.overlay(alignment: .top) { Image(nsImage: page).resizable().scaledToFill() }.clipped()
+                } else {
+                    Favicon(url: content.url, title: content.title).scaleEffect(2)
+                }
+            }
+        }
+        .frame(width: TabPicturePanel.card.width, height: TabPicturePanel.card.height)
+        .clipShape(.rect(cornerRadius: 10, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ChromeColors.hairline) }
+        .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+    }
+}

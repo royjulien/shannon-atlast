@@ -21,6 +21,18 @@ enum BackgroundCopy {
         swap(NSApplication.self, #selector(NSApplication.requestUserAttention(_:)), #selector(NSApplication.background_requestUserAttention(_:)))
     }
 
+    /// The view under a point, and what holds it, take a press though the window isn't in front (it never is):
+    /// AppKit gives the first press on a window behind to the window alone, unless the view says otherwise.
+    static func takesPress(at point: NSPoint, in window: NSWindow) {
+        guard on else { return }
+        let yes: @convention(block) (AnyObject, AnyObject?) -> Bool = { _, _ in true }
+        var view = window.contentView?.superview?.hitTest(point)
+        while let now = view {
+            class_replaceMethod(type(of: now), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(yes), "c@:@")
+            view = now.superview
+        }
+    }
+
     private static func swap(_ type: AnyClass, _ a: Selector, _ b: Selector) {
         guard let a = class_getInstanceMethod(type, a), let b = class_getInstanceMethod(type, b) else {
             NSLog("Shannon: background mode couldn't take over %@", NSStringFromSelector(a))

@@ -151,7 +151,12 @@ struct ProfileLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            profile.badge(20)
+            if profile.isPrivate {
+                Image(systemName: "eye.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 20, height: 20).background(Circle().fill(Color(argb: profile.color)))
+            } else {
+                profile.badge(20)
+            }
             if !short { Text(profile.name).font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1).frame(maxWidth: 170).fixedSize() }
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
         }
@@ -190,6 +195,13 @@ struct ProfileSwitcher: View {
                 }
             }
             .pickerStyle(.inline)
+            if let secret = AppState.shared.privateProfile {
+                // Private browsing, while it has tabs: back to them.
+                Button { browser.focusedClaudeTabID = nil; browser.showProfile(secret) } label: {
+                    Label("Private (\(secret.tabs.count) tab\(secret.tabs.count == 1 ? "" : "s"))", systemImage: current.isPrivate ? "checkmark" : "eye.slash")
+                }
+            }
+            Button("New Private Tab", systemImage: "eye.slash") { browser.newPrivateTab() }
             if browser.profiles.count > 1 {
                 // The other way from the setting: here instead of a window of its own, or the reverse.
                 Menu(ownWindows ? "Open in This Window" : "Open in New Window", systemImage: ownWindows ? "macwindow" : "macwindow.badge.plus") {
@@ -202,7 +214,9 @@ struct ProfileSwitcher: View {
             }
             Divider()
             Button("New Profile…", systemImage: "plus") { browser.profileEditor = ProfileEditRequest() }
-            Button("Edit “\(current.name)”…", systemImage: "pencil") { browser.profileEditor = ProfileEditRequest(profileID: current.id) }
+            if !current.isPrivate {
+                Button("Edit “\(current.name)”…", systemImage: "pencil") { browser.profileEditor = ProfileEditRequest(profileID: current.id) }
+            }
             Divider()
             Button("Add Profile from Chrome…", systemImage: "square.and.arrow.down") { browser.importRequest = ImportRequest() }
             if current.chromeID != nil {
@@ -211,14 +225,17 @@ struct ProfileSwitcher: View {
                 }
             }
             Divider()
-            Button("Delete “\(current.name)”…", systemImage: "trash", role: .destructive) { browser.confirmDelete(current) }
-                .disabled(browser.profiles.count < 2)
+            if !current.isPrivate {
+                Button("Delete “\(current.name)”…", systemImage: "trash", role: .destructive) { browser.confirmDelete(current) }
+                    .disabled(browser.profiles.count < 2)
+            }
         } label: { ProfileLabel(profile: current, short: short) }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Browser profile: pages here are signed in as \(current.name)")
+            .help(current.isPrivate ? "Private browsing: nothing here is kept, and it all goes when you close its last tab"
+                  : "Browser profile: pages here are signed in as \(current.name)")
             .accessibilityLabel("Profile: \(current.name)")
     }
 

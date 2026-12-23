@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 import AtlastKit
 
-/// What shows while Shannon opens again: the window at once, empty, the O settling into a circle (VoiceRing)
-/// and under it the wordmark written in, letter after letter left to right, the orange hairlines drawn
-/// through them; under that, what's still coming back.
+/// What shows while Shannon opens again: the window at once, empty, the O drawing itself and settling into a
+/// circle (VoiceRing), and under it the wordmark written in, letter after letter left to right, the orange
+/// hairlines drawn through them; under that, what's still coming back.
 /// It fades when every chat has started and every page on screen has loaded (AppModel.launching), or after a
 /// few seconds whatever happens.
 ///
@@ -25,14 +25,15 @@ struct LaunchSplash: View {
         ZStack {
             (dark ? Color(nsColor: NSColor(hex: 0x0B0A09)) : Color(nsColor: Look.chrome))
             GeometryReader { geo in
-                let width = min(geo.size.width * 0.62, 760)
-                VStack(spacing: 28) {
-                    // The O: three wavy lines that settle into one full circle while the name is written.
-                    VoiceRing(mode: .loading).frame(width: min(120, width * 0.18), height: min(120, width * 0.18))
-                        .padding(.bottom, 8)
+                // The O, and well under it the name, wider than it; all of it smaller in a small window.
+                let scale = min(1, min(geo.size.width, geo.size.height) / 600), width = 288 * scale
+                VStack(spacing: 0) {
+                    VoiceRing(mode: .loading).frame(width: 168 * scale, height: 168 * scale)
                     WordmarkWriting(letters: dark ? NSColor(hex: 0xF3F1EF) : NSColor(hex: 0x1A1715), hairlines: NSColor(hex: 0xD97757))
                         .frame(width: width, height: width * Wordmark.viewBox.height / Wordmark.viewBox.width)
+                        .padding(.top, 48 * scale)
                     LaunchProgress(progress: model.launchProgress(of: windowID), dark: dark)
+                        .padding(.top, 40 * scale)
                 }
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
@@ -50,15 +51,15 @@ private struct LaunchProgress: View {
 
     var body: some View {
         let ink = dark ? Color(nsColor: NSColor(hex: 0xF3F1EF)) : Color(nsColor: NSColor(hex: 0x1A1715))
-        VStack(spacing: 10) {
+        VStack(spacing: 16) {
             ZStack(alignment: .leading) {
                 Capsule().fill(ink.opacity(0.12))
                 Capsule().fill(Color(nsColor: NSColor(hex: 0xD97757)))
-                    .frame(width: 160 * progress.fraction)
+                    .frame(width: 144 * progress.fraction)
                     .animation(.easeOut(duration: 0.3), value: progress.fraction)
             }
-            .frame(width: 160, height: 2)
-            Text(progress.words).font(Look.label).foregroundStyle(ink.opacity(0.55)).monospacedDigit()
+            .frame(width: 144, height: 2)
+            Text(progress.words).font(.system(size: 16)).foregroundStyle(ink.opacity(0.55)).monospacedDigit()
                 .contentTransition(.numericText())
         }
         .opacity(progress.total == 0 ? 0 : 1)
@@ -101,7 +102,6 @@ private final class WritingView: NSView {
         // The wordmark's own units (y down) to the layer's (y up).
         var place = CGAffineTransform(translationX: 0, y: size.height).scaledBy(x: scale, y: -scale)
             .translatedBy(x: -Wordmark.viewBox.x, y: -Wordmark.viewBox.y)
-        let now = root.convertTime(CACurrentMediaTime(), from: nil)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -111,12 +111,16 @@ private final class WritingView: NSView {
             let a = CABasicAnimation(keyPath: key)
             a.fromValue = from
             a.toValue = to
-            a.beginTime = now + begin * LaunchSplash.pace
+            a.beginTime = begin * LaunchSplash.pace
             a.duration = duration * LaunchSplash.pace
             a.fillMode = .backwards
             a.timingFunction = CAMediaTimingFunction(name: timing)
             layer.setValue(to, forKeyPath: key)
-            layer.add(a, forKey: key)
+            // In a group, so its wait counts from the moment it's really on screen, as the O's does.
+            let whole = CAAnimationGroup()
+            whole.animations = [a]
+            whole.duration = LaunchSplash.writing
+            layer.add(whole, forKey: key)
         }
 
         // Each letter: its outline drawn as a pen would, then it fills in. They start left to right.
@@ -134,7 +138,7 @@ private final class WritingView: NSView {
             pen.path = path
             pen.fillColor = nil
             pen.strokeColor = letters.cgColor
-            pen.lineWidth = 1
+            pen.lineWidth = 0.8
             pen.lineCap = .round
             pen.lineJoin = .round
             root.addSublayer(pen)

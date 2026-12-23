@@ -258,6 +258,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     private(set) var isRunning = false
     /// Claude Code session in the foreground, if any.
     private(set) var agent: AgentSnapshot?
+    /// Claude is running but hasn't started its chat: it asks something first (trust this folder, resume a long
+    /// chat from a summary), only in the terminal. Set after a few seconds, so a Claude starting up isn't it.
+    private(set) var claudeAsksFirst = false
+    private var claudeWithoutChatSince: Date?
     /// What to persist so this Claude session can be resumed after a restart.
     var agentRef: AgentSessionRef? {
         guard let agent, let id = agent.sessionID else { return nil }
@@ -609,6 +613,14 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             }
             if newAgent != nil { lastAgentPID = otherAI.pid }
         }
+        var asksFirst = false
+        if newAgent == nil, let group = claudeGroup, ProcessInspector.commandName(of: group) == "claude" {
+            let since = claudeWithoutChatSince ?? Date()
+            claudeWithoutChatSince = since
+            asksFirst = Date().timeIntervalSince(since) > 4
+        } else {
+            claudeWithoutChatSince = nil
+        }
         let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
         if newCommand != commandLine {
             commandLine = newCommand
@@ -616,8 +628,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         // Always report the first poll: a tab that starts in its folder and whose shell
         // never sets a title would otherwise keep the placeholder name.
-        if !reportedOnce || cwd != currentDirectory || fg != foregroundProcess || newAgent != agent || newTmux != tmuxSession {
+        if !reportedOnce || cwd != currentDirectory || fg != foregroundProcess || newAgent != agent || newTmux != tmuxSession
+            || asksFirst != claudeAsksFirst {
             reportedOnce = true
+            claudeAsksFirst = asksFirst
             currentDirectory = cwd
             foregroundProcess = fg
             agent = newAgent

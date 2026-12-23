@@ -164,6 +164,7 @@ struct SearchPalette: View {
         } + [
             act("Chat", "bubble.left", detail: "View") { model.pick(.chat, in: windowID) },
             act("Side by side", "rectangle.split.2x1", detail: "View") { model.pick(.both, in: windowID) },
+            act("Stacked", "rectangle.on.rectangle", detail: "View") { model.pick(.stack, in: windowID) },
             act("Web", "globe", detail: "View") { model.pick(.web, in: windowID) },
             act("History", "clock", keys: "⌘Y") { atlast.showLibrary(.history) },
             act("Bookmarks", "star", keys: "⌥⌘B") { atlast.showLibrary(.bookmarks) },

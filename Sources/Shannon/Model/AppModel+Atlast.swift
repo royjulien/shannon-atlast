@@ -6,24 +6,38 @@ import ShannonCore
 /// The browser in each window, and what the window shows: the chat, a page, or both (WindowStage).
 extension AppModel {
     func atlast(_ windowID: UUID) -> AtlastWindow {
-        if let existing = atlastWindows[windowID] { return existing }
-        let made = AtlastHost.makeWindow(profileID: window(windowID)?.browserProfile)
+        // A closed window's stays its own until its views are gone, so drawing them once more doesn't make another.
+        // Reopened (⌘⇧T) before that, the window gets a new one.
+        if let existing = atlastWindows[windowID], !existing.isClosed || window(windowID) == nil { return existing }
+        let made = AtlastHost.makeWindow(profileID: window(windowID)?.browserProfile, tabs: window(windowID)?.browserTabs)
         made.onShowPage = { [weak self] in self?.showPage(in: windowID) }
-        made.onProfileChange = { [weak self] id in
-            guard let self, self.window(windowID)?.browserProfile != id else { return }
-            self.update(windowID) { $0.browserProfile = id }
-        }
-        // A new window: the profile it's in once it's set up is the one it comes back in. Read then, not now:
-        // a window opened for a profile is switched to it right after it's made.
-        if window(windowID)?.browserProfile == nil {
-            DispatchQueue.main.async { [weak self, weak made] in
-                guard let self, let made, self.window(windowID)?.browserProfile == nil else { return }
-                let id = made.homeProfileID
-                self.update(windowID) { $0.browserProfile = id }
-            }
-        }
+        made.onProfileChange = { [weak self] in self?.keepProfile(of: windowID) }
+        made.holdsOnlyTabs = { [weak self] in self?.window(windowID)?.isEmpty == true }
+        made.onTabsGone = { [weak self] in self?.closeIfNothingLeft(windowID) ?? false }
+        // What it's in once it's set up is what it comes back in. Read then, not now: this can be asked for while
+        // the window is being drawn, and a window opened for a profile is switched to it right after it's made.
+        DispatchQueue.main.async { [weak self] in self?.keepProfile(of: windowID) }
         atlastWindows[windowID] = made
         return made
+    }
+
+    /// The window's profile, and which tabs of it, as it opens next time.
+    private func keepProfile(of windowID: UUID) {
+        guard let now = atlastWindows[windowID]?.savedProfile, let saved = window(windowID),
+              saved.browserProfile != now.profile || saved.browserTabs != now.tabs else { return }
+        update(windowID) { $0.browserProfile = now.profile; $0.browserTabs = now.tabs }
+    }
+
+    /// A window's last web tab is gone, and it has no session either: it goes, as in Chrome, unless it's the only
+    /// window. Returns whether it does.
+    private func closeIfNothingLeft(_ windowID: UUID) -> Bool {
+        guard window(windowID)?.isEmpty == true, layout.windows.count > 1 else { return false }
+        // Not from inside the click or the drop that did it.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window(windowID)?.isEmpty == true, self.atlastWindows[windowID]?.hasTabs != true else { return }
+            self.closeIfEmptied(windowID)
+        }
+        return true
     }
 
     /// Until it changes, the view the window had when Shannon last closed.
@@ -37,6 +51,13 @@ extension AppModel {
         change(&stage)
         guard stage != before else { return }
         stages[windowID] = stage
+        // Said again in a moment. Changed inside `withAnimation` from outside SwiftUI's own events (a timer, a menu, an
+        // AppKit view), SwiftUI can draw a view in the middle of the change, before the new value is in, and never look
+        // again: Stacked kept showing one card while the window was already on the other, and nothing could swap them.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let now = self.stages[windowID] else { return }
+            self.stages[windowID] = now
+        }
         if window(windowID)?.view != stage.wanted.rawValue { update(windowID) { $0.view = stage.wanted.rawValue } }
         // The chat went behind the page: what you type goes to the page, not to a terminal you can't see.
         if !stage.showsChat, before.showsChat {
@@ -153,6 +174,60 @@ extension AppModel {
         else { window.makeFirstResponder(terminal) }
     }
 
+    /// Stacked: per window, the edge of the card underneath (from the content's top left) and which card it is.
+    /// Set by the stage as it's laid out; read as the pointer moves.
+    func setStackEdge(_ edge: (rect: CGRect, side: WindowStage.Side)?, in windowID: UUID) {
+        stackEdges[windowID] = edge
+        if edge == nil { rest(nil, in: windowID) }
+    }
+
+    /// The pointer over a window, from its own tracking (SwiftUI's hovering lost track of it over the
+    /// terminal and the page): resting a moment on the edge of the card underneath brings that card up.
+    /// A pass on the way to the sidebar doesn't.
+    func pointer(at point: CGPoint?, in windowID: UUID) {
+        guard let edge = stackEdges[windowID], view(of: windowID) == .stack, let point, edge.rect.contains(point) else {
+            stackHeld.remove(windowID)
+            return rest(nil, in: windowID)
+        }
+        if !stackHeld.contains(windowID) { rest(edge.side, in: windowID) }
+    }
+
+    /// Stacked: a card is being resized. Letting go over the other one (the edge stops before the pointer does)
+    /// doesn't bring it up: the pointer has to leave it and come back.
+    func holdCards(in windowID: UUID) {
+        stackHeld.insert(windowID)
+        rest(nil, in: windowID)
+    }
+
+    private func rest(_ side: WindowStage.Side?, in windowID: UUID) {
+        guard stackResting[windowID]?.side != side else { return }
+        stackResting[windowID]?.task.cancel()
+        stackResting[windowID] = nil
+        guard let side else { return }
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled, let self else { return }
+            self.stackResting[windowID] = nil
+            self.raiseCard(side, in: windowID)
+        }
+        stackResting[windowID] = (side, task)
+    }
+
+    /// Stacked: that card on top (the pointer resting on its edge, or a click there).
+    func raiseCard(_ side: WindowStage.Side, in windowID: UUID) {
+        guard view(of: windowID) == .stack else { return }
+        use(side, in: windowID) // the cards animate it themselves (StackCard)
+    }
+
+    /// Stacked, what you type goes to the card on top: the keyboard in the one underneath moves up to it.
+    /// Anywhere else (the address field, a place) it stays. (specs/Window.tla: KeysOnTheTopCard.)
+    func keysToTopCard(in windowID: UUID) {
+        guard view(of: windowID) == .stack, let window = nsWindow(windowID),
+              let responder = window.firstResponder as? NSView, let side = TerminalWindow.side(of: responder),
+              side != stage(windowID).side else { return }
+        putKeyboardBack(in: windowID)
+    }
+
     func view(of windowID: UUID) -> WindowStage.View { stage(windowID).view }
     func pick(_ view: WindowStage.View, in windowID: UUID) {
         let hadPage = stage(windowID).showsPage
@@ -166,10 +241,13 @@ extension AppModel {
     /// The half you clicked or typed in, where ⌘W, ⌘1…9 and zoom go.
     func use(_ side: WindowStage.Side, in windowID: UUID) {
         let before = stage(windowID).side
+        if view(of: windowID) == .stack, before != side { DebugLog.write("stack \(before) -> \(side)") }
         stage(windowID) { $0.use(side) }
         // Back in a chat kept with a page, from another page you looked at: its page comes back beside it.
         if side == .chat, before == .page, stage(windowID).side == .chat, stage(windowID).showsPage, let chat = window(windowID)?.activeTab {
             followLink(ofChat: chat.id)
+            // Stacked, its page comes up under the chat, not over it: the chat is the card you brought up.
+            if view(of: windowID) == .stack { stage(windowID) { $0.use(.chat) } }
         }
     }
     func showPage(in windowID: UUID) {
@@ -191,10 +269,17 @@ extension AppModel {
         if hidden != (pageChat == .hidden) { togglePageChat() }
     }
 
-    /// The window's browser goes with it.
-    func closeAtlast(_ windowID: UUID) {
-        atlastWindows.removeValue(forKey: windowID)?.detach()
+    /// The window closed, and its browser with it. `whenGone` is for its views, a moment later (it fades out).
+    func closeAtlast(_ windowID: UUID, whenGone: (() -> Void)? = nil) {
+        let closed = atlastWindows[windowID]
+        closed?.detach()
         stages[windowID] = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            whenGone?()
+            closed?.gone()
+            guard let self, let closed, self.atlastWindows[windowID] === closed else { return }
+            self.atlastWindows[windowID] = nil
+        }
     }
 
     /// Opens a page for the chat whose program asked (`pane`), in the profile its project browses as. The
@@ -238,9 +323,10 @@ extension AppModel {
     }
 
     /// The chat a link most likely came from, when the program that opened it is already gone: the working
-    /// Claude that wrote the link, else the only Claude working, else the only session running something.
+    /// Claude that wrote the link, else the pane of the program that ran `open` (SessionRegistry), else the
+    /// only Claude working, else the only session running something.
     /// Nil rather than a guess between several.
-    func likelyOpener(of url: URL) -> UUID? {
+    func likelyOpener(of url: URL, sender: pid_t = 0) -> UUID? {
         let working = agents.filter { $0.value.status == .busy }
         let wrote = working.filter { _, agent in
             guard let path = agent.transcriptPath, let file = FileHandle(forReadingAtPath: path), let end = try? file.seekToEnd() else { return false }
@@ -250,6 +336,8 @@ extension AppModel {
             return tail.contains(url.absoluteString) || tail.replacingOccurrences(of: "\\/", with: "/").contains(url.absoluteString)
         }
         if wrote.count == 1 { return wrote.first?.key }
+        // The program that ran `open` is still there (a CLI waiting for you to sign in): its pane says which.
+        if let near = sessions.pane(startedJustBefore: sender) { return near }
         if working.count == 1 { return working.first?.key }
         guard working.isEmpty else { return nil }
         let running = layout.windows.flatMap(\.tabs).flatMap(\.paneIDs).filter { agents[$0] == nil && sessions.runningCommand(of: $0) != nil }
@@ -321,6 +409,16 @@ extension AppModel: ProfileKeeper {
     func setBrowserProfile(_ profile: String?, tab id: UUID) {
         guard let wid = windowID(containingTab: id) else { return }
         update(wid) { $0.updateTab(id) { $0.browserProfile = profile } }
+    }
+
+    /// A window for web tabs alone, with no session: a tab dragged out of another window. `fill` puts them in.
+    func openPageWindow(frame: CGRect, _ fill: (AtlastWindow) -> Void) {
+        var made = WindowLayout(frame: WindowFrame(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
+        made.view = WindowStage.View.web.rawValue
+        mutate { $0.windows.append(made) }
+        fill(atlast(made.id))
+        windows?.openWindow(for: made.id)
+        atlast(made.id).focusPage()
     }
 
     /// A window of its own for a browser profile, showing the page.

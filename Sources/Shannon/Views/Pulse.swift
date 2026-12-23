@@ -1,43 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Animations that never stop while something works (a dot pulsing, a glyph turning), run by Core Animation
+/// Animations that never stop while something works (a glyph turning), run by Core Animation
 /// in the window server. Drawn with SwiftUI's TimelineView they woke the app 8 to 20 times a second each,
 /// and every wake laid the whole window out again: a working ChatGPT tab cost a third of a CPU doing nothing.
-
-/// A dot that fades in and out, about once every 1.6 s.
-struct PulsingCircle: NSViewRepresentable {
-    let color: NSColor
-    /// The faintest it gets.
-    var low: Float = 0.45
-
-    func makeNSView(context: Context) -> LayerView {
-        let view = LayerView()
-        view.draw = { layer in
-            layer.cornerRadius = min(layer.bounds.width, layer.bounds.height) / 2
-            layer.backgroundColor = color.cgColor
-        }
-        view.animate = { layer in
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 1
-            fade.toValue = low
-            fade.duration = 0.785
-            fade.autoreverses = true
-            fade.repeatCount = .infinity
-            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer.add(fade, forKey: "pulse")
-        }
-        return view
-    }
-
-    func updateNSView(_ view: LayerView, context: Context) {
-        view.draw = { layer in
-            layer.cornerRadius = min(layer.bounds.width, layer.bounds.height) / 2
-            layer.backgroundColor = color.cgColor
-        }
-        view.redraw()
-    }
-}
 
 /// A view with one layer that `draw` sets up (again when its size or the light or dark look changes) and
 /// `animate` sets going, once it's in a window. Its own layer, not the view's, which AppKit lays out.

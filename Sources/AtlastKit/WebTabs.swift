@@ -30,11 +30,7 @@ struct PinnedTile: View {
             .onTapGesture { browser.select(tab) }
             .onHover { hovering = $0 }
             .help(tab.displayTitle)
-            .contextMenu {
-                Button("Unpin Tab") { browser.unpin(tab) }
-                if tab.showsSound { Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMuted() } }
-                Button("Close Tab") { browser.close(tab) }
-            }
+            .contextMenu { TabMenu(tab: tab) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Pinned tab, \(tab.displayTitle)")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -160,14 +156,25 @@ private struct TabChrome: ViewModifier {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { browser.select(tab) }
         .accessibilityAction(named: "Close tab") { browser.close(tab) }
-        .contextMenu {
-            if let opener = tab.opener { Button("Go to “\(opener.title)”") { opener.showChat() }; Divider() }
-            Button("Pin Tab") { browser.pin(tab) }
-            if tab.showsSound { Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMuted() } }
-            Divider()
-            Button("Close Tab") { browser.close(tab) }
-            Button("Close Other Tabs") { browser.closeOtherTabs(than: tab) }
-                .disabled(browser.currentProfile.tabs.count < 2)
+        .contextMenu { TabMenu(tab: tab) }
+    }
+}
+
+/// A tab's right-click menu, in every style.
+struct TabMenu: View {
+    let tab: BrowserTab
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        if let opener = tab.opener { Button("Go to “\(opener.title)”") { opener.showChat() }; Divider() }
+        Button(tab.pinned ? "Unpin Tab" : "Pin Tab") { if tab.pinned { browser.unpin(tab) } else { browser.pin(tab) } }
+        if tab.showsSound { Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMuted() } }
+        Button("Move Tab to New Window") { browser.moveToNewWindow(tab) }.disabled(!browser.canMoveToNewWindow)
+        Divider()
+        Button("Close Tab") { browser.close(tab) }
+        Button("Close Other Tabs") { browser.closeOtherTabs(than: tab) }
+            .disabled(browser.currentProfile.tabs.count < 2)
+        if !tab.pinned {
             Divider()
             Menu(tab.groupID == nil ? "Add Tab to Group" : "Move Tab to Group") {
                 Button("New Group…") { browser.groupEditor = GroupEditRequest(tabID: tab.id) }
@@ -202,16 +209,17 @@ struct TabStrip: View {
         let pins = browser.currentProfile.tabs.filter(\.pinned)
         let items = browser.topItems(browser.currentProfile)
         let hasClaude = !browser.claudeGroups.isEmpty || !browser.claudeElsewhere.isEmpty
-        let drag = browser.tabDrag
-        let pinsIncoming = drag.map { $0.target == "pins-top" && $0.source != "pins-top" } ?? false
-        let topIncoming = drag.map { $0.target == "top" && $0.source != "top" } ?? false
+        let pinShift = browser.shift(in: .pins, pins.map { "t-\($0.id)" })
+        let shift = browser.shift(in: .tabs, items.map(\.id))
+        let slide = browser.rowSlide
         GeometryReader { geo in
             let pinPitch: CGFloat = 30
-            let pinsWidth = pins.isEmpty && !pinsIncoming ? 0 : CGFloat(pins.count + (pinsIncoming ? 1 : 0)) * pinPitch + 4
+            let pinCount = pins.count + pinShift.extra
+            let pinsWidth = pinCount == 0 ? 0 : CGFloat(pinCount) * pinPitch + 4
             let claudeRoom = hasClaude ? min(claudeWidth, geo.size.width * 0.5) : 0
             let room = geo.size.width - 48 - claudeRoom - pinsWidth
             // Every tab shares the row, down to an icon each; only past that does the row scroll.
-            let count = items.count + (topIncoming ? 1 : 0)
+            let count = items.count + shift.extra
             // Claude's group only spells itself out while your tabs can still show their titles next to it.
             let spelledOut: CGFloat = 370 + (browser.claudeElsewhere.isEmpty ? 0 : 150)
             let roomy = (geo.size.width - 48 - pinsWidth - spelledOut) / CGFloat(max(count, 1)) >= 110
@@ -223,11 +231,11 @@ struct TabStrip: View {
                         PinnedTile(tab: tab)
                             .frame(width: pinPitch - 2, height: 30)
                             .frame(width: pinPitch)
-                            .dragItem("t-\(tab.id)", list: "pins-top", index: index)
+                            .draggable(tab)
+                            .tabSlot(index, pinShift, pitch: pinPitch)
                     }
                 }
-                .dragList("pins-top", layout: .row(pitch: pinPitch, size: CGSize(width: pinPitch, height: 30)), count: pins.count)
-                .padding(.trailing, pinsIncoming ? pinPitch : 0)
+                .tabRow(.pins, pitch: pinPitch, size: CGSize(width: pinPitch, height: 30), shift: pinShift, slide: slide)
                 ScrollView(.horizontal) {
                     HStack(spacing: spacing) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -235,7 +243,7 @@ struct TabStrip: View {
                             case .label(let group, let count):
                                 GroupLabel(group: group, count: count, width: width)
                                     .frame(width: width)
-                                    .dragItem(item.id, list: "top", index: index, draggable: false)
+                                    .tabSlot(index, shift, pitch: width + spacing)
                             case .tab(let tab):
                                 TabRow(tab: tab, width: width)
                                     .overlay(alignment: .bottom) {
@@ -244,12 +252,12 @@ struct TabStrip: View {
                                         }
                                     }
                                     .frame(width: width)
-                                    .dragItem(item.id, list: "top", index: index)
+                                    .draggable(tab)
+                                    .tabSlot(index, shift, pitch: width + spacing)
                             }
                         }
                     }
-                    .dragList("top", layout: .row(pitch: width + spacing, size: CGSize(width: width, height: 30)), count: items.count)
-                    .padding(.trailing, topIncoming ? width + spacing : 0)
+                    .tabRow(.tabs, pitch: width + spacing, size: CGSize(width: width, height: 30), shift: shift, slide: slide)
                 }
                 .scrollIndicators(.never)
                 .fixedSize(horizontal: CGFloat(count) * (width + spacing) <= room + spacing, vertical: false)
@@ -267,7 +275,7 @@ struct TabStrip: View {
             .frame(maxHeight: .infinity)
         }
         .frame(height: 36 * scale)
-        .onPreferenceChange(DragListsKey.self) { [browser] lists in MainActor.assumeIsolated { browser.dragLists = lists } }
+        .tabStripPlace()
         .background(TitleBarArea())
     }
 }
@@ -347,6 +355,7 @@ final class FaviconStore {
         // A local server can be another project each time it starts: its page always says which icon.
         guard images[host] == nil || guessed.contains(host) || Self.isLocal(host), !requested.contains(host) else { return }
         requested.insert(host)
+        let kept = !Browser.isPrivate(host)
         Task {
             defer { requested.remove(host) }
             guard let (data, response) = try? await URLSession.shared.data(from: icon),
@@ -356,7 +365,7 @@ final class FaviconStore {
                 return
             }
             guessed.remove(host)
-            store(image, data: data, host: host)
+            store(image, data: data, host: host, kept: kept)
         }
     }
 
@@ -381,13 +390,14 @@ final class FaviconStore {
         // A server on this Mac: its page says, once it loads.
         guard !Self.isLocal(host) else { return }
         requested.insert(host)
+        let kept = !Browser.isPrivate(host)
         Task {
             guard let url = URL(string: "https://\(host)/favicon.ico"),
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let image = NSImage(data: data), image.size.width > 0 else { return }
             guessed.insert(host)
-            store(image, data: data, host: host)
+            store(image, data: data, host: host, kept: kept)
         }
     }
 
@@ -403,8 +413,10 @@ final class FaviconStore {
         }
     }
 
-    private func store(_ image: NSImage, data: Data, host: String) {
+    /// `kept`: on disk too. A site only a private tab is on has its icon in memory, and gone when you quit.
+    private func store(_ image: NSImage, data: Data, host: String, kept: Bool) {
         set(image, for: host)
+        guard kept else { return }
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         // Saved as PNG whatever it came as (often .ico), so it reads back the same everywhere.
         let png = image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }?.representation(using: .png, properties: [:])

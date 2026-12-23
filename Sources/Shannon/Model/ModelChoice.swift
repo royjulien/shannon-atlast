@@ -2,15 +2,15 @@ import Foundation
 import ShannonCore
 
 /// The model and effort a chat answers with, and changing them from Chat: Claude Code's own `/model` and
-/// `/effort`, sent to the session as you'd type them.
+/// `/effort`, sent to the session as you'd type them. Models by version (`/model claude-opus-5-6`).
 enum ModelChoice {
-    /// The models Claude Code takes by name, most capable first.
-    static let models: [(alias: String, name: String, detail: String)] = [
-        ("fable", "Fable", "Claude's most capable"),
-        ("opus", "Opus", "Deep work"),
-        ("sonnet", "Sonnet", "Fast and capable"),
-        ("haiku", "Haiku", "Fastest"),
+    /// What each family is for, said under its newest version.
+    static let families: [String: String] = [
+        "fable": "Claude's most capable", "opus": "Deep work", "sonnet": "Fast and capable", "haiku": "Fastest",
     ]
+
+    /// The newest versions, offered even when Claude Code's saved list is older than Claude Code itself.
+    static let known = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
 
     /// How hard Claude thinks before answering, least to most.
     static let efforts: [(level: String, name: String)] = [
@@ -21,10 +21,42 @@ enum ModelChoice {
         efforts.first { $0.level == level }?.name ?? level.capitalized
     }
 
-    /// "claude-opus-5-5" or "Opus 5.5" → "opus".
-    static func alias(ofModel model: String) -> String? {
-        let lower = model.lowercased()
-        return models.first { lower.contains($0.alias) }?.alias
+    /// Every version you can switch to, by family, newest first; `current` among them.
+    @MainActor static func options(including current: String?) -> [ClaudeModelOption] {
+        ClaudeModels.list(catalog: catalog(), known: known, current: current)
+    }
+
+    /// The model's name as Chat shows it: "claude-opus-5-6" → "Opus 5.6".
+    static func name(of model: String) -> String {
+        guard let (family, version) = ClaudeModels.parse(model) else { return model }
+        return ClaudeModels.name(family: family, version: version)
+    }
+
+    /// Under each family's newest version, what the family is for.
+    static func detail(of option: ClaudeModelOption, in options: [ClaudeModelOption]) -> String? {
+        options.first { $0.family == option.family } == option ? families[option.family] : nil
+    }
+
+    /// The efforts `option` takes, by name; all of them when unknown.
+    static func efforts(of option: ClaudeModelOption?) -> [(level: String, name: String)] {
+        guard let levels = option?.efforts else { return efforts }
+        return levels.map { ($0, effortName($0)) }
+    }
+
+    /// The effort Claude Code saved for `model`, for a chat that hasn't answered yet.
+    @MainActor static func savedEffort(model: String) -> String? {
+        guard let data = try? Data(contentsOf: ClaudeWatcher.claudeDir.appendingPathComponent("settings.json")) else { return nil }
+        return ClaudeModels.savedEffort(settingsJSON: data, model: model)
+    }
+
+    @MainActor private static var cached: (read: Date, models: [ClaudeModelOption])?
+
+    /// Claude Code's model list, read again at most every minute.
+    @MainActor private static func catalog() -> [ClaudeModelOption] {
+        if let cached, cached.read.timeIntervalSinceNow > -60 { return cached.models }
+        let models = ClaudeWatcher.modelCatalog().map(ClaudeModels.catalog) ?? []
+        cached = (.now, models)
+        return models
     }
 }
 
@@ -37,8 +69,8 @@ extension AppModel {
         return usage?.effort
     }
 
-    /// The model you just picked, by alias, until Claude's next reply names the model itself.
-    func pickedModelAlias(ofPane paneID: UUID) -> String? {
+    /// The model you just picked, until Claude's next reply names the model itself.
+    func pickedClaudeModel(ofPane paneID: UUID) -> String? {
         if let queued = queuedPick[paneID]?.model { return queued }
         guard let picked = pickedModel[paneID], (agents[paneID]?.usage?.lastReplyAt ?? .distantPast) < picked.at else { return nil }
         return picked.alias
@@ -47,9 +79,9 @@ extension AppModel {
     /// Claude has to be running in the chat to take a change.
     func canChangeModel(ofPane paneID: UUID) -> Bool { agents[paneID] != nil }
 
-    func pickModel(_ alias: String, inPane paneID: UUID) {
+    func pickModel(_ id: String, inPane paneID: UUID) {
         guard canChangeModel(ofPane: paneID) else { return }
-        pick(model: alias, effort: nil, ai: .claude, inPane: paneID)
+        pick(model: id, effort: nil, ai: .claude, inPane: paneID)
     }
 
     func pickEffort(_ level: String, inPane paneID: UUID) {

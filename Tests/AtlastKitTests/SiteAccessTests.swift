@@ -18,4 +18,13 @@ import Testing
         #expect(SiteAccess.kept("https://meet.google.com microphone") == "https://meet.google.com microphone")
         #expect(SiteAccess.kept("file microphone") == "file microphone")
     }
+
+    @Test func privateBrowsingForgetsItsAnswers() {
+        let access = SiteAccess.shared, site = "https://private.example"
+        access.keep(site, .both, profile: Profile.privateID)
+        #expect(access.allowed(site, .microphone, profile: Profile.privateID))
+        #expect(Atlast.defaults.stringArray(forKey: "siteAccess." + Profile.privateID) == nil)
+        access.endPrivate()
+        #expect(!access.allowed(site, .microphone, profile: Profile.privateID))
+    }
 }
