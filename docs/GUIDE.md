@@ -222,7 +222,8 @@ mod's tools is logged. A flow is still there after a restart.
 
 `⌃⌘S`, or the button at the right end of the toolbar, opens a panel on the right, with three
 tabs. **PRs** is the project the chat works in: what changed, its files, and its pull requests
-([below](#from-your-changes-to-a-pull-request)). **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
+([below](#from-your-changes-to-a-pull-request)). Whether it's open, and on which tab, is kept per profile, as
+the left sidebar is. **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
 finds them too). **Clipboard** is a history. Every copy lands there and flashes as it
 arrives: text (including `pbcopy` from a shell, a script or Claude Code), images
 (screenshots, *Copy Image*) and files copied in Finder, shown with a Quick Look preview. If the

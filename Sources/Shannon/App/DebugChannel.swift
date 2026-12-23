@@ -467,8 +467,8 @@ final class DebugChannel {
             // profileWindow <id>: a window opened for a profile, as the profile menu's Open in New Window does.
             model.openProfileWindow()?.show(profile: a1)
         case "profiles?":
-            // profiles? <path>: each window's profile, as its browser has it.
-            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-"))" }
+            // profiles? <path>: each window's profile, as its browser has it, and its two sidebars.
+            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-")) left \(model.isRail($0.id) ? "folded" : "open") right \(model.isSidebarOpen($0.id) ? "open" : "closed") on \(model.panelTab($0.id).rawValue)" }
                 .joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
         case "vibe":
             model.browserVibe = BrowserVibe(rawValue: a1) ?? .safari
@@ -506,10 +506,12 @@ final class DebugChannel {
         case "newTabInGroup":
             if let g = activeTab?.groupID { model.newTab(inGroup: g) }
         case "sidebar":
-            if let w = keyWindowID { model.toggleSidebar(w) }
+            // sidebar [window]: opens or closes the right panel, in the nth window or the one with the keyboard.
+            if let w = Int(a1).flatMap({ model.layout.windows.indices.contains($0) ? model.layout.windows[$0].id : nil }) ?? keyWindowID { model.toggleSidebar(w) }
         case "sidebarPane":
-            // Shows a sidebar pane by name (clipboard, commands, claude), as its icon does.
-            UserDefaults.standard.set(a1, forKey: "sidebarPane")
+            // sidebarPane <tab> [window]: shows one of the right panel's tabs (pullRequests, clipboard, commands), as a click on it does.
+            if let w = Int(a2).flatMap({ model.layout.windows.indices.contains($0) ? model.layout.windows[$0].id : nil }) ?? keyWindowID,
+               let tab = SidebarPane(rawValue: a1) { model.setPanelTab(w, tab) }
         case "panel":
             // panel <what> [argument]: the right panel's project, as its buttons do it. dump <path>: where it stands.
             guard let w = keyWindowID, let desk = model.projectDesk(in: w) else { return DebugLog.write("panel: no project") }
@@ -807,9 +809,6 @@ final class DebugChannel {
             w.title = "Subagent"
             w.makeKeyAndOrderFront(nil)
             debugWindows.append(w)
-        case "pane":
-            // Switches the right panel: pane clipboard|commands
-            UserDefaults.standard.set(a1, forKey: "sidebarPane")
         case "dockHover":
             // dockHover on|off: as moving the pointer over Seamless's floating chat, or away.
             DebugUI.shared.dockHover = a1 == "on"
