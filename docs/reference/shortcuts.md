@@ -217,6 +217,5 @@ A right-click shows what you can do with a thing. Try it on a session, a group, 
 
 - Some web pages use the same keys. `⌘T`, `⌘W`, `⌘N`, `⌘R`, `⌘L`, `⌘J`, `⌘Y`, `⌘\` and `⌘1` to `⌘9` always go to Shannon. `⌘K` stays with the page while you type in one that uses it.
 - Shannon has no trick for the middle mouse button. Use `⌘`-click.
-- Settings has no key of its own yet. Click the sliders, or press `⌘K` and type `settings`.
 - You can't change the keys inside Shannon. macOS can, for anything in the menus: **System Settings › Keyboard › Keyboard Shortcuts**, then App Shortcuts.
 - The menus show each key next to its name.

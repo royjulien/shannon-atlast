@@ -14,11 +14,11 @@ Some sites won't play a video or show a page without their ads.
 
 The page loads again, with its ads. The shield now has a line through it. Click it again to block them again.
 
-Shannon remembers this for the site, in all your profiles.
+Shannon remembers this for the site, in all your profiles. In a private tab it only counts there, and it's forgotten when the last private tab closes.
 
 ## Turn it off everywhere
 
-Go to **Settings › General** and turn off **Block ads and trackers**. The shield goes away too. Turn it back on in the same place.
+Go to **Settings › General** and turn off **Block ads and trackers**. The shield goes away too. Shannon then stops getting the list too. Turn it back on in the same place.
 
 ## What it blocks
 

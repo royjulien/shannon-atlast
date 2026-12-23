@@ -3,7 +3,7 @@ title: Settings
 description: Every setting in Shannon, page by page. What it does, what you can pick, and which choice is on from the start.
 ---
 
-Click the sliders at the foot of the sidebar to open Settings. With your sessions in a row at the top, the sliders are at the top of the window. You can also press `⌘K` and type the name of a page, like `privacy`.
+Click the sliders at the foot of the sidebar to open Settings. With your sessions in a row at the top, the sliders are at the top of the window. `⌘,` opens it too, and closes it again. Or press `⌘K` and type the name of a page, like `privacy`.
 
 Changes count right away. There's nothing to save. Press `Esc` or click outside to close Settings.
 

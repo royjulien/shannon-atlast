@@ -15,7 +15,7 @@ A session is one chat with an AI, or one terminal. You can have as many as you l
 | A plain terminal in the same folder | Press `⌥⌘T` |
 | A new window with a terminal | Press `⌘N` |
 
-The `+` beside a project starts that project's AI. If the project has none of its own, it's the one beside **Start with** in **Settings › AI**. **New session** and `⇧⌘N` do the same, with one difference: when **Start with** is an AI other than Claude, they start that AI, even in a project with its own. To be sure, use the project's `+`. A chat outside any project starts in the same folder as the one you were in.
+The `+` beside a project starts that project's AI. If the project has none of its own, it's the one beside **Start with** in **Settings › AI**. **New session** and `⇧⌘N` do the same in the project you're in. A chat outside any project starts in the same folder as the one you were in.
 
 ## Read the circle
 

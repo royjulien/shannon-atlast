@@ -67,7 +67,7 @@ What you typed can also be a question. The last lines of the list are for that:
 
 You don't have to go down to them. Type, then press the keys.
 
-The line always says **Ask Claude**. In a project, your question goes to the AI that project starts its chats with. Outside a project, it goes to Claude.
+**Ask Claude** always starts Claude, also in a project that starts its chats with another AI. To ask another one, start a session with it first.
 
 ## Good to know
 

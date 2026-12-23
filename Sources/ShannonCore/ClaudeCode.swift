@@ -432,6 +432,7 @@ public struct ClaudeUsage: Sendable {
         case "user":
             guard !sidechain else { return }
             if let message = obj["message"] as? [String: Any] { trackSubagents(message["content"], result: obj["toolUseResult"], time: time) }
+            if let time, (obj["origin"] as? [String: Any])?["kind"] as? String == "peer" { lastWakeAt = time }
             if baseContextTokens == nil, let message = obj["message"] as? [String: Any] {
                 charsBeforeFirstReply += Self.size(of: message["content"])
             }

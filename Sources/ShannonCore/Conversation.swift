@@ -175,7 +175,7 @@ public struct Conversation: Equatable, Sendable {
     }
 
     /// Replaces the turns kept (a window on a long transcript, see `TranscriptWindow`).
-    public mutating func setTurns(_ kept: [Turn]) { turns = kept }
+    public mutating func setTurns(_ kept: [Turn]) { turns = kept; announced = [:] }
     public mutating func setPermissionMode(_ mode: String) { permissionMode = mode }
 
     public mutating func ingest(line: some StringProtocol) {
@@ -232,8 +232,11 @@ public struct Conversation: Equatable, Sendable {
             if let a = obj["attachment"] as? [String: Any], a["type"] as? String == "queued_command",
                let text = (a["prompt"] as? String) ?? (a["prompt"] as? [[String: Any]]).map(Self.text(of:)) {
                 switch a["commandMode"] as? String {
-                case "task-notification": notifications(text, time: time)
-                case "prompt": append(.message(Self.unwrapPastes(text)), time: time)
+                case "task-notification": notifications(text, midTurn: true, time: time)
+                case "prompt":
+                    let origin = a["origin"] as? [String: Any]
+                    if Self.isFromAnotherClaude(origin, text) { report(origin, text, midTurn: true, time: time) }
+                    else if a["isMeta"] as? Bool != true || origin?["kind"] as? String == "human" { append(.message(Self.unwrapPastes(text)), time: time) }
                 default: break
                 }
             }
@@ -253,7 +256,8 @@ public struct Conversation: Equatable, Sendable {
             return
         }
         if obj["isMeta"] as? Bool == true {
-            imageSources(content)
+            let origin = obj["origin"] as? [String: Any], text = (content as? String) ?? Self.text(of: content as? [[String: Any]] ?? [])
+            if Self.isFromAnotherClaude(origin, text) { report(origin, text, midTurn: false, time: time) } else { imageSources(content) }
             return
         }
         guard obj["isCompactSummary"] as? Bool != true else { return }
@@ -261,7 +265,8 @@ public struct Conversation: Equatable, Sendable {
         let text = (content as? String) ?? Self.text(of: blocks)
         let images = blocks.filter { $0["type"] as? String == "image" }.count
         let t = Self.unwrapPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.contains("<task-notification>") { notifications(t, time: time); return }
+        if t.contains("<task-notification>") { notifications(t, midTurn: false, time: time); return }
+        if case let origin = obj["origin"] as? [String: Any], Self.isFromAnotherClaude(origin, t) { report(origin, t, midTurn: false, time: time); return }
         if t.hasPrefix("[Request interrupted") { append(.notice(Self.stopped), time: time); return }
         if command(t, time: time) { return }
         // Hook messages, reminders: not something you typed.
@@ -334,14 +339,66 @@ public struct Conversation: Equatable, Sendable {
         }
     }
 
-    private mutating func notifications(_ text: String, time: Date?) {
+    /// Background tasks that ended, a line each.
+    private mutating func notifications(_ text: String, midTurn: Bool, time: Date?) {
         for chunk in text.components(separatedBy: "<task-notification>").dropFirst() {
             let summary = Self.tag("summary", in: chunk) ?? "A background task finished"
-            startTurn(.notice(summary.replacingOccurrences(of: "&amp;", with: "&")), time: time)
+            let line = summary.replacingOccurrences(of: "&amp;", with: "&"), id = Self.tag("task-id", in: chunk)
+            // Its report came first: the same line, in Claude Code's words.
+            if let id, let at = announced[id], turns.indices.contains(at.turn) {
+                if let step = at.step { turns[at.turn].steps[step] = .notice(line) } else { turns[at.turn].kind = .notice(line) }
+            } else {
+                announce(line, about: id, midTurn: midTurn, time: time)
+            }
         }
     }
 
+    /// Written by another Claude, an agent this one started or another chat, and not by you, though it comes in
+    /// your place.
+    static func isFromAnotherClaude(_ origin: [String: Any]?, _ text: String) -> Bool {
+        if let kind = origin?["kind"] as? String { return kind == "peer" }
+        return ["<agent-message ", "<teammate-message ", "<cross-session-message "].contains { text.hasPrefix($0) }
+    }
+
+    /// What another Claude wrote is for this one, which tells you what matters in it: you get a line saying that it came.
+    private mutating func report(_ origin: [String: Any]?, _ text: String, midTurn: Bool, time: Date?) {
+        let from = origin?["senderTaskId"] as? String ?? origin?["from"] as? String ?? Self.attribute("from", in: text)
+        if origin?["handback"] as? Bool == true || text.contains("\n[Subagent hand-back]") {
+            if let from, announced[from] != nil { return }
+            let name = from.flatMap { agents[$0] }
+            return announce(name.map { "Agent \"\($0)\" finished" } ?? "An agent finished", about: from, midTurn: midTurn, time: time)
+        }
+        let name = origin?["name"] as? String ?? Self.attribute("from-name", in: text) ?? Self.attribute("teammate_id", in: text)
+        announce(name.map { "Message from “\($0)”" } ?? "Message from another chat", about: nil, midTurn: midTurn, time: time)
+    }
+
+    /// A line for something that came by itself. While Claude works it's one of its steps: what it wrote before
+    /// isn't its answer. Otherwise it's what woke it, with any others that came along.
+    private mutating func announce(_ line: String, about id: String?, midTurn: Bool, time: Date?) {
+        let before = announced
+        var isStep = midTurn
+        if let last = turns.last, case .notice(let text) = last.kind, text != Self.earlier, last.steps.isEmpty { isStep = false }
+        if isStep { append(.notice(line), time: time) } else { startTurn(.notice(line), time: time) }
+        announced = before
+        if let id { announced[id] = Announced(turn: turns.count - 1, step: isStep ? turns[turns.count - 1].steps.count - 1 : nil) }
+    }
+
+    private struct Announced: Equatable, Sendable { let turn: Int, step: Int? }
+    /// Where the lines since Claude last did something are, by the agent or task they're about: an agent that ends
+    /// is told twice, by its report and by Claude Code, and gets one.
+    private var announced: [String: Announced] = [:]
+    /// The agents it started, by their id: what each was for.
+    private var agents: [String: String] = [:]
+
+    private static func attribute(_ name: String, in text: String) -> String? {
+        guard let tag = text.firstIndex(of: "<"), let end = text[tag...].firstIndex(of: ">"),
+              let open = text.range(of: " \(name)=\"", range: tag..<end),
+              let close = text[open.upperBound..<end].firstIndex(of: "\"") else { return nil }
+        return String(text[open.upperBound..<close])
+    }
+
     private mutating func startTurn(_ kind: Turn.Kind, time: Date?) {
+        announced = [:]
         turns.append(Turn(id: nextID, kind: kind, startedAt: time))
         nextID += 1
     }
@@ -350,6 +407,7 @@ public struct Conversation: Equatable, Sendable {
     private mutating func append(_ step: Step, time: Date?) {
         dropRetry()
         if turns.isEmpty { startTurn(.notice(Self.earlier), time: time) }
+        announced = [:]
         turns[turns.count - 1].steps.append(step)
     }
 
@@ -358,6 +416,7 @@ public struct Conversation: Equatable, Sendable {
         for t in turns.indices.reversed() {
             for s in turns[t].steps.indices.reversed() {
                 guard case .tool(var call) = turns[t].steps[s], call.id == id else { continue }
+                if let agent = edit?["agentId"] as? String, ToolKind(call.name) == .agent, call.name != "SendMessage" { agents[agent] = call.summary }
                 call.result = SubagentActivity.firstLines(text)
                 call.isError = isError
                 if let edit { Self.applyPatch(&call, edit) }

@@ -42,10 +42,11 @@ Still use Chrome sometimes? Open the profile menu, click the 3 dots beside the p
 | Name and color | Yours stay |
 | Tabs | Only the ones you don't have open are added |
 | History | Added to yours |
-| Passwords | Yours stay. If both have the same account, Chrome's password wins |
-| Bookmarks and cards | They become exactly what Chrome has now |
+| Passwords | Yours stay. If both have the same account, the password used last wins |
+| Bookmarks | Yours stay where they are. New ones go into the folder of the same name |
+| Cards | Yours stay. A card that's in both takes Chrome's date and name |
 
-That last line matters. A bookmark or a card you added in Shannon is lost when you do it again.
+You can do it as often as you like. Nothing you added in Shannon is lost.
 
 New passwords don't need this. When you save one in Chrome, Shannon offers it by itself in the profile that came from there.
 

@@ -45,7 +45,7 @@ It's built on Safari's engine. If a site works in Safari, it should work here.
 
 Claude gets the most. Library, Design, Plugins, the list of agents and the guess of your next message are for Claude only. The whole list is in [What works with which](../ai/which-ai.md#what-works-with-which).
 
-Many buttons say "Claude" in every chat, also when it's another AI. They act on the AI of that chat. **Ask Claude** in `⌘K` starts the AI your project uses.
+Many buttons say "Claude" in every chat, also when it's another AI. They act on the AI of that chat. **Ask Claude** in `⌘K` is the exception: it always starts Claude.
 
 ## Your AI on the web
 

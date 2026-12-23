@@ -28,6 +28,7 @@ To keep them open and go back for a minute, pick your profile in the profile men
 | Passwords | Never saved |
 | Cookies and sign-ins | Gone when the last private tab closes |
 | The list of downloads | Emptied when the last private tab closes |
+| Sites where you let [ads](ad-blocker.md) through | Forgotten when the last private tab closes |
 
 ## Good to know
 

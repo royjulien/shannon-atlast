@@ -14,7 +14,7 @@ Shannon Atlast has no account, no ads and no tracking. There's no Shannon server
 | You type words in the address bar and press `Return` | Google | Your search |
 | You see a site's icon | That same site | A request for the icon |
 | You type a site's name, or point at a link | That site | A first contact, so the page opens faster. **Load pages ahead** in Settings turns this off |
-| Once a week | pgl.yoyo.org | A request for the list of ad servers. Nothing about you |
+| Once a week, with the ad blocker on | pgl.yoyo.org | A request for the list of ad servers. Nothing about you |
 | Once a day | GitHub | A check for a new version of Shannon |
 | The right panel is open on a project that's on GitHub | GitHub | Questions about its pull requests, signed in as you |
 | You press **Install** for an AI | The maker of that AI. For Gemini, also nodejs.org and npm | A download |
@@ -25,7 +25,7 @@ The first line is the big one. What you tell an AI goes to its maker, as it does
 
 3 small features ask Claude something by themselves, through your own Claude Code. They count toward your Claude usage.
 
-- The short summary over a page. When a chat finishes while you look at a page alone, Shannon asks Claude to sum up the answer in a few words. Up to 2,000 letters of your message and 8,000 of the answer go to Anthropic. This also happens with a ChatGPT, Grok or Gemini chat, if you have Claude Code.
+- The short summary over a page. When a chat finishes while you look at a page alone, Shannon asks Claude to sum up the answer in a few words. Up to 2,000 letters of your message and 8,000 of the answer go to Anthropic. Only for chats with Claude: what ChatGPT, Grok or Gemini say is never sent to Claude.
 - **Write it for me**, when you press it for a pull request. *(next version)* It sends the names of the changed files, up to about 60,000 letters of the changes, and your commit messages.
 - How much of your plan is used. *(next version)* Shannon asks Claude Code for the numbers now and then. No message is sent, and it costs nothing. You can turn the line off in **Settings › Chat**.
 

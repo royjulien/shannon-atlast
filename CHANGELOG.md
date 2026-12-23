@@ -39,6 +39,17 @@ Fixed:
 - Your first message in a new chat shows as soon as you send it, and a message waiting for its turn stays in sight however long the AI works.
 - The button back to the latest message could show while you were already there.
 - Web addresses in Chat open in a tab however they're written: as code, in a sentence, a table or a code block, in your own messages and what commands print, with or without https:// (`localhost:3000`, claude.ai/settings).
+- What Claude's agents report back to it no longer fills the chat as if you had written it. An agent that ends is one line at most, and only when it's what set Claude to work again; what Claude writes along the way stays among its steps (Show steps), so the chat holds your message and its answer.
+- An answer could disappear from the chat when an agent reported back after it.
+- "Ask Claude" starts Claude, also in a project that starts its chats with another AI. New Session follows the project's own AI, not only the one in Settings › AI.
+- The short summary over a page sent ChatGPT's, Grok's and Gemini's answers to Claude. Only Claude's own answers are summed up now; the others say they're done.
+- In a private tab, clicking the shield let the ads through everywhere but there, and wrote the site down. It works on the private page, and is forgotten with it.
+- With the ad blocker off, its list isn't fetched any more.
+- Bringing a Chrome profile over again replaced your bookmarks and cards with Chrome's. It adds what's new and leaves yours, and a password you changed here isn't put back to the old one.
+- ⌘, opens Settings, which its button promised, and Shannon › Settings… does too.
+- ⌃⌘4 shows the page alone from inside a page that uses the same keys.
+- Closing or quitting while an AI works says which one, not always Claude.
+- "Show the page" is no longer cut short in a narrow chat.
 
 ## 0.1.1
 
