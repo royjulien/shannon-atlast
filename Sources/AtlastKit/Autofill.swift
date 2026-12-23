@@ -135,6 +135,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private(set) var options: [Option] = []
     private(set) var highlighted = -1
     var menuVisible: Bool { menu.visible }
+    var menuPicture: Data? { menu.picture() }
     private let menu = AutofillMenu()
     /// Frames that said they hold card fields, by web view: payment forms often split the number, the
     /// date and the code across frames.
@@ -719,6 +720,13 @@ private final class AutofillMenu {
     private var anchor = NSRect.zero
     var visible: Bool { panel?.isVisible ?? false }
 
+    /// What the menu looks like, for the debug channel.
+    func picture() -> Data? {
+        guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
     func show(_ autofill: Autofill, below anchor: NSRect, in window: NSWindow) {
         self.anchor = anchor
         let panel = self.panel ?? {
@@ -741,7 +749,7 @@ private final class AutofillMenu {
 
     func refresh(_ autofill: Autofill) {
         guard let panel else { return }
-        let width = min(max(anchor.width, 280), 380)
+        let width = min(max(anchor.width, 304), 380)
         let view = ClickThroughHost(rootView: AutofillMenuView(options: autofill.options, highlighted: autofill.highlighted,
                                                                  choose: { autofill.choose($0) }, hover: { autofill.hover($0) },
                                                                  forget: { autofill.forget($0) })

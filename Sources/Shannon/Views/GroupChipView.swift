@@ -61,7 +61,7 @@ struct GroupChipView: View {
             }
         }
         .padding(.horizontal, 4)
-        .frame(height: compact ? 22 : StripMetrics.height - 8)
+        .frame(height: compact ? 22 : StripMetrics.height - 4)
         .overlay(alignment: .leading) { if hint == .beforeGroup(group.id) { DropBar(color: Color(Theme.blue)) } }
         .overlay(alignment: .trailing) { if hint == .afterGroup(group.id) { DropBar(color: Color(Theme.blue)) } }
         .contentShape(Rectangle())

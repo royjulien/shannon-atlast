@@ -459,7 +459,7 @@ final class DebugChannel {
             // atlastSelect <index>: goes to that tab.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSelect(Int(a1) ?? 0) }
         case "autofillMenu":
-            // autofillMenu <path>: the rows of the menu under the page's field.
+            // autofillMenu <path>: the rows of the menu under the page's field; a path ending in .png gets its picture.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugAutofill(to: a1) }
         case "atlastFocusPage":
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).focusPage() }

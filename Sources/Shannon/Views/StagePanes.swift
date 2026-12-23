@@ -61,7 +61,8 @@ struct StagePanes: View {
             let chatWidth = view == .both || reviewBeside ? both : view == .chat ? total : stacked ? total - Self.edge : min(lastChat ?? total, total)
             let pageX = view == .both ? both + seam : stacked ? Self.edge : 0
             ZStack(alignment: .topLeading) {
-                ChatCard(windowID: windowID, model: model, corners: .init(topLeading: radius, bottomLeading: radius, bottomTrailing: square, topTrailing: square))
+                ChatCard(windowID: windowID, model: model, corners: .init(topLeading: radius, bottomLeading: radius, bottomTrailing: square, topTrailing: square),
+                         linkRoom: view != .both ? 0 : vibe == .chrome ? 34 : 14)
                     .overlay(alignment: .leading) { chromeLine(view != .web) }
                     .frame(width: max(chatWidth, 1))
                     .modifier(StackCard(on: stacked, top: !pageOnTop, radius: radius, strip: .leading))
@@ -172,12 +173,14 @@ private struct ChatCard: View {
     let windowID: UUID
     let model: AppModel
     let corners: RectangleCornerRadii
+    /// What the link between the chat and the page covers of its top right.
+    let linkRoom: CGFloat
 
     var body: some View {
         let window = model.window(windowID)
         let shape = UnevenRoundedRectangle(cornerRadii: corners, style: .continuous)
         VStack(spacing: 0) {
-            if !model.tabsOnLeft { TabStripView(windowID: windowID, model: model).padding(.horizontal, 8).padding(.top, 6) }
+            if !model.tabsOnLeft { TabStripView(windowID: windowID, model: model).padding(.horizontal, 8).padding(.trailing, linkRoom).padding(.top, 6) }
             if let tab = window?.activeTab, case let pane = tab.focusedPaneID, let recovery = model.recovery(pane) {
                 ResumeBar(recovery: recovery, command: recovery.command(cwd: tab.pane(pane)?.cwd),
                           resume: { model.resumeAgent(pane) }, dismiss: { model.dismissResume(pane) })

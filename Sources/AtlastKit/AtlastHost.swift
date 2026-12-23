@@ -549,6 +549,7 @@ public final class AtlastWindow {
     /// Where the keyboard is: the shown page (and the element in it), the address bar, or elsewhere.
     /// What the menu under a field offers now (debug: `autofillMenu`): its rows, and whether it's up.
     public func debugAutofill(to path: String) {
+        if path.hasSuffix(".png") { try? Autofill.shared.menuPicture?.write(to: URL(filePath: path)); return }
         let rows = Autofill.shared.options.map { option -> String in
             switch option {
             case .entry(let e): "entry \(e.value) · \(e.site ?? "Chrome")"

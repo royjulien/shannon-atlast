@@ -54,10 +54,10 @@ struct TabItemView: View {
                 HStack(spacing: 8) {
                     StatusDot(status: status, active: isActive, tint: tint, background: model.hasBackgroundWork(tab))
                     TabLabel(title: tab.displayTitle, active: isActive, alert: alertColor)
-                    closeButton
+                    if hovering || isActive { closeButton }
                 }
                 .padding(.leading, 12)
-                .padding(.trailing, 6)
+                .padding(.trailing, hovering || isActive ? 6 : 12)
             }
         }
         .frame(width: width, height: StripMetrics.height - 4)
@@ -124,7 +124,6 @@ struct TabItemView: View {
         }
         .buttonStyle(.pointer)
         .foregroundStyle(Color(Theme.textFaint))
-        .opacity(hovering || isActive ? 1 : 0)
         .help("Close session (⌘W)")
     }
 
