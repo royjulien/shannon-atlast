@@ -135,7 +135,8 @@ struct ClaudeTabsCard: View {
     @State private var hovering = false
 
     var body: some View {
-        if let session = browser.sessions.first(where: { $0.chat?.id == chat }), case let tabs = browser.claudeTabs(of: session), !tabs.isEmpty {
+        if let session = browser.claudeGroup(ofChat: chat) {
+            let tabs = browser.claudeTabs(of: session)
             let shown = browser.seen == session.id
             Button { if shown { browser.seen = nil } else { browser.see(session) } } label: {
                 HStack(spacing: 10) {
@@ -143,7 +144,7 @@ struct ClaudeTabsCard: View {
                     Text((session.isDone ? "Used " : "Using ") + (tabs.count == 1 ? "1 tab" : "\(tabs.count) tabs"))
                         .font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.look(Look.text))
                     Spacer(minLength: 8)
-                    Text(shown ? "Back to your page" : tabs.count == 1 ? "See it" : "See them all").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted))
+                    Text(shown ? "Go back" : tabs.count == 1 ? "See it" : "See them all").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted))
                     Image(systemName: "chevron.right").font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(.look(Look.text))
                 }
                 .lineLimit(1)

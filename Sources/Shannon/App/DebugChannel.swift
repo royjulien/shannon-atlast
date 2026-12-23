@@ -945,7 +945,7 @@ final class DebugChannel {
                                          125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
             if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
             let keys: [UInt16: String] = [51: "\u{7f}", 50: "`", 53: "\u{1b}", 36: "\r", 0: "a", 1: "s", 2: "d", 3: "f", 11: "b", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t", 18: "1", 37: "l",
-                                          38: "j", 40: "k", 42: "\\", 45: "n"]
+                                          38: "j", 40: "k", 42: "\\", 45: "n", 5: "g"]
             let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? keys[code] ?? ""
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
@@ -961,6 +961,19 @@ final class DebugChannel {
         case "quit?":
             // quit? <path> [png]: how far ⌘Q got, and what it shows.
             try? QuitWatch.shared.debugState(picture: a2.isEmpty ? nil : a2).write(toFile: a1, atomically: true, encoding: .utf8)
+        case "shortcut":
+            // shortcut <path> <character> <mods: s=shift o=opt c=ctrl>: ⌘ and that key, given to the window that way AppKit does
+            // before the menu gets it; writes who has the keyboard and whether something in the window took it.
+            guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+            var flags: NSEvent.ModifierFlags = [.command]
+            let mods = args.count > 3 ? args[3] : ""
+            if mods.contains("s") { flags.insert(.shift) }
+            if mods.contains("o") { flags.insert(.option) }
+            if mods.contains("c") { flags.insert(.control) }
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, characters: a2, charactersIgnoringModifiers: a2, isARepeat: false, keyCode: a2 == "g" ? 5 : 0) else { return }
+            let took = window.performKeyEquivalent(with: e)
+            try? "\(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") took \(took)".write(toFile: a1, atomically: true, encoding: .utf8)
         case "lostKeys":
             // lostKeys <path>: the window loses its keyboard (as after a video's full screen), then Space is
             // pressed in it; writes who has the keyboard after.

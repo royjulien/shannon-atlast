@@ -26,6 +26,10 @@ Fixed:
 - "Claude shows this" covered the page in a tall window.
 - A file moved to another folder showed as one deleted and one new. It's one line, moved, and the pull request has it as a move.
 - Settings, Search and the dialogs were cut off in a small window.
+- A command or a file Claude asks about always shows where you say yes, over a page too, with what it's for.
+- The numbered steps of a plan could be taken for the answers to pick from.
+- Changing your saved cards while the keychain couldn't be read could lose the others. It says so instead.
+- ⌘G and ⇧⌘G go to the next and the previous match while you type in the page's find field too.
 - Chat shows everything the terminal does. Whatever stands where an AI's message field should be is in Chat too: ChatGPT's "Update available", a folder to trust, a sign-in, a command to allow, or a screen Shannon doesn't know, with its answers and keys as buttons, and the session's circle turns yellow. What an AI's app says beside its answers (a usage limit reached, a lost connection, a command's result) shows in the conversation, and if one answers only in its terminal, Chat shows that.
 - A ChatGPT chat begun more than a day ago came back empty in Chat until its next answer. It opens with its messages, also one ChatGPT packed away after a week, and a chat with none to show says why.
 - A message written while ChatGPT, Grok or Gemini asks something waits until you've answered. It used to be typed into the question, where it could pick an answer.

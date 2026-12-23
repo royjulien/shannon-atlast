@@ -880,6 +880,13 @@ final class Browser {
     /// The chats with tabs in this window's profile, in the order they started.
     var claudeGroups: [Session] { sessions.filter { !claudeTabs(of: $0).isEmpty } }
 
+    /// A chat's tabs. Its Claude started again (or came back) is another session, and what the one before left open
+    /// can still be here: the one at work.
+    func claudeGroup(ofChat chat: UUID) -> Session? {
+        let its = claudeGroups.filter { $0.chat?.id == chat }
+        return its.last { $0.state != .ended } ?? its.last
+    }
+
     /// How many of Claude's tabs your other profiles have.
     var claudeElsewhere: [(profile: Profile, count: Int)] {
         let home = currentProfile.home, all = sessions.flatMap(\.tabs)
