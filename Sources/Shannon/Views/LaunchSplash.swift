@@ -44,21 +44,17 @@ struct LaunchSplash: View {
     }
 }
 
-/// What's still opening, in words, over a thin line that fills as it comes back. Nothing when nothing's waited for.
+/// What's still opening, in words. Nothing when nothing's waited for, or all of it was back at once.
 private struct LaunchProgress: View {
     let progress: AppModel.LaunchProgress
+    @State private var waited = false
 
     var body: some View {
-        VStack(spacing: 18) {
-            Text(progress.words).font(.system(size: 16)).foregroundStyle(.look(Look.muted)).monospacedDigit()
-                .contentTransition(.numericText())
-            Capsule().fill(.look(Look.hairline))
-                .overlay(alignment: .leading) {
-                    Capsule().fill(.look(Look.quiet)).frame(width: 144 * progress.fraction).animation(.easeOut(duration: 0.3), value: progress.fraction)
-                }
-                .frame(width: 144, height: 2)
-        }
-        .opacity(progress.total == 0 ? 0 : 1)
+        Text(progress.words).font(.system(size: 16)).foregroundStyle(.look(Look.muted)).monospacedDigit()
+            .contentTransition(.numericText())
+            .opacity(progress.total > 0 && (waited || progress.fraction < 1) ? 1 : 0)
+            .animation(.easeOut(duration: 0.2), value: progress)
+            .onChange(of: progress.fraction < 1 && progress.total > 0, initial: true) { _, waiting in if waiting { waited = true } }
     }
 }
 
