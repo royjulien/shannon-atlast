@@ -368,6 +368,27 @@ public struct LookDot: View {
     public var body: some View { Circle().fill(.look(color)).frame(width: size, height: size).accessibilityHidden(true) }
 }
 
+/// Text that grows with what's in it, without a box. SwiftUI draws a tall field's prompt as if it were typed text:
+/// here it's quieter, as in every other field.
+public struct LookWords: View {
+    let prompt: String
+    @Binding var text: String
+    let lines: ClosedRange<Int>
+    public init(_ prompt: String, text: Binding<String>, lines: ClosedRange<Int> = 1...4) { self.prompt = prompt; _text = text; self.lines = lines }
+
+    public var body: some View {
+        TextField("", text: $text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .foregroundStyle(.look(Look.text))
+            .lineLimit(lines)
+            .multilineTextAlignment(.leading)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty { Text(prompt).foregroundStyle(.look(Look.faint)).multilineTextAlignment(.leading).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .accessibilityLabel(prompt)
+    }
+}
+
 /// A field to search or type in, with its icon.
 public struct LookField: View {
     let prompt: String
@@ -527,14 +548,13 @@ public struct LookCheck: View {
     let on: Bool
     /// Some of what it stands for, not all.
     let some: Bool
-    let fill: Color
-    let ink: Color
-    public init(on: Bool, some: Bool = false, fill: Color = .look(Look.main), ink: Color = .look(Look.mainInk)) { self.on = on; self.some = some; self.fill = fill; self.ink = ink }
+    let fill: AnyShapeStyle
+    public init(on: Bool, some: Bool = false, fill: some ShapeStyle = Color.look(Look.main)) { self.on = on; self.some = some; self.fill = AnyShapeStyle(fill) }
     public var body: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(on || some ? fill : .clear)
+            .fill(on || some ? fill : AnyShapeStyle(.clear))
             .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).opacity(on || some ? 0 : 1))
-            .overlay { Image(systemName: some && !on ? "minus" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(ink).opacity(on || some ? 1 : 0) }
+            .overlay { Image(systemName: some && !on ? "minus" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.look(Look.mainInk)).opacity(on || some ? 1 : 0) }
             .frame(width: 16, height: 16)
     }
 }
@@ -582,7 +602,7 @@ public struct LookCheckStyle: ToggleStyle {
     public func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(alignment: .top, spacing: 10) {
-                LookCheck(on: configuration.isOn, fill: .accentColor).padding(.top, 1)
+                LookCheck(on: configuration.isOn, fill: .tint).padding(.top, 1)
                 configuration.label
                 Spacer(minLength: 0)
             }
@@ -593,12 +613,33 @@ public struct LookCheckStyle: ToggleStyle {
     }
 }
 
+/// What a field with a menu shows: the one picked, with its picture if it has one.
+public struct LookPickFace<Icon: View>: View {
+    let title: String
+    let icon: Icon
+    @State private var hovering = false
+    public init(_ title: String, @ViewBuilder icon: () -> Icon = { EmptyView() }) { self.title = title; self.icon = icon() }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            icon
+            Text(title).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.look(Look.muted))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: Look.button)
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(hovering ? Look.on : Look.field)))
+        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+        .contentShape(.rect)
+        .onHover { hovering = $0 }
+    }
+}
+
 /// One of a list, in a field: what's picked, and a menu of the rest.
 public struct LookPick<Value: Hashable>: View {
     let name: String
     let options: [(value: Value, title: String)]
     @Binding var value: Value
-    @State private var hovering = false
 
     public init(_ name: String, _ options: [(value: Value, title: String)], selection: Binding<Value>) {
         self.name = name; self.options = options; _value = selection
@@ -608,19 +649,8 @@ public struct LookPick<Value: Hashable>: View {
         Menu {
             Picker(name, selection: $value) { ForEach(options, id: \.value) { Text($0.title).tag($0.value) } }
                 .pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack(spacing: 8) {
-                Text(options.first { $0.value == value }?.title ?? "").font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.look(Look.muted))
-            }
-            .padding(.horizontal, 10)
-            .frame(height: Look.button)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(hovering ? Look.on : Look.field)))
-            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
-            .contentShape(.rect)
-        }
+        } label: { LookPickFace(options.first { $0.value == value }?.title ?? "") }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .onHover { hovering = $0 }
         .accessibilityLabel("\(name): \(options.first { $0.value == value }?.title ?? "")")
     }
 }

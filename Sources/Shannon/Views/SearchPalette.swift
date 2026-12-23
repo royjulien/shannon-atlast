@@ -123,7 +123,7 @@ struct SearchPalette: View {
             PaletteItem(id: "c-\(command.id)", icon: .symbol("bolt"), title: command.title, detail: command.name == nil ? "Your command" : command.text) { model.leavePlace(in: windowID); model.run(command, inWindow: windowID) }
         }
         let made = text.isEmpty ? [] : ClaudeLibrary.shared.things.filter { matches($0.title) }.prefix(5).map { thing in
-            PaletteItem(id: "m-\(thing.id)", icon: .symbol(MadeList.symbol(thing.kind)), title: thing.title,
+            PaletteItem(id: "m-\(thing.id)", icon: .symbol(Made.symbol(thing.kind)), title: thing.title,
                         detail: model.chatTitle(session: thing.session).map { "Made in \($0)" } ?? "In your library") { model.view(thing, in: windowID) }
         }
         let routines = text.isEmpty ? [] : RoutineBook.shared.routines.filter { matches($0.name, $0.prompt) }.prefix(4).map { routine in

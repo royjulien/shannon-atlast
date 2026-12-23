@@ -229,7 +229,7 @@ private struct PasswordsPane: View {
                 guard let target = current else { return }
                 Task { await PasswordImport.fromFile(into: target); load() }
             }
-        } label: { Text("Bring some over") }
+        } label: { Text("From another browser") }
             .menuStyle(.button).buttonStyle(.look).menuIndicator(.hidden).fixedSize()
             .help("From another browser or password app")
     }
@@ -641,7 +641,7 @@ private struct FaviconView: View {
             if let image = FaviconStore.shared.cached(host) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
-                Image(systemName: "globe").foregroundStyle(.secondary)
+                Image(systemName: "globe").foregroundStyle(.look(Look.faint))
             }
         }
         .frame(width: 16, height: 16)

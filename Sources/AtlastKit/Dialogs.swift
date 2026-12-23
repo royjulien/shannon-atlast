@@ -259,7 +259,7 @@ public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 8) {
-                Text(title).font(Look.dialog).foregroundStyle(.look(Look.text))
+                Text(title).title(Look.dialog).foregroundStyle(.look(Look.text))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
                     .accessibilityAddTraits(.isHeader)

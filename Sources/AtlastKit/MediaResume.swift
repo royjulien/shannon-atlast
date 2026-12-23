@@ -71,8 +71,17 @@ final class MediaResume: NSObject, WKScriptMessageHandler {
         return host == "youtu.be" || ((host == "youtube.com" || host.hasSuffix(".youtube.com")) && url.path.hasPrefix("/watch"))
     }
 
+    /// Sites that go back to where you were by themselves, on any device.
+    private static let remembers = ["netflix.com", "primevideo.com", "disneyplus.com", "hulu.com", "max.com", "hbomax.com", "tv.apple.com",
+                                    "peacocktv.com", "paramountplus.com", "crunchyroll.com"]
+    static func remembersItself(_ url: URL?) -> Bool {
+        guard let host = url?.host()?.lowercased() else { return false }
+        return remembers.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
     /// Moves the page's main video to `seconds` once it knows its length.
     static func seek(in webView: WKWebView, to seconds: Int) {
+        guard !remembersItself(webView.url) else { return }
         webView.evaluateJavaScript(seekScript(seconds), in: nil, in: world) { _ in }
     }
 
@@ -106,11 +115,13 @@ final class MediaResume: NSObject, WKScriptMessageHandler {
         (() => {
           const t = \(seconds);
           const main = () => [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
-          const go = v => { if (v.currentTime < t - 3) v.currentTime = t; };
+          // Protected video (Netflix and the like): its site goes back to where you were by itself, and its player
+          // breaks when anyone else moves it.
+          const go = v => { if (!v.mediaKeys && v.currentTime < t - 3) v.currentTime = t; };
           let tries = 0;
           const look = () => {
             const v = main();
-            if (v) { if (v.readyState >= 1) go(v); else v.addEventListener('loadedmetadata', () => go(v), { once: true }); return; }
+            if (v) { if (v.mediaKeys) return; if (v.readyState >= 1) go(v); else v.addEventListener('loadedmetadata', () => go(v), { once: true }); return; }
             if (++tries < 30) setTimeout(look, 500);
           };
           look();

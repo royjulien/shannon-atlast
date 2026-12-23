@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import ShannonCore
+import AtlastKit
 
 extension UTType {
     static let shannonTab = UTType(exportedAs: "com.julienroy.shannon.tab")
@@ -112,7 +113,7 @@ private struct GroupNewTabButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .font(.system(size: 10 * scale, weight: .semibold))
+                .font(.system(size: 11 * scale, weight: .semibold))
                 .foregroundStyle(group.color.color)
                 .frame(width: 18 * scale, height: 18 * scale)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(group.color.color.opacity(hovering ? 0.2 : 0)))
@@ -135,7 +136,7 @@ private struct NewTabButton: View {
                 .font(.system(size: 12 * scale, weight: .medium))
                 .foregroundStyle(Color(Theme.textMuted))
                 .frame(width: 24 * scale, height: 24 * scale)
-                .background(RoundedRectangle(cornerRadius: Theme.radius).fill(hovering ? Color.primary.opacity(0.08) : .clear))
+                .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering ? 1 : 0))
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }

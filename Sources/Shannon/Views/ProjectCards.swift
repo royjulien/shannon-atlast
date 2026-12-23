@@ -357,7 +357,7 @@ struct ProjectRail: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
         .onHover { rest(on: project.id.uuidString, $0) }
-        .help(hinted ? "Move to \(project.name)" : "\(project.name) · \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
+        .help(hinted ? "Move to \(project.name)" : "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
         .accessibilityLabel("\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
         .popover(isPresented: Binding(get: { shown == project.id }, set: { if !$0, shown == project.id { shown = nil } }),
                  arrowEdge: .trailing) {

@@ -31,38 +31,18 @@ struct PasskeyCard: View {
     let page: WKWebView
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "person.badge.key.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.primary.opacity(0.07)))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Passkeys don’t work in Shannon yet").font(.system(size: 14, weight: .semibold))
-                    Text("Choose another way to confirm it’s you on this page, like your password or a code. Or finish this step in Safari.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        PageQuestion(symbol: "person.badge.key", title: "Passkeys don’t work in Shannon yet",
+                     detail: "Pick another way on this page, like your password or a code. Or do this step in Safari.",
+                     close: ("Close", { PasskeyNotice.shared.dismiss(page) })) {
+            Button("Open in Safari") {
+                guard let url = page.url else { return }
+                if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
+                    OtherApp.open(url, in: safari)
                 }
-                Spacer(minLength: 0)
-                LookIcon("xmark", "Close", size: 11) { PasskeyNotice.shared.dismiss(page) }
+                PasskeyNotice.shared.dismiss(page)
             }
-            HStack {
-                Spacer()
-                Button("Open in Safari") {
-                    guard let url = page.url else { return }
-                    if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
-                        OtherApp.open(url, in: safari)
-                    }
-                    PasskeyNotice.shared.dismiss(page)
-                }
-                .buttonStyle(.look(.plain, height: 28))
-                Button("OK") { PasskeyNotice.shared.dismiss(page) }.buttonStyle(.look(.main, height: 28))
-            }
+            Button("OK") { PasskeyNotice.shared.dismiss(page) }.buttonStyle(.look(.main))
         }
-        .padding(14)
-        .frame(width: 320)
-        .pageCard()
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

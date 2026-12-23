@@ -297,8 +297,8 @@ struct GroupEditorSheet: View {
             }
             ColorRow(colors: TabGroup.Palette.all, picked: $color)
         } buttons: {
-            Button("Cancel", action: close).buttonStyle(.look(.plain, height: 34))
-            Button(group == nil ? "Create group" : "Save", action: save).buttonStyle(.look(.main, height: 34))
+            Button("Cancel", action: close).buttonStyle(.look)
+            Button(group == nil ? "Create group" : "Save", action: save).buttonStyle(.look(.main))
         }
         .onAppear {
             if let group {

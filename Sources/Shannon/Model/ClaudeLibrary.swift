@@ -37,12 +37,14 @@ final class ClaudeLibrary {
 
     func start(folder: URL) {
         self.folder = folder
+        MadePictures.shared.start(folder: folder)
         refresh()
     }
 
     func remove(_ thing: MadeThing) {
         hidden.insert(thing.id)
         UserDefaults.standard.set(Array(hidden), forKey: "libraryHidden")
+        MadePictures.shared.forget(thing.id)
     }
 
     /// The name a session goes by, if it has one.

@@ -1139,12 +1139,24 @@ final class AppModel {
         // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
         // above the message field, says enough. No banner.
         guard !isInFront(tab.id) else { return }
-        let group = tab.groupID.flatMap { w.group($0)?.name }
+        let place = project(ofTab: tab)?.name ?? tab.groupID.flatMap { w.group($0)?.name }
         // In a split tab, name the pane's own session so you know which one it is.
         let title = tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle
-        notifier?.post(needsInput ? .needsInput : .finished, tabID: tab.id, title: title, group: group,
-                       detail: needsInput ? (agent.waitingFor.map { agent.ai == nil ? "Waiting: \($0)" : $0 } ?? agent.lastPrompt) : agent.lastPrompt,
-                       ai: (agent.ai ?? .claude).name)
+        let ai = (agent.ai ?? .claude).name
+        guard needsInput else {
+            notifier?.post(.finished, tabID: tab.id, headline: "\(ai) is done", title: title, place: place, detail: agent.lastPrompt)
+            return
+        }
+        // The question itself is what you want to read; it comes on its screen a moment after it says it has one.
+        Task { @MainActor [weak self] in
+            for _ in 0..<12 where self?.question(ofPane: paneID) == nil {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard self?.agents[paneID]?.status == .waiting else { return }
+            }
+            guard let self, self.attentionPanes.contains(paneID), !self.isVisibleToUser(pane: paneID) else { return }
+            self.notifier?.post(.needsInput, tabID: tab.id, headline: self.question(ofPane: paneID) ?? "\(ai) needs you", title: title, place: place,
+                                detail: agent.lastPrompt)
+        }
     }
 
     /// How long after a resumed Claude shows up it's still starting up (loading, and slow

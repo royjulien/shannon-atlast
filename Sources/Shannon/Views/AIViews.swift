@@ -112,6 +112,7 @@ private struct AIAccountRow: View {
             if ai == .claude {
                 if claude.state == .notInstalled { Button("Install") { SettingsPanel.shared.close(); claude.install(in: windowID) } }
                 else if status.ready { SettingsValue("Ready"); more(status) }
+                else if status == .checking { ProgressView().controlSize(.small) }
                 else { Button("Sign in") { SettingsPanel.shared.close(); claude.signIn() } }
             } else {
                 switch status {

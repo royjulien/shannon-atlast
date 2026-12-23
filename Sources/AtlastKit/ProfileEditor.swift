@@ -59,11 +59,11 @@ struct ProfileEditorSheet: View {
             ColorRow(colors: ProfileColors.all, picked: $color)
         } leading: {
             if let profile, browser.profiles.count > 1 {
-                Button("Delete profile…") { close(); browser.confirmDelete(profile) }.buttonStyle(.look(.quietDanger, height: 34))
+                Button("Delete profile…") { close(); browser.confirmDelete(profile) }.buttonStyle(.look(.quietDanger))
             }
         } buttons: {
-            Button("Cancel", action: close).buttonStyle(.look(.plain, height: 34))
-            Button(profile == nil ? "Create profile" : "Save", action: save).buttonStyle(.look(.main, height: 34))
+            Button("Cancel", action: close).buttonStyle(.look)
+            Button(profile == nil ? "Create profile" : "Save", action: save).buttonStyle(.look(.main))
                 .disabled(trimmed.isEmpty || taken)
         }
         .onAppear {

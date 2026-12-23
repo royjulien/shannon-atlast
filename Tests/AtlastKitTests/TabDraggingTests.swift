@@ -30,15 +30,63 @@ import Testing
         } } }
     }
 
-    @Test func aHeldTabTakesThePlaceItsMiddleIsOver() {
-        let row = TabRowPlace(frame: CGRect(x: 80, y: 6, width: 600, height: 36), pitch: 100, size: CGSize(width: 100, height: 36))
-        #expect(row.index(at: 81, others: 5) == 0)
-        #expect(row.index(at: 179, others: 5) == 0)
-        #expect(row.index(at: 181, others: 5) == 1)
-        #expect(row.index(at: -500, others: 5) == 0)
-        #expect(row.index(at: 5000, others: 5) == 5)
-        #expect(row.index(at: 5000, others: 0) == 0)
-        #expect(row.origin(2) == CGPoint(x: 280, y: 6))
+    @Test func aHeldTabTakesTheNearestPlace() {
+        // Tabs of 100, one of them narrow, 4 apart.
+        let row = TabRowPlace(frame: CGRect(x: 80, y: 6, width: 600, height: 32), ids: ["a", "b", "c", "d"], widths: [100, 60, 100, 100], gap: 4, visitor: 90)
+        #expect(row.origin(0, of: "a") == CGPoint(x: 80, y: 6))
+        #expect(row.origin(2, of: "a") == CGPoint(x: 80 + 60 + 4 + 100 + 4, y: 6)) // after b and c, counted without it
+        #expect(row.origin(9, of: "z") == CGPoint(x: 80 + 360 + 16, y: 6))
+        #expect(row.size(of: "b") == CGSize(width: 60, height: 32) && row.size(of: "z").width == 90)
+        #expect(row.index(at: 80 + 50, of: "a") == 0)
+        #expect(row.index(at: 80 + 50 + 31, of: "a") == 0) // less than half of b past its own place
+        #expect(row.index(at: 80 + 50 + 33, of: "a") == 1)
+        #expect(row.index(at: -500, of: "c") == 0)
+        #expect(row.index(at: 5000, of: "c") == 3)
+        #expect(row.index(at: 5000, of: "z") == 4)
+        // Put where a place is, it's that place.
+        for id in ["a", "b", "c", "d", "z"] {
+            for place in 0...(id == "z" ? 4 : 3) {
+                #expect(row.index(at: row.origin(place, of: id).x + row.size(of: id).width / 2, of: id) == place)
+            }
+        }
+    }
+
+    // MARK: How wide
+
+    private func want(_ least: CGFloat, _ most: CGFloat) -> TabWidths.Want { .init(least: least, most: most) }
+
+    @Test func tabsShareTheRoomBetweenTheirLeastAndMost() {
+        #expect(TabWidths.fit([want(60, 200), want(60, 200)], gap: 4, in: 1000) == [200, 200])
+        #expect(TabWidths.fit([want(60, 200), want(60, 200)], gap: 4, in: 304) == [150, 150])
+        // One that stops at its most leaves the rest to the others.
+        #expect(TabWidths.fit([want(60, 80), want(60, 200)], gap: 4, in: 264) == [80, 180])
+        // Past everyone's least, the row is wider than its room, and scrolls.
+        #expect(TabWidths.fit([want(60, 200), want(90, 200)], gap: 4, in: 40) == [60, 90])
+        #expect(TabWidths.fit([], gap: 4, in: 40) == [])
+        for room in stride(from: CGFloat(250), through: 900, by: 37) {
+            let widths = TabWidths.fit([want(40, 40), want(60, 220), want(60, 220), want(60, 120)], gap: 4, in: room)
+            #expect(widths.reduce(0, +) + 12 <= room + 0.001)
+            #expect(widths[0] == 40 && widths[1] == widths[2])
+        }
+    }
+
+    @Test func aRowStaysAsWideWhileATabMovesInIt() {
+        let wants = [want(60, 200), want(60, 120), want(60, 200)], ids = ["a", "b", "c"]
+        func row(_ shift: TabShift) -> TabRowLayout { TabRowLayout(ids: ids, wants: wants, visitor: want(60, 200), gap: 4, shift: shift, in: 400) }
+        let still = row(TabShift())
+        for to in 0...2 {
+            let moved = row(TabShift(from: 0, to: to))
+            #expect(moved.widths == still.widths && moved.width == still.width && moved.held == still.widths[0])
+        }
+        // Moved to the end, the others close up behind it by its own width.
+        let last = row(TabShift(from: 0, to: 2))
+        #expect(last.offset(1) == -(still.widths[0] + 4) && last.offset(2) == -(still.widths[0] + 4))
+        // Out of the row, the others take its room; from another window, one more shares it.
+        let out = row(TabShift(from: 0, to: nil))
+        #expect(out.widths[2] == 200 && out.width == 200 + 120 + 4)
+        let visited = row(TabShift(from: nil, to: 1))
+        #expect(visited.widths.count == 3 && visited.held > 0 && visited.width <= 400)
+        #expect(visited.offset(0) == 0 && visited.offset(1) == visited.held + 4)
     }
 
     // MARK: Between windows

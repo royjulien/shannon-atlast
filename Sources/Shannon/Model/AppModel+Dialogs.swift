@@ -116,12 +116,15 @@ extension AppModel {
 
     /// What a session waits for you to answer, in a line; nil while its question isn't on its screen yet.
     func question(in tab: TerminalTab) -> String? {
-        for pane in tab.paneIDs {
-            if let asked = AtlastHost.questions.first(where: { $0.chat == pane }) { return asked.text }
-            if let ask = ask(in: pane) { return ask.question }
-            if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
-            if agents[pane] == nil, attentionPanes.contains(pane) { return "Rang for you" }
-        }
+        for pane in tab.paneIDs { if let asked = question(ofPane: pane) { return asked } }
+        return nil
+    }
+
+    func question(ofPane pane: UUID) -> String? {
+        if let asked = AtlastHost.questions.first(where: { $0.chat == pane }) { return asked.text }
+        if let ask = ask(in: pane) { return ask.question }
+        if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
+        if agents[pane] == nil, attentionPanes.contains(pane) { return "Rang for you" }
         return nil
     }
 

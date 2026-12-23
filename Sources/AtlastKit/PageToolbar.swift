@@ -32,7 +32,7 @@ struct AddressBar: View {
 
 /// The address, where you type a website or a search, with what you do with the page in it: let its ads through,
 /// keep it, and the rest behind the three dots.
-private struct AddressRow: View {
+struct AddressRow: View {
     let look: TabLook
     let narrow: Bool
     @Environment(Browser.self) private var browser

@@ -544,6 +544,8 @@ final class AppState {
     @ObservationIgnored var askClaude: ((String, Browser) -> Void)?
     /// Shannon: the chats to go back to from a new tab.
     @ObservationIgnored var pickUp: ((Browser) -> [RecentChat])?
+    /// Shannon: what to do with a picture of this page, if it wants one.
+    @ObservationIgnored var keepPicture: ((URL) -> ((Data) -> Void)?)?
     /// Shannon: opens a page a chat's program asked for.
     @ObservationIgnored var openPage: ((URL, ClaudeCaller) -> Bool)?
     /// Opens Settings (set by the windows, from SwiftUI's openSettings).
@@ -952,6 +954,7 @@ final class Browser {
             Atlast.mediaLikeChrome(config.preferences)
             LoadingAhead.install(in: config.userContentController)
             MediaResume.install(in: config.userContentController)
+            PlayerAnswers.install(in: config.userContentController)
             if let ads = AdBlocking.shared.rules { config.userContentController.add(ads) }
             // Saved passwords and cards; in Claude's tabs only sign-ins, while Claude waits for you (Autofill).
             Autofill.install(in: config.userContentController)

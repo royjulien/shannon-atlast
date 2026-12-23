@@ -37,7 +37,7 @@ public enum AtlastHost {
 
     /// One of the browser's pages (general, passwords, cards, history, privacy), for Shannon's Settings.
     public static func settingsView(_ pane: String) -> AnyView {
-        guard let browser = primary else { return AnyView(Text("The browser hasn’t started yet.").foregroundStyle(.secondary)) }
+        guard let browser = primary else { return AnyView(Text("The browser hasn’t started yet.").foregroundStyle(.look(Look.muted))) }
         // Atlast reads its settings (the downloads folder, the pane to open) from its own defaults, not Shannon's.
         return AnyView(SettingsView(pane: pane).environment(browser).defaultAppStorage(Atlast.defaults))
     }
@@ -51,6 +51,10 @@ public enum AtlastHost {
     public static func onPickUp(_ list: @escaping (AtlastWindow) -> [RecentChat]) {
         AppState.shared.pickUp = { list(AtlastWindow(existing: $0)) }
     }
+
+    /// Shannon: whether to keep a picture of a page that loaded, and where it goes (a JPEG, 640 wide). Never asked
+    /// about a private window's.
+    public static func onPageToKeep(_ keep: @escaping (URL) -> ((Data) -> Void)?) { AppState.shared.keepPicture = keep }
 
     /// Shannon: opens a page a program in one of its chats asked for. False: it couldn't.
     public static func onOpenPage(_ open: @escaping (URL, ClaudeCaller) -> Bool) { AppState.shared.openPage = open }
@@ -312,13 +316,11 @@ public final class AtlastWindow {
     public var canInspect: Bool { browser.currentTab?.webView != nil }
     /// The room the page's docked Web Inspector takes on the right and at the bottom: what floats over the
     /// page (the message field) stays clear of it.
-    public var inspectorRoom: (trailing: CGFloat, bottom: CGFloat) {
-        browser.currentTab.map { WebInspector.room(for: $0.webView) } ?? (0, 0)
-    }
+    public var inspectorRoom: EdgeInsets { browser.currentTab.map { WebInspector.room(for: $0.webView) } ?? .init() }
     #if DEBUG
-    public func debugInspector() async -> String {
+    public func debugInspector(js: String? = nil) async -> String {
         guard let page = browser.currentTab?.webView else { return "no page" }
-        return await WebInspector.debugState(of: page)
+        return await WebInspector.debugState(of: page, js: js)
     }
     #endif
     #if DEBUG

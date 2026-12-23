@@ -579,7 +579,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     var autoTitle: String {
         let folder = currentDirectory.map(Self.prettyFolder) ?? "Terminal"
         if let agent {
-            return agent.title ?? "\((agent.ai ?? .claude).name) · \(folder)"
+            return agent.title ?? "\((agent.ai ?? .claude).name) in \(folder)"
         }
         let base: String
         switch shellTitle.flatMap({ ShellTitle.classify($0, localHostNames: Self.localHostNames) }) {
@@ -587,7 +587,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         case .custom(let t)?: base = t
         case .localPrompt?, nil: base = folder
         }
-        if let cmd = foregroundProcess, !base.contains(cmd) { return "\(base) · \(cmd)" }
+        if let cmd = foregroundProcess, !base.contains(cmd) { return "\(cmd) in \(base)" }
         return base
     }
 

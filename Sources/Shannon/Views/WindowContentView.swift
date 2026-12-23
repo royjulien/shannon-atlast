@@ -357,16 +357,76 @@ struct ViewSwitch: View {
     }
 }
 
-/// What floats over the page, kept clear of the Web Inspector docked beside it. The room is read here alone,
-/// so a change to it redraws only this: read by the page's own view, each change moved the page again,
+/// What floats over the page, or is over it, kept clear of the Web Inspector docked beside it. The room is read
+/// here alone, so a change to it redraws only this: read by the page's own view, each change moved the page again,
 /// which changed the room again, without end.
 struct ClearOfInspector<Content: View>: View {
     let atlast: AtlastWindow
+    /// Over the page rather than on it: only what's beside it counts.
+    var above = false
     @ViewBuilder let content: Content
 
     var body: some View {
         let room = atlast.inspectorRoom
-        content.padding(.trailing, room.trailing).padding(.bottom, room.bottom)
+        if above {
+            // A page squeezed narrower than its bar cuts the bar, rather than being pushed wide by it.
+            content.frame(minWidth: 0, maxWidth: .infinity)
+                .clipShape(Rectangle().inset(by: room.leading + room.trailing > 0 ? 0 : -4000))
+                .padding(.leading, room.leading).padding(.trailing, room.trailing)
+        } else {
+            content.padding(.leading, room.leading).padding(.trailing, room.trailing).padding(.bottom, room.bottom)
+        }
+    }
+}
+
+/// The Web Inspector docked beside the page, as one more card: the window's ground between the two, round corners,
+/// and, where the page has a bar, one with its name and the way out. WebKit lays the two out itself; this draws over them.
+struct InspectorCard: View {
+    let atlast: AtlastWindow
+    /// The height of the bar over the page, or none.
+    let bar: CGFloat
+    let radius: CGFloat
+
+    var body: some View {
+        let room = atlast.inspectorRoom
+        if room != .init() {
+            InspectorGap(room: room, radius: radius).fill(.look(Look.chrome), style: .init(eoFill: true)).allowsHitTesting(false)
+            if bar > 0, room.leading + room.trailing > 0 {
+                HStack(spacing: 8) {
+                    Text("Inspector").font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    LookIcon("xmark", "Close the inspector", keys: "⌥⌘I", size: 13) { atlast.inspect(.toggle) }
+                }
+                .padding(.leading, 14).padding(.trailing, 6)
+                .frame(width: max(room.leading + room.trailing - WebInspector.gap, 1), height: bar)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: room.trailing > 0 ? .topTrailing : .topLeading)
+            }
+        }
+    }
+}
+
+/// The gap between the page and its inspector, with the corners the two turn to each other cut round: the outer ones
+/// are the card's own.
+private struct InspectorGap: Shape {
+    let room: EdgeInsets
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let gap = WebInspector.gap, r = radius, wide = gap + 2 * r
+        var path = Path()
+        func cut(_ card: CGRect, _ corners: RectangleCornerRadii) { path.addPath(Path(roundedRect: card, cornerRadii: corners, style: .continuous)) }
+        if room.bottom > 0 {
+            let top = rect.maxY - room.bottom - r
+            path.addRect(CGRect(x: rect.minX, y: top, width: rect.width, height: wide))
+            cut(CGRect(x: rect.minX, y: top, width: rect.width, height: r), .init(bottomLeading: r, bottomTrailing: r))
+            cut(CGRect(x: rect.minX, y: top + wide - r, width: rect.width, height: r), .init(topLeading: r, topTrailing: r))
+        } else {
+            let left = room.trailing > 0 ? rect.maxX - room.trailing - r : rect.minX + room.leading - gap - r
+            path.addRect(CGRect(x: left, y: rect.minY, width: wide, height: rect.height))
+            cut(CGRect(x: left, y: rect.minY, width: r, height: rect.height), .init(bottomTrailing: r, topTrailing: r))
+            cut(CGRect(x: left + wide - r, y: rect.minY, width: r, height: rect.height), .init(topLeading: r, bottomLeading: r))
+        }
+        return path
     }
 }
 

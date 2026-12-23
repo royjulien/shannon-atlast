@@ -202,7 +202,7 @@ struct SessionCard: View {
 
     private func start(_ other: AIProvider) {
         close()
-        guard AIAccounts.shared.status(other).ready else { return SettingsPanel.shared.show(tab: "ai", model: model) }
+        guard AIAccounts.shared.ready(other) else { return SettingsPanel.shared.show(tab: "ai", model: model) }
         if let windowID = model.layout.location(ofPane: paneID)?.windowID { model.newSession(with: other, in: windowID) }
     }
 

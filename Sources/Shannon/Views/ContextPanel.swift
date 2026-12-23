@@ -131,7 +131,7 @@ struct ContextPanel: View {
                                 Spacer(minLength: 4)
                                 Text(Self.tokens(item.tokens)).foregroundStyle(.look(Look.faint))
                             }
-                            .help(item.detail.map { "\(item.name) · \($0)" } ?? item.name)
+                            .help(item.detail.map { "\(item.name), \($0)" } ?? item.name)
                         }
                     }
                     .padding(.leading, 16)

@@ -70,7 +70,7 @@ struct StagePanes: View {
                 if view != .chat {
                     PageCard(windowID: windowID, model: model, bar: bar(view), alone: alone,
                              corners: alone && vibe == .safariFull ? .init() : .init(topLeading: square, bottomLeading: square, bottomTrailing: radius, topTrailing: radius),
-                             reach: reach, beside: view == .both)
+                             reach: reach, beside: view == .both, chrome: vibe == .chrome)
                         .overlay(alignment: .leading) { chromeLine(view != .both) }
                         .frame(width: max(total - pageX, 1))
                         .modifier(StackCard(on: stacked, top: pageOnTop, radius: radius, strip: .trailing))
@@ -218,6 +218,7 @@ private struct PageCard: View {
     let reach: EdgeInsets
     /// Beside a chat: the link sits over the bar's start.
     let beside: Bool
+    let chrome: Bool
 
     static let barHeight: CGFloat = 44
 
@@ -228,7 +229,7 @@ private struct PageCard: View {
         let page = bar == nil ? corners : RectangleCornerRadii(bottomLeading: corners.bottomLeading, bottomTrailing: corners.bottomTrailing)
         VStack(spacing: 0) {
             if let bar {
-                Group {
+                ClearOfInspector(atlast: atlast, above: true) {
                     switch bar {
                     case .address: atlast.addressBar(.cards).padding(.leading, beside ? 20 : 8).padding(.trailing, 8)
                     case .tabs: atlast.tabs(.safari).zoomable("tabs", model, upTo: 1.15).padding(.leading, beside ? 26 : 6).padding(.trailing, 6)
@@ -241,6 +242,7 @@ private struct PageCard: View {
             }
         }
         .background { if !onWindow { UnevenRoundedRectangle(cornerRadii: corners, style: .continuous).fill(.look(Look.card)) } }
+        .overlay { InspectorCard(atlast: atlast, bar: bar == nil ? 0 : Self.barHeight, radius: chrome ? 0 : Look.medium) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Web page")
     }

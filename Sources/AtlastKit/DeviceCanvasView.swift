@@ -157,7 +157,7 @@ private struct DeviceFrame: View {
 
     private var resizeGrip: some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 10, weight: .bold))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.look(Look.text))
             .frame(width: 24, height: 24)
             .background(Circle().fill(.look(Look.on)))

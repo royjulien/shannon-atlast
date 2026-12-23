@@ -398,16 +398,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let info = Bundle.main.infoDictionary ?? [:]
         let credits = NSMutableAttributedString()
         let body: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
         ]
         let center = NSMutableParagraphStyle()
         center.alignment = .center
         credits.append(NSAttributedString(string: "By Julien Roy\n\n", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor,
         ]))
         credits.append(NSAttributedString(string: "Your Claude sessions and your browser, in one window.\n\n", attributes: body))
         credits.append(NSAttributedString(string: "github.com/royjulien/shannon-atlast", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .link: Self.repoURL,
+            .font: NSFont.systemFont(ofSize: 13), .link: Self.repoURL,
         ]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         NSApp.orderFrontStandardAboutPanel(options: [

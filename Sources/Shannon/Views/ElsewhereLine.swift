@@ -47,7 +47,7 @@ struct ElsewhereLine: View {
                         // The dot tells done from asking; only a question gets words.
                         let words = [first.asking ? "Needs you" : nil, more > 0 ? "+\(more)" : nil].compactMap { $0 }
                         if !words.isEmpty {
-                            Text(words.joined(separator: " · "))
+                            Text(words.joined(separator: ", "))
                                 .font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize()
                         }
                     }

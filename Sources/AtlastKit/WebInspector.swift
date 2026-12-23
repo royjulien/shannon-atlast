@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WebKit
 
 /// WebKit's own Web Inspector, as Safari has it: Elements (with picking an element on the page, ⇧⌘C, its tag,
@@ -29,26 +30,56 @@ import WebKit
         }
     }
 
-    /// Per page, the room its docked inspector takes on the right and at the bottom.
+    /// Per page, the room its docked inspector takes on each side of it.
     @Observable final class Room {
-        var byPage: [ObjectIdentifier: (trailing: CGFloat, bottom: CGFloat)] = [:]
+        var byPage: [ObjectIdentifier: EdgeInsets] = [:]
         /// The same, unobserved: compared here without the view that measures (the page's own, as it's laid
         /// out) coming to depend on it, and being laid out again by its own measuring, without end.
-        @ObservationIgnored var known: [ObjectIdentifier: (trailing: CGFloat, bottom: CGFloat)] = [:]
+        @ObservationIgnored var known: [ObjectIdentifier: EdgeInsets] = [:]
     }
     static let room = Room()
 
-    static func setRoom(trailing: CGFloat, bottom: CGFloat, for page: WKWebView) {
+    static func setRoom(_ now: EdgeInsets, for page: WKWebView) {
         let key = ObjectIdentifier(page)
-        let now = room.known[key] ?? (0, 0)
-        guard now.trailing != trailing || now.bottom != bottom else { return }
-        let value: (trailing: CGFloat, bottom: CGFloat)? = trailing == 0 && bottom == 0 ? nil : (trailing, bottom)
+        guard (room.known[key] ?? .init()) != now else { return }
+        let value = now == .init() ? nil : now
         room.known[key] = value
         // After this layout pass, not in it.
         DispatchQueue.main.async { room.byPage[key] = value }
+        if value != nil { makeGap(for: page) }
     }
 
-    static func room(for page: WKWebView) -> (trailing: CGFloat, bottom: CGFloat) { room.byPage[ObjectIdentifier(page)] ?? (0, 0) }
+    static func room(for page: WKWebView) -> EdgeInsets { room.byPage[ObjectIdentifier(page)] ?? .init() }
+
+    /// Between the page and its inspector, as between the other cards. WebKit puts the two edge to edge and would
+    /// put them back if either was moved, so the inspector's own page leaves this much empty on that side, and the
+    /// window's ground is drawn over it (InspectorCard). Its handle covers that too, so the gap is what you drag.
+    public nonisolated static let gap: CGFloat = 8
+
+    private static func makeGap(for page: WKWebView) {
+        Task { @MainActor [weak page] in
+            let css = """
+            (() => { if (!document.body || !document.getElementById('main')) return false;
+              if (document.getElementById('beside')) return true;
+              const style = document.createElement('style'); style.id = 'beside';
+              const gap = \(Int(gap)), wide = gap + 5;
+              style.textContent = `
+                body.docked { border: 0 !important; overflow: visible !important }
+                body.docked.right { left: ${gap}px !important; right: 0 !important; width: auto !important }
+                body.docked.right #docked-resizer { left: ${-gap}px !important; right: auto !important; width: ${wide}px !important }
+                body.docked.left { right: ${gap}px !important; left: 0 !important; width: auto !important }
+                body.docked.left #docked-resizer { right: ${-gap}px !important; left: auto !important; width: ${wide}px !important }
+                body.docked.bottom { top: ${gap}px !important; bottom: 0 !important; height: auto !important }
+                body.docked.bottom #docked-resizer { top: ${-gap}px !important; bottom: auto !important; height: ${wide}px !important }`;
+              document.head.append(style); window.dispatchEvent(new Event('resize')); return true })()
+            """
+            for _ in 0..<40 {
+                guard let page, let ui = dockedView(of: page) as? WKWebView else { return }
+                if (try? await ui.evaluateJavaScript(css)) as? Bool == true { return }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
+    }
 
     /// The page's inspector when it's docked (not in a window of its own): beside the page, or left behind
     /// where the page was, or out of the window with a tab that went out of sight.
@@ -119,13 +150,14 @@ import WebKit
 
     #if DEBUG
     /// The inspector's own page: where it is, and how much it shows.
-    public static func debugState(of page: WKWebView) async -> String {
+    public static func debugState(of page: WKWebView, js: String? = nil) async -> String {
         guard let inspector = inspector(of: page) else { return "no inspector" }
         let selector = NSSelectorFromString("inspectorWebView")
         guard inspector.responds(to: selector), let ui = inspector.perform(selector)?.takeUnretainedValue() as? WKWebView else {
             return "visible \(flag(inspector, "visible")) connected \(flag(inspector, "connected")), no web view"
         }
-        let text = (try? await ui.evaluateJavaScript("document.body ? document.body.innerText.slice(0, 300) : '-'")) as? String ?? "?"
+        if let js { return ((try? await ui.evaluateJavaScript(js)) as? String) ?? "no answer" }
+        let text = (try? await ui.evaluateJavaScript("document.body ? document.body.className + ' ' + getComputedStyle(document.body).padding + ' ' + document.body.innerText.slice(0, 300) : '-'")) as? String ?? "?"
         let around = (page.superview?.subviews ?? []).map { "\(type(of: $0)) \($0.frame) mask \($0.autoresizingMask.rawValue)" }.joined(separator: "; ")
         let home = "inspector in \(ui.superview.map { "\(type(of: $0)) same:\($0 === page.superview)" } ?? "nothing") window \(ui.window.map { "\(type(of: $0)) \($0.windowNumber)" } ?? "none") page window \(page.window?.windowNumber ?? -1)"
         return "\(home) || around: \(around) || visible \(flag(inspector, "visible")) frame \(ui.frame) url \(ui.url?.absoluteString ?? "-") loading \(ui.isLoading) text: \(text.replacingOccurrences(of: "\n", with: " | "))"

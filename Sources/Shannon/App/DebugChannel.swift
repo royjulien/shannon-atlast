@@ -173,10 +173,10 @@ final class DebugChannel {
             // webTab <n>: the window's nth web tab, as ⌘1…9 on a page.
             if let w = keyWindowID ?? model.layout.windows.first?.id, let n = Int(a1) { model.atlast(w).selectTab(number: n) }
         case "inspector?":
-            // inspector? <path>: the active page's Web Inspector: shown or not, and what it shows.
+            // inspector? <path> [js]: the active page's Web Inspector: shown or not, and what it shows.
             if let w = keyWindowID ?? model.layout.windows.first?.id {
                 let atlast = model.atlast(w)
-                Task { let state = await atlast.debugInspector(); try? state.write(toFile: a1, atomically: true, encoding: .utf8) }
+                Task { let state = await atlast.debugInspector(js: a2.isEmpty ? nil : a2); try? state.write(toFile: a1, atomically: true, encoding: .utf8) }
             }
         case "comeForward":
             // comeForward <path>: what macOS tells an app as you switch to it, step by step, and how long each keeps
@@ -274,6 +274,22 @@ final class DebugChannel {
                         case .leftMouseUp: view?.mouseUp(with: event)
                         default: view?.mouseDragged(with: event)
                         }
+                    }
+                }
+            }
+        case "tap":
+            // tap <x> <y> [count] [hold ms]: a click straight on the view there, held as long as a hand does.
+            let at = args.dropFirst().compactMap(Double.init)
+            guard at.count >= 2, let window = debugWindow else { return }
+            let point = NSPoint(x: at[0], y: window.frame.height - at[1])
+            let view = window.contentView?.superview?.hitTest(point)
+            let hold = at.count > 3 ? at[3] / 1000 : 0.08
+            for n in 1...Int(at.count > 2 ? at[2] : 1) {
+                for down in [true, false] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(n - 1) * 0.16 + (down ? 0 : hold)) {
+                        guard let event = NSEvent.mouseEvent(with: down ? .leftMouseDown : .leftMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) else { return }
+                        if down { view?.mouseDown(with: event) } else { view?.mouseUp(with: event) }
                     }
                 }
             }

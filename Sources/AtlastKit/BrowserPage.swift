@@ -190,6 +190,7 @@ class WebContainer: NSView {
             WebInspector.layOut(page: webView, inspector: docked, in: bounds)
         }
         watch(webView)
+        (webView.navigationDelegate as? TabDelegate)?.shown(webView)
     }
 
     /// The room a docked inspector takes from the page, for what floats over the page to stay clear of it.
@@ -210,7 +211,7 @@ class WebContainer: NSView {
 
     private func measure() {
         guard let page = wants, page.superview === self else { return }
-        WebInspector.setRoom(trailing: max(0, bounds.width - page.frame.maxX), bottom: max(0, page.frame.minY), for: page)
+        WebInspector.setRoom(.init(top: 0, leading: max(0, page.frame.minX), bottom: max(0, page.frame.minY), trailing: max(0, bounds.width - page.frame.maxX)), for: page)
     }
 
     override func keyDown(with event: NSEvent) {}

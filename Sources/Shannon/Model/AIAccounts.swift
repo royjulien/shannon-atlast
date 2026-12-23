@@ -39,7 +39,18 @@ final class AIAccounts {
         refresh()
     }
 
-    func status(_ ai: AIProvider) -> Status { statuses[ai] ?? .notInstalled }
+    func status(_ ai: AIProvider) -> Status { ai == .claude ? claude : statuses[ai] ?? .notInstalled }
+
+    /// Chats can start with it. Claude's before Claude Code has said whether you're signed in, too.
+    func ready(_ ai: AIProvider) -> Bool { status(ai).ready || (ai == .claude && status(ai) == .checking) }
+
+    /// Claude's is what your Claude account knows, as of now.
+    private var claude: Status {
+        let account = ClaudeAccount.shared
+        if account.status?.signedIn == true { return .subscription }
+        if account.state == .notInstalled { return .notInstalled }
+        return hasKey(.claude) ? .apiKey : account.status == nil ? .checking : .signedOut
+    }
 
     func add(_ ai: AIProvider) {
         guard !added.contains(ai) else { return }
@@ -69,9 +80,9 @@ final class AIAccounts {
         for ai in AIProvider.allCases {
             let path = Self.find(ai)
             paths[ai] = path
+            if ai == .claude { models[ai] = ai.models(); continue }
             statuses[ai] = status(of: ai, path: path)
-            if ai == .claude { models[ai] = ai.models() }
-            guard ai != .claude, let path, force || Date().timeIntervalSince(asked[ai] ?? .distantPast) > 60 else { continue }
+            guard let path, force || Date().timeIntervalSince(asked[ai] ?? .distantPast) > 60 else { continue }
             asked[ai] = Date()
             Task {
                 let answer = await Task.detached { Self.ask(ai, program: path) }.value
@@ -96,10 +107,6 @@ final class AIAccounts {
 
     private func status(of ai: AIProvider, path: String?) -> Status {
         guard path != nil else { return .notInstalled }
-        if ai == .claude {
-            if ClaudeAccount.shared.status?.signedIn == true { return .subscription }
-            return hasKey(ai) ? .apiKey : (ClaudeAccount.shared.status == nil ? .subscription : .signedOut)
-        }
         if answers[ai] == true { return .subscription }
         if hasKey(ai) { return .apiKey }
         return answers[ai] == nil ? .checking : .signedOut

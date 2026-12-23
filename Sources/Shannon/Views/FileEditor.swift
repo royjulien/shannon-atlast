@@ -393,12 +393,12 @@ struct FileEditorBar: View {
                 Circle().fill(Color(Theme.amber)).frame(width: 7, height: 7).help("Unsaved changes")
             }
             // The name and folder are in the pane's header.
-            Text(kind + (state.problem == nil ? " · \(state.lines) line\(state.lines == 1 ? "" : "s")" : ""))
+            Text(kind + (state.problem == nil ? ", \(state.lines) line\(state.lines == 1 ? "" : "s")" : ""))
                 .font(Theme.ui(12))
                 .foregroundStyle(Color(Theme.textFaint))
                 .lineLimit(1)
             if state.readOnly, state.problem == nil {
-                Text("read only").font(Theme.ui(12)).foregroundStyle(Color(Theme.textFaint))
+                Text("Can’t be changed").font(Theme.ui(12)).foregroundStyle(Color(Theme.textFaint))
             }
             Spacer(minLength: 6)
             if let problem = state.problem {
@@ -409,7 +409,7 @@ struct FileEditorBar: View {
                     .help("Load the file as it is on disk; your unsaved edits are lost")
             }
             if state.dirty {
-                button("Save ⌘S") { editor?.save() }
+                button("Save") { editor?.save() }
             }
             icon("arrow.up.forward.app", help: "Open in its app") {
                 OtherApp.open(URL(fileURLWithPath: state.path))
@@ -421,7 +421,7 @@ struct FileEditorBar: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(Theme.chrome))
+        .background(Color(Theme.terminal))
         .overlay(alignment: .bottom) { Rectangle().fill(Color(Theme.hairline)).frame(height: 1) }
     }
 
@@ -431,25 +431,10 @@ struct FileEditorBar: View {
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.ui(12, .medium))
-                .foregroundStyle(Color(Theme.text))
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(Theme.raised)))
-        }
-        .buttonStyle(.pointer)
+        Button(title, action: action).buttonStyle(.look(.plain, height: 24))
     }
 
     private func icon(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11))
-                .foregroundStyle(Color(Theme.textMuted))
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pointer)
-        .help(help)
+        LookIcon(symbol, help, size: 13, box: 24, action: action)
     }
 }

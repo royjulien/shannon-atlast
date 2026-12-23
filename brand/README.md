@@ -20,7 +20,23 @@ on every side.
 | `social-card.png` | 1280 × 640, for GitHub and link previews. |
 | `ideas/` | The ten logos this one was picked from. `ideas/earlier/` has the SA letters and the overlapping shapes. |
 
-The app's own icon (`Resources/AppIcon.*`) is still the earlier SA artwork.
+## In the app
+
+The app itself uses the circle: three lines that never stop moving, on black. It's the app's icon (`Resources/AppIcon.*`, drawn
+by `scripts/app-icon.swift`), the opening, and the small circle in front of every chat, whose color says what that chat is doing.
+`Sources/AtlastKit/VoiceRing.swift` draws it.
+
+| Color | On black | On white | The one thing it means |
+| --- | --- | --- | --- |
+| Orange | `#F08A5D` | `#B5502E` | Claude is working |
+| Yellow | `#F2C14E` | `#8A5A00` | Claude needs you |
+| Blue | `#5B9FE6` | `#0A5FC0` | Done, and you haven't read it |
+| Green | `#4FD1A5` | `#0F7D62` | Something still runs beside the chat |
+| Red | `#FF8F86` | `#B3261E` | It failed, or it deletes something |
+
+Everything else is black, white and gray.
+
+## The logo and the name
 
 The name is set in Cormorant Bold after the title of the film *Cloud Atlas*. It's used only for the name.
 

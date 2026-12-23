@@ -22,7 +22,7 @@ enum TabWidths {
             let middle = (low + high) / 2
             if widths(middle).reduce(0, +) > free { high = middle } else { low = middle }
         }
-        return widths((low * 2).rounded(.down) / 2)
+        return widths((low * 2 + 0.001).rounded(.down) / 2)
     }
 }
 

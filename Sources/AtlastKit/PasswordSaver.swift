@@ -173,56 +173,75 @@ final class PasswordSaver {
     }
 }
 
-/// The offer, at the top right of the page, under the toolbar.
+/// Something about the page you're on, at its top right: what it is, a line about it, and what to do. The browser's
+/// own questions all look like this.
+struct PageQuestion<Extra: View, Buttons: View>: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    /// The × at its corner, when there's a way to put it off.
+    var close: (name: String, act: () -> Void)?
+    @ViewBuilder var extra: Extra
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(.look(Look.muted)).frame(width: 20, height: 20).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).accessibilityAddTraits(.isHeader)
+                    Text(detail).font(Look.body).foregroundStyle(.look(Look.muted))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let close { LookIcon("xmark", close.name, size: 12, box: 28, action: close.act).padding(.top, -4).padding(.trailing, -4) }
+            }
+            extra
+            HStack(spacing: 8) { Spacer(minLength: 0); buttons }
+        }
+        .buttonStyle(.look)
+        .padding(16)
+        .frame(width: 340)
+        .pageCard()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension PageQuestion where Extra == EmptyView {
+    init(symbol: String, title: String, detail: String, close: (name: String, act: () -> Void)? = nil, @ViewBuilder buttons: () -> Buttons) {
+        self.init(symbol: symbol, title: title, detail: detail, close: close, extra: { EmptyView() }, buttons: buttons)
+    }
+}
+
+/// The offer to keep a password.
 struct SavePasswordCard: View {
     @Bindable var offer: PasswordSaver.Offer
     private var saver: PasswordSaver { .shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.primary.opacity(0.07)))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(offer.update ? "Update password?" : "Save password?")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(offer.host).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                LookIcon("xmark", "Not now", size: 11) { saver.dismiss(offer) }
+        PageQuestion(symbol: "key", title: offer.update ? "Update your password for \(offer.host)?" : "Keep your password for \(offer.host)?",
+                     detail: "It goes in your Mac’s keychain\(offer.profileName.isEmpty ? "" : ", with \(offer.profileName)"). Claude never sees it.",
+                     close: ("Not now", { saver.dismiss(offer) })) {
+            VStack(spacing: 8) {
+                if offer.update { line("Username", offer.username) }
+                else { LookField("Username", text: $offer.username, height: 32) }
+                line("Password", String(repeating: "•", count: min(offer.password.count, 16)))
             }
-            VStack(spacing: 6) {
-                LabeledContent("Username") {
-                    TextField("Username", text: $offer.username)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(offer.update)
-                }
-                LabeledContent("Password") {
-                    Text(String(repeating: "•", count: min(offer.password.count, 16)))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 6)
-                }
-            }
-            .font(.system(size: 12))
-            HStack {
-                if !offer.update {
-                    Button("Never for this site") { saver.never(offer) }
-                        .buttonStyle(.look(.plain, height: 28))
-                }
-                Spacer()
-                Button(offer.update ? "Update" : "Save") { saver.save(offer) }.buttonStyle(.look(.main, height: 28))
-            }
-            Text("Saved to \(offer.profileName.isEmpty ? "this profile" : offer.profileName) in your Mac's keychain. Claude never sees it.")
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+        } buttons: {
+            if !offer.update { Button("Never here") { saver.never(offer) }.buttonStyle(.look(.quiet)).help("Never ask on \(offer.host)") }
+            Button(offer.update ? "Update" : "Keep it") { saver.save(offer) }.buttonStyle(.look(.main))
         }
-        .padding(14)
-        .frame(width: 320)
-        .pageCard()
+    }
+
+    private func line(_ name: String, _ value: String) -> some View {
+        HStack(spacing: 12) {
+            Text(name).foregroundStyle(.look(Look.muted))
+            Spacer(minLength: 0)
+            Text(value).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.middle)
+        }
+        .font(Look.body)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
     }
 }
 

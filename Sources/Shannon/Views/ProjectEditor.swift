@@ -15,7 +15,7 @@ struct ProjectDialog: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45).contentShape(.rect).onTapGesture {}.accessibilityHidden(true)
+            Color.look(Look.dim).contentShape(.rect).onTapGesture {}.accessibilityHidden(true)
                 .background(EscapeKey { if editing != nil { editing = nil } else { close() } })
             if let draft { dialog(draft) }
         }
@@ -63,23 +63,15 @@ struct ProjectDialog: View {
                         .buttonStyle(.look)
                     }
                     row("Signed in as") {
-                        Menu { BrowserProfileChoices(selected: project.browserProfile, none: "Ask When Claude Needs the Browser") { id in
+                        Menu { BrowserProfileChoices(selected: project.browserProfile, none: "Ask the First Time") { id in
                             draft?.browserProfile = id
                             draft?.otherBrowserProfiles?.removeAll { $0 == id }
                         } } label: {
-                            HStack(spacing: 8) {
-                                AtlastHost.profileBadge(project.browserProfile, size: 20)
-                                Text(AtlastHost.profileName(project.browserProfile) ?? "Ask the first time").font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
-                            }
-                            .padding(.leading, project.browserProfile == nil ? 12 : 7).padding(.trailing, 12)
-                            .frame(height: Look.button)
-                            .background(Capsule().fill(.look(Look.raised)))
-                            .contentShape(Capsule())
+                            LookPickFace(AtlastHost.profileName(project.browserProfile) ?? "Ask the first time") { AtlastHost.profileBadge(project.browserProfile, size: 18) }
                         }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                         .accessibilityLabel("Claude browses as \(AtlastHost.profileName(project.browserProfile) ?? "whoever you pick the first time")")
-                        Text("Claude asks before using another.").font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(2)
+                        Text("Claude asks before it uses another.").font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(2)
                         Spacer(minLength: 0)
                     }
                     ForEach(project.otherBrowserProfiles ?? [], id: \.self) { id in
@@ -105,10 +97,10 @@ struct ProjectDialog: View {
             Button("Delete project…") {
                 if let saved = model.project(projectID), let window = model.editingProject?.windowID { close(); model.askToDelete(saved, in: window) }
             }
-            .buttonStyle(.look(.quietDanger, height: 34))
+            .buttonStyle(.look(.quietDanger))
         } buttons: {
-            Button("Cancel", action: close).buttonStyle(.look(.plain, height: 34))
-            Button("Save", action: save).buttonStyle(.look(.main, height: 34))
+            Button("Cancel", action: close).buttonStyle(.look)
+            Button("Save", action: save).buttonStyle(.look(.main))
                 .disabled(project.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
@@ -155,61 +147,60 @@ struct ProjectDialog: View {
                     Button(accounts.status(ai).ready || ai == .claude ? ai.name : "\(ai.name) (not set up yet)") { draft?.ai = ai.rawValue }
                 }
             } label: {
-                HStack(spacing: 8) {
-                    AIBadge(ai: shown, size: 18)
-                    Text(mine == nil ? "\(shown.name), as in Settings" : shown.name).font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
-                }
-                .padding(.leading, 8).padding(.trailing, 12)
-                .frame(height: Look.button)
-                .background(Capsule().fill(.look(Look.raised)))
-                .contentShape(Capsule())
+                LookPickFace(mine == nil ? "\(shown.name), as in Settings" : shown.name) { AIBadge(ai: shown, size: 18) }
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("New sessions start with \(shown.name)")
-            Text("Its + starts this AI.").font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(2)
+            Text("What its + starts.").font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(2)
             Spacer(minLength: 0)
         }
     }
 
     private func startButtons(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Start buttons").font(Look.labelStrong).foregroundStyle(.look(Look.muted))
-                .help("In the project’s right-click menu: each opens a session in the folder with its AI, after running its commands, if any")
-            ForEach(Array(project.launchers.enumerated()), id: \.element.id) { i, launcher in
-                if editing == launcher.id {
-                    launcherForm(launcher)
-                } else {
-                    HStack(spacing: 10) {
-                        launcherIcon(launcher)
-                        Text(launcher.name).font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(Self.summary(launcher)).font(.system(size: 12)).foregroundStyle(.look(Look.muted)).lineLimit(1).truncationMode(.middle)
-                        Menu {
-                            Button("Edit") { editing = launcher.id }
-                            Button("Move Up") { draft?.launchers.swapAt(i, i - 1) }.disabled(i == 0)
-                            Button("Move Down") { draft?.launchers.swapAt(i, i + 1) }.disabled(i == project.launchers.count - 1)
-                            Divider()
-                            Button("Remove", role: .destructive) { draft?.launchers.removeAll { $0.id == launcher.id } }
-                        } label: { LookIconLabel(symbol: "ellipsis", size: 13) }
-                            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                            .help("Edit, move or remove").accessibilityLabel("Edit \(launcher.name)")
-                    }
-                    .padding(.leading, 12).padding(.trailing, 4)
-                    .frame(height: 38)
-                    .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.raised)))
-                    .contentShape(.rect)
-                    .onTapGesture(count: 2) { editing = launcher.id }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Start buttons").font(Look.bodyStrong).foregroundStyle(.look(Look.muted))
+                    .help("In the project’s right-click menu: each opens a session in the folder with its AI, after running its commands, if any")
+                Spacer()
+                LookLink("Add one") {
+                    let ai = project.ai.flatMap(AIProvider.init(rawValue:)) ?? AIAccounts.shared.defaultAI
+                    let made = Launcher(name: ai.name, command: "", ai: ai.rawValue)
+                    draft?.launchers.append(made)
+                    editing = made.id
                 }
             }
-            Button {
-                let ai = project.ai.flatMap(AIProvider.init(rawValue:)) ?? AIAccounts.shared.defaultAI
-                let made = Launcher(name: ai.name, command: "", ai: ai.rawValue)
-                draft?.launchers.append(made)
-                editing = made.id
-            } label: { Label("Add a start button", systemImage: "plus") }
-                .buttonStyle(.look)
+            if project.launchers.isEmpty {
+                Text("None yet. One starts a session the way you like, from the project’s menu.").font(Look.label).foregroundStyle(.look(Look.muted))
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(project.launchers.enumerated()), id: \.element.id) { i, launcher in
+                        if i > 0 { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
+                        if editing == launcher.id { launcherForm(launcher) } else { launcherRow(launcher, i, of: project.launchers.count) }
+                    }
+                }
+                .settingsBox()
+            }
         }
+    }
+
+    private func launcherRow(_ launcher: Launcher, _ i: Int, of count: Int) -> some View {
+        HStack(spacing: 12) {
+            launcherIcon(launcher)
+            Text(launcher.name).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(Self.summary(launcher)).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1).truncationMode(.middle)
+            LookMenu("ellipsis", "More for \(launcher.name)", size: 14) {
+                Button("Change…") { editing = launcher.id }
+                Button("Move Up") { draft?.launchers.swapAt(i, i - 1) }.disabled(i == 0)
+                Button("Move Down") { draft?.launchers.swapAt(i, i + 1) }.disabled(i == count - 1)
+                Divider()
+                Button("Remove", role: .destructive) { draft?.launchers.removeAll { $0.id == launcher.id } }
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 6)
+        .frame(height: 44)
+        .contentShape(.rect)
+        .onTapGesture { editing = launcher.id }
     }
 
     /// What a button does, in a few words: "ChatGPT", "Claude, after nvm use 20", "npm run dev".
@@ -241,15 +232,7 @@ struct ProjectDialog: View {
                     Divider()
                     Button("No AI, Only the Command") { setAI(nil, of: launcher) }
                 } label: {
-                    HStack(spacing: 8) {
-                        launcherIcon(launcher)
-                        Text(ai?.name ?? "Only the command").font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1)
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
-                    }
-                    .padding(.leading, 8).padding(.trailing, 12)
-                    .frame(height: Look.button)
-                    .background(Capsule().fill(.look(Look.raised)))
-                    .contentShape(Capsule())
+                    LookPickFace(ai?.name ?? "Only the command") { launcherIcon(launcher) }
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Starts \(ai?.name ?? "no AI")")
@@ -261,8 +244,7 @@ struct ProjectDialog: View {
             Text(ai == nil ? "Runs in a new terminal in the project’s folder." : "Runs in the project’s folder, then \(ai!.name) starts. Leave it empty to just start \(ai!.name).")
                 .font(Look.label).foregroundStyle(.look(Look.muted))
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.raised)))
+        .padding(12)
     }
 
     private func setAI(_ ai: String?, of launcher: Launcher) {

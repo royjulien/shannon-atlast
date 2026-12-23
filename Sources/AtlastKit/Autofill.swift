@@ -772,76 +772,63 @@ private struct AutofillMenuView: View {
     let forget: (Int) -> Void
 
     var body: some View {
-        VStack(spacing: 2) {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        VStack(spacing: 0) {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 Button { choose(index) } label: { row(option, selected: index == highlighted) }
                     .buttonStyle(.plain)
                     .onHover { if $0 { hover(index) } }
                     .overlay(alignment: .trailing) {
                         if option.isEntry, index == highlighted {
-                            Button { forget(index) } label: {
-                                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 22)
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help("Forget this entry")
-                            .padding(.trailing, 8)
+                            LookIcon("xmark", "Forget this one", size: 11, box: 28) { forget(index) }.padding(.trailing, 6)
                         }
                     }
             }
             if options.contains(where: { !$0.isEntry }) { footer }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .background(shape.fill(.look(Look.card)))
+        .overlay(shape.strokeBorder(.look(Look.hairline)))
+        .clipShape(shape)
     }
 
     private var footer: some View {
-        VStack(spacing: 2) {
-            Divider().padding(.horizontal, 8).padding(.vertical, 2)
-            HStack(spacing: 6) {
-                Image(systemName: "touchid").font(.system(size: 11))
-                Text("Touch ID confirms it's you before filling")
-                    .font(.system(size: 11))
+        VStack(spacing: 0) {
+            Rectangle().fill(.look(Look.hairline)).frame(height: 1).padding(.vertical, 6)
+            HStack(spacing: 8) {
+                Image(systemName: "touchid").font(.system(size: 13)).accessibilityHidden(true)
+                Text("Your Mac checks it’s you first").font(Look.label)
                 Spacer(minLength: 4)
-                Button("Manage…") { SettingsView.open(options.contains { if case .card = $0 { true } else { false } } ? "cards" : "passwords") }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                Button("Manage") { SettingsView.open(options.contains { if case .card = $0 { true } else { false } } ? "cards" : "passwords") }
+                    .buttonStyle(.look(.quiet, height: 28))
             }
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 4)
+            .foregroundStyle(.look(Look.muted))
+            .padding(.leading, 10)
         }
     }
 
     private func row(_ option: Autofill.Option, selected: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol(option))
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Color.primary.opacity(0.07)))
+        HStack(spacing: 12) {
+            Image(systemName: symbol(option)).font(.system(size: 14)).foregroundStyle(.look(Look.muted)).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title(option)).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text(subtitle(option)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Text(title(option)).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.middle)
+                Text(subtitle(option)).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.look(Look.done).opacity(0.22) : .clear))
+        .frame(minHeight: 44)
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(selected ? 1 : 0))
         .contentShape(.rect)
     }
 
     private func symbol(_ option: Autofill.Option) -> String {
         switch option {
-        case .login, .chrome: "person.fill"
-        case .passwordsApp: "key.fill"
-        case .card: "creditcard.fill"
-        case .unlock: "key.fill"
+        case .login, .chrome: "person"
+        case .passwordsApp: "key"
+        case .card: "creditcard"
+        case .unlock: "key"
         case .entry: "clock.arrow.circlepath"
         }
     }
@@ -862,7 +849,7 @@ private struct AutofillMenuView: View {
         case .chrome: "•••••••••• from Chrome"
         case .passwordsApp(let host): "Nothing saved here or in Chrome for \(host)"
         case .card(let card):
-            [String(format: "Expires %02d/%02d", card.month, card.year % 100), card.name].filter { !$0.isEmpty }.joined(separator: " · ")
+            [String(format: "Expires %02d/%02d", card.month, card.year % 100), card.name].filter { !$0.isEmpty }.joined(separator: ", ")
         case .unlock(let host): "Unlock to see your accounts for \(host)"
         case .entry(let entry): entry.site.map { "Typed on \($0)" } ?? "From Chrome"
         }

@@ -452,7 +452,7 @@ struct SidebarTabRow: View {
             case .busy: return agent.lastPrompt.map { "Working: " + $0 } ?? "Working…"
             case .idle where agent.backgroundWork:
                 return "Answered, " + (agent.backgroundSummary ?? "") + (agent.lastPrompt.map { ": " + $0 } ?? "")
-            case .idle: return agent.lastPrompt ?? "Claude Code · idle"
+            case .idle: return agent.lastPrompt ?? "Nothing going on"
             }
         }
         guard let command = model.titleBars[tab.focusedPaneID]?.command, !command.hasPrefix("-") else { return nil }

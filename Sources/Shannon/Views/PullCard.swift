@@ -450,11 +450,8 @@ private struct WordsField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(prompt, text: $text, axis: .vertical)
-            .textFieldStyle(.plain)
+        LookWords(prompt, text: $text, lines: lines)
             .font(Look.body)
-            .foregroundStyle(.look(Look.text))
-            .lineLimit(lines)
             .focused($focused)
             .onAppear { if takesKeyboard { DispatchQueue.main.async { focused = true } } }
             .onSubmit(submit)
