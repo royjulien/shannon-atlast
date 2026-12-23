@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             MainActor.assumeIsolated { AIAccounts.shared.refresh() }
         }
         RoutineBook.shared.start(model)
+        KeepAwake.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
