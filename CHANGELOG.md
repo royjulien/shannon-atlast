@@ -4,6 +4,7 @@
 
 New:
 
+- See how much of your plan you've used, under the message field: the weekly or 5-hour limit, when it resets, whether you'll run out before then at this pace, and whether you're now paying for extra use. Click it for every limit. For Claude and ChatGPT plans; Settings › Chat turns it off.
 - From your changes to a pull request in the right panel (⌃⌘S), without a terminal: name it, describe it (or let Claude write both), tick what goes in, and one button makes the branch, commits, pushes and opens it. Later changes go to the same pull request. Rename it, mark it ready, merge it and go back to the main branch from there too. Files that usually hold passwords or keys are left out unless you tick them, and nothing is ever force-pushed.
 - See what changed, line by line, beside the chat: click a file in the right panel for its changes, or the whole file with its changes marked. Browse and search all of the project's files the same way, and open someone else's pull request to read what it changes. ⌘F finds, Esc closes.
 

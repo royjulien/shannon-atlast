@@ -38,7 +38,7 @@ struct SessionMeter: View {
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
-        .help(percent.map { "\(Int($0.rounded()))% of the context used. Click to change the model or effort, and for limits and more" } ?? "Change the model or effort; limits and more")
+        .help(percent.map { "\(Int($0.rounded()))% of the context used. Click to change the model or effort, and for your plan’s limits and more" } ?? "Change the model or effort; your plan’s limits and more")
         .accessibilityLabel("\(modelName(agent) ?? "Model"), \(Int((percent ?? 0).rounded()))% of the context used")
         .popover(isPresented: $showDetails, arrowEdge: .top) {
             SessionDetails(paneID: paneID, model: model, info: info, branch: branch) { showDetails = false }
@@ -97,10 +97,10 @@ struct SessionDetails: View {
             }
             if let percent = info?.contextPercent ?? usage.map({ Double($0.contextTokens) * 100 / Double(max(1, $0.contextWindow.tokens)) }) {
                 let size = info?.contextSize ?? usage?.contextWindow.tokens
-                bar("Context", percent, size.map { "\(Int(percent.rounded()))% of \(ContextPanel.tokens($0))" } ?? "\(Int(percent.rounded()))%", help: nil)
+                MeterBar(title: "Context", percent: percent, color: percent >= 90 ? Look.danger : percent >= 75 ? Look.needsYou : Look.muted,
+                         value: size.map { "\(Int(percent.rounded()))% of \(ContextPanel.tokens($0))" } ?? "\(Int(percent.rounded()))%")
             }
-            if let limit = info?.fiveHour { limitBar("This session’s limit", limit) }
-            if let limit = info?.sevenDay { limitBar("This week’s limit", limit) }
+            PlanLimitBars(ai: model.ai(ofPane: paneID) ?? .claude)
             if let branch { line("Branch", branch) }
             PermissionPicker(paneID: paneID, model: model, ai: model.ai(ofPane: paneID) ?? .claude)
             Button(showContext ? "Hide what fills the context" : "What fills the context") { withAnimation(.snappy(duration: 0.2)) { showContext.toggle() } }
@@ -119,29 +119,11 @@ struct SessionDetails: View {
         .padding(16)
         .frame(width: 320)
         .background(.look(Look.line)) // a shade off the chat it opens over
+        .onAppear { if model.ai(ofPane: paneID) ?? .claude == .claude { PlanWatch.shared.refresh(ifOlderThan: 60) } }
     }
 
     private var permissionMode: String? {
         model.agents[paneID]?.transcriptPath.flatMap { model.conversationFeed($0).conversation.permissionMode }
-    }
-
-    private func limitBar(_ title: String, _ limit: StatusLineInfo.Limit) -> some View {
-        bar(title, limit.usedPercent, "\(Int(limit.usedPercent.rounded()))%" + (limit.resetsAt.map { " · resets in " + Self.left($0) } ?? ""), help: nil)
-    }
-
-    private func bar(_ title: String, _ percent: Double, _ value: String, help: String?) -> some View {
-        VStack(spacing: 6) {
-            line(title, value)
-            GeometryReader { geo in
-                Capsule().fill(.look(Look.pill))
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(.look(percent >= 90 ? Look.danger : percent >= 75 ? Look.needsYou : Look.muted))
-                            .frame(width: max(5, geo.size.width * min(1, percent / 100)))
-                    }
-            }
-            .frame(height: 5)
-            .accessibilityHidden(true)
-        }
     }
 
     private func line(_ title: String, _ value: String) -> some View {
@@ -161,14 +143,6 @@ struct SessionDetails: View {
         case "bypassPermissions": "Never asks"
         default: nil
         }
-    }
-
-    /// Time left until a reset: 2h10m, 45m, 2d6h.
-    static func left(_ date: Date) -> String {
-        let s = max(0, Int(date.timeIntervalSinceNow))
-        if s >= 86_400 { return "\(s / 86_400)d\(s % 86_400 / 3600)h" }
-        if s >= 3600 { return String(format: "%dh%02dm", s / 3600, s % 3600 / 60) }
-        return "\(s / 60)m"
     }
 }
 
@@ -219,7 +193,7 @@ struct PermissionPicker: View {
 }
 
 /// Under the message field, only what you should know: a mode that changes what Claude may do without you
-/// noticing, and work left running.
+/// noticing, work left running, and how much of your plan is used.
 struct SessionNotices: View {
     let paneID: UUID
     let model: AppModel
@@ -236,18 +210,22 @@ struct SessionNotices: View {
         let notes = [
             mode == "plan" ? "Plan mode: \(ai.name) changes nothing yet" : risky ? "\(ai.name) never asks before acting" : nil,
         ].compactMap { $0 }
+        let modelName = ai == .claude ? model.pickedClaudeModel(ofPane: paneID) ?? agent?.usage?.model : agent?.usage?.model
         HStack(spacing: 14) {
             ForEach(notes, id: \.self) { note in
                 Text(note).foregroundStyle(.look(risky && note == notes.first ? Look.danger : Look.muted))
             }
             if !running.isEmpty { Text(running.joined(separator: ", ") + " running").foregroundStyle(.look(Look.running)) }
             Spacer(minLength: 0)
+            PlanUsageLine(ai: ai, modelName: modelName, working: agent?.status == .busy)
         }
         .font(Theme.reader(12))
         .lineLimit(1)
+        // As tall with nothing to say: the conversation doesn't move when there's something.
+        .frame(minHeight: 15 * ReaderZoom.shared.scale)
         .padding(.horizontal, 26)
-        .padding(.top, notes.isEmpty && running.isEmpty ? 0 : 4)
-        .padding(.bottom, notes.isEmpty && running.isEmpty ? 14 : 10)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
     }
 }
 

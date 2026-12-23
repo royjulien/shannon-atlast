@@ -682,9 +682,10 @@ final class DebugChannel {
             // pickEffort <level>: as if picked on the active chat's effort slider.
             if let pane = activeTab?.focusedPaneID { model.pick(model: nil, effort: a1, ai: model.ai(ofPane: pane) ?? .claude, inPane: pane) }
         case "modelSnapshot":
-            // modelSnapshot <path>: draws the model and effort popover of the active chat to a PNG.
+            // modelSnapshot <path> [plan]: draws the model and effort popover of the active chat to a PNG, or its plan's.
             guard let pane = activeTab?.focusedPaneID else { return }
-            let host = NSHostingView(rootView: SessionDetails(paneID: pane, model: model, info: nil, branch: nil) {}.fixedSize())
+            let host = a2 == "plan" ? NSHostingView(rootView: AnyView(PlanUsageDetails(ai: model.ai(ofPane: pane) ?? .claude) {}.fixedSize()))
+                : NSHostingView(rootView: AnyView(SessionDetails(paneID: pane, model: model, info: nil, branch: nil) {}.fixedSize()))
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             holder.isReleasedWhenClosed = false
@@ -695,6 +696,15 @@ final class DebugChannel {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
                 holder.close()
+            }
+        case "plan?":
+            // plan? <path>: asks how much of the plan is used, now; then writes what the chat on screen says of it.
+            PlanWatch.shared.refresh(ifOlderThan: 0)
+            guard let pane = activeTab?.focusedPaneID else { return }
+            let ai = model.ai(ofPane: pane) ?? .claude, name = model.pickedClaudeModel(ofPane: pane) ?? model.agents[pane]?.usage?.model
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                try? "\(ai.rawValue) \(name ?? "-"): \(PlanWatch.shared.usage[ai]?.line(model: name, now: Date()).map { "\($0.text) [\($0.level)]" } ?? "nothing")"
+                    .write(toFile: a1, atomically: true, encoding: .utf8)
             }
         case "openSettings":
             // openSettings <path>: toggles the Settings panel, draws it to a PNG, its frame and the window's to <path>.txt.

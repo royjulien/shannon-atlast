@@ -250,6 +250,7 @@ private struct SettingsList: View {
     let commands: QuickCommands
     let page: String
     @AppStorage(SidebarDensity.key) private var compactSidebar = false
+    @AppStorage(PlanWatch.shownKey) private var showsPlanUsage = true
 
     var body: some View {
         switch page {
@@ -329,6 +330,9 @@ private struct SettingsList: View {
                 }
                 SettingsLine("Show agents and shells", "As cards under the session that started them.") {
                     Toggle("Show agents and shells", isOn: $model.showAgentStrip).settingsSwitch()
+                }
+                SettingsLine("Show how much of your plan is used", "Under the message field, for Claude and ChatGPT, with whether you pay past it.") {
+                    Toggle("Show how much of your plan is used", isOn: $showsPlanUsage).settingsSwitch()
                 }
                 SettingsLine("Copy on select", "Selecting text copies it, as in the terminal.") {
                     Toggle("Copy on select", isOn: $model.copyOnSelect).settingsSwitch()

@@ -139,6 +139,13 @@ there. The Dock badge counts the panes waiting for you.
 The **ring** by the message field shows how full Claude's context is. Click it for the model,
 your limits, the branch, the permission mode, and what fills the context.
 
+**How much of your plan is used** is written under the message field, at the right: the limit
+you're nearest to ("40% of weekly limit used"). It turns yellow when a limit is close, or when
+you'd run out before it resets at this pace, and red once it's reached, with when it resets, or
+that you're now on paid credits. Click it for every limit, whether extra use is paid, and
+**Manage…**, which opens your plan's page. It shows for Claude and ChatGPT plans, not for API
+keys. Grok and Gemini don't tell Shannon what's used. Settings › Chat turns it off.
+
 **Resume after a restart.** Quit the app, or let it crash, and every tab that was
 running Claude comes back with a bar: *Claude session "…" was running here.*
 **Resume** runs `claude --resume <id>` with the flags the session was started
