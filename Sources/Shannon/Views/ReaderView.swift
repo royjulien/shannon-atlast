@@ -1177,6 +1177,11 @@ private struct StickySection<Card: View, Rows: View>: View {
             card
                 .padding(.vertical, 6)
                 .background(.look(Look.card))
+                // What scrolls under it fades out instead of being cut. At rest this lies in the gap below it.
+                .background(alignment: .bottom) {
+                    LinearGradient(colors: [.look(Look.card), .look(Look.card).opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 14).offset(y: 14).allowsHitTesting(false)
+                }
                 .visualEffect { [height] content, proxy in
                     let scrolledPast = -proxy.frame(in: .scrollView).minY
                     return content.offset(y: min(max(0, scrolledPast), max(0, height - proxy.size.height)))
