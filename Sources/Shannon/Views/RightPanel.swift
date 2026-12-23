@@ -9,14 +9,14 @@ enum SidebarPane: String { case pullRequests, clipboard, commands }
 struct SidebarView: View {
     let windowID: UUID
     let model: AppModel
-    @AppStorage("sidebarPane") private var pane: SidebarPane = .pullRequests
+    private var pane: SidebarPane { model.panelTab(windowID) }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 LookSwitch([.init(SidebarPane.pullRequests, "PRs", symbol: "arrow.triangle.pull"),
                             .init(.clipboard, "Clipboard", symbol: "doc.on.clipboard"), .init(.commands, "Commands", symbol: "bolt")],
-                           on: pane) { pane = $0 }
+                           on: pane) { model.setPanelTab(windowID, $0) }
                 Spacer(minLength: 4)
                 if pane == .clipboard, !model.clipboard.entries.isEmpty {
                     LookIcon("trash", "Clear the clipboard’s history", size: 12) { withAnimation(.snappy) { model.clipboard.clear() } }
@@ -32,12 +32,6 @@ struct SidebarView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            // Pull requests came first: shown once to everyone, whatever was picked before; then as you leave it.
-            guard !UserDefaults.standard.bool(forKey: "sidebarPane.pullRequestsShown") else { return }
-            UserDefaults.standard.set(true, forKey: "sidebarPane.pullRequestsShown")
-            pane = .pullRequests
-        }
     }
 }
 
