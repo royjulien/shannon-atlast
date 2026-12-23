@@ -404,8 +404,8 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **macOS 26 or later only.**
 - **The browser is WebKit**, the engine in Safari. It brings your Chrome profiles over, but it doesn't run
   Chrome extensions, and passkeys don't work in it yet.
-- **Claude gets the most.** ChatGPT (Codex), Grok and Gemini run in their own terminal view, and Gemini has no browser
-  tools yet.
+- **Claude gets the most.** Chat shows ChatGPT (Codex), Grok and Gemini too, with what they ask, but some of their
+  screens show there as their terminal draws them, and Gemini has no browser tools yet.
 
 ## License
 

@@ -115,6 +115,17 @@ import Testing
         #expect(turns[0].answer == ["Three files."])
     }
 
+    /// Gemini's errors are in its file, ChatGPT's only on its screen: both show as what the app said.
+    @Test func whatTheAppSaidComesAsNotes() {
+        var gemini = AIMirror(ai: .google)
+        var out = gemini.lines(from: #"{"id":"a1","timestamp":"2026-12-19T10:00:00.000Z","type":"user","content":"hi"}"#)
+        out += gemini.lines(from: #"{"id":"e1","timestamp":"2026-12-19T10:00:01.000Z","type":"error","content":"Quota exceeded"}"#)
+        #expect(conversation(out).turns.first?.notes.map(\.text) == ["Quota exceeded"])
+        #expect(conversation(out).turns.first?.notes.first?.isError == true)
+        let codex = AIMirror(ai: .openai)
+        #expect(conversation([codex.notice(AIScreen.Notice("Usage limit", isError: true))]).turns.last?.notes.map(\.text) == ["Usage limit"])
+    }
+
     @Test func modelsComeFromTheAppsOwnLists() {
         let codex = #"{"fetched_at":"x","models":[{"slug":"gpt-a","display_name":"GPT A","visibility":"list","default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]},{"slug":"hidden","visibility":"hide"}]}"#
         let home = FileManager.default.temporaryDirectory.appending(path: "codexhome-\(UUID().uuidString)")

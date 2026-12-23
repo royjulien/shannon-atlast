@@ -462,8 +462,11 @@ public struct AIMirror: Sendable {
                 if let tokens = message["tokens"] as? [String: Any], geminiDone.insert("k" + key).inserted {
                     out += usage(input: tokens["input"] as? Int ?? 0, cached: tokens["cached"] as? Int ?? 0, output: tokens["output"] as? Int ?? 0, at: time)
                 }
-            case "error":
-                if geminiDone.insert("e" + key).inserted { out += text("⚠︎ " + Self.geminiText(message["content"]), at: time) }
+            case "error", "warning", "info":
+                let text = Self.geminiText(message["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty, geminiDone.insert("e" + key).inserted {
+                    out += flush(at: time) + [notice(AIScreen.Notice(text, isError: message["type"] as? String == "error"), at: time)]
+                }
             default:
                 break
             }
@@ -504,6 +507,14 @@ public struct AIMirror: Sendable {
             }
         }
         return ""
+    }
+
+    // MARK: What only its screen says
+
+    /// A line its app wrote on its screen and not in its file, as Claude Code writes its own notices.
+    public func notice(_ notice: AIScreen.Notice, at time: Date = Date()) -> String {
+        Self.json(["type": "system", "subtype": "informational", "level": notice.isError ? "error" : "warning",
+                   "content": notice.text, "timestamp": Self.iso(time)])
     }
 
     // MARK: Turns its file doesn't end

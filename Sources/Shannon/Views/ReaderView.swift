@@ -216,8 +216,12 @@ struct ReaderView: View {
     @State private var placed = false
     /// Bumped to give the message field the keyboard.
     @State private var focusRequest = -1
-    /// Claude's open dialog, read off its terminal; its keys go there.
-    @State private var dialog: [AttributedString]?
+    /// The AI's open dialog, read off its terminal; its keys go there.
+    @State private var dialog: TerminalSession.OpenDialog?
+    /// What its terminal shows under a message the conversation has no answer to.
+    @State private var said: TerminalSession.OpenDialog?
+    /// Why there's nothing to read, while there isn't.
+    @State private var emptyWhy = EmptyChat.starting
     /// Its box has been up long enough to be seen: until then your keys don't reach it, so what you were
     /// typing as it opened never answers it.
     @State private var dialogSeen = false
@@ -254,16 +258,18 @@ struct ReaderView: View {
                 // Queued messages stay listed when you switch tabs and come back.
                 .onChange(of: pending) { _, list in model.readerDrafts[paneID, default: ReaderDraft()].pending = list }
                 .onChange(of: isBehindPage) { _, hidden in if !hidden { takeUpDraft() } }
-                .onChange(of: model.draftsGivenBack) { if !isBehindPage, draft.isEmpty { takeUpDraft() } }
+                .onChange(of: model.draftsGivenBack) { if !isBehindPage { takeUpDraft() } }
             VStack(spacing: 8) {
                 if let windowID { AttentionLine(windowID: windowID, model: model, place: .chat, pane: paneID) }
-                if let ask = simpleAsk {
-                    if ask.isPermission { CommandBox(ask: ask) { pick($0, from: ask.current) } }
-                    else { ChoiceBox(ask: ask) { pick($0, from: ask.current) } }
+                if let dialog, let ask = simpleAsk {
+                    if ask.isPermission, ask.runs { CommandBox(ask: ask) { pick($0, from: ask.current) } }
+                    else { ChoiceBox(ask: ask, leave: Self.leave(dialog, ask), press: { press($0, dialog) }) { pick($0, from: ask.current) } }
                 } else if let dialog {
-                    DialogBox(rows: dialog) { option, current in pick(option, from: current) }
+                    DialogBox(dialog: dialog, heading: Self.heading(dialog), asks: !dialog.isUpdating, press: { press($0, dialog) }) { option, current in pick(option, from: current) }
                 } else if agent?.status == .waiting {
                     waitingLine(agent)
+                } else if let said {
+                    DialogBox(dialog: said, heading: "\(said.ai.name) answered only in its terminal", asks: false, press: { _ in }) { _, _ in }
                 }
                 SavvyBand(paneID: paneID, model: model)
                 inputBar(agent)
@@ -380,7 +386,7 @@ struct ReaderView: View {
         if let feed, feed.loaded {
             let turns = feed.conversation.turns
             if turns.isEmpty {
-                placeholder("Nothing here yet. Ask \((model.agents[paneID]?.ai ?? .claude).name) something below.")
+                empty(agent)
             } else {
                 ScrollView {
                     // Not a lazy stack, on purpose: the window is small, so every row can be
@@ -474,7 +480,7 @@ struct ReaderView: View {
                         model.readerPlaces[paneID] = (new.atBottom || pinned) && feed.following ? nil : ReaderPlace(path: feed.path, y: new.offset)
                     }
                     let isAway = !new.atBottom || !feed.following
-                    if away.on != isAway { Task { @MainActor in away.on = isAway } }
+                    if away.next != isAway { away.next = isAway; Task { @MainActor in away.on = away.next } }
                     // Scrolls happen after this update, not inside it, so a scroll can't start
                     // another pass of the same update.
                     if feed.topChanged, new.content != old.content {
@@ -508,15 +514,54 @@ struct ReaderView: View {
                     }
                 }
             }
-        } else if agent?.transcriptPath == nil {
-            placeholder("Nothing here yet. Ask \((model.agents[paneID]?.ai ?? .claude).name) something below.")
+        } else if agent?.transcriptPath == nil || !waiting.isEmpty {
+            empty(agent)
         } else {
-            VStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Reading the conversation…").font(Look.label).foregroundStyle(Color(Theme.textMuted))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            waitingFor(EmptyChat.reading.words("", resumed: true))
         }
+    }
+
+    /// No messages: why, and what its app said meanwhile.
+    @ViewBuilder private func empty(_ agent: AgentSnapshot?) -> some View {
+        let why = emptyWhy
+        let words = why.words((agent?.ai ?? .claude).name, resumed: agent?.resumed == true)
+        if waiting.isEmpty {
+            VStack(spacing: 14) {
+                if why.isBusy { waitingFor(words) } else { placeholder(words) }
+                notes(agent).padding(.horizontal, 20).frame(maxWidth: Self.column)
+            }
+        } else {
+            // Your first message, before the conversation has it: where it will be then.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if why != .new { Text(words).font(Look.label).foregroundStyle(Color(Theme.textMuted)) }
+                    notes(agent)
+                    pendingArea(agent)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .frame(maxWidth: Self.column, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+        }
+    }
+
+    @ViewBuilder private func notes(_ agent: AgentSnapshot?) -> some View {
+        if let notices = agent?.notices, !notices.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(notices, id: \.text) { NoteRow(text: $0.text, isError: $0.isError) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func waitingFor(_ words: String) -> some View {
+        VStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(words).font(Look.label).foregroundStyle(Color(Theme.textMuted))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Changes when what the conversation shows grows or shrinks: turns, the last turn's
@@ -611,7 +656,7 @@ struct ReaderView: View {
                           agent: AgentSnapshot?, showsPrompt: Bool = true) -> some View {
         // A message you just sent starts the live turn; until it's in Claude's files, the
         // last turn there is the previous one, which is done.
-        let live = feed?.following == true && turn.id == turns.last?.id && agent?.status == .busy && waiting.allSatisfy(\.queued)
+        let live = feed?.following == true && turn.id == turns.last?.id && isWorking(agent) && waiting.allSatisfy(\.queued)
         // Focus off shows every step and diff, as the terminal does; on folds them all.
         let focus = model.isFocused(paneID)
         return TurnView(turn: turn, notices: notices, live: live,
@@ -642,6 +687,8 @@ struct ReaderView: View {
         Text(text)
             .font(Look.label)
             .foregroundStyle(Color(Theme.textMuted))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -663,10 +710,27 @@ struct ReaderView: View {
         }
     }
 
-    /// Claude's question as the app's own, when it's simple enough; its other dialogs show as Claude draws them.
-    private var simpleAsk: ClaudeAsk? {
-        guard let dialog, model.agents[paneID]?.status == .waiting else { return nil }
-        return ClaudeAsk(rows: dialog.map { String($0.characters) }).flatMap { $0.isSimple ? $0 : nil }
+    /// Its question as the app's own, when it's simple enough; its other dialogs show as its terminal draws them.
+    private var simpleAsk: ClaudeAsk? { dialog?.simpleAsk }
+
+    /// On something of yours. Updating itself counts as work elsewhere (its circle), but here its own box says
+    /// so: there's nothing to stop, and your last message isn't being answered.
+    private func isWorking(_ agent: AgentSnapshot?) -> Bool { agent?.status == .busy && dialog?.isUpdating != true }
+
+    /// What it is, where its rows don't say.
+    private static func heading(_ dialog: TerminalSession.OpenDialog) -> String? {
+        dialog.isUpdating ? "\(dialog.ai.name) is updating" : dialog.isOther ? "\(dialog.ai.name) shows this" : nil
+    }
+
+    /// "Skip" or "Back" beside the answers, unless one of them says the same.
+    private static func leave(_ dialog: TerminalSession.OpenDialog, _ ask: ClaudeAsk) -> KeyHint? {
+        guard dialog.ai != .claude, let key = dialog.keys.first(where: \.leaves) else { return nil }
+        return ask.options.contains { $0.label.lowercased().hasPrefix(key.label.lowercased()) } ? nil : key
+    }
+
+    private func press(_ key: KeyHint, _ dialog: TerminalSession.OpenDialog) {
+        model.press(key, seen: dialog, in: paneID)
+        focusRequest += 1
     }
 
     private func pick(_ option: DialogOption, from current: Int) {
@@ -676,6 +740,9 @@ struct ReaderView: View {
 
     /// A question you can answer in words: the field takes them, and only the keys that move or pick go to Claude.
     private var takesWords: Bool { simpleAsk?.takesWords == true }
+    /// Another AI's answers to pick: in its terminal a letter can be one ("y" runs the command), so what you
+    /// type stays in the field, as a message for once it's answered. Only the arrows, ⏎ and esc reach it.
+    private var keepsLetters: Bool { takesWords || (dialog.map { $0.isUpdating || ($0.ai != .claude && $0.ask != nil) } ?? false) }
 
     private var windowID: UUID? { model.layout.location(ofPane: paneID)?.windowID }
 
@@ -683,7 +750,7 @@ struct ReaderView: View {
     static let column: CGFloat = 780
 
     private func inputBar(_ agent: AgentSnapshot?) -> some View {
-        let busy = agent?.status == .busy
+        let busy = isWorking(agent)
         let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
         let offered = completions
         return VStack(alignment: .leading, spacing: 0) {
@@ -755,15 +822,23 @@ struct ReaderView: View {
                       onSubmit: submit,
                       onEscape: { if busy { model.interrupt(pane: paneID) } },
                       onKey: { handleKey($0, offered: offered) },
-                      keyTarget: dialog == nil || takesWords || !dialogSeen || !draft.isEmpty ? nil : model.sessions.existing(paneID)?.view,
+                      keyTarget: dialog == nil || keepsLetters || !dialogSeen || !draft.isEmpty ? nil : model.sessions.existing(paneID)?.view,
                       onDropFiles: { attach($0) },
                       composing: $composing)
-            .opacity(dialog == nil || takesWords || !draft.isEmpty ? 1 : 0)
+            .opacity(dialog == nil || keepsLetters || !draft.isEmpty ? 1 : 0)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty && !composing {
                     Group {
                         if takesWords {
                             Text(simpleAsk?.isPermission == true ? Composer.instead : "Type your answer…")
+                        } else if dialog?.isUpdating == true {
+                            Text("A message waits until it has updated")
+                        } else if keepsLetters {
+                            Text("Pick an answer above. A message waits until then")
+                        } else if dialog?.isOther == true {
+                            Text("What you type goes to \(dialog?.ai.name ?? "")’s terminal")
+                        } else if let dialog, dialog.ai != .claude {
+                            Text("Type your answer. It goes to \(dialog.ai.name)’s question")
                         } else if dialog != nil {
                             Text("Pick above, or with ↑↓ and ⏎. esc closes")
                         } else if let suggestion, !busy {
@@ -818,8 +893,14 @@ struct ReaderView: View {
     private func followDialog() async {
         while !Task.isCancelled {
             let waiting = model.agents[paneID]?.status == .waiting
-            let d = model.dialogsInGodMode && model.agents[paneID] != nil
-                ? model.sessions.existing(paneID)?.claudeDialog(waiting: waiting) : nil
+            let session = model.agents[paneID] == nil ? nil : model.sessions.existing(paneID)
+            let d = model.dialogsInGodMode ? session?.openDialog(waiting: waiting) : nil
+            if feed?.conversation.turns.isEmpty != false {
+                let why = EmptyChat.of(model.agents[paneID], asks: d != nil, fieldUp: session?.showsField == true)
+                if why != emptyWhy { emptyWhy = why }
+            }
+            let s = d == nil && isUnanswered ? session?.lastSaid(to: lastSent) : nil
+            if s != said { said = s }
             if d != dialog {
                 // Not from a page you're typing in: your next Return would answer for you.
                 if dialog == nil, d != nil, mayTakeKeyboard { focusRequest += 1 }
@@ -842,6 +923,26 @@ struct ReaderView: View {
             if !pending.isEmpty { dropDelivered() }
             try? await Task.sleep(for: .milliseconds(150))
         }
+    }
+
+    /// Your last message, in the conversation or on its way there.
+    private var lastSent: String? {
+        if let sent = waiting.last { return sent.text }
+        guard case .prompt(let text)? = feed?.conversation.turns.last?.kind else { return nil }
+        return text
+    }
+
+    /// You wrote, the AI has stopped, and the conversation shows nothing for it: whatever it had to say is only
+    /// in its terminal (a limit reached, a command's result, an error its file leaves out).
+    private var isUnanswered: Bool {
+        guard let agent = model.agents[paneID], agent.status == .idle, activity == nil, feed?.following != false,
+              Date().timeIntervalSince(activitySeen) > 5, !model.isHolding(paneID) else { return false }
+        // Sent, and not in its file.
+        if let sent = waiting.last { return Date().timeIntervalSince(sent.at) > 8 }
+        // In its file, with nothing under it.
+        guard let last = feed?.conversation.turns.last, case .prompt = last.kind, last.steps.isEmpty,
+              let asked = last.startedAt, asked > (agent.startedAt ?? .distantFuture) else { return false }
+        return Date().timeIntervalSince(asked) > 8
     }
 
     /// Claude Code takes a handful of images or files per message.
@@ -891,8 +992,8 @@ struct ReaderView: View {
     /// command; esc closes it.
     /// With an empty draft, ⇥ or → takes Claude's suggestion.
     private func handleKey(_ key: InputKey, offered: [Completion]) -> Bool {
-        if takesWords, !dialogSeen, key == .enter { return true }
-        if takesWords, draft.isEmpty, let view = model.sessions.existing(paneID)?.view {
+        if keepsLetters, !dialogSeen, key == .enter { return true }
+        if keepsLetters, draft.isEmpty, let view = model.sessions.existing(paneID)?.view {
             let sent: [InputKey: String] = [.up: "\u{1B}[A", .down: "\u{1B}[B", .enter: "\r", .escape: "\u{1B}"]
             if let code = sent[key] { view.send(txt: code); return true }
         }
@@ -948,7 +1049,7 @@ struct ReaderView: View {
         // Claude's screen is ahead of its files; but once the last turn has ended (and no
         // new message waits), its "✻ Baked for…" line has taken this one's place.
         let ended = sent.isEmpty && feed?.conversation.turns.last?.duration != nil && agent?.status != .busy
-        let working = agent?.status == .busy || (activity != nil && !ended)
+        let working = isWorking(agent) || (activity != nil && !ended)
         if !shown.isEmpty || working {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(sent) { message in
@@ -1017,8 +1118,10 @@ struct ReaderView: View {
             if case .prompt(let p) = turn.kind { texts.append((p, turn.startedAt)) }
             return texts
         }
+        let over = [.idle, nil].contains(model.agents[paneID]?.status) && !model.isHolding(paneID)
         return pending.filter { message in
-            if Date().timeIntervalSince(message.at) > 600 { return false }
+            // Never seen in the conversation, and nothing left it could be waiting for.
+            if over, Date().timeIntervalSince(message.at) > 600 { return false }
             // Files alone: Claude writes them down as "[Image #1]", or lists them.
             let key = message.text.isEmpty ? (message.files.isEmpty ? "" : "[Image") : String(message.text.prefix(200))
             return !recent.contains { text, at in
@@ -1045,7 +1148,7 @@ struct ReaderView: View {
             return
         }
         // Claude's box as it draws it: nothing typed goes to it from here.
-        guard dialog == nil || midMessage else { return }
+        guard dialog == nil || midMessage || keepsLetters else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
         if (!text.isEmpty || !attachments.isEmpty), !text.hasPrefix("/") {
@@ -1067,6 +1170,9 @@ struct ReaderView: View {
 @Observable
 final class AwayFlag {
     var on = false
+    /// What it becomes once this update is over. Two changes in one update (the chat grows, then scrolls to
+    /// its end) left the first one standing: the button showed at the end of the chat.
+    @ObservationIgnored var next = false
 }
 
 /// Back to the end of the conversation: the send button's circle, pointing down, shown
@@ -1114,19 +1220,31 @@ private struct StickySection<Card: View, Rows: View>: View {
     }
 }
 
-/// Claude Code's open dialog (a picker, a panel, a question, a permission prompt), drawn as
-/// its terminal shows it, with its colors. Its numbered options take a click; the message
-/// field below sends it your keys.
+/// An AI's open dialog (a picker, a panel, a question, a permission prompt, or whatever else its terminal
+/// shows in place of its message field), drawn as its terminal shows it, with its colors. Its numbered options
+/// take a click, and the keys it names have a button; the message field below sends it your keys.
 private struct DialogBox: View {
-    let rows: [AttributedString]
+    let dialog: TerminalSession.OpenDialog
+    /// What this is, where the rows don't say.
+    var heading: String?
+    /// It waits for you.
+    var asks = true
+    let press: (KeyHint) -> Void
     /// An option clicked: its number, and the number Claude has selected now.
     let pick: (DialogOption, Int) -> Void
     @State private var hovered: Int?
 
     var body: some View {
-        let options = DialogOption.parse(rows.map { String($0.characters) })
+        let rows = dialog.rows
+        let options = asks ? DialogOption.parse(dialog.text, by: dialog.ai) : rows.map { _ in nil }
+        // With answers to click, only the key that leaves them needs a button.
+        let keys = options.contains { $0 != nil } ? dialog.keys.filter(\.leaves) : dialog.keys
         let current = options.compactMap { $0 }.first(where: \.selected)?.number
         VStack(alignment: .leading, spacing: 0) {
+            if let heading {
+                Text(heading).font(.system(size: 14, weight: .semibold)).foregroundStyle(.look(Look.text))
+                    .padding(.leading, 30).padding(.trailing, 14).padding(.top, 12)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
@@ -1163,9 +1281,19 @@ private struct DialogBox: View {
             .defaultScrollAnchor(.bottom)
             .frame(maxHeight: 440)
             .fixedSize(horizontal: false, vertical: true)
+            if !keys.isEmpty, dialog.ai != .claude || dialog.isOther {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    ForEach(keys, id: \.key) { key in
+                        Button(key.label) { press(key) }.buttonStyle(.look(key.leaves ? .plain : .main, height: 28))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+            }
         }
         .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.line)))
-        .overlay(alignment: .topLeading) { LookDot(Look.needsYou).padding(.leading, 14).padding(.top, 16) }
+        .overlay(alignment: .topLeading) { LookDot(asks ? Look.needsYou : Look.muted).padding(.leading, 14).padding(.top, 16) }
     }
 }
 
@@ -1334,6 +1462,10 @@ private struct TurnView: View, Equatable {
                         MarkdownView(text: text)
                     }
                 }
+            }
+            // What its app said beside the answer: a command's result, a limit, a lost connection.
+            if !(showsWork && workOpen) {
+                ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in NoteRow(text: note.text, isError: note.isError) }
             }
             doneLine
         }
@@ -1701,6 +1833,27 @@ private struct RunReportView: View {
     }
 }
 
+/// Something the AI's app said, not the AI: a command's result, a limit reached, a lost connection.
+private struct NoteRow: View {
+    let text: String
+    let isError: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle")
+                .font(Theme.reader(11))
+                .foregroundStyle(.look(isError ? Look.danger : Look.muted))
+            // Its columns line up only in the terminal's own letters.
+            Text(text)
+                .font(text.contains("\n") ? Font(NSFont.monospacedSystemFont(ofSize: 12 * ReaderZoom.shared.scale, weight: .regular)) : Theme.reader(13))
+                .foregroundStyle(Color(isError ? Theme.text : Theme.textMuted))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct StepView: View {
     let step: Conversation.Step
     let live: Bool
@@ -1722,6 +1875,8 @@ private struct StepView: View {
             Text("⚑ " + text).font(Theme.reader(12)).foregroundStyle(Color(Theme.textFaint))
         case .message(let text, let images):
             MidTurnMessage(text: text, images: images)
+        case .note(let text, let isError):
+            NoteRow(text: text, isError: isError)
         case .tool(let call):
             ToolRow(call: call, live: live, open: (expanded && !call.diff.isEmpty) != openTools.contains(call.id)) { toggleTool(call.id) }
         }

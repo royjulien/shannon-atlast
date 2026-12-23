@@ -1,9 +1,9 @@
 import Foundation
 import ShannonCore
 
-/// Claude Code's dialogs (/permissions, /model, /btw…) are drawn in the terminal. Chat
-/// shows them itself (ReaderView's DialogCard); with that off, it switches the pane to the
-/// terminal while one is open, then back once Claude's message box returns.
+/// An AI's dialogs (a permission, /model, an update to install) are drawn in its terminal. Chat
+/// shows them itself (ReaderView's DialogBox); with that off, it switches the pane to the
+/// terminal while one is open, then back once the message field returns.
 extension AppModel {
     /// Sends a message from Chat. A command known to open a dialog switches to the
     /// terminal right away; any other command does if a dialog shows up within a moment.
@@ -36,10 +36,13 @@ extension AppModel {
     @discardableResult
     private func pick(_ option: DialogOption, from current: Int, seen: ClaudeAsk?, in paneID: UUID) async -> Bool {
         guard let session = sessions.existing(paneID), lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return false }
-        let rows = session.claudeDialog(waiting: true)?.map { String($0.characters) } ?? []
-        let now = DialogOption.parse(rows).compactMap { $0 }
+        func options() -> [DialogOption] {
+            guard let open = session.openDialog(waiting: true) else { return [] }
+            return DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
+        }
+        let now = options()
         guard now.contains(where: { $0.number == option.number && $0.label == option.label }) else { return false }
-        if let seen, let open = ClaudeAsk(rows: rows), !open.isSame(as: seen) { return false }
+        if let seen, let open = session.openDialog(waiting: true)?.ask, !open.isSame(as: seen) { return false }
         lastPick[paneID] = Date()
         let view = session.view, from = now.first(where: \.selected)?.number ?? current
         let key = option.number > from ? "\u{1B}[B" : "\u{1B}[A"
@@ -48,9 +51,24 @@ extension AppModel {
             view.send(txt: key)
             try? await Task.sleep(for: .milliseconds(45))
         }
-        if steps > 0 { try? await Task.sleep(for: .milliseconds(60)) }
-        if option.submits { view.send(txt: "\r") }
+        // ⏎ only once its mark is on the one you picked: pressed too soon, it would pick another ("Update now").
+        for _ in 0..<20 where steps > 0 {
+            try? await Task.sleep(for: .milliseconds(60))
+            if options().first(where: \.selected)?.number == option.number { break }
+        }
+        guard let on = options().first(where: \.selected), on.number == option.number else { return false }
+        guard option.submits else { return true }
+        guard on.label == option.label else { return false }
+        view.send(txt: "\r")
         return true
+    }
+
+    /// A key its dialog names ("esc skip"), clicked. Not once the dialog is gone: the key would do something else.
+    func press(_ key: KeyHint, seen: TerminalSession.OpenDialog, in paneID: UUID) {
+        guard let session = sessions.existing(paneID), let open = session.openDialog(waiting: true), open.keys.contains(key),
+              open.ask?.title == seen.ask?.title, lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return }
+        lastPick[paneID] = Date()
+        session.view.send(txt: key.key)
     }
 
     /// Your own words for a question Claude asks: its "type something else", then the words, then ⏎.
@@ -63,11 +81,14 @@ extension AppModel {
         }
     }
 
-    /// What you typed, back in the message field: there was nothing to answer with it any more.
-    private func giveBack(_ text: String, _ files: [URL] = [], to paneID: UUID) {
-        guard readerDrafts[paneID]?.text.isEmpty ?? true else { return }
-        readerDrafts[paneID, default: ReaderDraft()].text = text
-        readerDrafts[paneID, default: ReaderDraft()].files = files
+    /// What you typed, back in the message field: there was nothing to answer with it any more, or the AI it
+    /// waited for is gone.
+    func giveBack(_ text: String, _ files: [URL] = [], to paneID: UUID) {
+        var draft = readerDrafts[paneID] ?? ReaderDraft()
+        draft.pending.removeAll { $0.text == text }
+        draft.text = draft.text.isEmpty ? text : text + "\n\n" + draft.text
+        draft.files = files + draft.files
+        readerDrafts[paneID] = draft
         draftsGivenBack += 1
     }
 
@@ -86,10 +107,10 @@ extension AppModel {
         }
     }
 
-    /// What Claude's open dialog asks in a pane, if it waits for an answer.
+    /// What an AI's open dialog asks in a pane, if it waits for an answer.
     func ask(in paneID: UUID) -> ClaudeAsk? {
         guard agents[paneID]?.status == .waiting else { return nil }
-        return sessions.existing(paneID)?.claudeDialog(waiting: true).flatMap { ClaudeAsk(rows: $0.map { String($0.characters) }) }
+        return sessions.existing(paneID)?.openDialog(waiting: true)?.ask
     }
 
     private func showTerminal(for paneID: UUID) {
@@ -109,7 +130,7 @@ extension AppModel {
             let start = Date()
             while let self, let session = self.sessions.existing(paneID), self.agents[paneID] != nil {
                 try? await Task.sleep(for: .milliseconds(250))
-                let dialog = !session.showsClaudePrompt
+                let dialog = !session.showsField
                 if !opened {
                     if dialog {
                         opened = true

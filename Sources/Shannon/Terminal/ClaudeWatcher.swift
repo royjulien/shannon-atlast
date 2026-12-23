@@ -48,9 +48,20 @@ final class ClaudeWatcher {
         if let rec = record {
             if transcriptURL == nil || !(transcriptURL!.lastPathComponent.hasPrefix(rec.sessionId)) {
                 // Session changed (/clear, /resume) or transcript not created yet (before the first prompt).
-                if Date().timeIntervalSince(lastLookup) > 3 || transcriptURL != nil {
+                if Date().timeIntervalSince(lastLookup) > 3 || (transcriptURL != nil && !carriesOn) {
                     lastLookup = Date()
-                    attachTranscript(sessionID: rec.sessionId, cwd: rec.cwd)
+                    if let own = Self.transcript(rec.sessionId, cwd: rec.cwd) {
+                        ownSeen = true; carriesOn = false
+                        attachTranscript(own)
+                    } else if !ownSeen, let earlier = resumedTranscript(cwd: rec.cwd) {
+                        // Resumed under a new id (--fork-session): its own file comes with your first message;
+                        // until then the conversation it carries on is there to read.
+                        carriesOn = true
+                        if transcriptURL != earlier { attachTranscript(earlier) }
+                    } else {
+                        carriesOn = false
+                        attachTranscript(nil)
+                    }
                 }
             } else {
                 tailTranscript()
@@ -62,13 +73,42 @@ final class ClaudeWatcher {
                                   usage: transcriptURL == nil ? ClaudeUsage() : usageWithHints(),
                                   arguments: arguments)
         snap?.transcriptPath = transcriptURL?.path
+        let resumed = snap?.resumed == true
+        snap?.readingBack = transcriptURL == nil && !ownSeen && resumed
+            && Date().timeIntervalSince(record?.startDate ?? .distantPast) < 15
         return snap
+    }
+
+    /// Claude asking something before its chat starts (trust this folder, resume a long chat from a summary):
+    /// it has no session file yet, only its screen. Chat shows the question under the conversation it's about.
+    func asking(cwd: String?) -> AgentSnapshot? {
+        guard pid > 0 else { return nil }
+        if transcriptURL == nil, Date().timeIntervalSince(lastLookup) > 3 {
+            lastLookup = Date()
+            if let earlier = resumedTranscript(cwd: cwd) { carriesOn = true; attachTranscript(earlier) }
+        }
+        var snap = AgentSnapshot.make(record: nil, transcript: transcriptURL == nil ? nil : transcript, terminalTitle: (.waiting, ""),
+                                      usage: ClaudeUsage(), arguments: arguments)
+        snap?.sessionID = AISessionMatch.resumed(.claude, arguments: arguments)
+        snap?.cwd = cwd
+        snap?.transcriptPath = transcriptURL?.path
+        return snap
+    }
+
+    /// It has had a conversation file of its own since it started; until then, `transcriptURL` may be the
+    /// one it carries on.
+    private var ownSeen = false
+    private var carriesOn = false
+
+    private func resumedTranscript(cwd: String?) -> URL? {
+        AISessionMatch.resumed(.claude, arguments: arguments).flatMap { Self.transcript($0, cwd: cwd) }
     }
 
     private func reset() {
         pid = 0; arguments = []; record = nil; transcriptURL = nil; transcriptOffset = 0
         partialLine = Data(); transcript = ClaudeTranscriptState()
         usage = nil; pendingUsageLines = []; scanGeneration += 1; lastUsedWindow = nil; catchingUp = false
+        ownSeen = false; carriesOn = false; lastLookup = .distantPast
     }
 
     private func readRecord(pid: pid_t) -> ClaudeSessionRecord? { Self.sessionRecord(pid: pid) }
@@ -94,23 +134,25 @@ final class ClaudeWatcher {
 
     // MARK: - Transcript
 
-    private func attachTranscript(sessionID: String, cwd: String?) {
-        transcriptURL = nil; transcriptOffset = 0; partialLine = Data(); transcript = ClaudeTranscriptState()
-        usage = nil; pendingUsageLines = []; scanGeneration += 1; catchingUp = false
-        let projects = Self.claudeDir.appendingPathComponent("projects", isDirectory: true)
+    /// The file of a conversation, by its id.
+    private static func transcript(_ sessionID: String, cwd: String?) -> URL? {
+        let projects = claudeDir.appendingPathComponent("projects", isDirectory: true)
         let file = "\(sessionID).jsonl"
+        let fm = FileManager.default
         // Fast path: Claude's directory naming replaces every non-alphanumeric char with "-".
-        var candidates: [URL] = []
         if let cwd {
             let encoded = String(cwd.map { $0.isLetter || $0.isNumber ? $0 : "-" })
-            candidates.append(projects.appendingPathComponent(encoded).appendingPathComponent(file))
+            let url = projects.appendingPathComponent(encoded).appendingPathComponent(file)
+            if fm.fileExists(atPath: url.path) { return url }
         }
-        let fm = FileManager.default
-        var url = candidates.first { fm.fileExists(atPath: $0.path) }
-        if url == nil, let dirs = try? fm.contentsOfDirectory(atPath: projects.path) {
-            url = dirs.lazy.map { projects.appendingPathComponent($0).appendingPathComponent(file) }
-                .first { fm.fileExists(atPath: $0.path) }
-        }
+        return ((try? fm.contentsOfDirectory(atPath: projects.path)) ?? []).lazy
+            .map { projects.appendingPathComponent($0).appendingPathComponent(file) }
+            .first { fm.fileExists(atPath: $0.path) }
+    }
+
+    private func attachTranscript(_ url: URL?) {
+        transcriptURL = nil; transcriptOffset = 0; partialLine = Data(); transcript = ClaudeTranscriptState()
+        usage = nil; pendingUsageLines = []; scanGeneration += 1; catchingUp = false
         guard let url else { return }
         transcriptURL = url
         // Titles can be megabytes back in a transcript of hundreds: looked for in the background, and tailing

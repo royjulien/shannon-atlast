@@ -1,0 +1,238 @@
+import Foundation
+import Testing
+@testable import ShannonCore
+
+/// Codex's screens are from its own recorded ones (codex-rs/tui, 0.180.0).
+@Suite struct AIScreenTests {
+    let update = [
+        "", "  Update available · 0.179.0 → 0.180.0",
+        "  Release notes: https://github.com/openai/codex/releases/latest", "",
+        "› 1. Update now (runs `npm install -g @openai/codex`)", "  2. Skip", "  3. Skip until next version", "",
+        "  enter continue · esc skip", "", "",
+    ]
+    let command = [
+        "", "  Would you like to run the following command?", "", "  Environment: remote", "",
+        "  Reason: this is a test reason such as one that would be produced by the", "  model", "",
+        "  $ echo hello world", "", "",
+        "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", "",
+        "  Press enter to confirm or esc to cancel",
+    ]
+
+    private func asked(_ rows: [String], _ ai: AIProvider = .openai) -> ClaudeAsk? {
+        ClaudeAsk(rows: Array(rows[AIScreen.read(rows, by: ai).rows]), by: ai)
+    }
+
+    // MARK: Questions
+
+    @Test func anUpdateToInstall() throws {
+        let screen = AIScreen.read(update, by: .openai)
+        #expect(screen.state == .question && screen.rows == 1..<9)
+        #expect(screen.keys.map(\.label) == ["Continue", "Skip"] && screen.keys.map(\.key) == ["\r", "\u{1B}"])
+        let ask = try #require(asked(update))
+        #expect(ask.title == "Update available · 0.179.0 → 0.180.0")
+        #expect(ask.options.map(\.label) == ["Update now", "Skip", "Skip until next version"])
+        #expect(ask.isSimple && !ask.isPermission && ask.current == 1)
+        #expect(AIProvider.openai.question(onScreen: update) == ask.title)
+    }
+
+    @Test func aNarrowOne() {
+        let rows = ["  Update available · 0.0.0", "  → 9.9.9", "  Release notes:", "  https://github.com/opena", "  i/codex/releases/latest", "↑",
+                    "› 3. Skip until next version", "", "  enter continue · esc", "  skip"]
+        let screen = AIScreen.read(rows, by: .openai)
+        #expect(screen.state == .question)
+        #expect(screen.keys.map(\.label) == ["Continue", "Skip"])
+    }
+
+    @Test func aCommandToAllow() throws {
+        let ask = try #require(asked(command))
+        #expect(ask.isPermission && ask.runs && ask.isSimple)
+        #expect(ask.title == "ChatGPT wants to run" && ask.subject == "echo hello world")
+        #expect(ask.reason == "this is a test reason such as one that would be produced by the model\nEnvironment: remote")
+        #expect(ask.allow?.number == 1 && ask.refuse?.number == 2)
+        #expect(ask.options.map(\.label) == ["Yes, proceed", "No, and tell Codex what to do differently"])
+    }
+
+    @Test func filesToEdit() throws {
+        let ask = try #require(asked([
+            "", "  Would you like to make the following edits?", "", "  Description: The model wants to apply changes",
+            "  Destination: /tmp/project/README.md", "", "", "› 1. Yes, proceed (y)",
+            "  2. Yes, and don't ask again for these files (a)", "  3. No, and tell Codex what to do differently (esc)", "",
+            "  Press enter to confirm or esc to cancel",
+        ]))
+        #expect(!ask.runs && ask.options.count == 3)
+        #expect((ask.note ?? "").contains("/tmp/project/README.md"))
+    }
+
+    /// A folder to trust, in a window so narrow nothing separates the parts.
+    @Test func aFolderToTrust() throws {
+        let ask = try #require(asked([
+            "  Folder access", "  workspace/…/repository", "  Trust this folder? Codex can read,", "  edit, and run files here, subject to",
+            "  your permission settings.", "› 1. Trust and continue", "  2. Quit", "  enter continue · esc quit",
+        ]))
+        #expect(ask.options.map(\.label) == ["Trust and continue", "Quit"])
+    }
+
+    @Test func itsOwnQuestion() throws {
+        let ask = try #require(asked([
+            "", "  Question 1/1 (1 unanswered)", "  Choose an option.", "",
+            "  › 1. Option 1           First choice.", "    2. Option 2           Second choice.", "    3. Option 3           Third choice.",
+            "    4. None of the above  Optionally, add details in notes (tab)", "",
+            "  tab to add notes | enter to submit answer | esc to interrupt",
+        ]))
+        #expect(ask.options.map(\.label) == ["Option 1", "Option 2", "Option 3", "None of the above"])
+        #expect(ask.details[2] == "Second choice.")
+    }
+
+    /// A box to write in, a list without numbers, a panel with letters for keys: all keys go there.
+    @Test func questionsWithoutNumbers() {
+        let freeform = ["", "  Question 1/1 (1 unanswered)", "  Share details.", "", "  › Type your answer (optional)", "", "", "",
+                        "  enter to submit answer | esc to interrupt"]
+        let gateway = ["  Use a custom provider or gateway", "", "", "  ○ Office                             office",
+                       "› ○ Team gateway                       team-gateway", "", "  Press enter to use as default or esc to go back"]
+        let hook = ["", "  PreToolUse hooks", "  1 hook needs review before it can run.", "", "› [!]  1  Unnamed hook · new", "",
+                    "  Event     PreToolUse", "  Trust     New hook - review required", "", "", "  t trust · esc back"]
+        for rows in [freeform, gateway, hook] {
+            #expect(AIScreen.read(rows, by: .openai).state == .question)
+            #expect(asked(rows) == nil)
+        }
+        #expect(AIScreen.read(gateway, by: .openai).keys.map(\.label) == ["Use as default", "Go back"])
+        #expect(AIScreen.read(hook, by: .openai).keys == [KeyHint(key: "t", label: "Trust"), KeyHint(key: "\u{1B}", label: "Back")])
+    }
+
+    /// Gemini draws a box around it and says nothing about keys.
+    @Test func inABox() throws {
+        let rows = ["╭──────────────────────────────────────╮", "│ Allow execution of: 'ls'?            │", "│                                      │",
+                    "│ ● 1. Allow once                      │", "│   2. Allow for this session          │", "│   3. No, suggest changes (esc)       │",
+                    "╰──────────────────────────────────────╯"]
+        #expect(AIScreen.read(rows, by: .google).state == .question)
+        let ask = try #require(asked(rows, .google))
+        #expect(ask.options.map(\.label) == ["Allow once", "Allow for this session", "No, suggest changes"] && ask.current == 1)
+    }
+
+    // MARK: Not questions
+
+    @Test func theMessageField() {
+        let below = ["", "  gpt-5.5-codex high · ~/Documents · 97% context left"]
+        #expect(AIScreen.read(["• Done.", "", "› Ask Codex to do anything"] + below, by: .openai).state == .field)
+        #expect(AIScreen.read(["• Done.", "", "›"] + below, by: .openai).state == .field)
+        // A list being written in it.
+        #expect(AIScreen.read(["• Done.", "", "› 1. one thing", "  2. another", "", "  ⏎ send   ⌃J newline"], by: .openai).state == .field)
+        #expect(AIScreen.read(["◦ Working (12s • esc to interrupt)", "", "› 1. fix it", "  2. test it", "", "  tab to queue message"], by: .openai).state == .field)
+        #expect(AIScreen.read(Array(repeating: "", count: 30), by: .openai).state == .blank)
+    }
+
+    /// Whatever else stands there is shown too, never dropped.
+    @Test func anythingElseCounts() {
+        let installing = ["Updating Codex via `npm install -g @openai/codex`...", "", "npm warn deprecated something@1.0", "added 2 packages in 14s"]
+        let screen = AIScreen.read(installing, by: .openai)
+        #expect(screen.state == .other && screen.rows == 0..<4)
+        // An old message of yours with the conversation under it isn't the field.
+        #expect(AIScreen.read(["› hello", "", "• Hi.", "", "Something it never drew before", "and stopped"], by: .openai).state == .other)
+        #expect(AIScreen.read([" Do you trust the files in this folder?", "", "  something new"], by: .claude).state == .other)
+    }
+
+    @Test func claudesOwn() {
+        let rule = String(repeating: "─", count: 60)
+        #expect(AIScreen.read(["⏺ Done.", "", rule, "❯ ", rule, "  ? for shortcuts"], by: .claude).state == .field)
+        #expect(AIScreen.read(["⏺ Done.", "", rule, "! ls", rule], by: .claude).state == .field)
+        let resume = ["", rule, " This session is 3d old and 812k tokens.", "", " ❯ 1. Resume from summary (recommended)", "   2. Resume full session as-is",
+                      "   3. Don't ask me again", "", " Enter to confirm · Esc to cancel"]
+        let screen = AIScreen.read(resume, by: .claude)
+        #expect(screen.state == .question && screen.rows.lowerBound == 2)
+        #expect(asked(resume, .claude)?.options.count == 3)
+        #expect(AIScreen.read(["▔▔▔▔▔▔▔▔▔▔▔▔", "  Settings", "  Theme"], by: .claude).state == .panel)
+    }
+
+    // MARK: Keys
+
+    @Test func keysALineNames() {
+        #expect(KeyHint.parse("  enter continue · esc skip").map(\.label) == ["Continue", "Skip"])
+        #expect(KeyHint.parse("  Press enter to confirm or esc to cancel").map(\.label) == ["Confirm", "Cancel"])
+        #expect(KeyHint.parse("  enter to submit | esc to cancel").map(\.key) == ["\r", "\u{1B}"])
+        #expect(KeyHint.parse("  Press any key to continue").map(\.key) == ["\r"])
+        #expect(KeyHint.parse("The tests pass and the build is clean.").isEmpty)
+        #expect(KeyHint.parse("").isEmpty)
+    }
+
+    // MARK: What it said
+
+    @Test func errorsItsFileLeavesOut() {
+        let field = ["", "› Ask Codex to do anything", "", "  gpt-5.5-codex high · ~/Documents"]
+        let limit = ["› fix the parser", "", "■ You've hit your usage limit. Upgrade to Pro or try again at 3:14", "PM.", "",
+                     "⚠ Running without the shared background server", "", "⚠ MCP server figma failed to start"] + field
+        #expect(AIScreen.notices(limit, by: .openai) == [
+            AIScreen.Notice("You've hit your usage limit. Upgrade to Pro or try again at 3:14 PM.", isError: true),
+            AIScreen.Notice("MCP server figma failed to start", isError: false),
+        ])
+        #expect(AIScreen.said(limit, by: .openai) == 2..<8)
+        // Still in the field, not sent: nothing answered it.
+        #expect(AIScreen.said(["• Hi.", "", "› look at this again", "", "  ⏎ send"], by: .openai, sent: "look at this again") == nil)
+        // Before your last message: said already.
+        #expect(AIScreen.notices(["■ An old error", "", "› try again", "", "• Done."] + field, by: .openai).isEmpty)
+        #expect(AIScreen.said(update, by: .openai) == nil)
+    }
+
+    @Test func itUpdates() {
+        let rows = ["Updating Codex via `npm install -g @openai/codex`...", "npm warn deprecated something@1.0"]
+        #expect(AIProvider.openai.isUpdating(onScreen: rows) && !AIProvider.openai.quitToUpdate(onScreen: rows))
+        #expect(!AIProvider.openai.isUpdating(onScreen: rows + ["🎉 Update ran successfully! Please restart Codex."]))
+        #expect(!AIProvider.openai.isUpdating(onScreen: update))
+    }
+
+    @Test func itQuitToUpdate() {
+        #expect(AIProvider.openai.quitToUpdate(onScreen: ["added 2 packages", "", "🎉 Update ran successfully! Please restart Codex.", "me@mac ~ % ", ""]))
+        #expect(AIProvider.openai.quitToUpdate(onScreen: ["Error: `npm install -g @openai/codex` failed with status exit status: 243", "me@mac ~ %"]))
+        #expect(!AIProvider.openai.quitToUpdate(onScreen: ["To continue this session, run codex resume 01a2", "me@mac ~ %"]))
+        #expect(!AIProvider.claude.quitToUpdate(onScreen: ["Please restart Codex."]))
+    }
+
+    @Test func whyItsUpdateFailed() {
+        let shell = ["me@mac ~ % codex resume 01a2", "Updating Codex via `npm install -g @openai/codex`..."]
+        let failed = ["Error: `npm install -g @openai/codex` failed with status exit status: 243", "me@mac ~ %"]
+        let npm = ["npm error code EACCES", "npm error syscall mkdir", "npm error path /opt/homebrew/lib",
+                   "npm error [Error: EACCES: permission denied, mkdir '/opt/homebrew/lib'] {", "npm error A complete log of this run can be found in: /x"]
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + npm + failed)
+            == .init("ChatGPT couldn’t update: EACCES: permission denied, mkdir '/opt/homebrew/lib'", isError: true))
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + ["curl: (6) Could not resolve host: chatgpt.com", ""] + failed)?.text
+            == "ChatGPT couldn’t update: Could not resolve host: chatgpt.com")
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + failed)?.text == "ChatGPT couldn’t update")
+        // It worked, or it never tried.
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + ["🎉 Update ran successfully! Please restart Codex.", "me@mac ~ %"]) == nil)
+        #expect(AIProvider.openai.updateFailure(onScreen: ["me@mac ~ %"]) == nil)
+    }
+
+    // MARK: In time
+
+    @Test func aMomentWithoutTheFieldIsNothing() {
+        var covered = CoveredField()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        covered.note(.other, ["Loading"], at: at(0))
+        #expect(!covered.shows(at: at(1)) && covered.shows(at: at(2)) && !covered.waits(at: at(3)))
+        // Still changing: it works, it doesn't wait.
+        covered.note(.other, ["Loading 50%"], at: at(3))
+        #expect(covered.shows(at: at(5)) && !covered.waits(at: at(5)) && covered.waits(at: at(7)))
+        #expect(!covered.fieldSeen)
+        covered.note(.field, [], at: at(8))
+        #expect(!covered.shows(at: at(20)) && covered.fieldSeen)
+    }
+}
+
+@Suite struct EmptyChatTests {
+    private func agent(_ ai: AIProvider? = .openai, resumed: Bool = false, path: String? = nil, age: TimeInterval = 5, reading: Bool = false) -> AgentSnapshot {
+        var a = AgentSnapshot(status: .idle)
+        a.startedAt = Date().addingTimeInterval(-age); a.resumed = resumed; a.ai = ai; a.transcriptPath = path; a.readingBack = reading
+        return a
+    }
+
+    @Test func saysWhy() {
+        #expect(EmptyChat.of(nil, asks: false, fieldUp: false) == .starting)
+        #expect(EmptyChat.of(agent(), asks: false, fieldUp: false) == .starting)
+        #expect(EmptyChat.of(agent(), asks: false, fieldUp: true) == .new)
+        #expect(EmptyChat.of(agent(age: 60), asks: false, fieldUp: false) == .new)
+        #expect(EmptyChat.of(agent(resumed: true, reading: true), asks: false, fieldUp: true) == .reading)
+        #expect(EmptyChat.of(agent(resumed: true, reading: true), asks: true, fieldUp: false) == .asking)
+        #expect(EmptyChat.of(agent(resumed: true), asks: false, fieldUp: true) == .lost)
+        #expect(EmptyChat.of(agent(nil, resumed: true, path: "/x.jsonl"), asks: false, fieldUp: true) == .new)
+    }
+}

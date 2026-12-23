@@ -39,7 +39,7 @@ when it passes) with the pstack `/statechart` skill.
 | --- | --- |
 | `Start`: `codex resume <id>` for a saved session, else new; a resumed app opens its file at once | `AgentSessionRef.resumeCommand` (Sources/ShannonCore/ClaudeCode.swift); what `lsof` shows for a resumed Codex |
 | `Write`: a new session's file appears at its first message, dated when it began; its app keeps it open | Codex rollout files, `AISessionMatch.codexStarted` (Sources/ShannonCore/AISessionMatch.swift) |
-| `Watch` / `Pick`: the open file first, else by id, else a file begun since it started and not after a later new session started | `OtherAIWatcher.attach`, `switchTo`, `ownFile`, `sessionFile` (Sources/Shannon/Terminal/OtherAIWatcher.swift); `AISessionMatch.pick`, `resumed`, `resumesUnnamed`; `ProcessInspector.openFiles(ofTree:)` |
+| `Watch` / `Pick`: the open file first, else by id (for Codex in the folder of the day its id says it began, then everywhere: `codexFile(id:)`), else a file begun since it started and not after a later new session started | `OtherAIWatcher.attach`, `switchTo`, `ownFile`, `sessionFile` (Sources/Shannon/Terminal/OtherAIWatcher.swift); `AISessionMatch.pick`, `resumed`, `resumesUnnamed`; `ProcessInspector.openFiles(ofTree:)` |
 | `claimed`, `waiting` | `OtherAIWatcher.claimed`, `.waiting`, `.processes`, `.resuming` |
 | `Save`: the followed session becomes the tab's saved one, unless another tab has it saved | `AppModel` where a pane's `agentSession` is updated from the watcher (Sources/Shannon/Model/AppModel.swift, `if let ref, ref.ai != nil` guard) |
 | `Relaunch`: every app and watcher starts over, saved sessions stay; takes longer than the 5-second date tolerance | Quitting and reopening Shannon |

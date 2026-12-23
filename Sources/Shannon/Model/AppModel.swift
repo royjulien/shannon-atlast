@@ -315,7 +315,7 @@ final class AppModel {
               held: Bool = false) {
         guard let s = sessions.existing(paneID) else { return }
         if !answering, pressReturn, asksSomething(paneID) {
-            whenAnswered(paneID) { $0.send(text, toPane: paneID, pressReturn: true, focus: focus) }
+            whenAnswered(paneID, orGone: { $0.giveBack(text, to: paneID) }) { $0.send(text, toPane: paneID, pressReturn: true, focus: focus) }
             return
         }
         // ChatGPT, Grok and Gemini lose a message typed while they work (Codex took it and never ran it): it
@@ -343,14 +343,19 @@ final class AppModel {
         }
     }
 
-    /// Another AI can take a message: not working, and not still taking in the last one (it shows it's
-    /// working a moment after Return, and Shannon sees that at its next look).
+    /// Another AI can take a message: its message field is up (typed over a question, the Return would answer
+    /// it), it isn't working, and not still taking in the last one (it shows it's working a moment after Return,
+    /// and Shannon sees that at its next look).
     private func readyForMessage(_ paneID: UUID) -> Bool {
         guard let agent = agents[paneID] else { return true }
+        guard sessions.existing(paneID)?.takesMessage != false else { return false }
         return agent.status != .busy && Date().timeIntervalSince(handedOver[paneID] ?? .distantPast) > Self.handOverTime
     }
 
     static let handOverTime: TimeInterval = 5
+
+    /// A message of yours waits here for the AI to be ready for it.
+    func isHolding(_ paneID: UUID) -> Bool { heldMessages[paneID]?.isEmpty == false || asksSomething(paneID) }
 
     private func hold(_ text: String, toPane paneID: UUID, focus: Bool) {
         heldMessages[paneID, default: []].append((text, focus))
@@ -358,7 +363,11 @@ final class AppModel {
         Task { @MainActor [weak self] in
             while let self, self.sessions.existing(paneID) != nil, let next = self.heldMessages[paneID]?.first {
                 // The AI quit: its shell would take the words as a command.
-                guard self.agents[paneID] != nil else { self.heldMessages[paneID] = nil; return }
+                guard self.agents[paneID] != nil else {
+                    let words = self.heldMessages[paneID]?.map(\.text) ?? []
+                    self.heldMessages[paneID] = nil
+                    return words.reversed().forEach { self.giveBack($0, to: paneID) }
+                }
                 if self.readyForMessage(paneID) {
                     self.heldMessages[paneID]?.removeFirst()
                     self.send(next.text, toPane: paneID, pressReturn: true, focus: next.focus, held: true)
@@ -369,13 +378,15 @@ final class AppModel {
         }
     }
 
-    /// Claude's box with options to pick is open in a pane, read off its screen, so it's true at once.
+    /// Something is open in a pane where its AI's message field should be: options to pick, or anything that has
+    /// been there a moment. Read off its screen, so it's true at once.
     func asksSomething(_ paneID: UUID) -> Bool {
-        guard agents[paneID] != nil, let session = sessions.existing(paneID), !session.showsClaudePrompt else { return false }
-        return session.claudeDialog(waiting: true).flatMap { ClaudeAsk(rows: $0.map { String($0.characters) }) } != nil
+        guard agents[paneID] != nil, let session = sessions.existing(paneID), let open = session.openDialog(waiting: true) else { return false }
+        return open.ask != nil || session.openDialog(waiting: false) != nil
     }
 
-    private func whenAnswered(_ paneID: UUID, _ then: @escaping (AppModel) -> Void) {
+    /// `orGone`: the AI quit instead (to update itself, say).
+    private func whenAnswered(_ paneID: UUID, orGone: ((AppModel) -> Void)? = nil, _ then: @escaping (AppModel) -> Void) {
         Task { @MainActor [weak self] in
             while let self, self.sessions.existing(paneID) != nil, self.agents[paneID] != nil {
                 if !self.asksSomething(paneID) {
@@ -385,6 +396,7 @@ final class AppModel {
                 }
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            if let self { orGone?(self) }
         }
     }
 
@@ -393,7 +405,7 @@ final class AppModel {
     /// files (PDFs, text…) are listed by path for Claude to read. Then the text, then Return.
     func send(_ text: String, attaching files: [URL], toPane paneID: UUID, focus: Bool = true) {
         guard !asksSomething(paneID) else {
-            return whenAnswered(paneID) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
+            return whenAnswered(paneID, orGone: { $0.giveBack(text, files, to: paneID) }) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
         }
         let images = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
         let others = files.filter { !images.contains($0) }
@@ -1092,11 +1104,22 @@ final class AppModel {
         } else if agent == nil, previous != nil, !agentStillRunning {
             // Claude exited while we watched (/exit, ^C): nothing left to resume.
             // A quit or crash never gets here, so the reference survives for the next launch.
-            agentSession = nil
+            agentSession = reopenUpdated(paneID, was: previous?.ai, saved: agentSession) ? agentSession : nil
         }
         if agentSession != pane.agentSession || tmuxSession != pane.tmuxSession {
             update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID) { $0.agentSession = agentSession; $0.tmuxSession = tmuxSession } } }
         }
+    }
+
+    /// ChatGPT quits once it has updated itself, and asks to be started again: Shannon does, in the same
+    /// conversation.
+    private func reopenUpdated(_ paneID: UUID, was ai: AIProvider?, saved: AgentSessionRef?) -> Bool {
+        guard let ai, let session = sessions.existing(paneID), case let rows = session.screenRows(), ai.quitToUpdate(onScreen: rows),
+              let command = saved?.resumeCommand ?? session.lastAICommand else { return false }
+        DebugLog.write("agent \(paneID.uuidString.prefix(4)) updated itself, starting it again")
+        if let why = ai.updateFailure(onScreen: rows) { session.tellNextTime(why) }
+        session.view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+        return true
     }
 
     /// Claude finished a turn, or hit a permission prompt/question, while you could not see it.
