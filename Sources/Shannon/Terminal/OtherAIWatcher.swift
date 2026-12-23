@@ -110,7 +110,9 @@ final class OtherAIWatcher {
         snap.cwd = mirror.cwd ?? cwd
         snap.usage = usage
         snap.transcriptPath = (mirrorURL ?? kept)?.path
-        snap.readingBack = resumed != nil && source == nil && kept == nil || catchingUp && prompts == 0
+        // Looked for everywhere at once: not found in a few seconds, it isn't there.
+        let looking = resumed != nil && source == nil && kept == nil && Date().timeIntervalSince(started) < 8
+        snap.readingBack = looking || (catchingUp && prompts == 0)
         if !talking { snap.notices = notices }
         return snap
     }

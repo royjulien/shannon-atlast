@@ -220,8 +220,8 @@ struct ReaderView: View {
     @State private var dialog: TerminalSession.OpenDialog?
     /// What its terminal shows under a message the conversation has no answer to.
     @State private var said: TerminalSession.OpenDialog?
-    /// Its message field is up in its terminal.
-    @State private var fieldUp = false
+    /// Why there's nothing to read, while there isn't.
+    @State private var emptyWhy = EmptyChat.starting
     /// Its box has been up long enough to be seen: until then your keys don't reach it, so what you were
     /// typing as it opened never answers it.
     @State private var dialogSeen = false
@@ -265,7 +265,7 @@ struct ReaderView: View {
                     if ask.isPermission, ask.runs { CommandBox(ask: ask) { pick($0, from: ask.current) } }
                     else { ChoiceBox(ask: ask, leave: Self.leave(dialog, ask), press: { press($0, dialog) }) { pick($0, from: ask.current) } }
                 } else if let dialog {
-                    DialogBox(dialog: dialog, heading: dialog.isOther ? "\(dialog.ai.name) shows this" : nil, press: { press($0, dialog) }) { option, current in pick(option, from: current) }
+                    DialogBox(dialog: dialog, heading: Self.heading(dialog), asks: !dialog.isUpdating, press: { press($0, dialog) }) { option, current in pick(option, from: current) }
                 } else if agent?.status == .waiting {
                     waitingLine(agent)
                 } else if let said {
@@ -523,7 +523,7 @@ struct ReaderView: View {
 
     /// No messages: why, and what its app said meanwhile.
     @ViewBuilder private func empty(_ agent: AgentSnapshot?) -> some View {
-        let why = EmptyChat.of(agent, asks: dialog != nil, fieldUp: fieldUp)
+        let why = emptyWhy
         let words = why.words((agent?.ai ?? .claude).name, resumed: agent?.resumed == true)
         VStack(spacing: 14) {
             if why.isBusy { waitingFor(words) } else { placeholder(words) }
@@ -694,6 +694,11 @@ struct ReaderView: View {
     /// Its question as the app's own, when it's simple enough; its other dialogs show as its terminal draws them.
     private var simpleAsk: ClaudeAsk? { dialog?.simpleAsk }
 
+    /// What it is, where its rows don't say.
+    private static func heading(_ dialog: TerminalSession.OpenDialog) -> String? {
+        dialog.isUpdating ? "\(dialog.ai.name) is updating" : dialog.isOther ? "\(dialog.ai.name) shows this" : nil
+    }
+
     /// "Skip" or "Back" beside the answers, unless one of them says the same.
     private static func leave(_ dialog: TerminalSession.OpenDialog, _ ask: ClaudeAsk) -> KeyHint? {
         guard dialog.ai != .claude, let key = dialog.keys.first(where: \.leaves) else { return nil }
@@ -714,7 +719,7 @@ struct ReaderView: View {
     private var takesWords: Bool { simpleAsk?.takesWords == true }
     /// Another AI's answers to pick: in its terminal a letter can be one ("y" runs the command), so what you
     /// type stays in the field, as a message for once it's answered. Only the arrows, ⏎ and esc reach it.
-    private var keepsLetters: Bool { takesWords || (dialog.map { $0.ai != .claude && $0.ask != nil } ?? false) }
+    private var keepsLetters: Bool { takesWords || (dialog.map { $0.isUpdating || ($0.ai != .claude && $0.ask != nil) } ?? false) }
 
     private var windowID: UUID? { model.layout.location(ofPane: paneID)?.windowID }
 
@@ -803,10 +808,14 @@ struct ReaderView: View {
                     Group {
                         if takesWords {
                             Text(simpleAsk?.isPermission == true ? Composer.instead : "Type your answer…")
+                        } else if dialog?.isUpdating == true {
+                            Text("A message waits until it has updated")
                         } else if keepsLetters {
                             Text("Pick an answer above. A message waits until then")
                         } else if dialog?.isOther == true {
                             Text("What you type goes to \(dialog?.ai.name ?? "")’s terminal")
+                        } else if let dialog, dialog.ai != .claude {
+                            Text("Type your answer. It goes to \(dialog.ai.name)’s question")
                         } else if dialog != nil {
                             Text("Pick above, or with ↑↓ and ⏎. esc closes")
                         } else if let suggestion, !busy {
@@ -863,9 +872,10 @@ struct ReaderView: View {
             let waiting = model.agents[paneID]?.status == .waiting
             let session = model.agents[paneID] == nil ? nil : model.sessions.existing(paneID)
             let d = model.dialogsInGodMode ? session?.openDialog(waiting: waiting) : nil
-            // Only while there's nothing to read: a chat with messages doesn't need to know.
-            let up = feed?.conversation.turns.isEmpty == false || session?.showsField == true
-            if up != fieldUp { fieldUp = up }
+            if feed?.conversation.turns.isEmpty != false {
+                let why = EmptyChat.of(model.agents[paneID], asks: d != nil, fieldUp: session?.showsField == true)
+                if why != emptyWhy { emptyWhy = why }
+            }
             let s = d == nil && isUnanswered ? session?.lastSaid(to: lastSent) : nil
             if s != said { said = s }
             if d != dialog {

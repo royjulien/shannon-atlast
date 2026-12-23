@@ -172,6 +172,13 @@ import Testing
         #expect(AIScreen.said(update, by: .openai) == nil)
     }
 
+    @Test func itUpdates() {
+        let rows = ["Updating Codex via `npm install -g @openai/codex`...", "npm warn deprecated something@1.0"]
+        #expect(AIProvider.openai.isUpdating(onScreen: rows) && !AIProvider.openai.quitToUpdate(onScreen: rows))
+        #expect(!AIProvider.openai.isUpdating(onScreen: rows + ["🎉 Update ran successfully! Please restart Codex."]))
+        #expect(!AIProvider.openai.isUpdating(onScreen: update))
+    }
+
     @Test func itQuitToUpdate() {
         #expect(AIProvider.openai.quitToUpdate(onScreen: ["added 2 packages", "", "🎉 Update ran successfully! Please restart Codex.", "me@mac ~ % ", ""]))
         #expect(AIProvider.openai.quitToUpdate(onScreen: ["Error: `npm install -g @openai/codex` failed with status exit status: 243", "me@mac ~ %"]))

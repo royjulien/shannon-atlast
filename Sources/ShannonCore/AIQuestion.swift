@@ -1,6 +1,12 @@
 import Foundation
 
 extension AIProvider {
+    /// It's updating itself, which takes the message field's place for a while: work, not a question.
+    public func isUpdating(onScreen rows: [String]) -> Bool {
+        self == .openai && !quitToUpdate(onScreen: rows)
+            && rows.contains { $0.hasPrefix("Updating Codex via") || $0.hasPrefix("Updating the local background server") }
+    }
+
     /// It has just updated itself, or tried to, and quit for it: "Please restart Codex."
     public func quitToUpdate(onScreen rows: [String]) -> Bool {
         guard self == .openai else { return false }

@@ -15,12 +15,11 @@ public enum EmptyChat: Equatable, Sendable {
 
     public static func of(_ agent: AgentSnapshot?, asks: Bool, fieldUp: Bool, now: Date = Date()) -> EmptyChat {
         guard let agent else { return .starting }
-        let age = now.timeIntervalSince(agent.startedAt ?? .distantPast)
-        if agent.readingBack, age < 20, !asks { return .reading }
         if asks { return .asking }
+        if agent.readingBack { return .reading }
         // Claude resumed a session that never had a message: it's new. Its file is there, with nothing said in it.
         if agent.resumed, agent.transcriptPath == nil, fieldUp, agent.ai != nil { return .lost }
-        return fieldUp || age > 30 ? .new : .starting
+        return fieldUp || now.timeIntervalSince(agent.startedAt ?? .distantPast) > 30 ? .new : .starting
     }
 
     public func words(_ name: String, resumed: Bool) -> String {

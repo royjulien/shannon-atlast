@@ -472,6 +472,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         var isPanel = false
         /// Not a question Shannon recognises: whatever is there.
         var isOther = false
+        /// It's updating itself: nothing to answer.
+        var isUpdating = false
 
         /// It as a question with numbered answers.
         var ask: ClaudeAsk? { ClaudeAsk(rows: text, by: ai) }
@@ -488,17 +490,18 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let lines = (0..<t.rows).map { t.getLine(row: $0) }
         let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
         let screen = AIScreen.read(text, by: ai)
+        let updating = screen.state == .other && ai.isUpdating(onScreen: text)
         switch screen.state {
         case .field, .blank: return nil
         case .panel, .question: break
         case .other:
             guard !screen.rows.isEmpty else { return nil }
-            if ai == .claude ? waiting : ai.question(onScreen: text) != nil { break }
+            if updating || (ai == .claude ? waiting : ai.question(onScreen: text) != nil) { break }
             guard knowsField(ai), covered.shows() else { return nil }
         }
         return OpenDialog(ai: ai, rows: screen.rows.map { lines[$0].map(Self.attributed) ?? AttributedString() },
                           text: Array(text[screen.rows]), keys: screen.keys,
-                          isPanel: screen.state == .panel, isOther: screen.state == .other)
+                          isPanel: screen.state == .panel, isOther: screen.state == .other, isUpdating: updating)
     }
 
     /// What the terminal shows under your last message, for when the conversation has no answer to show.
@@ -522,6 +525,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let state = now.status == .busy && screen.state == .other ? .field : screen.state
         covered.note(state, rows[screen.rows])
         guard now.status == .idle else { return }
+        if state == .other, ai.isUpdating(onScreen: rows) { agent?.status = .busy; return }
         if state == .question || (state == .other && knowsField(ai) && covered.waits()) {
             agent?.status = .waiting
             agent?.waitingFor = ai == .claude ? nil : ai.question(onScreen: rows)
