@@ -480,7 +480,7 @@ struct ReaderView: View {
                         model.readerPlaces[paneID] = (new.atBottom || pinned) && feed.following ? nil : ReaderPlace(path: feed.path, y: new.offset)
                     }
                     let isAway = !new.atBottom || !feed.following
-                    if away.on != isAway { Task { @MainActor in away.on = isAway } }
+                    if away.next != isAway { away.next = isAway; Task { @MainActor in away.on = away.next } }
                     // Scrolls happen after this update, not inside it, so a scroll can't start
                     // another pass of the same update.
                     if feed.topChanged, new.content != old.content {
@@ -1149,6 +1149,9 @@ struct ReaderView: View {
 @Observable
 final class AwayFlag {
     var on = false
+    /// What it becomes once this update is over. Two changes in one update (the chat grows, then scrolls to
+    /// its end) left the first one standing: the button showed at the end of the chat.
+    @ObservationIgnored var next = false
 }
 
 /// Back to the end of the conversation: the send button's circle, pointing down, shown
