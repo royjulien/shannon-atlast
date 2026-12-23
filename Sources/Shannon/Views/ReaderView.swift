@@ -1584,7 +1584,7 @@ private struct PromptCard: View {
                 // Your own message: its code is what you sent, not something to run.
                 MarkdownView(text: text).environment(\.readerActions, ReaderActions())
             } else {
-                Text(text)
+                Text(AttributedString.linking(text))
                     .font(Theme.reader(13))
                     .foregroundStyle(Color(Theme.text))
                     .textSelection(.enabled)
@@ -1680,7 +1680,7 @@ private struct RunReportView: View {
                     if let label = report.outputLabel, label != "Its output:" {
                         Text(label).font(Theme.reader(12)).foregroundStyle(Color(Theme.textFaint)).padding(.bottom, 3)
                     }
-                    Text(shown.joined(separator: "\n"))
+                    Text(AttributedString.linking(shown.joined(separator: "\n"), inFull: true))
                         .font(Theme.readerCode(12))
                         .foregroundStyle(Color(Theme.textMuted))
                         .textSelection(.enabled)
@@ -1831,7 +1831,7 @@ private struct ToolRow: View {
             if open {
                 if !call.diff.isEmpty { DiffView(lines: call.diff, more: call.diffMore, path: call.summary) }
                 if let result = call.result, call.diff.isEmpty || call.isError {
-                    Text(result)
+                    Text(AttributedString.linking(result, inFull: true))
                         .font(Theme.reader(12))
                         .foregroundStyle(call.isError ? ReaderStyle.error : Color(Theme.textMuted))
                         .textSelection(.enabled)

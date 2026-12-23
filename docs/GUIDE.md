@@ -59,6 +59,7 @@ open tabs over (see [below](#import-from-terminalapp)).
 | History, bookmarks | `⌘Y`, `⌥⌘B` |
 | Reload, find on the page, see it on several devices | `⌘R`, `⌥⌘F`, `⌥⌘R` |
 | Claude's web tab | `⇧⌘K` |
+| Open a web address from Chat | click it, wherever it's written (`localhost:3000` too) |
 | Private tab: no history, nothing saved, gone when the last one closes | `⌥⌘N` |
 | Web Inspector, pick an element, console | `⌥⌘I`, `⇧⌘C`, `⌥⌘J` |
 | Rename a session | double-click it, or `⇧⌘I` |

@@ -163,7 +163,7 @@ private struct ShellPopover: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(output.lines.enumerated()), id: \.offset) { _, line in
-                            Text(line.isEmpty ? " " : line).font(Self.mono).foregroundStyle(Color(Theme.text))
+                            Text(AttributedString.linking(line.isEmpty ? " " : line, inFull: true)).font(Self.mono).foregroundStyle(Color(Theme.text))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         Color.clear.frame(height: 1).id(Self.bottom)
@@ -192,6 +192,7 @@ private struct ShellPopover: View {
             }
         }
         .frame(width: 600, height: 400)
+        .environment(\.openURL, WebBrowser.action)
     }
 
     private var status: String {

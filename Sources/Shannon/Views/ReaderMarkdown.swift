@@ -39,26 +39,11 @@ struct MarkdownView: View {
         return runs
     }
 
-    /// An http or https address, up to the next space.
-    nonisolated(unsafe) static let address = /https?:\/\/[^\s<>`]+/
-
     /// Bold, italics, code spans (monospaced, blue) and links, from inline Markdown.
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard var s = try? AttributedString(markdown: text, options: options) else { return AttributedString(text) }
-        // A web address written out, plain or as code (`http://127.0.0.1:8741/`), opens like any link.
-        var found: [(Range<AttributedString.Index>, URL)] = []
-        for run in s.runs where run.link == nil {
-            let words = String(s[run.range].characters)
-            for match in words.matches(of: Self.address) {
-                let text = String(words[match.range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)]'\""))
-                guard let url = URL(string: text),
-                      let start = s.characters.index(run.range.lowerBound, offsetBy: words.distance(from: words.startIndex, to: match.range.lowerBound), limitedBy: run.range.upperBound),
-                      let end = s.characters.index(start, offsetBy: text.count, limitedBy: run.range.upperBound) else { continue }
-                found.append((start..<end, url))
-            }
-        }
-        for (range, url) in found { s[range].link = url }
+        s.linkAddresses()
         for run in s.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
                 s[run.range].font = Theme.readerCode(12)
@@ -69,6 +54,26 @@ struct MarkdownView: View {
                 s[run.range].underlineStyle = .single
             }
         }
+        return s
+    }
+}
+
+extension AttributedString {
+    /// Makes links of the web addresses in it (`WebAddress`), beside those it has already. `inFull` for code and
+    /// what commands print.
+    mutating func linkAddresses(inFull: Bool = false) {
+        for found in WebAddress.find(in: String(characters), inFull: inFull) {
+            guard let range = Range(found.range, in: self), self[range].runs.allSatisfy({ $0.link == nil }) else { continue }
+            self[range].link = found.url
+            self[range].foregroundColor = Color(Theme.blue)
+            self[range].underlineStyle = .single
+        }
+    }
+
+    /// Plain text whose web addresses open with a click.
+    static func linking(_ text: String, inFull: Bool = false) -> AttributedString {
+        var s = AttributedString(text)
+        s.linkAddresses(inFull: inFull)
         return s
     }
 }
@@ -112,7 +117,7 @@ private struct CodeBlock: View {
                 .padding(.top, 6)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(SyntaxColors.highlight(code, language: language))
+                Text(colored)
                     .font(Theme.readerCode(12))
                     .fixedSize()
                     .padding(10)
@@ -122,6 +127,12 @@ private struct CodeBlock: View {
         .background(Color(Theme.raisedHover))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color(Theme.hairline)))
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+
+    private var colored: AttributedString {
+        var s = SyntaxColors.highlight(code, language: language)
+        s.linkAddresses(inFull: true)
+        return s
     }
 
     /// Copy, Run, and how the last run of this command went.
