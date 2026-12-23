@@ -32,7 +32,7 @@ The circle beside a chat's name says what it's doing. The colors mean the same e
 
 A yellow chat also moves up under **Needs you**, with its question in the sidebar. It goes back to its place once you answer.
 
-Blue goes away when you open the chat. If you quit before you read it, it's still blue when Shannon opens again *(next version)*. To keep a chat blue so you come back to it, right-click it and pick **Mark as Unread**.
+Blue goes away when you open the chat. If you quit before you read it, it's still blue when Shannon opens again. To keep a chat blue so you come back to it, right-click it and pick **Mark as Unread**.
 
 ![What each circle means](../images/circles.webp)
 
@@ -45,7 +45,7 @@ When you can't see a chat, Shannon tells you two things with a notification:
 
 Under it are the chat's name and what you had asked. Click it to go to that chat. A chat has one notification at a time: the new one takes the place of the old.
 
-While you're in another window of Shannon, a card at the foot of its sidebar tells you instead *(next version)*. See [The sidebar](sidebar.md).
+While you're in another window of Shannon, a card at the foot of its sidebar tells you instead. See [The sidebar](sidebar.md).
 
 You get none for the chat in front of you. The number on Shannon's icon in the Dock is how many chats are waiting for you.
 

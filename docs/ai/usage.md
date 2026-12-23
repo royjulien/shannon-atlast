@@ -11,7 +11,7 @@ An AI can only keep so much in mind at once. The ring in the message field shows
 
 Click it for the **This session** card. **Memory used** has a bar.
 
-When it's full, nothing breaks. Your AI sums up the start of the chat and goes on. The line **Earlier messages summed up** shows where, but not when Claude did it by itself *(next version)*. It may forget small things you said early on, so repeat what matters.
+When it's full, nothing breaks. Your AI sums up the start of the chat and goes on. The line **Earlier messages summed up** shows where, but not when Claude did it by itself. It may forget small things you said early on, so repeat what matters.
 
 ### Make room yourself
 

@@ -38,7 +38,7 @@ Claude can also start a workflow, which runs agents of its own, or a monitor, wh
 Sometimes Claude has answered, but what it started still runs. The chat then has a green circle that turns slowly, in the sidebar too.
 
 - The chat is free. Write your next message.
-- When an agent is done, Claude hears it and goes on by itself. You see a line that says it finished. Several at once are one line, like "3 agents finished" *(next version)*. Rest the pointer on it to see which.
+- When an agent is done, Claude hears it and goes on by itself. You see a line that says it finished. Several at once are one line, like "3 agents finished". Rest the pointer on it to see which.
 - Your Mac stays awake for it. A server alone, like a website you're previewing, doesn't count. See [Long tasks](long-tasks.md).
 
 ## Stop one

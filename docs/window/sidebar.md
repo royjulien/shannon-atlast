@@ -21,7 +21,7 @@ The sidebar is the list down the left of the window. It shows every project and 
 
 A chat in another window can be done or have a question too. Then the picture of that window's profile shows near the foot. Click it to go there.
 
-It also tells you, like a notification *(next version)*: a card opens from the picture, with the chat's name and what it asks. After about 6 seconds the card folds back, and the picture pulses until you've noticed. Rest the pointer on the picture to open the card again.
+It also tells you, like a notification: a card opens from the picture, with the chat's name and what it asks. After about 6 seconds the card folds back, and the picture pulses until you've noticed. Rest the pointer on the picture to open the card again.
 
 ![The sidebar, with one chat that needs you](../images/sidebar.webp)
 
