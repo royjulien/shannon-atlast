@@ -611,7 +611,12 @@ final class Autofill: NSObject, WKScriptMessageHandler {
           if (el.disabled || !shown_(el)) continue;
           const k = cardKind(el);
           if (!k || k === 'type') continue;
-          if (k === 'csc') { card.coded = card.coded || el.value.trim() !== ''; continue; }
+          if (k === 'csc') {
+            // Some boxes hold unseen fields for the rest of the card, for the browser to fill: an empty one says nothing.
+            const unseen = el.getAttribute('aria-hidden') === 'true' || el.tabIndex < 0;
+            if (el.value.trim()) card.coded = true; else if (!unseen) card.coded = card.coded || false;
+            continue;
+          }
           const picked = el instanceof HTMLSelectElement ? el.selectedOptions[0] : null;
           // "08 - August" says more than its value, which can be a count from 0.
           const value = picked ? (picked.value && /\\d|\\p{L}{3}/u.test(picked.text) ? picked.text : picked.value) : el.value;
@@ -624,6 +629,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       };
       const ofCard = el => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) && cardKind(el) !== null;
       for (const type of ['focusout', 'change']) document.addEventListener(type, e => { if (ofCard(e.target)) tellCard(); }, true);
+      // The code is often last, and the page can be gone right after: said as soon as it's there.
+      document.addEventListener('input', e => { if (e.target instanceof HTMLInputElement && cardKind(e.target) === 'csc') tellCard(); }, true);
       addEventListener('blur', () => { if (paying) tellCard(); });
       const sent = () => { if (paying) tellCard(); post({ type: 'sent' }); };
 

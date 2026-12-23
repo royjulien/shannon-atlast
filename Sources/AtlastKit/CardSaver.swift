@@ -18,7 +18,7 @@ struct TypedCard: Equatable {
         if let new = text("exp-month") { month = new }
         if let new = text("exp-year") { year = new }
         if let new = text("name") ?? text("given-name").map({ [$0, text("family-name") ?? ""].joined(separator: " ").trimmingCharacters(in: .whitespaces) }) { name = new }
-        if let new = fields["coded"] as? Bool { coded = new }
+        if let new = fields["coded"] as? Bool { coded = new || coded == true } // another box, still empty, doesn't undo it
     }
 
     /// It's being sent: the number is right, and so is the rest the page asks for.

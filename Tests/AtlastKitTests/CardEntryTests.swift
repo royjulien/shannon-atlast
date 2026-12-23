@@ -35,6 +35,7 @@ import Testing
         #expect(!card.isWhole)
         card.take(["exp": "08 / 29", "coded": true])
         card.take(["given-name": "Ana", "family-name": "Costa"])
+        card.take(["number": "4242 4242 4242 4242", "coded": false]) // another box, with an empty field for the code
         #expect(card.isWhole && card.name == "Ana Costa")
         #expect(card.date(now: now).map { [$0.month, $0.year] } == [8, 2029])
         // The page hides the number once you've left it, then empties its fields.
