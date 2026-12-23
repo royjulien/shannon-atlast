@@ -103,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return true
         }
         watchWindowKey()
+        QuitWatch.shared.start(self)
         model.restoreOrCreate()
         model.watchLaunch()
         AtlastHost.onOpenSettings { [model] pane in SettingsPanel.shared.show(tab: "browser." + pane, model: model) }
@@ -135,13 +136,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Set by scripts/dev-run.sh's restart, which nobody is there to answer.
     var quitWithoutAsking = false
-    private var askingToQuit = false
+    private(set) var askingToQuit = false
+
+    /// Whether quitting now stops something, or loses changes: it's asked about first.
+    var wouldAskToQuit: Bool {
+        let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs), (working, commands) = model.interrupted(by: panes)
+        return !quitWithoutAsking && (working > 0 || !commands.isEmpty || model.hasUnsaved(panes))
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateLater }
-        let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs)
-        let (working, commands) = model.interrupted(by: panes)
-        if !quitWithoutAsking, working > 0 || !commands.isEmpty || model.hasUnsaved(panes) {
+        if wouldAskToQuit {
+            let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs)
+            let (working, commands) = model.interrupted(by: panes)
             // Asked in the window, once however often you press ⌘Q; saying yes quits again, without asking.
             guard !askingToQuit else { return .terminateCancel }
             askingToQuit = true
@@ -256,6 +263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     // MARK: - Menu actions (target the key window's layout)
+
+    @objc func toggleQuitWarning(_ sender: Any?) { QuitWatch.warns.toggle() }
 
     private var keyWindowID: UUID? {
         (NSApp.keyWindow as? TerminalWindow)?.windowID
@@ -607,6 +616,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return !model.recoverablePanes.isEmpty
         case #selector(toggleResumeOnLaunch(_:)):
             item.state = model.resumeOnLaunch ? .on : .off
+            return true
+        case #selector(toggleQuitWarning(_:)):
+            item.state = QuitWatch.warns ? .on : .off
             return true
         case #selector(renameTab(_:)), #selector(groupActiveTab(_:)), #selector(clearScrollback(_:)):
             return tab != nil

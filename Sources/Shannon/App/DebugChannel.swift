@@ -58,6 +58,31 @@ final class DebugChannel {
 
     private var filming = false
 
+    private func holdQuit(_ held: Int, again: Int?) {
+        guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+        func post(_ type: NSEvent.EventType, repeating: Bool = false) {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q",
+                                               isARepeat: repeating, keyCode: 12) else { return }
+            NSApp.postEvent(event, atStart: false)
+        }
+        @MainActor func press(_ ms: Int) async {
+            QuitWatch.shared.pretendDown = true
+            post(.keyDown)
+            let end = ContinuousClock.now + .milliseconds(ms)
+            while ContinuousClock.now < end {
+                try? await Task.sleep(for: .milliseconds(min(90, max(1, ms))))
+                if ContinuousClock.now < end { post(.keyDown, repeating: true) }
+            }
+            QuitWatch.shared.pretendDown = false
+            post(.keyUp)
+        }
+        Task { @MainActor in
+            await press(held)
+            if let again { try? await Task.sleep(for: .milliseconds(again)); await press(80) }
+        }
+    }
+
     /// The mouse on a web tab, as macOS sends it, without moving yours.
     private func pullTab(_ steps: [String], window index: Int, tab: Int) {
         guard model.layout.windows.indices.contains(index) else { return }
@@ -952,6 +977,13 @@ final class DebugChannel {
                     NSApp.postEvent(e, atStart: false)
                 }
             }
+        case "holdQuit":
+            // holdQuit <ms> [again ms]: ⌘Q held that long, through the real event queue; pressed again that
+            // much later. Never the keyboard itself, so it touches nothing else.
+            holdQuit(Int(a1) ?? 100, again: Int(a2))
+        case "quit?":
+            // quit? <path> [png]: how far ⌘Q got, and what it shows.
+            try? QuitWatch.shared.debugState(picture: a2.isEmpty ? nil : a2).write(toFile: a1, atomically: true, encoding: .utf8)
         case "lostKeys":
             // lostKeys <path>: the window loses its keyboard (as after a video's full screen), then Space is
             // pressed in it; writes who has the keyboard after.
