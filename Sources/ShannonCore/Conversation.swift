@@ -21,6 +21,8 @@ public struct Conversation: Equatable, Sendable {
         /// Set by Claude's `turn_duration` record when the turn ends.
         public var duration: TimeInterval?
         public var endedAt: Date?
+        /// `compacted`: Claude Code did it by itself, to make room; you didn't ask for it.
+        public var byItself = false
         /// Pasted images in the prompt.
         public var images = 0
         /// Where the prompt's images came from, when Claude Code noted it ("[Image: source: …]").
@@ -193,6 +195,12 @@ public struct Conversation: Equatable, Sendable {
         case "assistant":
             if ClaudeAccountStatus.isSignedOutError(obj) { append(.text(ClaudeAccountStatus.signedOutText), time: time); return }
             guard let message = obj["message"] as? [String: Any] else { return }
+            if obj["isApiErrorMessage"] as? Bool == true {
+                // The app's words, not Claude's.
+                let text = Self.text(of: message["content"] as? [[String: Any]] ?? []).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { append(.note(text, isError: true), time: time) }
+                return
+            }
             for block in message["content"] as? [[String: Any]] ?? [] {
                 switch block["type"] as? String {
                 case "text":
@@ -214,10 +222,12 @@ public struct Conversation: Equatable, Sendable {
                 turns[turns.count - 1].endedAt = time
             case "compact_boundary":
                 startTurn(.compacted, time: time)
+                turns[turns.count - 1].byItself = (obj["compactMetadata"] as? [String: Any])?["trigger"] as? String == "auto"
             case "local_command":
                 if let text = obj["content"] as? String { command(text, time: time) }
             case "informational", "away_summary":
-                if obj["isMeta"] as? Bool != true, let text = (obj["content"] as? String).map(Self.plainOutput), !text.isEmpty {
+                // That it made room while you were away is its own housekeeping.
+                if obj["isMeta"] as? Bool != true, let text = (obj["content"] as? String).map(Self.plainOutput), !text.isEmpty, !text.hasPrefix("Compacted while idle") {
                     append(.note(text, isError: obj["level"] as? String == "error"), time: time)
                 }
             case "api_error":
@@ -342,8 +352,8 @@ public struct Conversation: Equatable, Sendable {
     /// Background tasks that ended, a line each.
     private mutating func notifications(_ text: String, midTurn: Bool, time: Date?) {
         for chunk in text.components(separatedBy: "<task-notification>").dropFirst() {
-            let summary = Self.tag("summary", in: chunk) ?? "A background task finished"
-            let line = summary.replacingOccurrences(of: "&amp;", with: "&"), id = Self.tag("task-id", in: chunk)
+            let summary = (Self.tag("summary", in: chunk) ?? "").replacingOccurrences(of: "&amp;", with: "&"), id = Self.tag("task-id", in: chunk)
+            let line = QuietChat.words(for: summary, about: Self.tag("tool-use-id", in: chunk).flatMap(call)?.about)
             // Its report came first: the same line, in Claude Code's words.
             if let id, let at = announced[id], turns.indices.contains(at.turn) {
                 if let step = at.step { turns[at.turn].steps[step] = .notice(line) } else { turns[at.turn].kind = .notice(line) }
@@ -351,6 +361,14 @@ public struct Conversation: Equatable, Sendable {
                 announce(line, about: id, midTurn: midTurn, time: time)
             }
         }
+    }
+
+    /// A step still known, among the latest turns.
+    private func call(_ id: String) -> ToolCall? {
+        for turn in turns.suffix(12).reversed() {
+            for case .tool(let call) in turn.steps.reversed() where call.id == id { return call }
+        }
+        return nil
     }
 
     /// Written by another Claude, an agent this one started or another chat, and not by you, though it comes in

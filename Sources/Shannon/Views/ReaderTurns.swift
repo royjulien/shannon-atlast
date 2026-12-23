@@ -9,8 +9,8 @@ import ShannonCore
 /// opened) and how long it took. While Claude works the steps come first, as they happen.
 struct TurnView: View, Equatable {
     let turn: Conversation.Turn
-    /// For a notice turn: every notice of its run (first of a run), or [] (header hidden).
-    let notices: [String]?
+    /// What woke Claude, when nobody wrote; empty when the row before says it.
+    let news: [String]
     let live: Bool
     /// The steps folded, as the chat shows them unless you ask for them ("Show Steps").
     let focus: Bool
@@ -32,7 +32,7 @@ struct TurnView: View, Equatable {
     static let stepPage = 100
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.turn == b.turn && a.notices == b.notices && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast && a.asks == b.asks
+        a.turn == b.turn && a.news == b.news && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast && a.asks == b.asks
             && a.focus == b.focus && a.workOpen == b.workOpen && a.openTools == b.openTools
     }
 
@@ -74,20 +74,19 @@ struct TurnView: View, Equatable {
         switch turn.kind {
         case .prompt(let text):
             if showsPrompt { MessageBubble(turn: turn, text: text) }
-        case .notice(let text):
-            let texts = notices ?? [text]
-            if !texts.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(texts.enumerated()), id: \.offset) { _, t in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "checkmark").font(Theme.reader(12, .medium))
-                            Text(t).lineLimit(2)
-                        }
-                    }
+        case .notice:
+            if !news.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: news.contains(where: QuietChat.isTrouble) ? "exclamationmark.circle" : "checkmark").font(Theme.reader(12, .medium))
+                    Text(QuietChat.oneLine(news)).lineLimit(1).truncationMode(.tail)
                 }
                 .font(Theme.reader(13))
                 .foregroundStyle(.look(Look.muted))
+                .help(news.count > 1 ? news.joined(separator: "\n") : "")
+                .accessibilityElement(children: .combine)
             }
+        case .compacted where turn.byItself:
+            EmptyView()
         case .compacted:
             HStack(spacing: 10) {
                 Rectangle().fill(.look(Look.hairline)).frame(height: 1)

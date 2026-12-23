@@ -27,6 +27,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if let detail, !detail.isEmpty, detail != headline { content.body = String(detail.prefix(180)) }
         content.sound = kind == .needsInput ? .default : nil
         DebugLog.write("notify: \(content.title) | \(content.subtitle)")
+        #if DEBUG
+        if BackgroundCopy.on { return } // it's tested while you do something else
+        #endif
         content.threadIdentifier = tabID.uuidString
         content.userInfo = ["tabID": tabID.uuidString]
         // One notification per tab: a newer one replaces the older.

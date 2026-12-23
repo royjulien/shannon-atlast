@@ -34,6 +34,7 @@ struct WindowContentView: View {
         let atlast = model.atlast(windowID)
         layout(atlast)
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
+            .overlay { ElsewhereCard(windowID: windowID, model: model) }
             .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID).padding(.top, 100) }
             // Under the browser's own sheets: importing from Chrome opens one over it.
             .overlay {
@@ -243,7 +244,10 @@ struct WindowContentView: View {
                 }
             }
             // At the foot of the sidebar when there is one.
-            if !model.tabsOnLeft { LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { SettingsPanel.shared.toggle(windowID: windowID, model: model) } }
+            if !model.tabsOnLeft {
+                ElsewhereTile(windowID: windowID, model: model, box: Look.target)
+                LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { SettingsPanel.shared.toggle(windowID: windowID, model: model) }
+            }
         }
         .frame(width: room.panel == .beside || room.panel == .over ? room.panelWidth - inset : nil, alignment: .trailing)
     }

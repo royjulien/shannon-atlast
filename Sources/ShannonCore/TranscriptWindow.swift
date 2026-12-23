@@ -4,7 +4,8 @@ import Foundation
 /// latest turns, and pages before or after it read from the file on request. Each turn's id
 /// is where it starts in the file, which is how the window knows where to read next.
 public struct TranscriptWindow: Equatable, Sendable {
-    /// A page ends at whichever comes first; one turn can hold hundreds of steps.
+    /// A page ends at whichever comes first; one turn can hold hundreds of steps. Only turns that show count: a
+    /// night of Claude Code making room is dozens with nothing to see, and a page of them would open on nothing.
     public static let pageTurns = 10
     public static let pageSteps = 150
     /// The most kept at once, while reading back through a conversation.
@@ -201,11 +202,11 @@ public struct TranscriptWindow: Equatable, Sendable {
     private static func steps(_ turns: some Collection<Conversation.Turn>) -> Int { turns.reduce(0) { $0 + $1.steps.count } }
 
     private static func isOver(_ turns: some Collection<Conversation.Turn>) -> Bool {
-        turns.count > maxTurns || steps(turns) > maxSteps
+        QuietChat.shown(turns) > maxTurns || steps(turns) > maxSteps
     }
 
     private static func isWholePage(_ turns: [Conversation.Turn]) -> Bool {
-        turns.count >= pageTurns || steps(turns) >= pageSteps
+        QuietChat.shown(turns) >= pageTurns || steps(turns) >= pageSteps
     }
 
     /// Where the last page of `turns` starts.
@@ -214,7 +215,7 @@ public struct TranscriptWindow: Equatable, Sendable {
         while i > 0 {
             i -= 1
             steps += turns[i].steps.count
-            if turns.count - i >= pageTurns || steps >= pageSteps { break }
+            if QuietChat.shown(turns[i...]) >= pageTurns || steps >= pageSteps { break }
         }
         return sameLineStart(turns, i)
     }
@@ -225,7 +226,7 @@ public struct TranscriptWindow: Equatable, Sendable {
         while i < turns.count {
             steps += turns[i].steps.count
             i += 1
-            if i >= pageTurns || steps >= pageSteps { break }
+            if QuietChat.shown(turns[..<i]) >= pageTurns || steps >= pageSteps { break }
         }
         return sameLineStart(turns, i)
     }

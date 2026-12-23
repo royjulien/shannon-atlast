@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+New:
+
+- A chat in another profile that's done or needs you tells you in the window you're in: a small card opens from that profile's picture at the foot of the sidebar, with the chat's name and what it asks. After a few seconds it folds back into the picture, which pulses until you rest the pointer on it or click. Resting the pointer opens the card again; a click goes to the chat. When you're in another app, macOS's own notification tells you, as before.
+
+Fixed:
+
+- Chat is quieter. When Claude sums up a long conversation to make room, by itself, nothing shows anymore, and work it did across it is one answer with one list of changed files. Commands and agents that end are one short line in plain words ("3 agents finished", "2 commands ended, 1 failed"), with the names under the pointer. A lost connection that Claude got past goes away.
+- With the sessions in a row at the top, news from another profile didn't show at all. It's beside Settings.
+
 ## 0.2.0
 
 New:

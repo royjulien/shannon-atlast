@@ -15,8 +15,11 @@
    waited for room under the limit, so the earlier messages could not be reached.
 
    The fix: no trim lets go of a turn within Keep of the screen (Keep > Margin, where pages are read),
-   and filling the view doesn't wait for room. *)
-EXTENDS Naturals
+   and filling the view doesn't wait for room.
+
+   Some turns have nothing to see (QuietChat: Claude Code making room by itself, dozens in a night): height 0,
+   no steps. They don't count as turns of a page, or a chat would open on nothing at all. *)
+EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     N,          \* turns in the conversation
@@ -27,6 +30,7 @@ CONSTANTS
     MaxT, MaxW, \* the most turns and steps kept (maxTurns, maxSteps)
     Heights, Weights, \* the sizes a turn can have
     Protect,    \* trims spare the turns near the screen (the fix)
+    CountHidden, \* turns with nothing to see count as the others do (before QuietChat.shown)
     RoomGuard,  \* filling the view waits for room under the limit (before the fix)
     IdleBound   \* paging steps in a row, with no scroll from you, before it counts as never settling
 
@@ -41,8 +45,9 @@ Content == Sum(H, lo, hi)
 AtBottom == y + V >= Content
 Clamp(c, yy) == IF c <= V \/ yy < 0 THEN 0 ELSE IF yy > c - V THEN c - V ELSE yy
 
-Over(a, b) == b - a > MaxT \/ Sum(W, a, b) > MaxW
-Whole(a, b) == b - a >= PageT \/ Sum(W, a, b) >= PageW
+Count(a, b) == Cardinality({i \in a..b - 1 : CountHidden \/ H[i] > 0})
+Over(a, b) == Count(a, b) > MaxT \/ Sum(W, a, b) > MaxW
+Whole(a, b) == Count(a, b) >= PageT \/ Sum(W, a, b) >= PageW
 RECURSIVE Back(_, _), Fwd(_, _)
 Back(s, e) == IF s = 0 \/ Whole(s, e) THEN s ELSE Back(s - 1, e)
 Fwd(s, e) == IF e = N \/ Whole(s, e) THEN e ELSE Fwd(s, e + 1)
@@ -52,7 +57,7 @@ PageAfter(s) == Fwd(s, s + 1)     \* where the page starting at s ends (s < N)
 \* Turn i of window l..h is within Keep of a screen at yy.
 Near(l, i, yy) == LET top == Sum(H, l, i) IN top + H[i] > yy - Keep /\ top < yy + V + Keep
 \* The turn at the top of the screen: the one you are reading.
-Reading == CHOOSE i \in lo..hi - 1 : Sum(H, lo, i) <= y /\ y < Sum(H, lo, i + 1)
+Reading == IF Content = 0 THEN hi - 1 ELSE CHOOSE i \in lo..hi - 1 : Sum(H, lo, i) <= y /\ y < Sum(H, lo, i + 1)
 
 \* trimNewest(keeping:protecting:) on window l..h: how many turns stay.
 RECURSIVE CutNewest(_, _, _)
@@ -62,11 +67,12 @@ RECURSIVE CutOldest(_, _, _, _)
 CutOldest(f, h, kept, ceiling) == IF f < ceiling /\ h - f > Max(kept, 1) /\ Over(f, h) THEN CutOldest(f + 1, h, kept, ceiling) ELSE f
 
 Fills == Content < V
-HasRoom == (hi - lo) + PageT <= MaxT /\ Sum(W, lo, hi) + PageW <= MaxW
+HasRoom == Count(lo, hi) + PageT <= MaxT /\ Sum(W, lo, hi) + PageW <= MaxW
 
 Init ==
     /\ H \in [0..N - 1 -> Heights]
     /\ W \in [0..N - 1 -> Weights]
+    /\ \A i \in 0..N - 1 : H[i] = 0 => W[i] = 0
     /\ hi = N
     /\ lo = PageBefore(N)
     /\ y = Clamp(Sum(H, lo, hi), Sum(H, lo, hi) - V)   \* opens at the end
@@ -144,4 +150,7 @@ KeepsWhatYouRead == [][Paging => Reading \in lo'..hi' - 1]_vars
 
 \* A view it doesn't fill means it reached the first message: the earlier ones can always be scrolled to.
 NeverStuckShort == (Fills /\ lo > 0) => ENABLED Fill
+
+\* There's always something to see, unless there's nothing in the whole conversation up to there.
+ShowsSomething == Content = 0 => lo = 0
 =============================================================================

@@ -45,6 +45,8 @@ When you can't see a chat, Shannon tells you two things with a notification:
 
 Under it are the chat's name and what you had asked. Click it to go to that chat. A chat has one notification at a time: the new one takes the place of the old.
 
+While you're in another window of Shannon, a card at the foot of its sidebar tells you instead *(next version)*. See [The sidebar](sidebar.md).
+
 You get none for the chat in front of you. The number on Shannon's icon in the Dock is how many chats are waiting for you.
 
 No notifications? Turn them on in **Settings › Permissions**.

@@ -10,6 +10,8 @@ import ShannonCore
 @Observable
 final class ConversationFeed {
     private(set) var conversation = Conversation()
+    /// The same turns as the chat shows them.
+    private(set) var rows: [QuietChat.Row] = []
     private(set) var loaded = false
     private(set) var hasEarlier = false
     /// The window reaches the end of the transcript; false while reading further back.
@@ -59,6 +61,7 @@ final class ConversationFeed {
         if conversation != window.conversation {
             if conversation.turns.first?.id != window.conversation.turns.first?.id, loaded { topChanged = true }
             conversation = window.conversation
+            rows = QuietChat.rows(conversation.turns)
         }
         if hasEarlier != window.hasEarlier { hasEarlier = window.hasEarlier }
         if following != window.following { following = window.following }
@@ -397,28 +400,27 @@ struct ReaderView: View {
                     // layout. SwiftUI's lazy stack is where Chat hung for minutes.
                     VStack(alignment: .leading, spacing: ReaderStyle.gap) {
                         if feed.hasEarlier { pageHint("Scroll up for earlier messages") }
-                        let (visible, noticeRows) = Self.groupNotices(turns)
+                        let latest = turns.last?.id
                         // Each of your messages heads its section and sticks to the top while
                         // you scroll through what followed; the next one pushes it away.
-                        ForEach(Self.sections(visible), id: \.id) { section in
+                        ForEach(Self.sections(feed.rows), id: \.id) { section in
                             if let prompt = section.prompt, case .prompt(let text) = prompt.kind {
                                 StickySection {
                                     MessageBubble(turn: prompt, text: text)
                                 } rows: {
-                                    ForEach(section.turns) { turn in
+                                    ForEach(section.rows) { row in
                                         // A just-started turn has nothing under its message yet: no row,
                                         // so no gap that would push what follows down a beat.
-                                        if turn.id != prompt.id || !turn.steps.isEmpty || turn.duration != nil {
-                                            turnView(turn, notices: noticeRows[turn.id], turns: turns, agent: agent,
-                                                     showsPrompt: turn.id != prompt.id)
+                                        if row.id != prompt.id || !row.turn.steps.isEmpty || row.turn.duration != nil {
+                                            turnView(row, latest: latest, agent: agent, showsPrompt: row.id != prompt.id)
                                         }
                                     }
                                 }
-                                .modifier(Placed(box: frames, first: section.id, last: section.turns.last?.id ?? section.id))
+                                .modifier(Placed(box: frames, first: section.id, last: section.rows.last?.last ?? section.id))
                             } else {
-                                ForEach(section.turns) { turn in
-                                    turnView(turn, notices: noticeRows[turn.id], turns: turns, agent: agent)
-                                        .modifier(Placed(box: frames, first: turn.id, last: turn.id))
+                                ForEach(section.rows) { row in
+                                    turnView(row, latest: latest, agent: agent)
+                                        .modifier(Placed(box: frames, first: row.id, last: row.last))
                                 }
                             }
                         }
@@ -647,54 +649,30 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity)
     }
 
-    /// Back-to-back "agent finished" notices read as one row: the first notice turn
-    /// carries every text (the others show no header, or vanish when Claude said nothing).
-    static func groupNotices(_ turns: [Conversation.Turn]) -> ([Conversation.Turn], [Int: [String]]) {
-        var rows: [Int: [String]] = [:]
-        var visible: [Conversation.Turn] = []
-        var i = 0
-        while i < turns.count {
-            guard case .notice = turns[i].kind else { visible.append(turns[i]); i += 1; continue }
-            var texts: [String] = []
-            var j = i
-            while j < turns.count, case .notice(let text) = turns[j].kind {
-                texts.append(text)
-                if j == i || !turns[j].steps.isEmpty {
-                    visible.append(turns[j])
-                    rows[turns[j].id] = j == i ? texts : []
-                }
-                j += 1
-            }
-            rows[turns[i].id] = texts
-            i = j
-        }
-        return (visible, rows)
-    }
-
-    private func turnView(_ turn: Conversation.Turn, notices: [String]?, turns: [Conversation.Turn],
-                          agent: AgentSnapshot?, showsPrompt: Bool = true) -> some View {
+    private func turnView(_ row: QuietChat.Row, latest: Int?, agent: AgentSnapshot?, showsPrompt: Bool = true) -> some View {
+        let turn = row.turn
         // A message you just sent starts the live turn; until it's in Claude's files, the
         // last turn there is the previous one, which is done.
-        let live = feed?.following == true && turn.id == turns.last?.id && isWorking(agent) && waiting.allSatisfy(\.queued)
+        let live = feed?.following == true && row.isCurrent(latest) && isWorking(agent) && waiting.allSatisfy(\.queued)
         // Focus off shows every step and diff, as the terminal does; on folds them all.
         let focus = model.isFocused(paneID)
-        return TurnView(turn: turn, notices: notices, live: live,
+        return TurnView(turn: turn, news: row.news, live: live,
                         focus: focus, workOpen: !focus != openWork.contains(turn.id), openTools: openTools,
                         toggleWork: { toggle(&openWork, turn.id) }, toggleTool: { toggle(&openTools, $0) },
-                        showsPrompt: showsPrompt, isLast: turn.id == turns.last?.id, asks: turn.id == turns.last?.id && agent?.status == .waiting)
+                        showsPrompt: showsPrompt, isLast: row.last == latest, asks: row.last == latest && agent?.status == .waiting)
             .equatable()
     }
 
     /// Turns grouped under the prompt they follow; turns before the first prompt have none.
-    static func sections(_ turns: [Conversation.Turn]) -> [(id: Int, prompt: Conversation.Turn?, turns: [Conversation.Turn])] {
-        var out: [(id: Int, prompt: Conversation.Turn?, turns: [Conversation.Turn])] = []
-        for turn in turns {
-            if case .prompt = turn.kind {
-                out.append((turn.id, turn, [turn]))
+    static func sections(_ rows: [QuietChat.Row]) -> [(id: Int, prompt: Conversation.Turn?, rows: [QuietChat.Row])] {
+        var out: [(id: Int, prompt: Conversation.Turn?, rows: [QuietChat.Row])] = []
+        for row in rows {
+            if case .prompt = row.turn.kind {
+                out.append((row.id, row.turn, [row]))
             } else if out.isEmpty {
-                out.append((turn.id, nil, [turn]))
+                out.append((row.id, nil, [row]))
             } else {
-                out[out.count - 1].turns.append(turn)
+                out[out.count - 1].rows.append(row)
             }
         }
         return out
@@ -1056,7 +1034,7 @@ struct ReaderView: View {
         let queued = shown.filter(\.queued)
         // Claude's screen is ahead of its files; but once the last turn has ended (and no
         // new message waits), how long it took has taken this one's place.
-        let last = feed?.conversation.turns.last
+        let last = feed?.rows.last?.turn
         let ended = sent.isEmpty && last?.duration != nil && agent?.status != .busy
         ForEach(sent) { MessageBubble(text: $0.text, files: $0.files, startedAt: $0.at, dimmed: true) }
         if isWorking(agent) || (activity != nil && !ended) {

@@ -14,7 +14,7 @@ Your AI stops when it needs you: to pick something, to allow a command, to agree
 | In that chat | A yellow card, right above the message field |
 | On a web page | The question over the page, with its answers. A long command is cut short: click the arrows to read all of it in the chat |
 | In another chat | The chat moves to **Needs you** at the top of the sidebar |
-| In another window | A line at the foot of the sidebar. Click it to go there |
+| In another window | A card at the foot of the sidebar, with the question *(next version)*. After a few seconds it folds back into that profile's picture. Click either one to go there |
 | In another app | A notification with a sound, and a number on Shannon's icon in the Dock |
 
 The notification says what's asked. Click it to go to the chat.

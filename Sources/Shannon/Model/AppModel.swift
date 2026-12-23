@@ -48,6 +48,8 @@ final class AppModel {
     private(set) var layout: AppLayout
 
     // Transient UI state (not persisted).
+    /// What's done or needs you in the other windows, and the card that tells it.
+    let news = NewsWatch()
     /// What each window shows: the chat, a page, or both.
     var stages: [UUID: WindowStage] = [:]
     /// Shannon is opening: the wordmark shows until what was open is back (Launching.swift).
@@ -1149,6 +1151,8 @@ final class AppModel {
         // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
         // above the message field, says enough. No banner.
         guard !isInFront(tab.id) else { return }
+        // In another window than the one you're in: that one shows it (NewsWatch).
+        guard !news.tells(ofWindow: wid) else { return }
         let place = project(ofTab: tab)?.name ?? tab.groupID.flatMap { w.group($0)?.name }
         // In a split tab, name the pane's own session so you know which one it is.
         let title = tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle

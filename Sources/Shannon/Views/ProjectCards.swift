@@ -568,12 +568,14 @@ struct RailRing: View {
     @Environment(\.interfaceScale) private var scale
     let mode: VoiceRing.Mode
     var floats = false
+    /// What it's on, when that's neither the sidebar nor a card.
+    var under: NSColor?
 
     var body: some View {
         VoiceRing(mode: mode)
             .frame(width: StatusDot.side * scale, height: StatusDot.side * scale)
             .padding(2 * scale)
-            .background(Circle().fill(.look(floats ? Look.card : Look.chrome)))
+            .background(Circle().fill(.look(under ?? (floats ? Look.card : Look.chrome))))
             .allowsHitTesting(false)
     }
 }
