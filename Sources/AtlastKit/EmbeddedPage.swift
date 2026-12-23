@@ -72,11 +72,11 @@ private struct EmbeddedPageView: View {
     let tab: BrowserTab
 
     var body: some View {
-        WebViewHost(webView: tab.webView, radius: 0)
+        WebViewHost(webView: tab.webView)
             .overlay(alignment: .top) {
                 if tab.isLoading {
                     GeometryReader { g in
-                        Rectangle().fill(.look(Look.done)).frame(width: max(24, g.size.width * tab.progress), height: 2)
+                        Rectangle().fill(.look(Look.text)).frame(width: max(24, g.size.width * tab.progress), height: 2)
                     }
                     .frame(height: 2)
                     .transition(.opacity)

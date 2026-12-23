@@ -35,14 +35,14 @@ struct GroupChipView: View {
                 Circle().fill(group.color.onColor).frame(width: 6 * scale, height: 6 * scale)
             } else {
                 Text(group.name)
-                    .font(.system(size: (compact ? 10 : 11) * scale, weight: .semibold))
+                    .font(.system(size: 12 * scale, weight: .semibold))
                     .lineLimit(1)
             }
             if group.isCollapsed {
                 Text("\(tabCount)")
                     .font(.system(size: 12 * scale, weight: .bold).monospacedDigit())
                     .padding(.horizontal, 4)
-                    .background(RoundedRectangle(cornerRadius: Theme.radius).fill(group.color.onColor.opacity(0.25)))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(group.color.onColor.opacity(0.25)))
                 if memberNeedsAttention || memberHasActivity {
                     Circle().fill(memberNeedsAttention ? Color(Theme.amber) : group.color.onColor)
                         .frame(width: 5 * scale, height: 5 * scale)
@@ -51,17 +51,17 @@ struct GroupChipView: View {
         }
         .foregroundStyle(group.color.onColor)
         .padding(.horizontal, group.name.isEmpty ? 7 : compact ? 6 : 9)
-        .frame(height: (compact ? 15 : 20) * scale)
+        .frame(height: (compact ? 18 : 22) * scale)
         .frame(maxWidth: 160)
         .fixedSize()
-        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(group.color.color.opacity(hovering ? 0.85 : 1)))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(group.color.color.opacity(hovering ? 0.85 : 1)))
         .overlay {
             if hint == .intoGroup(group.id) {
-                RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color.primary.opacity(0.7), lineWidth: 2).padding(-3)
+                RoundedRectangle(cornerRadius: Look.small + 3, style: .continuous).strokeBorder(.look(Look.text), lineWidth: 2).padding(-3)
             }
         }
         .padding(.horizontal, 4)
-        .frame(height: compact ? 19 : StripMetrics.height - 8)
+        .frame(height: compact ? 22 : StripMetrics.height - 4)
         .overlay(alignment: .leading) { if hint == .beforeGroup(group.id) { DropBar(color: Color(Theme.blue)) } }
         .overlay(alignment: .trailing) { if hint == .afterGroup(group.id) { DropBar(color: Color(Theme.blue)) } }
         .contentShape(Rectangle())
@@ -107,8 +107,8 @@ struct GroupChipView: View {
     }
 }
 
+/// A group's name, its color, and what to do with all of it.
 struct GroupEditor: View {
-    @Environment(\.interfaceScale) private var scale
     let group: TabGroup
     let windowID: UUID
     let model: AppModel
@@ -116,76 +116,44 @@ struct GroupEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Name this group", text: $name)
-                .textFieldStyle(FieldStyle())
-                .focused($focused)
-                .onSubmit { commit(); model.editingGroupID = nil }
-                .onChange(of: name) { _, _ in commit() }
-            VStack(alignment: .leading, spacing: 7) { ForEach([GroupColor.light, GroupColor.deep], id: \.self) { row in HStack(spacing: 7) {
-                ForEach(row, id: \.self) { c in
-                    Button { model.updateGroup(group.id) { $0.color = c } } label: {
-                        Circle().fill(c.color)
-                            .frame(width: 18 * scale, height: 18 * scale)
-                            .overlay {
-                                if c == group.color {
-                                    Image(systemName: "checkmark").font(.system(size: 9 * scale, weight: .bold))
-                                        .foregroundStyle(c.onColor)
-                                }
-                            }
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                LookField("Name this group", text: $name, height: Look.button, focus: $focused) { commit(); model.editingGroupID = nil }
+                    .onChange(of: name) { _, _ in commit() }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach([GroupColor.light, GroupColor.deep], id: \.self) { row in
+                        HStack(spacing: 0) { ForEach(row, id: \.self) { swatch($0) } }
                     }
-                    .buttonStyle(.pointer)
-                    .help(c.displayName)
-                }
-            } } }
-            Divider()
-            VStack(alignment: .leading, spacing: 2) {
-                EditorAction("New Tab in Group", "plus") {
-                    model.editingGroupID = nil; model.newTab(inGroup: group.id)
-                }
-                EditorAction("Ungroup", "rectangle.dashed") { model.editingGroupID = nil; model.ungroup(group.id) }
-                EditorAction("Move Group to New Window", "macwindow.badge.plus") {
-                    model.editingGroupID = nil; model.moveGroupToNewWindow(group.id)
-                }
-                EditorAction("Close Group", "xmark", role: .destructive) {
-                    model.editingGroupID = nil; model.closeGroup(group.id)
                 }
             }
+            .padding(10)
+            LookRule()
+            LookMenuRow("New session in it", symbol: "plus") { model.editingGroupID = nil; model.newTab(inGroup: group.id) }
+            LookMenuRow("Ungroup", symbol: "rectangle.dashed") { model.editingGroupID = nil; model.ungroup(group.id) }
+            LookMenuRow("Move it to a new window", symbol: "macwindow.badge.plus") { model.editingGroupID = nil; model.moveGroupToNewWindow(group.id) }
+            LookMenuRow("Close its sessions", symbol: "xmark") { model.editingGroupID = nil; model.closeGroup(group.id) }
         }
-        .padding(12)
-        .frame(width: 260 * scale)
+        .padding(6)
+        .frame(width: 292)
+        .background(.look(Look.card))
         .onAppear { name = group.name; focused = true }
+    }
+
+    private func swatch(_ color: GroupColor) -> some View {
+        Button { model.updateGroup(group.id) { $0.color = color } } label: {
+            Circle().fill(color.color).padding(4)
+                .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(color == group.color ? 1 : 0))
+                .frame(width: 28, height: 28).contentShape(.circle)
+        }
+        .buttonStyle(.pointer)
+        .help(color.displayName)
+        .accessibilityLabel(color.displayName)
+        .accessibilityAddTraits(color == group.color ? .isSelected : [])
     }
 
     private func commit() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if trimmed != group.name { model.updateGroup(group.id) { $0.name = trimmed } }
-    }
-}
-
-private struct EditorAction: View {
-    @Environment(\.interfaceScale) private var scale
-    let title: String
-    let icon: String
-    var role: ButtonRole?
-    let action: () -> Void
-    @State private var hovering = false
-
-    init(_ title: String, _ icon: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.title = title; self.icon = icon; self.role = role; self.action = action
-    }
-
-    var body: some View {
-        Button(role: role, action: action) {
-            Label(title, systemImage: icon)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4).padding(.horizontal, 6)
-                .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.primary.opacity(hovering ? 0.08 : 0)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pointer)
-        .foregroundStyle(role == .destructive ? Color.look(Look.danger) : Color.primary)
-        .onHover { hovering = $0 }
     }
 }
 

@@ -51,6 +51,14 @@ public enum AISessionMatch {
         }
     }
 
+    /// A process's arguments as a command that starts it again. (`node /…/bin/codex …` is what `codex …` runs:
+    /// what comes before the AI's own program is left out.)
+    public static func command(_ arguments: [String]) -> String? {
+        let programs = AIProvider.allCases.flatMap(\.programs)
+        guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "")) }) else { return nil }
+        return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")
+    }
+
     /// When Codex started the session in a rollout file, from its name (`rollout-2026-12-20T18-58-57-<id>.jsonl`,
     /// local time). Codex writes the file only at the first message, so this is the time to go by, not the file's.
     public static func codexStarted(fileName: String, timeZone: TimeZone = .current) -> Date? {
@@ -61,6 +69,21 @@ public enum AISessionMatch {
         f.timeZone = timeZone
         f.dateFormat = "yyyy-MM-dd'T'HH-mm-ss"
         return f.date(from: stamp)
+    }
+
+    /// The folders a Codex session's file may be in, by its id, which says when it began (a version 7 UUID
+    /// starts with its time): that day's, local time, and the ones beside it.
+    public static func codexFolders(id: String, timeZone: TimeZone = .current) -> [String] {
+        let digits = id.filter { $0 != "-" }
+        guard digits.count == 32, digits.dropFirst(12).first == "7", let ms = UInt64(digits.prefix(12), radix: 16) else { return [] }
+        let began = Date(timeIntervalSince1970: Double(ms) / 1000)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return [0, -1, 1].compactMap { day in
+            let c = calendar.dateComponents([.year, .month, .day], from: began.addingTimeInterval(Double(day) * 86_400))
+            guard let y = c.year, let m = c.month, let d = c.day, (2020...2100).contains(y) else { return nil }
+            return String(format: "%04d/%02d/%02d", y, m, d)
+        }
     }
 
     public struct Candidate: Sendable {

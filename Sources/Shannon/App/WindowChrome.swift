@@ -1,25 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// The top of the window, where its buttons are: in the sidebar's top row, folded or not, or level with the
-/// web tabs in Chrome's style.
+/// The top of the window: the row its buttons are in, with the sidebar's button and the views, or, Chrome-like,
+/// with the web tabs.
 enum WindowChrome {
     /// The band the window buttons sit in.
-    static var bandHeight: CGFloat { BrowserVibe.current == .chrome ? 42 : 56 }
+    static var bandHeight: CGFloat { BrowserVibe.current == .chrome ? 42 : 48 }
     /// From the window's top-left corner to the middle of the close button.
-    static var buttonCenter: CGPoint { BrowserVibe.current == .chrome ? CGPoint(x: 20, y: 21) : CGPoint(x: 21, y: 28) }
-    /// Close enough that all three fit over the folded sidebar.
-    static let buttonGap: CGFloat = 18
+    static var buttonCenter: CGPoint { CGPoint(x: 24, y: BrowserVibe.current == .chrome ? 25 : 24) }
+    static let buttonGap: CGFloat = 20
+    /// Where the last of them ends.
+    static let buttonsEnd: CGFloat = 70
 }
 
 /// Where the web tabs and the address sit (Settings → Appearance → Browser style).
 enum BrowserVibe: String, CaseIterable {
-    /// The page on a card of its own, with a gap around it.
+    /// Everything on cards: the web tabs in the window's top row, the address on the page's card.
     case safari
-    /// As Safari with its sidebar open: a page on its own fills the window to its edges and seems to run on
-    /// under the sidebar.
+    /// As Safari: the address in the window's top row, the tabs over the page. A page on its own fills the window
+    /// and runs on under the sidebar.
     case safariFull
-    /// The web tabs at the very top, the toolbar under them, then everything else, in one piece.
+    /// As Chrome: the web tabs at the very top, one bar under them, then everything else, in one piece.
     case chrome
 
     var title: String {
@@ -32,15 +33,24 @@ enum BrowserVibe: String, CaseIterable {
 
     var help: String {
         switch self {
-        case .safari: "The page on a card, with a gap around it"
-        case .safariFull: "A page on its own fills the window and runs on under the sidebar, as in Safari"
-        case .chrome: "Web tabs at the very top, as in Chrome"
+        case .safari: "Tabs at the top, the address on the page"
+        case .safariFull: "The address at the top, tabs on the page"
+        case .chrome: "Tabs at the very top, no gaps"
         }
     }
 
     static let key = "browserVibe"
     static let changed = Notification.Name("ShannonBrowserVibeChanged")
-    static var current: BrowserVibe { BrowserVibe(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .safariFull }
+    static var current: BrowserVibe { current(in: .standard) }
+
+    /// The style picked. With none picked yet, Cards on a new Shannon; one used before Cards was the usual keeps
+    /// the style it had. Written down the first time, so it stays that way.
+    static func current(in defaults: UserDefaults) -> BrowserVibe {
+        if let picked = BrowserVibe(rawValue: defaults.string(forKey: key) ?? "") { return picked }
+        let usual: BrowserVibe = defaults.bool(forKey: "featuresShown") ? .safariFull : .safari
+        defaults.set(usual.rawValue, forKey: key)
+        return usual
+    }
 }
 
 /// Keeps the window buttons in their place (macOS puts them back on resize,

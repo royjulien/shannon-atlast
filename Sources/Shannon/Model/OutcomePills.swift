@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ShannonCore
 
 /// What came out of a Claude turn, in a few words each: "Speed improved · ~2 s faster", "10 layouts"
 /// (a link). Asked of Haiku through the user's own `claude` once the turn ends, so the session itself
@@ -37,11 +38,11 @@ final class OutcomeStore {
     }
     private var lastKey: [String: String] = [:]
 
-    /// Asks for the pills of a finished turn, once.
-    func request(_ key: String, prompt: String, answer: String) {
+    /// Asks for the pills of a finished turn, once. Only of Claude's own answers: another AI's never go to Claude.
+    func request(_ key: String, prompt: String, answer: String, by ai: AIProvider) {
         if let path = key.split(separator: "#").first.map(String.init), lastKey[path] != key { lastKey[path] = key }
         guard states[key] == nil else { return }
-        guard QuickClaude.path != nil else { states[key] = .failed; return }
+        guard ai == .claude, QuickClaude.path != nil else { states[key] = .failed; return }
         states[key] = .working
         let input = Self.instructions(prompt: prompt, answer: answer)
         Task.detached(priority: .utility) {

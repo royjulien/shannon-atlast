@@ -325,6 +325,8 @@ public struct ClaudeUsage: Sendable {
 
     /// Claude woke itself up: a background shell or agent reported back while it was idle.
     public var lastWakeAt: Date?
+    /// When it goes on by itself (a /loop between two rounds), as it last said.
+    public var wakesAt: Date?
 
     public var totalTokens: Int { inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens }
 
@@ -410,6 +412,11 @@ public struct ClaudeUsage: Sendable {
                 case "Workflow", "Monitor":
                     guard !tasks.contains(where: { $0.id == id }) else { continue }
                     tasks.append(ClaudeTask(id: id, kind: name == "Workflow" ? .workflow : .monitor, startedAt: time))
+                case "ScheduleWakeup":
+                    if input["stop"] as? Bool == true { wakesAt = nil }
+                    else if let time, let delay = (input["delaySeconds"] as? NSNumber)?.doubleValue {
+                        wakesAt = time.addingTimeInterval(min(3600, max(60, delay)))
+                    }
                 case "TaskStop", "KillShell", "KillBash":
                     if let task = input["task_id"] as? String ?? input["shell_id"] as? String { pendingStops[id] = task }
                 default:
@@ -425,6 +432,7 @@ public struct ClaudeUsage: Sendable {
         case "user":
             guard !sidechain else { return }
             if let message = obj["message"] as? [String: Any] { trackSubagents(message["content"], result: obj["toolUseResult"], time: time) }
+            if let time, (obj["origin"] as? [String: Any])?["kind"] as? String == "peer" { lastWakeAt = time }
             if baseContextTokens == nil, let message = obj["message"] as? [String: Any] {
                 charsBeforeFirstReply += Self.size(of: message["content"])
             }
@@ -660,7 +668,7 @@ extension ClaudeUsage: Equatable {
             && a.contextTokens == b.contextTokens && a.peakContextTokens == b.peakContextTokens
             && a.baseContextTokens == b.baseContextTokens && a.contextReport == b.contextReport && a.savvyFlow == b.savvyFlow
             && a.model == b.model && a.prompts == b.prompts && a.lastPromptAt == b.lastPromptAt
-            && a.lastReplyAt == b.lastReplyAt && a.lastStopReason == b.lastStopReason && a.lastWakeAt == b.lastWakeAt && a.lastTurnDuration == b.lastTurnDuration && a.lastTurnEndAt == b.lastTurnEndAt
+            && a.lastReplyAt == b.lastReplyAt && a.lastStopReason == b.lastStopReason && a.lastWakeAt == b.lastWakeAt && a.wakesAt == b.wakesAt && a.lastTurnDuration == b.lastTurnDuration && a.lastTurnEndAt == b.lastTurnEndAt
             && a.declaredWindow == b.declaredWindow && a.lastUsedWindow == b.lastUsedWindow && a.catalogWindow == b.catalogWindow
             && a.declaredWindowIsGuess == b.declaredWindowIsGuess && a.focusView == b.focusView && a.signedOut == b.signedOut
             && a.subagents == b.subagents && a.shells == b.shells && a.tasks == b.tasks
@@ -688,6 +696,10 @@ public struct AgentSnapshot: Equatable, Sendable {
     public var backgroundWork = false
     /// The AI answering, when it isn't Claude (its session read through `AIMirror`).
     public var ai: AIProvider?
+    /// It carries on an earlier conversation that Shannon hasn't found or read yet: Chat isn't empty, it's early.
+    public var readingBack = false
+    /// What its app said on its screen before the conversation began ("MCP server failed to start").
+    public var notices: [AIScreen.Notice] = []
 
     /// "2 shells and 1 agent still running", when Claude answered with work left running.
     public var backgroundSummary: String? {

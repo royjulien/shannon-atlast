@@ -59,6 +59,17 @@ import Testing
         #expect(merged.contains(old[1]) && merged.contains(old[2]))
     }
 
+    @Test func aPasswordChangedHereIsNotPutBack() {
+        func at(_ day: Double, _ user: String, _ password: String) -> SavedPassword {
+            SavedPassword(site: "https://a.com/", username: user, password: password, lastUsed: Date(timeIntervalSince1970: day * 86_400))
+        }
+        let here = [at(20, "changed here", "new"), at(5, "changed in Chrome", "old"), at(5, "same", "1")]
+        let chrome = [at(10, "changed here", "old"), at(10, "changed in Chrome", "new"), at(5, "same", "1"), at(1, "only in Chrome", "x")]
+        let merged = PasswordVault.merge(PasswordVault.newer(chrome, than: here), into: here)
+        #expect(Dictionary(uniqueKeysWithValues: merged.map { ($0.username, $0.password) })
+            == ["changed here": "new", "changed in Chrome": "new", "same": "1", "only in Chrome": "x"])
+    }
+
     @Test func readsAPasswordsExport() {
         let text = "Title,URL,Username,Password,Notes,OTPAuth\r\n"
             + "Example,https://login.example.com/in?x=1,me@example.com,\"a,\"\"b\",\"two\nlines\",\r\n"

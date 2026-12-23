@@ -1,11 +1,55 @@
 # Changelog
 
-## [Unreleased]
+## 0.2.0
 
 New:
 
+- A new interface, in black and white, light or dark as your Mac is. Color is kept for what a chat is doing: orange works, yellow needs you, blue is done, green runs beside the chat. The same in all three browser styles, down to a small window.
+- Every button sits with what it belongs to: your chats on the left, a chat's buttons in its header, the page's by the address, and the right panel is the project only. Library, Design, Scheduled and Plugins are at the foot of the sidebar; your commands and what you copied are behind the + in the message field.
+- Side by side, a link between the chat and the page keeps the two together: open one, the other comes too, and the page reloads when Claude finishes.
+- What's playing, beside the address: pause it, mute it or go to its tab, from any tab.
+- When Claude works in several tabs, they share one button at the right of your own tabs; it opens all of them as small live pictures.
+- Agents and commands Claude started are listed in the chat, each with what it's doing and how long it has been at it.
+- A new app icon, and a shorter welcome.
+- Quitting takes holding ⌘Q, or pressing it twice, as in Chrome: pressing it once by mistake only says so. Shannon › Warn Before Quitting (⌘Q) turns that off.
+- See how much of your plan you've used, under the message field: the weekly or 5-hour limit, when it resets, whether you'll run out before then at this pace, and whether you're now paying for extra use. Click it for every limit. For Claude and ChatGPT plans; Settings › Chat turns it off.
 - From your changes to a pull request in the right panel (⌃⌘S), without a terminal: name it, describe it (or let Claude write both), tick what goes in, and one button makes the branch, commits, pushes and opens it. Later changes go to the same pull request. Rename it, mark it ready, merge it and go back to the main branch from there too. Files that usually hold passwords or keys are left out unless you tick them, and nothing is ever force-pushed.
 - See what changed, line by line, beside the chat: click a file in the right panel for its changes, or the whole file with its changes marked. Browse and search all of the project's files the same way, and open someone else's pull request to read what it changes. ⌘F finds, Esc closes.
+- The right panel is kept per profile, as the left sidebar is: closing it in one profile leaves the others as they were.
+- The Mac stays awake while an AI works, so a long task goes on through the night, on battery too. The screen still turns off, and the Mac sleeps as usual once the work is done. Settings › General can keep it awake all the time Shannon is open, for scheduled tasks, or never. Closing the lid still puts it to sleep.
+
+Fixed:
+
+- A site's video player can stop answering (seen on Netflix): the space bar, the play button and the Mac's play key do nothing until the page is reloaded. When that happens, the browser now plays or pauses the video itself. Still stuck on a site? Tell us which one.
+- A video could jump back to where you once were in it, on sites that remember the place themselves.
+- A file a site sends to keep (a CSV, a text file) opened as a page. It's downloaded.
+- Shannon could stop for up to a minute when a terminal opened, on a network that was slow to say the Mac's name.
+- The window laid itself out again several times a second while the chat you're in worked. It rests now, and uses less of your Mac.
+- "Claude shows this" covered the page in a tall window.
+- A file moved to another folder showed as one deleted and one new. It's one line, moved, and the pull request has it as a move.
+- Settings, Search and the dialogs were cut off in a small window.
+- A command or a file Claude asks about always shows where you say yes, over a page too, with what it's for.
+- The numbered steps of a plan could be taken for the answers to pick from.
+- Changing your saved cards while the keychain couldn't be read could lose the others. It says so instead.
+- ⌘G and ⇧⌘G go to the next and the previous match while you type in the page's find field too.
+- Chat shows everything the terminal does. Whatever stands where an AI's message field should be is in Chat too: ChatGPT's "Update available", a folder to trust, a sign-in, a command to allow, or a screen Shannon doesn't know, with its answers and keys as buttons, and the session's circle turns yellow. What an AI's app says beside its answers (a usage limit reached, a lost connection, a command's result) shows in the conversation, and if one answers only in its terminal, Chat shows that.
+- A ChatGPT chat begun more than a day ago came back empty in Chat until its next answer. It opens with its messages, also one ChatGPT packed away after a week, and a chat with none to show says why.
+- A message written while ChatGPT, Grok or Gemini asks something waits until you've answered. It used to be typed into the question, where it could pick an answer.
+- ChatGPT starts again by itself, in the same conversation, once it has updated, and says why if it couldn't.
+- Your first message in a new chat shows as soon as you send it, and a message waiting for its turn stays in sight however long the AI works.
+- The button back to the latest message could show while you were already there.
+- Web addresses in Chat open in a tab however they're written: as code, in a sentence, a table or a code block, in your own messages and what commands print, with or without https:// (`localhost:3000`, claude.ai/settings).
+- What Claude's agents report back to it no longer fills the chat as if you had written it. An agent that ends is one line at most, and only when it's what set Claude to work again; what Claude writes along the way stays among its steps (Show steps), so the chat holds your message and its answer.
+- An answer could disappear from the chat when an agent reported back after it.
+- "Ask Claude" starts Claude, also in a project that starts its chats with another AI. New Session follows the project's own AI, not only the one in Settings › AI.
+- The short summary over a page sent ChatGPT's, Grok's and Gemini's answers to Claude. Only Claude's own answers are summed up now; the others say they're done.
+- In a private tab, clicking the shield let the ads through everywhere but there, and wrote the site down. It works on the private page, and is forgotten with it.
+- With the ad blocker off, its list isn't fetched any more.
+- Bringing a Chrome profile over again replaced your bookmarks and cards with Chrome's. It adds what's new and leaves yours, and a password you changed here isn't put back to the old one.
+- ⌘, opens Settings, which its button promised, and Shannon › Settings… does too.
+- ⌃⌘4 shows the page alone from inside a page that uses the same keys.
+- Closing or quitting while an AI works says which one, not always Claude.
+- "Show the page" is no longer cut short in a narrow chat.
 
 ## 0.1.1
 

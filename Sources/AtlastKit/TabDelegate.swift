@@ -64,7 +64,13 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        navigationResponse.canShowMIMEType ? .allow : .download
+        navigationResponse.canShowMIMEType && !Self.isAttachment(navigationResponse.response) ? .allow : .download
+    }
+
+    /// The site sends it as a file to keep ("Export", "Download the PDF"), even when a page could show it.
+    static func isAttachment(_ response: URLResponse) -> Bool {
+        (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?
+            .trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { tab?.failure = nil }
@@ -105,6 +111,32 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         if let profile, session == nil { browser?.save(profile) }
         if let url = webView.url, let profile, !profile.isPrivate, tab?.loadingAhead != true { browser?.history.record(url, title: webView.title ?? "", profile: profile.home.id) }
         loadFavicon(webView)
+        toKeep = webView.url.flatMap { url in profile?.isPrivate == false ? AppState.shared.keepPicture?(url).map { (url, $0) } : nil }
+        takePicture(of: webView, after: 3)
+    }
+
+    /// The page wants its picture kept (`AtlastHost.onPageToKeep`): taken once it's on screen.
+    private var toKeep: (url: URL, keep: (Data) -> Void)?
+
+    /// Its page just came on screen.
+    func shown(_ webView: WKWebView) { takePicture(of: webView, after: 1.5) }
+
+    /// The page's top part, once it has had time to draw itself.
+    private func takePicture(of webView: WKWebView, after seconds: Double) {
+        guard toKeep != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self, weak webView] in
+            guard let self, let webView, let (url, keep) = self.toKeep, webView.url == url, webView.window != nil, !webView.isHiddenOrHasHiddenAncestor,
+                  webView.bounds.width >= 400, webView.bounds.height >= 200 else { return }
+            self.toKeep = nil
+            let settings = WKSnapshotConfiguration()
+            settings.rect = CGRect(x: 0, y: 0, width: webView.bounds.width, height: min(webView.bounds.height, webView.bounds.width * 10 / 16))
+            settings.snapshotWidth = 640
+            webView.takeSnapshot(with: settings) { image, _ in
+                guard let bits = image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)),
+                      let data = bits.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return }
+                keep(data)
+            }
+        }
     }
 
     private func loadFavicon(_ webView: WKWebView) {

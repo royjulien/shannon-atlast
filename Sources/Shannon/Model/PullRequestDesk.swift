@@ -71,7 +71,14 @@ final class ProjectDesk: Identifiable {
 
     /// What the button is doing, in words; nil when it's not.
     private(set) var working: String?
+    /// The steps between your changes and the pull request, as the panel lists them, the one it's at, and what that one
+    /// is busy with when it's more than its name.
+    private(set) var steps: [String] = []
+    private(set) var stepAt = 0
+    private(set) var stepSays: String?
     var problem: Problem?
+    /// The pull request the chat was asked to put right.
+    var askedToFix: Int?
 
     /// The name and description you typed for a pull request that isn't there yet; nil: Shannon's suggestion.
     var title: String?
@@ -105,7 +112,9 @@ final class ProjectDesk: Identifiable {
     @ObservationIgnored private var localAt = Date.distantPast
     @ObservationIgnored private var listedAt = Date.distantPast
 
-    init(root: String) { self.root = root }
+    /// A folder git doesn't know: its files, and nothing to send.
+    let plain: Bool
+    init(root: String, plain: Bool = false) { self.root = root; self.plain = plain }
 
     // MARK: What's sent
 
@@ -141,6 +150,11 @@ final class ProjectDesk: Identifiable {
 
     /// Git's side: quick, so often. Waits longer between two in a project where it takes long.
     func readLocal(fresh: TimeInterval = 4) {
+        if plain {
+            if local == nil { local = Local(); github = .notThere }
+            if Date.now.timeIntervalSince(listedAt) > (fresh == 0 ? 2 : 60) { list() }
+            return
+        }
         // Asked for while it reads: once more after, or what just happened would wait for the next look.
         if localReading, fresh == 0 { localAgain = true }
         guard !localReading, working == nil, Date.now.timeIntervalSince(localAt) > max(fresh, fresh == 0 ? 0 : localTook * 12) else { return }
@@ -191,7 +205,7 @@ final class ProjectDesk: Identifiable {
 
     /// GitHub's side, unless it was read in the last `fresh` seconds (0: now).
     func readGitHub(fresh: TimeInterval = 20) {
-        guard !reading, working == nil, let local else { return }
+        guard !plain, !reading, working == nil, let local else { return }
         if let readAt, Date.now.timeIntervalSince(readAt) < fresh { return }
         guard let slug = local.slug else { github = .notThere; return }
         reading = true
@@ -223,8 +237,16 @@ final class ProjectDesk: Identifiable {
 
     private func list() {
         listedAt = .now
-        let root = root
+        let root = root, plain = plain
         Task.detached(priority: .utility) {
+            if plain {
+                let here = Self.files(in: root)
+                return await MainActor.run {
+                    guard here != self.listed || self.paths == nil else { return }
+                    self.listed = here
+                    self.paths = FileTree(here.sorted())
+                }
+            }
             let out = GitTools.look(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], in: root, timeout: 30) ?? ""
             let paths = Set(out.split(separator: "\0").map(String.init))
             let here = paths.count > 20_000 ? paths : paths.filter { FileManager.default.fileExists(atPath: root + "/" + $0) }
@@ -236,6 +258,22 @@ final class ProjectDesk: Identifiable {
         }
     }
     @ObservationIgnored private(set) var listed: Set<String> = []
+
+    /// The files of a folder git doesn't follow, the first few thousand: no hidden ones, no folders of packages.
+    nonisolated private static func files(in root: String) -> Set<String> {
+        var found: Set<String> = [], base = URL(fileURLWithPath: root, isDirectory: true).resolvingSymlinksInPath().path
+        if !base.hasSuffix("/") { base += "/" }
+        let all = FileManager.default.enumerator(at: URL(fileURLWithPath: base, isDirectory: true), includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        while found.count < 3000, let url = all?.nextObject() as? URL {
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                if ["node_modules", "venv", "build", "dist", "target", "Pods"].contains(url.lastPathComponent) || (all?.level ?? 0) > 8 { all?.skipDescendants() }
+                continue
+            }
+            let path = url.path
+            if path.hasPrefix(base) { found.insert(String(path.dropFirst(base.count))) }
+        }
+        return found
+    }
 
     nonisolated private static func local(_ root: String, base wanted: String?) -> Local {
         var l = Local()
@@ -256,9 +294,16 @@ final class ProjectDesk: Identifiable {
         if l.head.isEmpty { l.from = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" }
         do {
             // Its words come from no setting of yours: a prefix or an outside diff tool would change them.
-            let diff = GitTools.look(["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", l.from], in: root, timeout: 30) ?? ""
+            let diff = GitTools.look(["diff", "--raw", "--no-abbrev", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", l.from], in: root, timeout: 30) ?? ""
             let status = GitTools.look(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], in: root, timeout: 30) ?? ""
             l.files = ChangedFile.read(diff: diff, status: status)
+            // An empty file is like any other empty file.
+            let before = ChangedFile.heldBefore(diff: diff).filter { !$0.value.hasPrefix("e69de29bb2d1") }
+            let new = l.files.filter { $0.untracked && size($0, in: root) < 5_000_000 && !$0.path.contains("\n") }.map(\.path)
+            if !before.isEmpty, !new.isEmpty, new.count <= 300,
+               let holds = GitTools.look(["hash-object", "--no-filters", "--stdin-paths"], in: root, input: new.map { $0 + "\n" }.joined())?.split(separator: "\n").map(String.init), holds.count == new.count {
+                l.files = ChangedFile.joiningMoves(l.files, before: before, now: Dictionary(zip(new, holds)) { a, _ in a })
+            }
             if l.from != "HEAD", !l.head.isEmpty {
                 l.commits = GitTools.look(["log", "--format=%s", "-n", "500", "\(l.from)..HEAD"], in: root)?.split(separator: "\n").map(String.init) ?? []
             }
@@ -356,10 +401,19 @@ final class ProjectDesk: Identifiable {
     /// it again after a problem goes on from there.
     func ship(title: String, body: String, draft: Bool, message: String) {
         guard working == nil, let slug = local?.slug else { return }
-        begin("Looking at your changes…")
+        begin("Looking at your changes")
         let root = root, ticks = ticks, known = repository?.defaultBranch == nil ? nil : repository, base = pullBase
         Task.detached(priority: .userInitiated) {
-            let say: @Sendable (String) -> Void = { words in Task { @MainActor in if self.working != nil { self.working = words } } }
+            let say: @Sendable (Progress) -> Void = { now in
+                Task { @MainActor in
+                    guard self.working != nil else { return }
+                    switch now {
+                    case .planned(let steps): self.steps = steps
+                    case .at(let index): self.stepAt = index; self.stepSays = nil; if self.steps.indices.contains(index) { self.working = self.steps[index] }
+                    case .says(let words): self.stepSays = words
+                    }
+                }
+            }
             // Which branch is the main one has to be known, not guessed: nothing is ever pushed to it.
             guard let about = known ?? Self.repository(slug) else {
                 return await self.end(.failure(Problem(title: "GitHub didn’t answer", text: "Nothing was changed. Try again in a moment.")))
@@ -393,15 +447,34 @@ final class ProjectDesk: Identifiable {
                 result = .failure(Problem(title: "This branch was merged already", text: "It has new commits since. They need a branch of their own.",
                                           ask: "The pull request of this branch was merged, and there are commits made after it. Move only the new commits to a new branch from the latest \(local.base), and tell me its name. Don't push."))
             case .success(let steps):
+                let files = local.uncommitted.count { !out.contains($0.path) }
+                say(.planned(steps.map { Self.words($0, files: files) }))
                 result = Self.take(steps, local: local, slug: slug, root: root, title: title, body: body, draft: draft, message: message,
-                                   newFiles: local.uncommitted.count { $0.isNew && !out.contains($0.path) }, main: main, say: say)
+                                   newFiles: local.uncommitted.count { $0.isNew && !out.contains($0.path) },
+                                   fresh: Set(local.uncommitted.filter { $0.untracked && !out.contains($0.path) }.map(\.path)), main: main, say: say)
             }
             await self.end(result)
         }
     }
 
+    /// What the button gets to, for the panel.
+    enum Progress: Sendable { case planned([String]), at(Int), says(String) }
+
+    /// `files`: as they're listed. A moved one is one file and two paths.
+    nonisolated private static func words(_ step: ShipStep, files: Int) -> String {
+        switch step {
+        case .branch, .branchFromBase: "Make a new branch"
+        case .commit: files == 1 ? "Save 1 file" : "Save \(files) files"
+        case .push: "Send them to GitHub"
+        case .create: "Open the pull request"
+        }
+    }
+
     private func begin(_ words: String) {
         working = words
+        steps = []
+        stepAt = 0
+        stepSays = nil
         problem = nil
         epoch += 1
     }
@@ -433,17 +506,17 @@ final class ProjectDesk: Identifiable {
     }
 
     nonisolated private static func take(_ steps: [ShipStep], local: Local, slug: String, root: String, title: String, body: String, draft: Bool,
-                                         message: String, newFiles: Int, main: String, say: @Sendable (String) -> Void) -> Result<PullRequest?, Problem> {
+                                         message: String, newFiles: Int, fresh: Set<String>, main: String, say: @Sendable (Progress) -> Void) -> Result<PullRequest?, Problem> {
         var branch = local.branch ?? ""
         /// The chat may have gone to another branch meanwhile: nothing is committed or pushed there.
         func moved() -> Problem? {
             GitTools.line(["symbolic-ref", "--short", "-q", "HEAD"], in: root) == branch ? nil
                 : Problem(title: "The branch changed meanwhile", text: "Something in this project went to another branch, so Shannon stopped. Look at the changes and try again.")
         }
-        for step in steps {
+        for (index, step) in steps.enumerated() {
+            say(.at(index))
             switch step {
             case .branch, .branchFromBase:
-                say("Making a branch…")
                 let refs = Set((GitTools.look(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/\(local.remote)"], in: root) ?? "").split(separator: "\n")
                     .map { $0.replacingOccurrences(of: "refs/heads/", with: "").replacingOccurrences(of: "refs/remotes/\(local.remote)/", with: "").lowercased() })
                 let name = Shipping.branchName(for: title) { name in refs.contains(name) || refs.contains { $0.hasPrefix(name + "/") } }
@@ -467,18 +540,15 @@ final class ProjectDesk: Identifiable {
                     return .failure(Problem(title: "\(newFiles.formatted()) new files", text: "That many usually means a folder of packages or builds that shouldn’t be sent.",
                                             ask: "This project has \(newFiles) new files git doesn't ignore. Find what shouldn't be committed (packages, builds, caches), add it to .gitignore, and tell me what you left out."))
                 }
-                say("Committing…")
-                if let problem = commit(paths, message: message, root: root, say: say) { return .failure(problem) }
+                if let problem = commit(paths, fresh: fresh, message: message, root: root, say: say) { return .failure(problem) }
                 if let moved = moved() { return .failure(moved) }
 
             case .push:
                 if let moved = moved() { return .failure(moved) }
-                say("Sending to GitHub…")
                 let pushed = GitTools.online(["push", "-u", local.remote, "refs/heads/\(branch):refs/heads/\(branch)"], in: root, timeout: 600, path: hookPath(root)) // never forced
                 guard pushed.ok else { return .failure(refused(pushed, branch: branch)) }
 
             case .create:
-                say("Opening the pull request…")
                 let made = GitTools.github(["pr", "create", "--repo", slug, "--head", branch, "--base", main, "--title", title, "--body-file", "-"] + (draft ? ["--draft"] : []),
                                            in: root, input: body, timeout: 40)
                 guard made.ok || made.said.contains("already exists") else {
@@ -500,13 +570,37 @@ final class ProjectDesk: Identifiable {
         return GitTools.shellPath
     }
 
-    nonisolated private static func commit(_ paths: [String], message: String, root: String, say: (String) -> Void) -> Problem? {
-        let list = paths.map { $0 + "\0" }.joined()
-        let staged = GitTools.change(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], in: root, input: list)
+    /// `fresh`: the ones git doesn't follow yet, picked as files of their own.
+    nonisolated private static func commit(_ paths: [String], fresh: Set<String>, message: String, root: String, say: (Progress) -> Void) -> Problem? {
+        // Git was told to let go of these (`git rm --cached`), and they're still in the folder: they go as gone. Taking
+        // them as they are would bring them back, a file of passwords among them.
+        let gone = Set((GitTools.look(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z"], in: root) ?? "").split(separator: "\0").map(String.init))
+        let letGo = paths.filter { gone.contains($0) && !fresh.contains($0) }
+        let taken = paths.filter { !gone.contains($0) || fresh.contains($0) }
+        func stage(index: String? = nil) -> GitTools.Output {
+            for (how, paths) in [(["--force-remove"], letGo), (["--add", "--remove", "--replace"], taken)] where !paths.isEmpty {
+                let done = GitTools.change(["update-index"] + how + ["-z", "--stdin"], in: root, input: paths.map { $0 + "\0" }.joined(), index: index)
+                if !done.ok { return done }
+            }
+            return GitTools.Output(status: 0)
+        }
+        let staged = stage()
         guard staged.ok else { return Problem(title: "Couldn’t take the changes", text: last(staged)) }
         // Something else was staged by hand: only the ticked files go in this commit.
         let all = Set((GitTools.look(["diff", "--cached", "--name-only", "--no-renames", "-z"], in: root) ?? "").split(separator: "\0").map(String.init))
-        let only = all.isSubset(of: Set(paths)) ? [] : ["--only", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        let others = !all.isSubset(of: Set(paths))
+        // `--only` takes files as they are in the folder, so with some that git let go of, the commit gets a list of its own.
+        var index: String?
+        if others, !letGo.isEmpty {
+            let own = NSTemporaryDirectory() + "shannon-index-" + UUID().uuidString
+            let hasCommits = GitTools.line(["rev-parse", "-q", "--verify", "HEAD"], in: root) != nil
+            let made = GitTools.change(["read-tree", hasCommits ? "HEAD" : "--empty"], in: root, index: own)
+            let filled = made.ok ? stage(index: own) : made
+            guard filled.ok else { try? FileManager.default.removeItem(atPath: own); return Problem(title: "Couldn’t take the changes", text: last(filled)) }
+            index = own
+        }
+        defer { if let index { try? FileManager.default.removeItem(atPath: index) } }
+        let only = others && index == nil ? ["--only", "--pathspec-from-file=-", "--pathspec-file-nul"] : []
         var who: [String] = []
         if GitTools.line(["config", "user.email"], in: root) == nil {
             // Git was never told who you are: as GitHub knows you, with the address it keeps private.
@@ -516,10 +610,10 @@ final class ProjectDesk: Identifiable {
             who = ["-c", "user.name=\(parts[2])", "-c", "user.email=\(parts[1])+\(parts[0])@users.noreply.github.com"]
         }
         let path = hookPath(root)
-        if path != nil { say("Running the project’s own checks…") }
+        if path != nil { say(.says("Running the project’s own checks")) }
         // The message goes in the arguments when the paths take the input.
         let done = GitTools.change(who + ["commit", "--quiet"] + (only.isEmpty ? ["-F", "-"] : ["-m", message] + only), in: root,
-                                   input: only.isEmpty ? message : paths.map { ":(literal)\($0)\0" }.joined(), timeout: 900, path: path)
+                                   input: only.isEmpty ? message : paths.map { ":(literal)\($0)\0" }.joined(), timeout: 900, path: path, index: index)
         if done.ok { return nil }
         // Pressed a second time with nothing left in those files: that's done, too.
         if (done.out + done.said).contains("nothing to commit") || (done.out + done.said).contains("nothing added to commit") { return nil }
@@ -565,7 +659,7 @@ final class ProjectDesk: Identifiable {
     /// Someone (or GitHub's own button) added to the branch: brings that in here, or leaves everything as it was.
     func getNewer(then ship: @escaping @MainActor @Sendable () -> Void) {
         guard working == nil, let local, let branch = local.branch else { return }
-        begin("Getting the newer commits…")
+        begin("Getting the newer changes")
         let root = root
         Task.detached(priority: .userInitiated) {
             var why: Problem?
@@ -618,10 +712,10 @@ final class ProjectDesk: Identifiable {
 
     /// Takes it into its base branch on GitHub, the way the repository does, if it's still the one you looked at.
     func merge(_ pr: PullRequest) {
-        change(pr, "Merging…", ["pr", "merge", String(pr.number), "--\((repository?.method ?? .merge).rawValue)"] + (pr.head.isEmpty ? [] : ["--match-head-commit", pr.head]),
+        change(pr, "Merging it", ["pr", "merge", String(pr.number), "--\((repository?.method ?? .merge).rawValue)"] + (pr.head.isEmpty ? [] : ["--match-head-commit", pr.head]),
                failed: "It wasn’t merged")
     }
-    func markReady(_ pr: PullRequest) { change(pr, "Marking it ready…", ["pr", "ready", String(pr.number)], failed: "It’s still a draft") }
+    func markReady(_ pr: PullRequest) { change(pr, "Saying it’s ready", ["pr", "ready", String(pr.number)], failed: "It’s still a draft") }
 
     private func change(_ pr: PullRequest, _ words: String, _ args: [String], failed: String) {
         guard working == nil, let slug = local?.slug else { return }
@@ -650,7 +744,7 @@ final class ProjectDesk: Identifiable {
     /// and nothing moves.
     func backToBase() {
         guard working == nil, let local, !local.onBase, let mine else { return }
-        begin("Going back to \(local.base)…")
+        begin("Going back to \(local.base)")
         let root = root, theirs = "refs/remotes/\(local.remote)/\(local.base)"
         Task.detached(priority: .userInitiated) {
             var why: Problem?
@@ -699,7 +793,9 @@ final class ProjectDesk: Identifiable {
             // Never the text of a file that may hold keys, whether it's sent or not.
             for file in files where !file.mayHoldSecrets && !file.binary && !ChangedFile.isGenerated(file.path) {
                 guard text.count < 60_000 else { break }
-                if file.untracked {
+                if let old = file.movedFrom, file.added + file.removed == 0 {
+                    text += "\n\(old) moved to \(file.path)"
+                } else if file.untracked {
                     let new = try? String(contentsOfFile: "\(root)/\(file.path)", encoding: .utf8)
                     text += "\nNew file \(file.path):\n\((new ?? "").prefix(6000))"
                 } else {
@@ -734,10 +830,11 @@ final class ProjectDesk: Identifiable {
 final class PullRequestDesk {
     static let shared = PullRequestDesk()
 
-    enum Place: Equatable { case looking, notGit, project(ProjectDesk)
+    /// `nothing`: no project's folder (your home folder, say).
+    enum Place: Equatable { case looking, nothing, project(ProjectDesk)
         static func == (a: Place, b: Place) -> Bool {
             switch (a, b) {
-            case (.looking, .looking), (.notGit, .notGit): true
+            case (.looking, .looking), (.nothing, .nothing): true
             case (.project(let x), .project(let y)): x === y
             default: false
             }
@@ -751,7 +848,7 @@ final class PullRequestDesk {
     func place(of folder: String) -> Place {
         switch roots[folder] {
         case .none: .looking
-        case .some(.none): .notGit
+        case .some(.none): Self.isAProject(folder) ? projects[folder].map { .project($0) } ?? .looking : .nothing
         case .some(.some(let root)): projects[root].map { .project($0) } ?? .looking
         }
     }
@@ -762,11 +859,21 @@ final class PullRequestDesk {
         Task {
             let root = await Task.detached(priority: .userInitiated) { GitTools.line(["rev-parse", "--show-toplevel"], in: folder) }.value
             if roots[folder] != .some(root) { roots[folder] = .some(root) }
-            guard let root else { return }
-            let desk = projects[root] ?? ProjectDesk(root: root)
-            if projects[root] == nil { projects[root] = desk }
+            guard root != nil || Self.isAProject(folder) else { return }
+            let plain = root == nil, top = root ?? folder
+            // Git was started in it since, or taken away: another desk.
+            let desk = projects[top].flatMap { $0.plain == plain ? $0 : nil } ?? ProjectDesk(root: top, plain: plain)
+            if projects[top] !== desk { projects[top] = desk }
             desk.readLocal(fresh: now ? 0 : 4)
             desk.readGitHub(fresh: now ? 5 : 55)
         }
+    }
+
+    /// A folder of its own: not your home folder or one everything is in, whose files aren't a project's.
+    private static func isAProject(_ folder: String) -> Bool {
+        let home = NSHomeDirectory()
+        if folder == "/" || home == folder || home.hasPrefix(folder + "/") || folder.hasPrefix("/System") || folder.hasPrefix("/usr") { return false }
+        return !["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Applications"].contains { folder == home + "/" + $0 }
+            && folder != "/Applications" && folder != "/tmp" && folder != "/private/tmp"
     }
 }

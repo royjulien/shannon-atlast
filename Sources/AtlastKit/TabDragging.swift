@@ -4,21 +4,61 @@ import SwiftUI
 // another window of the same profile. This file is the row's side: where each tab is drawn meanwhile. What a
 // drag does, and where the tab goes, is TabPull.
 
+/// How wide each tab of a row is: all the same, each between its own least and most, so together they fill the
+/// room there is. Past everyone's least, the row is wider than its room, and scrolls.
+enum TabWidths {
+    struct Want: Equatable {
+        var least: CGFloat
+        var most: CGFloat
+    }
+
+    static func fit(_ wants: [Want], gap: CGFloat, in room: CGFloat) -> [CGFloat] {
+        let free = room - gap * CGFloat(max(wants.count - 1, 0))
+        func widths(_ common: CGFloat) -> [CGFloat] { wants.map { max($0.least, min($0.most, common)) } }
+        // Every tab at the same width, but those that stop at their least or most.
+        var low: CGFloat = 0, high = max(free, 0)
+        guard widths(high).reduce(0, +) > free else { return widths(high) }
+        for _ in 0..<32 {
+            let middle = (low + high) / 2
+            if widths(middle).reduce(0, +) > free { high = middle } else { low = middle }
+        }
+        return widths((low * 2 + 0.001).rounded(.down) / 2)
+    }
+}
+
 /// A row of tabs as it's laid out now, in its window (from the top left).
 struct TabRowPlace: Equatable {
     /// Pinned tabs have a row of their own, before the others. A tab stays in its kind of row.
     enum Kind: String { case pins, tabs }
     var frame: CGRect
-    /// From one tab's left edge to the next one's.
-    var pitch: CGFloat
-    var size: CGSize
+    /// What's in it, in order (TopItem.id), and how wide each is.
+    var ids: [String]
+    var widths: [CGFloat]
+    var gap: CGFloat
+    /// How wide a tab from another window is here.
+    var visitor: CGFloat
 
-    func origin(_ index: Int) -> CGPoint { CGPoint(x: frame.minX + CGFloat(index) * pitch, y: frame.minY) }
+    func size(of id: String) -> CGSize {
+        CGSize(width: ids.firstIndex(of: id).map { widths[$0] } ?? visitor, height: frame.height)
+    }
 
-    /// The place a tab held with its middle at `x` would take among `others`.
-    func index(at x: CGFloat, others: Int) -> Int {
-        guard pitch > 0 else { return 0 }
-        return min(max(Int(((x - frame.minX) / pitch).rounded(.down)), 0), others)
+    /// Where a tab's left edge is at a place among the others, counted without it.
+    func origin(_ place: Int, of id: String) -> CGPoint {
+        let others = zip(ids, widths).filter { $0.0 != id }.prefix(max(place, 0))
+        return CGPoint(x: frame.minX + others.reduce(0) { $0 + $1.1 + gap }, y: frame.minY)
+    }
+
+    /// The place among the others that's nearest for a tab held with its middle at `x`.
+    func index(at x: CGFloat, of id: String) -> Int {
+        let half = size(of: id).width / 2
+        var best = 0, nearest = CGFloat.infinity, left = frame.minX
+        let others = zip(ids, widths).filter { $0.0 != id }.map(\.1)
+        for place in 0...others.count {
+            let away = abs(left + half - x)
+            if away < nearest { nearest = away; best = place }
+            if place < others.count { left += others[place] + gap }
+        }
+        return best
     }
 }
 
@@ -38,6 +78,51 @@ struct TabShift: Equatable {
 
     /// How many more tabs the row shows than it has.
     var extra: Int { (to == nil ? 0 : 1) - (from == nil ? 0 : 1) }
+
+    /// How far an item is drawn from where the row puts it.
+    func offset(_ index: Int, _ widths: [CGFloat], gap: CGFloat, held: CGFloat) -> CGFloat {
+        guard index != from else { return 0 }
+        let gone = from.map { $0 < index ? widths[$0] + gap : 0 } ?? 0
+        let rank = from.map { index > $0 ? index - 1 : index } ?? index
+        return (to.map { rank >= $0 } == true ? held + gap : 0) - gone
+    }
+
+    /// How much wider the row is drawn than what's in it.
+    func extraWidth(_ widths: [CGFloat], gap: CGFloat, held: CGFloat) -> CGFloat {
+        (to == nil ? 0 : held + gap) - (from.map { widths[$0] + gap } ?? 0)
+    }
+}
+
+/// A row of tabs worked out: what's in it, how wide each is, and where each is drawn while one is dragged.
+struct TabRowLayout: Equatable {
+    var ids: [String] = []
+    var widths: [CGFloat] = []
+    var gap: CGFloat = 0
+    /// How wide the tab in hand is here.
+    var held: CGFloat = 0
+    var shift = TabShift()
+
+    /// `wants`: what each item asks for. The tab in hand counts only while it would land here.
+    init(ids: [String], wants: [TabWidths.Want], visitor: TabWidths.Want, gap: CGFloat, shift: TabShift, in room: CGFloat) {
+        var shown = wants
+        if let from = shift.from, shift.to == nil { shown.remove(at: from) }
+        if shift.from == nil, shift.to != nil { shown.append(visitor) }
+        var fitted = TabWidths.fit(shown, gap: gap, in: room)
+        held = shift.from == nil && shift.to != nil ? fitted.removeLast() : TabWidths.fit([visitor], gap: gap, in: room)[0]
+        if let from = shift.from {
+            if shift.to == nil { fitted.insert(min(wants[from].most, max(wants[from].least, held)), at: from) }
+            held = fitted[from]
+        }
+        self.ids = ids
+        widths = fitted
+        self.gap = gap
+        self.shift = shift
+    }
+
+    /// How wide it's drawn.
+    var width: CGFloat { widths.reduce(0, +) + gap * CGFloat(max(widths.count - 1, 0)) + extra }
+    var extra: CGFloat { shift.extraWidth(widths, gap: gap, held: held) }
+    func offset(_ index: Int) -> CGFloat { shift.offset(index, widths, gap: gap, held: held) }
 }
 
 /// A tab held over a window's row, or just let go: what that window draws.
@@ -75,21 +160,17 @@ extension View {
     ///
     /// The animation is the row's own, not `withAnimation` where the drag changes: that one comes from outside
     /// SwiftUI's events, which can lose the change (see AppModel.stage).
-    func tabRow(_ kind: TabRowPlace.Kind, pitch: CGFloat, size: CGSize, shift: TabShift, slide: Animation?) -> some View {
-        padding(.trailing, CGFloat(shift.extra) * pitch)
+    func tabRow(_ kind: TabRowPlace.Kind, _ row: TabRowLayout, slide: Animation?) -> some View {
+        padding(.trailing, row.extra)
             .background(GeometryReader { geo in
-                Color.clear.preference(key: TabRowsKey.self, value: [kind: TabRowPlace(frame: geo.frame(in: .global), pitch: pitch, size: size)])
+                Color.clear.preference(key: TabRowsKey.self, value: [kind: TabRowPlace(frame: geo.frame(in: .global), ids: row.ids, widths: row.widths,
+                                                                                       gap: row.gap, visitor: row.held)])
             })
-            .animation(slide, value: shift)
+            .animation(slide, value: row.shift)
     }
 
     /// What tells the browser where its rows are, on the whole strip: a tab held over it belongs to this window.
     func tabStripPlace() -> some View { modifier(TabStripPlace()) }
-
-    /// A place in a row that moves aside.
-    func tabSlot(_ index: Int, _ shift: TabShift, pitch: CGFloat) -> some View {
-        offset(x: CGFloat(shift.slot(index) - index) * pitch)
-    }
 
     /// A tab that can be picked up.
     func draggable(_ tab: BrowserTab) -> some View { modifier(DraggableTab(tab: tab)) }
@@ -139,26 +220,21 @@ private struct DraggableTab: ViewModifier {
 /// The floating copy of the tab held over this window's row, above everything in the window.
 struct DragGhostLayer: View {
     @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geo in
             if let drag = browser.tabDrag, drag.to != nil || drag.phase != .held, let tab = browser.tab(drag.tab) {
-                let origin = geo.frame(in: .global).origin, picture = browser.tabPicture
-                HStack(spacing: 10) {
+                let origin = geo.frame(in: .global).origin, picture = browser.tabPicture, named = picture.width > TabLook.iconOnly
+                HStack(spacing: 9) {
                     Favicon(url: tab.address, title: tab.displayTitle)
-                    if picture.width >= 72 {
-                        Text(tab.displayTitle).font(.system(size: 13)).lineLimit(1)
+                    if named {
+                        Text(tab.displayTitle).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
                         Spacer(minLength: 0)
                     }
                 }
-                .padding(.horizontal, picture.width >= 72 ? 10 : 0)
+                .padding(.horizontal, named ? 10 : 0)
                 .frame(width: picture.width, height: picture.height)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(scheme == .dark ? Color(white: 0.24) : Color.white)
-                        .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
-                )
+                .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).shadow(color: .black.opacity(0.35), radius: 12, y: 5))
                 .offset(x: picture.minX - origin.x, y: picture.minY - origin.y)
                 .animation(drag.phase == .held ? nil : .snappy(duration: TabPull.glide), value: picture)
             }

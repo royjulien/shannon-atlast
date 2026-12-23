@@ -22,6 +22,8 @@ public struct AIMirror: Sendable {
     /// The session's id, from its file.
     public private(set) var sessionID: String?
     public private(set) var cwd: String?
+    /// How much of your plan is used, as its app last heard (ChatGPT).
+    public private(set) var plan: PlanUsage?
 
     /// Answer text that came in pieces (Grok's chunks), written out as one once something else comes.
     private var pendingText = ""
@@ -261,6 +263,7 @@ public struct AIMirror: Sendable {
         case "event_msg":
             switch payload["type"] as? String {
             case "token_count":
+                if let rates = payload["rate_limits"] as? [String: Any], let new = PlanUsage(codex: rates, at: time) { plan = new }
                 guard let info = payload["info"] as? [String: Any],
                       let last = info["last_token_usage"] as? [String: Any] else { return [] }
                 return usage(input: last["input_tokens"] as? Int ?? 0, cached: last["cached_input_tokens"] as? Int ?? 0,
@@ -462,8 +465,11 @@ public struct AIMirror: Sendable {
                 if let tokens = message["tokens"] as? [String: Any], geminiDone.insert("k" + key).inserted {
                     out += usage(input: tokens["input"] as? Int ?? 0, cached: tokens["cached"] as? Int ?? 0, output: tokens["output"] as? Int ?? 0, at: time)
                 }
-            case "error":
-                if geminiDone.insert("e" + key).inserted { out += text("⚠︎ " + Self.geminiText(message["content"]), at: time) }
+            case "error", "warning", "info":
+                let text = Self.geminiText(message["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty, geminiDone.insert("e" + key).inserted {
+                    out += flush(at: time) + [notice(AIScreen.Notice(text, isError: message["type"] as? String == "error"), at: time)]
+                }
             default:
                 break
             }
@@ -504,6 +510,14 @@ public struct AIMirror: Sendable {
             }
         }
         return ""
+    }
+
+    // MARK: What only its screen says
+
+    /// A line its app wrote on its screen and not in its file, as Claude Code writes its own notices.
+    public func notice(_ notice: AIScreen.Notice, at time: Date = Date()) -> String {
+        Self.json(["type": "system", "subtype": "informational", "level": notice.isError ? "error" : "warning",
+                   "content": notice.text, "timestamp": Self.iso(time)])
     }
 
     // MARK: Turns its file doesn't end

@@ -19,16 +19,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     enum Kind { case finished, needsInput }
 
-    /// `ai` names who finished or asks: Claude, or the other AI running in the chat.
-    func post(_ kind: Kind, tabID: UUID, title: String, group: String?, detail: String?, ai: String = "Claude") {
+    /// `headline` is what it asks, or that it's done; `place` the project it's in; `detail` what you had asked.
+    func post(_ kind: Kind, tabID: UUID, headline: String, title: String, place: String?, detail: String?) {
         let content = UNMutableNotificationContent()
-        switch kind {
-        case .finished: content.title = "\(ai) finished"
-        case .needsInput: content.title = "\(ai) needs you"
-        }
-        content.subtitle = [group, title].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
-        if let detail, !detail.isEmpty { content.body = String(detail.prefix(180)) }
+        content.title = headline
+        content.subtitle = [place, title].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")
+        if let detail, !detail.isEmpty, detail != headline { content.body = String(detail.prefix(180)) }
         content.sound = kind == .needsInput ? .default : nil
+        DebugLog.write("notify: \(content.title) | \(content.subtitle)")
         content.threadIdentifier = tabID.uuidString
         content.userInfo = ["tabID": tabID.uuidString]
         // One notification per tab: a newer one replaces the older.

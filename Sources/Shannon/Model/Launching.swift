@@ -56,7 +56,7 @@ extension AppModel {
                 let elapsed = Date.now.timeIntervalSince(began)
                 guard elapsed >= LaunchSplash.writing else { continue }
                 if elapsed >= Self.longestLaunch || self.backFromLaunch {
-                    withAnimation(.easeOut(duration: 0.5)) { self.launching = false }
+                    self.launching = false // WindowContentView fades it
                 }
             }
         }
@@ -68,8 +68,8 @@ extension AppModel {
         var total: Int { chats + pages }
         var fraction: Double { total == 0 ? 0 : Double(chatsBack + pagesBack) / Double(total) }
         var words: String {
-            if chatsBack < chats { return chats == 1 ? "Resuming your chat" : "Resuming chats · \(chatsBack) of \(chats)" }
-            if pagesBack < pages { return pages == 1 ? "Loading the page" : "Loading pages · \(pagesBack) of \(pages)" }
+            if chatsBack < chats { return chats == 1 ? "Bringing your session back" : "Bringing your sessions back, \(chatsBack) of \(chats)" }
+            if pagesBack < pages { return pages == 1 ? "Loading the page" : "Loading the pages, \(pagesBack) of \(pages)" }
             return "Ready"
         }
     }

@@ -46,6 +46,12 @@ struct DialogOptionTests {
         #expect(DialogOption.parse(rows).map { $0?.number } == [nil, nil, nil, nil, nil, 1, 2])
     }
 
+    @Test func aPlansOwnStepsAreNotOptions() {
+        let rows = ["   1. Move the photos", "   2. Test", "", " Would you like to proceed?", "", "   1. Yes, and auto-accept edits", " ❯ 2. Yes, and manually approve edits", "   3. No, keep planning"]
+        #expect(DialogOption.parse(rows).map { $0?.number } == [nil, nil, nil, nil, nil, 1, 2, 3])
+        #expect(ClaudeAsk(rows: rows)?.title == "Would you like to proceed?")
+    }
+
     @Test func nothingSelectedNothingToClick() {
         #expect(DialogOption.parse(["  1. Build", "  2. Test"]).allSatisfy { $0 == nil })
     }

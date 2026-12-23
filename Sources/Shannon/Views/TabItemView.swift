@@ -24,7 +24,7 @@ struct TabItemView: View {
     private var alertColor: Color? { StatusStyle.alertColor(status) }
 
     /// The same as a web tab's.
-    private static let shape = Capsule()
+    private static let shape = RoundedRectangle(cornerRadius: Look.small, style: .continuous)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -54,10 +54,10 @@ struct TabItemView: View {
                 HStack(spacing: 8) {
                     StatusDot(status: status, active: isActive, tint: tint, background: model.hasBackgroundWork(tab))
                     TabLabel(title: tab.displayTitle, active: isActive, alert: alertColor)
-                    closeButton
+                    if hovering || isActive { closeButton }
                 }
                 .padding(.leading, 12)
-                .padding(.trailing, 6)
+                .padding(.trailing, hovering || isActive ? 6 : 12)
             }
         }
         .frame(width: width, height: StripMetrics.height - 4)
@@ -107,24 +107,23 @@ struct TabItemView: View {
 
     @ViewBuilder private var background: some View {
         if isActive {
-            Self.shape.fill(Color(Theme.raised))
+            Self.shape.fill(.look(Look.on))
         } else if let group {
             Self.shape.fill(group.color.color.opacity(hovering ? 0.16 : 0.08))
         } else {
-            Self.shape.fill(hovering ? Color(Theme.raisedHover) : .clear)
+            Self.shape.fill(hovering ? Color(Theme.raised) : .clear)
         }
     }
 
     private var closeButton: some View {
         Button { model.requestCloseTab(tab.id) } label: {
             Image(systemName: "xmark")
-                .font(.system(size: 9 * scale, weight: .semibold))
-                .frame(width: 16 * scale, height: 16 * scale)
-                .background(Circle().fill(Color(Theme.text).opacity(hovering ? 0.08 : 0)))
+                .font(.system(size: 11 * scale, weight: .medium))
+                .frame(width: 24 * scale, height: 24 * scale)
+                .contentShape(.rect)
         }
         .buttonStyle(.pointer)
         .foregroundStyle(Color(Theme.textFaint))
-        .opacity(hovering || isActive ? 1 : 0)
         .help("Close session (⌘W)")
     }
 
@@ -173,21 +172,21 @@ private struct PaneSegment: View {
             TabLabel(title: title, active: focused, alert: StatusStyle.alertColor(status))
             Button { model.requestClosePane(pane) } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8 * scale, weight: .bold))
-                    .frame(width: 14 * scale, height: 14 * scale)
-                    .background(Circle().fill(Color(Theme.text).opacity(hovering ? 0.10 : 0)))
+                    .font(.system(size: 11 * scale, weight: .medium))
+                    .frame(width: 20 * scale, height: 24 * scale)
+                    .contentShape(.rect)
             }
             .buttonStyle(.pointer)
             .foregroundStyle(Color(Theme.textFaint))
             .opacity(hovering ? 1 : 0)
-            .help("Close Pane (⌘W when it's focused)")
+            .help("Close this one (⌘W when you’re in it)")
         }
         .padding(.leading, 9)
         .padding(.trailing, 3)
         .frame(maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                .fill(Color(Theme.text).opacity(focused ? 0.07 : hovering ? 0.035 : 0))
+                .fill(.look(Look.on)).opacity(focused ? 1 : hovering ? 0.5 : 0)
                 .padding(.vertical, 5)
         )
         .contentShape(Rectangle())
@@ -220,12 +219,12 @@ enum StatusStyle {
     static func describe(_ agent: AgentSnapshot) -> [String] {
         var lines: [String]
         switch agent.status {
-        case .busy: lines = ["Claude Code · working"]
-        case .waiting: lines = ["Claude Code · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? "")]
-        case .idle: lines = ["Claude Code · " + (agent.backgroundSummary ?? "idle")]
+        case .busy: lines = ["\((agent.ai ?? .claude).name) is working"]
+        case .waiting: lines = ["\((agent.ai ?? .claude).name) needs your answer" + (agent.waitingFor.map { ": \($0)" } ?? "")]
+        case .idle: lines = ["\((agent.ai ?? .claude).name) is " + (agent.backgroundSummary ?? "waiting for you")]
         }
-        if let p = agent.lastPrompt { lines.append("Last prompt: " + String(p.prefix(140))) }
-        if let n = agent.prNumber { lines.append("PR #\(n)" + (agent.prURL.map { " · \($0)" } ?? "")) }
+        if let p = agent.lastPrompt { lines.append("You asked: " + String(p.prefix(140))) }
+        if let n = agent.prNumber { lines.append("Pull request #\(n)" + (agent.prURL.map { ", \($0)" } ?? "")) }
         return lines
     }
 }
@@ -242,7 +241,7 @@ struct StatusDot: View {
     /// What it started still runs: an answer you haven't seen stays blue, and turns as the green O does.
     var background = false
     /// Big enough for the three lines to read.
-    static let side: CGFloat = 12
+    static let side: CGFloat = 14
 
     var body: some View {
         if background && (status == .finished || status == .activity) {
@@ -276,11 +275,11 @@ private struct TabDragPreview: View {
     var body: some View {
         HStack(spacing: 6) {
             if let color { Circle().fill(color).frame(width: 8 * scale, height: 8 * scale) }
-            Text(title).font(.system(size: 12 * scale, weight: .medium)).lineLimit(1)
+            Text(title).font(.system(size: 13 * scale, weight: .medium)).foregroundStyle(.look(Look.text)).lineLimit(1)
         }
         .padding(.horizontal, 12)
         .frame(height: 26 * scale)
-        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)))
     }
 }
 

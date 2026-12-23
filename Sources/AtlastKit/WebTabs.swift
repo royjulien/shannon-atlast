@@ -1,162 +1,233 @@
 import SwiftUI
 
-// Your web tabs, along the top.
+// Your web tabs, and Claude's after them: the same row in every style of browser.
 
-/// A pinned tab: just its icon.
-struct PinnedTile: View {
-    @Environment(\.interfaceScale) private var scale
-    let tab: BrowserTab
-    @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
+/// The three ways the browser can look: cards apart, one page edge to edge with its tabs over it, or everything
+/// joined under tabs at the very top.
+public enum TabLook: Sendable {
+    case cards, safari, chrome
 
-    private var selected: Bool { browser.focusedClaudeTabID == nil && browser.currentProfile.selectedTabID == tab.id }
-
-    var body: some View {
-        Favicon(url: tab.address, title: tab.displayTitle)
-            .overlay(alignment: .bottomTrailing) {
-                if tab.isLoading { ProgressView().controlSize(.mini).scaleEffect(0.6).offset(x: 8, y: 8) }
-                else if tab.showsSound { TabSoundButton(tab: tab, size: 8).offset(x: 8, y: 7) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Just the icon: a light square only on the one you're on, or under the pointer.
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(.look(selected ? Look.selected : Look.hover))
-                    .opacity(selected || hovering ? 1 : 0)
-                    .padding(.vertical, 2)
-            )
-            .contentShape(.rect)
-            .onTapGesture { browser.select(tab) }
-            .onHover { hovering = $0 }
-            .help(tab.displayTitle)
-            .contextMenu { TabMenu(tab: tab) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Pinned tab, \(tab.displayTitle)")
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
+    /// Up to this wide, a tab is only its icon.
+    static let iconOnly: CGFloat = 66
+    var height: CGFloat { self == .chrome ? 35 : 32 }
+    var gap: CGFloat { self == .chrome ? 0 : 2 }
+    /// Safari's tabs share the whole row.
+    var most: CGFloat { switch self { case .cards: 200; case .safari: .infinity; case .chrome: 212 } }
+    var pin: CGFloat { self == .chrome ? 40 : 32 }
 }
 
-struct TabRow: View {
-    @Environment(\.interfaceScale) private var scale
-    let tab: BrowserTab
-    /// Set in the top bar, where tabs shrink to fit, Chrome style: first the title shortens, then only
-    /// the icon is left, and the tab you're on shows its close button in place of its icon.
-    var width: CGFloat?
+/// The row of tabs: whose they are, pinned ones, yours, a new one, and at the end Claude's, a group per chat. A tab
+/// drags along the row, out into a window of its own, or into another window's row (TabDragging).
+struct TabStrip: View {
+    let look: TabLook
     @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
-
-    private var selected: Bool { browser.focusedClaudeTabID == nil && browser.currentProfile.selectedTabID == tab.id }
+    /// What Claude's groups take; your tabs share the rest.
+    @State private var claudeWidth: CGFloat = 0
+    private static let aside: CGFloat = Look.target + 4 // the profile, the + after your tabs
 
     var body: some View {
-        if let width, width < (selected ? 116 : 80) { // no room for a title worth reading
-            compact(tiny: width < 46)
-        } else {
-            full
-        }
-    }
-
-    private func compact(tiny: Bool) -> some View {
-        Group {
-            if tiny && selected {
-                closeButton
-            } else {
-                TabIcon(tab: tab)
-                    .overlay(alignment: .bottomTrailing) {
-                        if tab.showsSound { TabSoundButton(tab: tab, size: 8).offset(x: 8, y: 7) }
+        let profile = browser.currentProfile
+        let pins = profile.tabs.filter(\.pinned), items = browser.topItems(profile)
+        let pinIDs = pins.map { "t-\($0.id)" }, ids = items.map(\.id)
+        let hasClaude = !browser.claudeGroups.isEmpty
+        let slide = browser.rowSlide
+        let pin = TabWidths.Want(least: look.pin, most: look.pin)
+        let pinRow = TabRowLayout(ids: pinIDs, wants: pins.map { _ in pin }, visitor: pin, gap: 2, shift: browser.shift(in: .pins, pinIDs), in: .infinity)
+        GeometryReader { geo in
+            let claudeRoom = hasClaude ? claudeWidth : 0
+            let pinsWidth = pinRow.width > 0 ? pinRow.width + 4 : 0
+            let room = geo.size.width - (profile.isPrivate ? 0 : Self.aside) - pinsWidth - Self.aside - (hasClaude ? claudeRoom + 8 : 0)
+                - (look == .chrome ? 12 : 0)
+            let row = TabRowLayout(ids: ids, wants: items.map(want), visitor: .init(least: 36, most: look.most), gap: look.gap,
+                                   shift: browser.shift(in: .tabs, ids), in: max(room, 0))
+            let fits = row.width <= room + 0.5
+            HStack(alignment: look == .chrome ? .bottom : .center, spacing: 0) {
+                if !profile.isPrivate { ProfileBadge().padding(.trailing, 4).padding(.bottom, look == .chrome ? 3 : 0) }
+                if pinsWidth > 0 {
+                    HStack(spacing: 2) {
+                        ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
+                            WebTab(tab: tab, width: pinRow.widths[index], look: look).offset(x: pinRow.offset(index))
+                        }
                     }
+                    .tabRow(.pins, pinRow, slide: slide)
+                    .padding(.trailing, 4)
+                }
+                // In a scroll view even when they all fit: a plain view in a window's title bar lets a drag move the
+                // whole window instead of the tab.
+                ScrollViewReader { scroller in
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .bottom, spacing: look.gap) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                Group {
+                                    switch item {
+                                    case .label(let group, let count):
+                                        GroupLabel(group: group, count: count, height: look.height)
+                                    case .tab(let tab):
+                                        WebTab(tab: tab, width: row.widths[index], look: look, group: browser.group(tab.groupID),
+                                               divided: index > 0 && apart(items[index - 1], item))
+                                    }
+                                }
+                                .frame(width: row.widths[index])
+                                .offset(x: row.offset(index))
+                            }
+                        }
+                        .tabRow(.tabs, row, slide: slide)
+                        .padding(.horizontal, look == .chrome ? 10 : 0) // the feet of the tab you're on
+                    }
+                    .scrollIndicators(.never)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: look.height)
+                    .fixedSize(horizontal: fits, vertical: false)
+                    .padding(.horizontal, look == .chrome ? -8 : 0)
+                    // With more tabs than fit, the one you're on stays in sight.
+                    .onChange(of: profile.selectedTabID, initial: true) { _, id in
+                        if let id, !fits { withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo("t-\(id)") } }
+                    }
+                }
+                LookIcon("plus", "New tab", keys: "⌘T") { browser.newTab() }
+                    .padding(.leading, look == .chrome ? 6 : 4).padding(.bottom, look == .chrome ? 3 : 0)
+                Spacer(minLength: 0)
+                if hasClaude { Color.clear.frame(width: claudeRoom + 8, height: 1) }
+            }
+            .frame(maxHeight: .infinity, alignment: look == .chrome ? .bottom : .center)
+            .overlay(alignment: look == .chrome ? .bottomTrailing : .trailing) {
+                if hasClaude { claude(within: geo.size.width * 0.5) }
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 30 * scale)
-        .overlay(alignment: .topTrailing) {
-            if !tiny && (hovering || selected) { closeButton.scaleEffect(0.85).offset(x: 2, y: -1) }
-        }
-        .modifier(TabChrome(tab: tab, selected: selected, hovering: $hovering))
+        .tabStripPlace()
+        .background(TitleBarArea())
     }
 
-    private var closeButton: some View {
-        Button { browser.close(tab) } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 10 * scale, weight: .semibold))
-                .frame(width: 22 * scale, height: 28 * scale)
-                .contentShape(.rect)
+    /// Claude's groups, as full as half the row lets them be.
+    private func claude(within half: CGFloat) -> some View {
+        let height: CGFloat = look == .chrome ? 30 : 32
+        return ViewThatFits(in: .horizontal) {
+            ForEach(ClaudeGroups.Room.allCases, id: \.self) { ClaudeGroups(height: height, room: $0) }
+            ScrollView(.horizontal) { ClaudeGroups(height: height, room: .oneSite) }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help("Close tab")
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { claudeWidth = $0 }
+        .frame(width: half, height: height, alignment: .trailing)
+        .padding(.bottom, look == .chrome ? 2 : 0)
     }
 
-    private var full: some View {
-        HStack(spacing: 8) {
-            TabIcon(tab: tab)
-            Text(tab.displayTitle)
-                .font(.system(size: 13 * scale, weight: selected ? .medium : .regular))
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            if (width ?? 200) >= 110, tab.canvas != nil || tab.pendingDevices {
-                Image(systemName: "macbook.and.iphone")
-                    .font(.system(size: 10 * scale))
-                    .foregroundStyle(.secondary)
-                    .help("In device mode")
-            }
-            if tab.showsSound && (width ?? 200) >= 90 { TabSoundButton(tab: tab) }
-            if tab.isLoading || tab.canvas?.devices.contains(where: \.tab.isLoading) == true {
-                ProgressView().controlSize(.mini)
-            }
-            if hovering || selected { closeButton }
+    private func want(_ item: TopItem) -> TabWidths.Want {
+        switch item {
+        case .label(let group, let count):
+            let width = GroupLabel.width(group, count)
+            return .init(least: width, most: width)
+        case .tab(let tab):
+            return .init(least: isOn(tab) ? 116 : tab.showsSound ? 64 : 36, most: look.most)
         }
-        .padding(.horizontal, (width ?? 200) < 110 ? 7 : 10)
-        .frame(height: 30 * scale)
-        .modifier(TabChrome(tab: tab, selected: selected, hovering: $hovering))
+    }
+
+    private func isOn(_ tab: BrowserTab) -> Bool { browser.focusedClaudeTabID == nil && browser.seen == nil && browser.currentProfile.selectedTabID == tab.id }
+
+    /// Chrome-like: a thin line between two tabs you aren't on.
+    private func apart(_ one: TopItem, _ other: TopItem) -> Bool {
+        guard look == .chrome, case .tab(let one) = one, case .tab(let other) = other else { return false }
+        return !isOn(one) && !isOn(other)
     }
 }
 
-/// A tab's site, with a dot while the page is one a chat opened for you.
-private struct TabIcon: View {
-    @Environment(\.interfaceScale) private var scale
+/// A tab: its site, its name while there's room for it, its speaker while it plays, and on the one you're on (or
+/// under the pointer) what closes it.
+struct WebTab: View {
     let tab: BrowserTab
+    let width: CGFloat
+    let look: TabLook
+    var group: TabGroup?
+    var divided = false
+    @Environment(\.interfaceScale) private var scale
+    @Environment(Browser.self) private var browser
+    @State private var hovering = false
+
+    private var selected: Bool { browser.focusedClaudeTabID == nil && browser.seen == nil && browser.currentProfile.selectedTabID == tab.id }
+
     var body: some View {
-        Favicon(url: tab.address, title: tab.displayTitle)
+        let named = !tab.pinned && width > TabLook.iconOnly
+        let sound = tab.showsSound && !tab.pinned && width >= 64
+        let closes = !tab.pinned && (selected || (hovering && width >= 100))
+        HStack(spacing: 0) {
+            HStack(spacing: 9) {
+                icon
+                if named {
+                    Text(tab.displayTitle).font(.system(size: 13 * min(scale, 1.2))).lineLimit(1)
+                    if width >= 140, tab.canvas != nil || tab.pendingDevices {
+                        Image(systemName: "macbook.and.iphone").font(.system(size: 12)).foregroundStyle(.look(Look.faint)).help("Shown on other screens")
+                    }
+                }
+            }
+            .padding(.leading, tab.pinned ? 0 : named ? (look == .chrome ? 12 : 10) : 10)
+            .padding(.trailing, tab.pinned ? 0 : sound || closes ? 2 : 10)
+            .frame(maxWidth: .infinity, alignment: tab.pinned || (named && look == .safari) || !(named || sound || closes) ? .center : .leading)
+            if sound { TabSoundButton(tab: tab) }
+            if closes { LookIcon("xmark", "Close tab", keys: selected ? "⌘W" : nil, size: 11) { browser.close(tab) }.padding(.trailing, 2) }
+        }
+        .foregroundStyle(.look(selected || hovering ? Look.text : Look.muted))
+        .frame(width: width, height: look.height)
+        .background {
+            if selected {
+                if look == .chrome { ChromeTabShape().fill(.look(Look.bar)) }
+                else { RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let group { Capsule().fill(group.tint).frame(height: 2.5).padding(.horizontal, look == .chrome ? 0 : 8) }
+        }
+        .overlay(alignment: .leading) {
+            if divided && !hovering { Rectangle().fill(.look(Look.fieldEdge)).frame(width: 1, height: 16) }
+        }
+        .zIndex(selected ? 1 : 0)
+        .contentShape(.rect)
+        .onTapGesture { browser.select(tab) }
+        .onHover { hovering = $0 }
+        .help(tab.opener.map { "\(tab.displayTitle)\nOpened by “\($0.title)”" } ?? tab.displayTitle)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel((tab.pinned ? "Pinned tab, " : "") + (tab.opener.map { "\(tab.displayTitle), opened by \($0.title)" } ?? tab.displayTitle))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { browser.select(tab) }
+        .accessibilityAction(named: "Close tab") { browser.close(tab) }
+        .contextMenu { TabMenu(tab: tab) }
+        .draggable(tab)
+    }
+
+    private var icon: some View {
+        let loading = tab.isLoading || tab.canvas?.devices.contains { $0.tab.isLoading } == true
+        return Favicon(url: tab.address, title: tab.displayTitle)
+            .opacity(loading ? 0.3 : 1)
+            .overlay { if loading { ProgressView().controlSize(.mini) } }
             .overlay(alignment: .bottomTrailing) {
-                if tab.opener != nil {
-                    LookDot(Look.needsYou, size: 7 * scale).padding(1.5).background(Circle().fill(.look(Look.chrome))).offset(x: 4, y: 4)
+                // A page a chat opened for you.
+                if tab.opener != nil { LookDot(Look.needsYou, size: 7).padding(1.5).background(Circle().fill(.look(selected ? Look.on : Look.chrome))).offset(x: 5, y: 5) }
+                else if tab.pinned, tab.showsSound {
+                    Button { tab.toggleMuted() } label: {
+                        Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 8)).foregroundStyle(.look(Look.text))
+                            .padding(2).background(Circle().fill(.look(Look.chrome))).contentShape(.circle.inset(by: -2))
+                    }
+                    .buttonStyle(.plain)
+                    .help(tab.muted ? "Unmute this tab" : "Mute this tab").accessibilityLabel(tab.muted ? "Unmute this tab" : "Mute this tab")
+                    .offset(x: 7, y: 6)
                 }
             }
     }
 }
 
-/// A tab's background, hover, click and right-click menu, whatever its size.
-private struct TabChrome: ViewModifier {
-    @Environment(\.interfaceScale) private var scale
-    let tab: BrowserTab
-    let selected: Bool
-    @Binding var hovering: Bool
-    @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-        .background {
-            if selected {
-                Capsule()
-                    .fill(scheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.9))
-                    .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
-            } else if hovering {
-                Capsule().fill(Color.primary.opacity(0.06))
-            }
-        }
-        .contentShape(.rect)
-        .onTapGesture { browser.select(tab) }
-        .onHover { hovering = $0 }
-        .help(tab.opener.map { "\(tab.displayTitle)\nOpened by “\($0.title)”" } ?? tab.displayTitle)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.opener.map { "\(tab.displayTitle), opened by \($0.title)" } ?? tab.displayTitle)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { browser.select(tab) }
-        .accessibilityAction(named: "Close tab") { browser.close(tab) }
-        .contextMenu { TabMenu(tab: tab) }
+/// Chrome-like, the tab you're on: rounded on top, its sides flaring out at the bottom into the bar under it. Drawn
+/// 10 pt past each side of its frame.
+struct ChromeTabShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let left = rect.minX, right = rect.maxX, top = rect.minY, base = rect.maxY, r: CGFloat = 10
+        var p = Path()
+        p.move(to: CGPoint(x: left - r, y: base))
+        p.addArc(tangent1End: CGPoint(x: left, y: base), tangent2End: CGPoint(x: left, y: base - r), radius: r)
+        p.addLine(to: CGPoint(x: left, y: top + r))
+        p.addArc(tangent1End: CGPoint(x: left, y: top), tangent2End: CGPoint(x: left + r, y: top), radius: r)
+        p.addLine(to: CGPoint(x: right - r, y: top))
+        p.addArc(tangent1End: CGPoint(x: right, y: top), tangent2End: CGPoint(x: right, y: top + r), radius: r)
+        p.addLine(to: CGPoint(x: right, y: base - r))
+        p.addArc(tangent1End: CGPoint(x: right, y: base), tangent2End: CGPoint(x: right + r, y: base), radius: r)
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -184,7 +255,7 @@ struct TabMenu: View {
                     ForEach(others) { group in
                         let count = browser.members(of: group.id).count
                         Button { browser.add(tab, to: group.id) } label: {
-                            Label { Text(group.title(count: count)) } icon: { Image(nsImage: ProfileSwitcher.dot(group.color)) }
+                            Label { Text(group.title(count: count)) } icon: { Image(nsImage: Profile.dot(group.color)) }
                         }
                     }
                 }
@@ -193,90 +264,6 @@ struct TabMenu: View {
                 Button("Remove from Group") { browser.removeFromGroup(tab) }
             }
         }
-    }
-}
-
-// MARK: Top tabs
-
-/// The tabs along the top, under the address: pinned first, Claude's at the end, a group per chat.
-struct TabStrip: View {
-    @Environment(\.interfaceScale) private var scale
-    @Environment(Browser.self) private var browser
-    /// What Claude's tabs take; the others share the rest.
-    @State private var claudeWidth: CGFloat = 0
-
-    var body: some View {
-        let pins = browser.currentProfile.tabs.filter(\.pinned)
-        let items = browser.topItems(browser.currentProfile)
-        let hasClaude = !browser.claudeGroups.isEmpty || !browser.claudeElsewhere.isEmpty
-        let pinShift = browser.shift(in: .pins, pins.map { "t-\($0.id)" })
-        let shift = browser.shift(in: .tabs, items.map(\.id))
-        let slide = browser.rowSlide
-        GeometryReader { geo in
-            let pinPitch: CGFloat = 30
-            let pinCount = pins.count + pinShift.extra
-            let pinsWidth = pinCount == 0 ? 0 : CGFloat(pinCount) * pinPitch + 4
-            let claudeRoom = hasClaude ? min(claudeWidth, geo.size.width * 0.5) : 0
-            let room = geo.size.width - 48 - claudeRoom - pinsWidth
-            // Every tab shares the row, down to an icon each; only past that does the row scroll.
-            let count = items.count + shift.extra
-            // Claude's group only spells itself out while your tabs can still show their titles next to it.
-            let spelledOut: CGFloat = 370 + (browser.claudeElsewhere.isEmpty ? 0 : 150)
-            let roomy = (geo.size.width - 48 - pinsWidth - spelledOut) / CGFloat(max(count, 1)) >= 110
-            let spacing: CGFloat = count > 12 ? 2 : 4
-            let width = min(190, max(30, (room - CGFloat(max(count - 1, 0)) * spacing) / CGFloat(max(count, 1))))
-            HStack(spacing: 6) {
-                HStack(spacing: 0) {
-                    ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
-                        PinnedTile(tab: tab)
-                            .frame(width: pinPitch - 2, height: 30)
-                            .frame(width: pinPitch)
-                            .draggable(tab)
-                            .tabSlot(index, pinShift, pitch: pinPitch)
-                    }
-                }
-                .tabRow(.pins, pitch: pinPitch, size: CGSize(width: pinPitch, height: 30), shift: pinShift, slide: slide)
-                ScrollView(.horizontal) {
-                    HStack(spacing: spacing) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            switch item {
-                            case .label(let group, let count):
-                                GroupLabel(group: group, count: count, width: width)
-                                    .frame(width: width)
-                                    .tabSlot(index, shift, pitch: width + spacing)
-                            case .tab(let tab):
-                                TabRow(tab: tab, width: width)
-                                    .overlay(alignment: .bottom) {
-                                        if let group = browser.group(tab.groupID) {
-                                            Capsule().fill(group.tint).frame(height: 2.5 * scale).padding(.horizontal, 8)
-                                        }
-                                    }
-                                    .frame(width: width)
-                                    .draggable(tab)
-                                    .tabSlot(index, shift, pitch: width + spacing)
-                            }
-                        }
-                    }
-                    .tabRow(.tabs, pitch: width + spacing, size: CGSize(width: width, height: 30), shift: shift, slide: slide)
-                }
-                .scrollIndicators(.never)
-                .fixedSize(horizontal: CGFloat(count) * (width + spacing) <= room + spacing, vertical: false)
-                LookIcon("plus", "New web tab", keys: "⌘T", size: 13) { browser.newTab() }
-                Spacer(minLength: 0)
-                if hasClaude {
-                    ScrollView(.horizontal) {
-                        ClaudeGroups(roomy: roomy).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { claudeWidth = $0 }
-                    }
-                    .scrollIndicators(.never)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(width: claudeRoom)
-                }
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: 36 * scale)
-        .tabStripPlace()
-        .background(TitleBarArea())
     }
 }
 
@@ -296,7 +283,8 @@ struct Favicon: View {
                     .background(backed ? Color.white.opacity(0.9) : Color.clear)
             } else if url?.host() == nil {
                 // A new tab isn't a site yet.
-                Image(systemName: "globe").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted))
+                RoundedRectangle(cornerRadius: 4).fill(.look(Look.fieldEdge))
+                    .overlay(Image(systemName: "plus").font(.system(size: 9 * scale, weight: .bold)).foregroundStyle(.look(Look.text)))
             } else {
                 letter
             }

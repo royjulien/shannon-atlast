@@ -169,19 +169,20 @@ extension AppModel {
         return tab.focusedPaneID
     }
 
-    /// A new Claude in the project of the tab you're in, started the way the project's own button does.
-    /// A tab in no project: in that tab's folder.
+    /// A new session in the project of the tab you're in, started the way the project's own button does.
+    /// A tab in no project: in that tab's folder. `anyAI` false: with Claude, whatever the project or Settings
+    /// start with.
     func newSession(in windowID: UUID, message: String? = nil, anyAI: Bool = true) {
-        // The AI new sessions start with, when it isn't Claude (Settings › AI).
+        PluginShelf.shared.changedSince = false // a session that has the plugins as they are now
+        let active = window(windowID)?.activeTab
+        // The project's own AI comes before the one Settings › AI starts with.
+        if let project = active.flatMap(project(ofTab:)) {
+            newSession(inProject: project.id, windowID: windowID, message: message, anyAI: anyAI)
+            return
+        }
         let ai = AIAccounts.shared.defaultAI
         if anyAI, ai != .claude, AIAccounts.shared.status(ai).ready {
             newSession(with: ai, in: windowID, message: message)
-            return
-        }
-        PluginShelf.shared.changedSince = false // a session that has the plugins as they are now
-        let active = window(windowID)?.activeTab
-        if let project = active.flatMap(project(ofTab:)) {
-            newSession(inProject: project.id, windowID: windowID, message: message)
             return
         }
         newTab(in: windowID)
@@ -190,7 +191,8 @@ extension AppModel {
         sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: Self.start("claude", with: message) + "\r")
     }
 
-    /// The project's +: its own way of starting Claude, if it has one. With `message`, that's its first one.
+    /// The project's +: with its own AI, or its own way of starting Claude. With `message`, that's its first one.
+    /// `anyAI` false: with Claude.
     func newSession(inProject id: UUID, windowID: UUID, message: String? = nil, anyAI: Bool = true) {
         // The project's own AI, else the one Settings › AI starts with.
         let ai = project(id)?.ai.flatMap(AIProvider.init(rawValue:)) ?? AIAccounts.shared.defaultAI

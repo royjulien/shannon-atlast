@@ -13,6 +13,13 @@ import Testing
         #expect(items.first { $0.name == "v" }?.value == "abc")
     }
 
+    @Test func sitesThatRememberAreLeftAlone() {
+        #expect(MediaResume.remembersItself(URL(string: "https://www.netflix.com/watch/80100172")))
+        #expect(MediaResume.remembersItself(URL(string: "https://netflix.com/watch/1")))
+        #expect(!MediaResume.remembersItself(URL(string: "https://notnetflix.com/watch/1")))
+        #expect(!MediaResume.remembersItself(URL(string: "https://vimeo.com/123")))
+    }
+
     @Test func onlyYouTubeVideosGetAnAddressChange() {
         #expect(MediaResume.isYouTube(URL(string: "https://youtu.be/abc")!))
         #expect(MediaResume.isYouTube(URL(string: "https://m.youtube.com/watch?v=abc")!))

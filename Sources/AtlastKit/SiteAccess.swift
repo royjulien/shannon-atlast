@@ -116,9 +116,7 @@ final class SiteAccess {
         // One question at a time on a page: an older one still open is a no.
         asks.removeValue(forKey: ObjectIdentifier(page))?.answer(false)
         let label = site == "file" || site == Self.local ? "This page on your Mac" : (page.url?.host() ?? site).replacingOccurrences(of: "www.", with: "")
-        withAnimation(.spring(duration: 0.35)) {
-            asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, answer: decide)
-        }
+        asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, answer: decide)
     }
 
     func answer(_ yes: Bool, on page: WKWebView) {
@@ -134,31 +132,12 @@ struct SiteAccessCard: View {
     let ask: SiteAccess.Ask
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: ask.kind.symbol)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.primary.opacity(0.07)))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(ask.label) wants to use \(ask.kind.words)").font(.system(size: 14, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(ask.profile == Profile.privateID ? "Your answer is forgotten when you close your private tabs." : ask.site == "file" || ask.site == SiteAccess.local ? "Shannon remembers your answer for pages on your Mac." : "Shannon remembers if you allow it for this site.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            HStack {
-                Spacer()
-                Button("Don’t Allow") { SiteAccess.shared.answer(false, on: page) }.buttonStyle(.look(.plain, height: 28))
-                Button("Allow") { SiteAccess.shared.answer(true, on: page) }.buttonStyle(.look(.main, height: 28))
-            }
+        PageQuestion(symbol: ask.kind.symbol, title: "\(ask.label) wants to use \(ask.kind.words)",
+                     detail: ask.profile == Profile.privateID ? "Your answer is forgotten when you close the private window."
+                        : ask.site == "file" || ask.site == SiteAccess.local ? "Shannon remembers your answer for pages on your Mac." : "If you allow it, Shannon remembers for this site.") {
+            Button("Don’t allow") { SiteAccess.shared.answer(false, on: page) }
+            Button("Allow") { SiteAccess.shared.answer(true, on: page) }.buttonStyle(.look(.main))
         }
-        .padding(14)
-        .frame(width: 320)
-        .pageCard()
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

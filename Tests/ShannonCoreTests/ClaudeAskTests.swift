@@ -21,6 +21,26 @@ struct ClaudeAskTests {
         #expect(ask.allow?.number == 1 && ask.refuse?.number == 3 && ask.current == 1)
     }
 
+    /// The question in plain words, and what its yes says.
+    @Test func whatItAsksInPlainWords() throws {
+        func ask(_ rows: [String]) throws -> ClaudeAsk { try #require(ClaudeAsk(rows: rows + [" ❯ 1. Yes", "   2. No"])) }
+        let line = "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"
+        let install = try ask([" Bash command", " Install the dependencies", "", line, " │ npm install", line, "", " Do you want to proceed?"])
+        #expect(install.question == "Install the dependencies?" && install.yes == "Install the dependencies" && install.meaning == nil)
+        let long = try ask([" Bash command", " Put every photo of the winter sale online", "", line, " │ ./go", line, "", " Do you want to proceed?"])
+        #expect(long.question == "Put every photo of the winter sale online?" && long.yes == "Yes, do it")
+        let bare = try ask([" Bash command", "", "   ./go", "", " Do you want to proceed?"])
+        #expect(bare.question == "Claude wants to run a command" && bare.subject == "./go" && bare.yes == "Yes, do it")
+        let boxed = try ask([" Bash command", "", line, " │ rm -rf build", line, "", " Do you want to proceed?"])
+        #expect(boxed.question == "Claude wants to run a command" && boxed.subject == "rm -rf build" && boxed.reason == nil)
+        let wrapped = try ask([" Bash command", " Take the old photos out of the shop's folder, then make the", " small ones again", "", line, " │ ./go", line, "", " Do you want to proceed?"])
+        #expect(wrapped.reason == "Take the old photos out of the shop's folder, then make the small ones again" && wrapped.meaning == nil)
+        let tool = try ask([" Tool use", "", "   shop - publish_page(page: \"winter\") (MCP)", "   Publishes a page", "", " Do you want to proceed?"])
+        #expect(tool.question == "Claude wants to use shop" && tool.subject == nil && !tool.isSimple)
+        let edit = try ask([" Edit file", " src/cart/total.ts", "", " Do you want to make this edit to total.ts?"])
+        #expect(edit.question == "Edit total.ts?" && edit.yes == "Edit it" && edit.subject == "src/cart/total.ts")
+    }
+
     /// As Claude Code 2.1 draws it.
     @Test func aCommandInItsBox() throws {
         let ask = try #require(ClaudeAsk(rows: [

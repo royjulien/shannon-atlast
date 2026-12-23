@@ -39,7 +39,7 @@ final class SessionRegistry {
         }
         s.onTerminalTitle = { [weak self] s in
             self?.model?.titleBarChanged(paneID: s.paneID, info: TitleBarInfo(
-                programTitle: s.shellTitle, command: s.commandLine, cols: s.gridSize.cols, rows: s.gridSize.rows))
+                programTitle: s.shellTitle.map { ClaudeTitle.parse($0)?.title ?? $0 }, command: s.commandLine, cols: s.gridSize.cols, rows: s.gridSize.rows))
         }
         s.onBell = { [weak self] s in self?.model?.markAttention(pane: s.paneID) }
         s.onOutput = { [weak self] s in self?.model?.markActivity(pane: s.paneID) }

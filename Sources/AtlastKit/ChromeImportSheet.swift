@@ -121,14 +121,14 @@ extension Browser {
         let sites = Set(data.cookies.map { $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }).count
         job.set("logins", .working, "Site data for \(data.storage.count) sites")
         let stored = await SiteStorage.write(data.storage, into: profile.dataStore)
-        job.set("logins", .done, "\(added.formatted()) cookies from \(sites.formatted()) sites · site data for \(stored.formatted())")
+        job.set("logins", .done, "\(added.formatted()) cookies from \(sites.formatted()) sites, site data for \(stored.formatted())")
         FaviconStore.shared.save(data.favicons)
 
         job.set("passwords", .working)
         let id = profile.id, passwords = data.passwords
         var savedPasswords = 0
         do {
-            // Ones saved here stay.
+            // Ones saved here stay, and so do cards and bookmarks.
             try await Task.detached { try PasswordVault.add(passwords, profile: id) }.value
             savedPasswords = passwords.count
         } catch {
@@ -138,7 +138,7 @@ extension Browser {
         let cards = data.cards
         var savedCards = 0
         do {
-            try await Task.detached { try CardVault.save(cards, profile: id) }.value
+            try await Task.detached { try CardVault.add(cards, profile: id) }.value
             savedCards = cards.count
         } catch {
             job.set("passwords", .failed, error.localizedDescription)
@@ -146,16 +146,16 @@ extension Browser {
         let entries = data.entries
         await Task.detached { FormEntries.importChrome(entries, profile: id) }.value
         if job.steps.first(where: { $0.id == "passwords" })?.state != .failed {
-            job.set("passwords", .done, "\(savedPasswords.formatted()) passwords, \(savedCards.formatted()) cards, \(entries.count.formatted()) form entries · shown when you click a field")
+            job.set("passwords", .done, "\(savedPasswords.formatted()) passwords, \(savedCards.formatted()) cards, \(entries.count.formatted()) form entries. They show when you click a field")
         }
 
         history.merge(data.history, profile: profile.id)
         job.set("history", .done, "\(data.history.count.formatted()) pages")
 
-        profile.bookmarks = data.bookmarks
+        profile.bookmarks = Bookmark.merging(data.bookmarks, into: profile.bookmarks)
         profile.saveBookmarks()
         let links = data.bookmarks.flatMap(\.links).count
-        job.set("bookmarks", .done, "\(links.formatted()) bookmarks · ⌥⌘B")
+        job.set("bookmarks", .done, "\(links.formatted()) bookmarks")
 
         let open = Set(profile.tabs.compactMap(\.address))
         let fresh = data.tabs.filter { !open.contains($0.url) }
@@ -172,7 +172,7 @@ extension Browser {
         job.results.append(.init(profile: profile, summary: [
             "\(sites.formatted()) sites signed in", "\(savedPasswords.formatted()) passwords", "\(savedCards.formatted()) cards",
             "\(data.history.count.formatted()) pages", "\(links.formatted()) bookmarks", "\(fresh.count.formatted()) tabs",
-        ].joined(separator: " · ")))
+        ].joined(separator: ", ")))
         return nil
     }
 }
@@ -190,9 +190,9 @@ struct ChromeImportSheet: View {
     private var notYetImported: [ChromeProfile] { chromeProfiles.filter { browser.profile(forChrome: $0) == nil } }
 
     var body: some View {
-        DialogFrame("Add profiles from Chrome", width: 580, close: { if job.phase != .running { close() } }) {
-            Text("Each Chrome profile you pick gets a profile of its own here, with its sign-ins, passwords, history, bookmarks and open tabs.")
-                .font(Look.reading).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
+        DialogFrame("Bring your Chrome over", width: 560, close: { if job.phase != .running { close() } }) {
+            Text("Each Chrome profile gets one of its own here, with its sign-ins, passwords, cards, history, bookmarks and open tabs.")
+                .font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
             switch job.phase {
             case .choosing: chooser
             case .finished where job.total > 1: summary
@@ -200,7 +200,7 @@ struct ChromeImportSheet: View {
             }
         } leading: {
             if job.phase == .finished {
-                Button("Import more") { selection = []; job.phase = .choosing }.buttonStyle(.look(.plain, height: 34))
+                Button("Bring more over") { selection = []; job.phase = .choosing }.buttonStyle(.look)
             }
         } buttons: { footer }
         .task {
@@ -215,148 +215,128 @@ struct ChromeImportSheet: View {
     @ViewBuilder
     private var chooser: some View {
         if chromeProfiles.isEmpty {
-            ContentUnavailableView("No Chrome profiles", systemImage: "person.crop.circle.badge.questionmark",
-                                   description: Text("Google Chrome isn’t on this Mac."))
-                .frame(height: 220)
+            LookEmpty("No Chrome here", "Google Chrome isn’t on this Mac, or it has no profiles yet.", symbol: "person.crop.circle").frame(height: 240)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("\(chromeProfiles.count) Chrome profiles").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    Text(chromeProfiles.count == 1 ? "One Chrome profile" : "\(chromeProfiles.count) Chrome profiles").font(Look.bodyStrong).foregroundStyle(.look(Look.muted))
                     Spacer()
-                    if !notYetImported.isEmpty {
-                        let all = Set(notYetImported.map(\.id))
-                        Button(selection.isSuperset(of: all) ? "Deselect all" : "Select all not here yet") {
-                            selection = selection.isSuperset(of: all) ? [] : all
-                        }
-                        .buttonStyle(.link)
-                        .font(.system(size: 12))
+                    if !notYetImported.isEmpty, chromeProfiles.count > 1 {
+                        let all = Set(notYetImported.map(\.id)), has = selection.isSuperset(of: all)
+                        LookLink(has ? "Pick none" : "Pick all that aren’t here yet") { selection = has ? [] : all }
                     }
                 }
-                .padding(.horizontal, 4)
                 ScrollView {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 0) {
                         ForEach(chromeProfiles) { profile in
+                            if profile.id != chromeProfiles.first?.id { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
                             ChromeProfileRow(profile: profile, picture: pictures[profile.id],
                                              imported: browser.profile(forChrome: profile) != nil,
-                                             selected: selection.contains(profile.id))
-                                .onTapGesture {
-                                    if selection.contains(profile.id) { selection.remove(profile.id) } else { selection.insert(profile.id) }
-                                }
+                                             selected: selection.contains(profile.id)) {
+                                if selection.contains(profile.id) { selection.remove(profile.id) } else { selection.insert(profile.id) }
+                            }
                         }
                     }
-                    .padding(4)
                 }
-                .frame(height: min(CGFloat(chromeProfiles.count) * 52 + 8, 380))
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(CGFloat(chromeProfiles.count) * 53, 340))
+                .settingsBox()
             }
-
-            Label {
-                Text(job.verified
-                     ? "You've already confirmed it's you; these go straight through."
-                     : "You'll confirm once with Touch ID or your Mac password. macOS then asks to let Shannon use Chrome's “Chrome Safe Storage” key: enter your password and choose Always Allow.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "lock.shield")
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
+            Text(job.verified
+                 ? "You’ve already shown it’s you, so these go straight through."
+                 : "Your Mac checks it’s you once. Then it asks to let Shannon use Chrome’s “Chrome Safe Storage” key: type your Mac password and pick Always Allow.")
+                .font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var progress: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if let profile = job.profile {
                 HStack(spacing: 10) {
                     ProfileAvatar(name: profile.name, tint: profile.tint, picture: profile.picture, size: 28)
-                    Text(profile.name).font(.system(size: 14, weight: .semibold))
+                    Text(profile.name).font(Look.bodyStrong).foregroundStyle(.look(Look.text))
                     Spacer()
-                    if job.total > 1 {
-                        Text("\(job.position) of \(job.total)").font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
+                    if job.total > 1 { Text("\(job.position) of \(job.total)").font(Look.body).foregroundStyle(.look(Look.muted)) }
                 }
-                .padding(.bottom, 4)
             }
             ForEach(job.steps) { step in
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Group {
                         switch step.state {
-                        case .waiting: Image(systemName: "circle").foregroundStyle(.tertiary)
+                        case .waiting: Circle().strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).frame(width: 14, height: 14)
                         case .working: ProgressView().controlSize(.small)
-                        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.look(Look.done))
-                        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.look(Look.needsYou))
+                        case .done: Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.look(Look.running))
+                        case .failed: Image(systemName: "exclamationmark.circle").font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.danger))
                         }
                     }
                     .frame(width: 18)
-                    Text(step.title).font(.system(size: 13, weight: .medium))
+                    .accessibilityHidden(true)
+                    Text(step.title).font(Look.body).foregroundStyle(.look(step.state == .waiting ? Look.muted : Look.text))
                     Spacer()
-                    Text(step.detail).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(step.detail).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
                 }
                 .frame(height: 22)
             }
             if case .failed(let message) = job.phase {
-                Text(message)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.look(Look.needsYou))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
+                Text(message).font(Look.body).foregroundStyle(.look(Look.danger)).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .padding(14)
+        .settingsBox()
     }
 
     /// After several profiles: one line each.
     private var summary: some View {
         ScrollView {
-            VStack(spacing: 4) {
+            VStack(spacing: 0) {
                 ForEach(job.results) { result in
+                    if result.id != job.results.first?.id { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
                     HStack(spacing: 12) {
-                        ProfileAvatar(name: result.profile.name, tint: result.profile.tint, picture: result.profile.picture, size: 30)
+                        ProfileAvatar(name: result.profile.name, tint: result.profile.tint, picture: result.profile.picture, size: 28)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(result.profile.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(result.summary).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(result.profile.name).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1)
+                            Text(result.summary).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.look(Look.done))
+                        Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.look(Look.running)).accessibilityLabel("Done")
                     }
-                    .padding(.horizontal, 10)
-                    .frame(height: 48)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
                 }
             }
-            .padding(4)
         }
-        .frame(height: min(CGFloat(job.results.count) * 52 + 8, 380))
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(CGFloat(job.results.count) * 76, 360))
+        .settingsBox()
     }
 
     @ViewBuilder
     private var footer: some View {
         switch job.phase {
         case .choosing:
-            Button("Cancel", action: close).buttonStyle(.look(.plain, height: 34))
-            Button(importTitle) { start(selected) }.buttonStyle(.look(.main, height: 34)).disabled(selected.isEmpty)
+            Button("Cancel", action: close).buttonStyle(.look)
+            Button(importTitle) { start(selected) }.buttonStyle(.look(.main)).disabled(selected.isEmpty)
         case .running:
-            Button("Importing…") {}.buttonStyle(.look(.main, height: 34)).disabled(true)
+            Button("Bringing it over…") {}.buttonStyle(.look(.main)).disabled(true)
         case .finished:
-            Button("Done", action: close).buttonStyle(.look(.plain, height: 34))
+            Button("Done", action: close).buttonStyle(.look)
             if let profile = job.results.first?.profile {
-                Button("Open \(profile.name)") { browser.switchProfile(profile); close() }.buttonStyle(.look(.main, height: 34))
+                Button("Open \(profile.name)") { browser.switchProfile(profile); close() }.buttonStyle(.look(.main))
             }
         case .failed:
-            Button("Back") { job.phase = .choosing }.buttonStyle(.look(.plain, height: 34))
+            Button("Back") { job.phase = .choosing }.buttonStyle(.look)
             Button("Try again") {
                 // Carry on from the profile that failed.
                 let done = Set(job.results.compactMap { $0.profile.chromeID })
                 start(selected.filter { !done.contains($0.id) })
             }
-            .buttonStyle(.look(.main, height: 34))
+            .buttonStyle(.look(.main))
         }
     }
 
     private var importTitle: String {
-        if selected.count > 1 { return "Import \(selected.count) Profiles" }
-        if let one = selected.first, browser.profile(forChrome: one) != nil { return "Import Again" }
-        return "Import"
+        if selected.count > 1 { return "Bring \(selected.count) over" }
+        if let one = selected.first, browser.profile(forChrome: one) != nil { return "Bring it over again" }
+        return "Bring it over"
     }
 
     private func start(_ profiles: [ChromeProfile]) {
@@ -369,39 +349,29 @@ private struct ChromeProfileRow: View {
     let picture: NSImage?
     let imported: Bool
     let selected: Bool
-    @Environment(\.colorScheme) private var scheme
+    let toggle: () -> Void
+    @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            ProfileAvatar(name: profile.name, tint: Color(argb: profile.color), picture: picture, size: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(profile.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                if !profile.email.isEmpty {
-                    Text(profile.email).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+        Button(action: toggle) {
+            HStack(spacing: 12) {
+                LookCheck(on: selected)
+                ProfileAvatar(name: profile.name, tint: Color(argb: profile.color), picture: picture, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(profile.name).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+                    if !profile.email.isEmpty { Text(profile.email).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1) }
                 }
+                Spacer()
+                if imported { Text("Here already").font(Look.body).foregroundStyle(.look(Look.muted)) }
             }
-            Spacer()
-            if imported {
-                Text("Here already")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
-            }
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 18))
-                .foregroundStyle(.look(selected ? Look.done : Look.quiet))
+            .padding(.horizontal, 14)
+            .frame(height: 52)
+            .background(.look(Look.on).opacity(hovering ? 0.5 : 0))
+            .contentShape(.rect)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 48)
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(scheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.95))
-            }
-        }
-        .contentShape(.rect)
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

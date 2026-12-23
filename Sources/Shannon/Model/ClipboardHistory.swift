@@ -29,6 +29,17 @@ struct ClipEntry: Identifiable {
     var appURL: URL?
     /// Decoded once for `.image`, so rows don't re-decode on every render.
     var thumbnail: NSImage?
+
+    /// "now" under a minute, then "5 min ago", "3 hr ago", then the date.
+    static func age(of date: Date, now: Date) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        switch minutes {
+        case ..<1: return "now"
+        case ..<60: return "\(minutes) min ago"
+        case ..<(24 * 60): return "\(minutes / 60) hr ago"
+        default: return date.formatted(date: .abbreviated, time: .shortened)
+        }
+    }
 }
 
 /// Clipboard history for the sidebar. macOS posts no notification when the
@@ -157,15 +168,24 @@ final class ClipboardHistory {
         case .files(let urls):
             // Trailing space, like Terminal.app after a file drop, so paths don't run together.
             return urls.map { Self.shellQuoted($0.path) }.joined(separator: " ") + " "
+        case .image:
+            return files(of: entry).first.map { Self.shellQuoted($0.path) + " " }
+        }
+    }
+
+    /// The files an entry stands for, to send with a message; a picture is saved as one first.
+    func files(of entry: ClipEntry) -> [URL] {
+        switch entry.content {
+        case .text: return []
+        case .files(let urls): return urls
         case .image(let data, _, _):
-            guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else { return nil }
+            guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else { return [] }
             let fm = FileManager.default
             try? fm.createDirectory(at: Self.spoolDirectory, withIntermediateDirectories: true)
             let stamp = entry.date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
                 .replacingOccurrences(of: ":", with: ".")
             let url = Self.spoolDirectory.appendingPathComponent("Clip \(stamp).png")
-            guard (try? png.write(to: url)) != nil else { return nil }
-            return Self.shellQuoted(url.path) + " "
+            return (try? png.write(to: url)) == nil ? [] : [url]
         }
     }
 

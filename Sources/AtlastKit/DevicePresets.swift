@@ -1,9 +1,9 @@
 import Foundation
 
-/// A device you can put on the Devices canvas. Sizes are the screen (or, for computers, the
+/// A device you can see the page on. Sizes are the screen (or, for computers, the
 /// browser window) in CSS pixels; the browser's own bars come out of that, as on the real thing.
 struct DevicePreset: Identifiable, Hashable {
-    enum Kind: String, Codable, CaseIterable { case desktop, phone, android, tablet }
+    enum Kind: String, Codable, CaseIterable { case desktop, tablet, phone, android }
 
     let name: String
     let width: Double
@@ -29,7 +29,11 @@ struct DevicePreset: Identifiable, Hashable {
         DevicePreset(name: "iPad mini", width: 744, height: 1133, kind: .tablet),
     ]
 
-    static func named(_ name: String) -> DevicePreset? { all.first { $0.name == name } }
+    /// The phone and the tablet to begin with.
+    static func standard(_ kind: Kind) -> DevicePreset {
+        let name = kind == .tablet ? "iPad Air 11″" : "iPhone 16 Pro Max"
+        return all.first { $0.name == name }!
+    }
 }
 
 /// The browser a device shows the page in: its bars, and the user agent it sends.
@@ -64,6 +68,8 @@ extension DevicePreset.Kind {
         case .tablet: "ipad"
         }
     }
+
+    var isPhone: Bool { self == .phone || self == .android }
 
     var browsers: [BrowserStyle] {
         switch self {
@@ -102,8 +108,8 @@ extension DevicePreset.Kind {
 /// How a device is drawn, in CSS pixels: its frame, and how much of the screen the system and
 /// browser bars take above and below the page.
 struct DeviceLook {
-    /// Frame around the screen (phones and tablets).
-    var bezel: Double = 0
+    /// Frame around the screen.
+    var bezel: Double
     var screenRadius: Double
     /// Status bar plus the browser's bars above the page.
     var top: Double
@@ -112,7 +118,7 @@ struct DeviceLook {
     /// The page runs to the bottom of the screen, under a floating bar (Safari on iPhone).
     var floatingBar = false
 
-    var outerRadius: Double { bezel > 0 ? screenRadius + bezel : screenRadius }
+    var outerRadius: Double { screenRadius + bezel }
 
     static func of(_ kind: DevicePreset.Kind, _ browser: BrowserStyle) -> DeviceLook {
         switch kind {
@@ -137,9 +143,9 @@ struct DeviceLook {
             }
         case .desktop:
             switch browser {
-            case .safari: return DeviceLook(screenRadius: 12, top: 52, bottom: 0)
-            case .edge: return DeviceLook(screenRadius: 8, top: 40 + 44, bottom: 0)
-            default: return DeviceLook(screenRadius: 12, top: 40 + 44, bottom: 0)
+            case .safari: return DeviceLook(bezel: 14, screenRadius: 12, top: 52, bottom: 0)
+            case .edge: return DeviceLook(bezel: 14, screenRadius: 8, top: 40 + 44, bottom: 0)
+            default: return DeviceLook(bezel: 14, screenRadius: 12, top: 40 + 44, bottom: 0)
             }
         }
     }

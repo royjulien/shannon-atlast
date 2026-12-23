@@ -96,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return }
             model.newSession(in: id, message: text, anyAI: false)
         }
+        AtlastHost.onPickUp { [model] browser in
+            guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return [] }
+            return model.chatsToPickUp(in: id)
+        }
         AtlastHost.onOpenPage { [weak self] url, caller in
             guard let self else { return false }
             if let pane = model.sessions.pane(ofProcess: caller.pid), openForChat(url, pane) { return true }
@@ -103,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return true
         }
         watchWindowKey()
+        QuitWatch.shared.start(self)
         model.restoreOrCreate()
         model.watchLaunch()
         AtlastHost.onOpenSettings { [model] pane in SettingsPanel.shared.show(tab: "browser." + pane, model: model) }
@@ -112,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             MainActor.assumeIsolated { AIAccounts.shared.refresh() }
         }
         RoutineBook.shared.start(model)
+        KeepAwake.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
@@ -135,13 +141,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Set by scripts/dev-run.sh's restart, which nobody is there to answer.
     var quitWithoutAsking = false
-    private var askingToQuit = false
+    private(set) var askingToQuit = false
+
+    /// Whether quitting now stops something, or loses changes: it's asked about first.
+    var wouldAskToQuit: Bool {
+        let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs), (working, commands) = model.interrupted(by: panes)
+        return !quitWithoutAsking && (!working.isEmpty || !commands.isEmpty || model.hasUnsaved(panes))
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateLater }
-        let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs)
-        let (working, commands) = model.interrupted(by: panes)
-        if !quitWithoutAsking, working > 0 || !commands.isEmpty || model.hasUnsaved(panes) {
+        if wouldAskToQuit {
+            let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs)
+            let (working, commands) = model.interrupted(by: panes)
             // Asked in the window, once however often you press ⌘Q; saying yes quits again, without asking.
             guard !askingToQuit else { return .terminateCancel }
             askingToQuit = true
@@ -150,9 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 defer { askingToQuit = false }
                 let window = keyWindowID.flatMap(model.nsWindow)
                 guard await model.confirmUnsaved(in: panes, window: window) else { return }
-                if working > 0 || !commands.isEmpty {
+                if !working.isEmpty || !commands.isEmpty {
                     guard await Dialogs.shared.confirm("Quit Shannon?", Self.quitText(working: working, commands: commands, resumes: model.resumeOnLaunch),
-                                                       action: "Quit", danger: working > 0, in: window) else { return }
+                                                       action: "Quit", danger: !working.isEmpty, in: window) else { return }
                 }
                 quitWithoutAsking = true
                 // From the run loop, not from this task: quitting waits for the sign-ins to be kept, and
@@ -177,10 +189,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return .terminateLater
     }
 
-    static func quitText(working: Int, commands: [String], resumes: Bool) -> String {
+    static func quitText(working: [AIProvider], commands: [String], resumes: Bool) -> String {
         var text: [String] = []
-        if working > 0 {
-            text.append((working == 1 ? "Claude is still working in a session, and that answer stops here." : "Claude is still working in \(working) sessions, and those answers stop here.")
+        if !working.isEmpty {
+            text.append(AppModel.stillWorking(working) + (working.count == 1 ? " in a session, and that answer stops here." : " in \(working.count) sessions, and those answers stop here.")
                 + (resumes ? " Every session comes back when you open Shannon again." : ""))
         }
         if !commands.isEmpty { text.append("This also stops \(commands.map(AppModel.named).formatted(.list(type: .and))).") }
@@ -200,8 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         keyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if !flags.contains(.command) { MainActor.assumeIsolated { self?.lastTyped = .now; self?.model.lastTypedAt = .now } }
-            // ⌃⌘1, 2, 3: the view, before a page or a field can keep the keys for itself.
-            if flags == [.command, .control], let index = [18: 0, 19: 1, 20: 2][Int(event.keyCode)] {
+            // ⌃⌘1 to 4: the view, before a page or a field can keep the keys for itself.
+            if flags == [.command, .control], let index = [18: 0, 19: 1, 20: 2, 21: 3][Int(event.keyCode)] {
                 let handled = MainActor.assumeIsolated { () -> Bool in
                     guard let self, let id = self.keyWindowID else { return false }
                     let view = WindowStage.View.allCases[index]
@@ -257,6 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     // MARK: - Menu actions (target the key window's layout)
 
+    @objc func toggleQuitWarning(_ sender: Any?) { QuitWatch.warns.toggle() }
+
     private var keyWindowID: UUID? {
         (NSApp.keyWindow as? TerminalWindow)?.windowID
             ?? (NSApp.mainWindow as? TerminalWindow)?.windowID
@@ -292,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func goBackPage(_ sender: Any?) { pageInView?.goBack() }
     @objc func goForwardPage(_ sender: Any?) { pageInView?.goForward() }
     @objc func findOnPage(_ sender: Any?) { pageInView?.find() }
+    @objc func printPage(_ sender: Any?) { pageInView?.printPage() }
     /// ⌥⌘I, ⇧⌘C and ⌥⌘J, as in Chrome: the page's Web Inspector, picking an element, its console.
     @objc func toggleInspector(_ sender: Any?) { pageInView?.inspect(.toggle) }
     @objc func inspectElement(_ sender: Any?) { pageInView?.inspect(.pickElement) }
@@ -354,9 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// ⌥⌘N: a private tab (⇧⌘N, Chrome's and Safari's, is a new session here). Nothing it does is kept.
     @objc func newPrivatePage(_ sender: Any?) {
-        let id = keyWindowID ?? model.newWindow()
-        model.showPage(in: id)
-        model.atlast(id).newPrivateTab()
+        model.openPrivate(in: keyWindowID ?? model.newWindow())
     }
 
     /// ⇧⌘N: a new Claude session in the project you're in, shown at once.
@@ -385,16 +398,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let info = Bundle.main.infoDictionary ?? [:]
         let credits = NSMutableAttributedString()
         let body: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
         ]
         let center = NSMutableParagraphStyle()
         center.alignment = .center
         credits.append(NSAttributedString(string: "By Julien Roy\n\n", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor,
         ]))
         credits.append(NSAttributedString(string: "Your Claude sessions and your browser, in one window.\n\n", attributes: body))
         credits.append(NSAttributedString(string: "github.com/royjulien/shannon-atlast", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .link: Self.repoURL,
+            .font: NSFont.systemFont(ofSize: 13), .link: Self.repoURL,
         ]))
         credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
         NSApp.orderFrontStandardAboutPanel(options: [
@@ -404,6 +417,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .credits: credits,
         ])
         NSApp.activate()
+    }
+
+    /// ⌘, opens Settings where you left them, and closes them again, as their button does.
+    @objc func showSettings(_ sender: Any?) {
+        let panel = SettingsPanel.shared
+        if panel.openWindowID != nil { return panel.close() }
+        panel.toggle(windowID: keyWindowID ?? model.newWindow(), model: model)
     }
 
     @objc func showSetup(_ sender: Any?) {
@@ -575,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if model.view(of: wid) == .web, model.pageChat == .hidden { item.title = "Show Chat" }
             return model.stage(wid).allowsToggleChat
         case #selector(reloadPage(_:)), #selector(findOnPage(_:)), #selector(toggleDevices(_:)), #selector(goBackPage(_:)), #selector(goForwardPage(_:)),
-             #selector(toggleInspector(_:)), #selector(inspectElement(_:)), #selector(showConsole(_:)):
+             #selector(toggleInspector(_:)), #selector(inspectElement(_:)), #selector(showConsole(_:)), #selector(printPage(_:)):
             return pageInView != nil
         case #selector(reopenClosedPage(_:)):
             return keyAtlast?.canReopenClosedTab == true
@@ -594,8 +614,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return true
         case #selector(splitRight(_:)), #selector(splitDown(_:)), #selector(splitLeft(_:)), #selector(splitUp(_:)):
             return tab != nil
-        case #selector(selectNextPane(_:)), #selector(selectPreviousPane(_:)), #selector(selectPaneLeft(_:)),
-             #selector(selectPaneRight(_:)), #selector(selectPaneUp(_:)), #selector(selectPaneDown(_:)):
+        case #selector(selectNextPane(_:)), #selector(selectPreviousPane(_:)):
+            return browsingWindow != nil || tab?.isSplit == true // on the page, back and forward
+        case #selector(selectPaneLeft(_:)), #selector(selectPaneRight(_:)), #selector(selectPaneUp(_:)), #selector(selectPaneDown(_:)):
             return tab?.isSplit == true
         case #selector(toggleReader(_:)):
             let pane = tab?.focusedPaneID
@@ -607,6 +628,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return !model.recoverablePanes.isEmpty
         case #selector(toggleResumeOnLaunch(_:)):
             item.state = model.resumeOnLaunch ? .on : .off
+            return true
+        case #selector(toggleQuitWarning(_:)):
+            item.state = QuitWatch.warns ? .on : .off
             return true
         case #selector(renameTab(_:)), #selector(groupActiveTab(_:)), #selector(clearScrollback(_:)):
             return tab != nil

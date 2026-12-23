@@ -271,6 +271,10 @@ final class BlockCursorTextView: NSTextView {
     }
 
     override func paste(_ sender: Any?) {
+        // A dialog that takes your keys takes this too (a sign-in code).
+        if let target = keyTarget as? ShannonTerminalView, NSPasteboard.general.string(forType: .string) != nil {
+            return target.paste(sender ?? self)
+        }
         guard pastesFiles, let onDropFiles else { super.paste(sender); return }
         DroppedFiles.read(.general, done: onDropFiles)
     }

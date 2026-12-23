@@ -26,6 +26,30 @@ enum ProcessInspector {
         return out
     }
 
+    /// The shells a Claude left running are all servers: each has something in it that listens for connections.
+    /// (Claude Code starts each of its shells with a snapshot of yours; its other children are its tools.)
+    static func onlyServes(_ claude: pid_t) -> Bool {
+        let shells = children(of: claude).filter { arguments(of: $0)?.contains { $0.contains("/shell-snapshots/") } == true }
+        return !shells.isEmpty && shells.allSatisfy { listens($0) }
+    }
+
+    /// A process, or one it started, listens on a TCP port.
+    static func listens(_ pid: pid_t, depth: Int = 0) -> Bool {
+        guard pid > 0, depth < 6 else { return false }
+        let bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        if bytes > 0 {
+            var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(bytes) / MemoryLayout<proc_fdinfo>.stride)
+            let got = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, bytes) }
+            for fd in fds.prefix(Int(got) / MemoryLayout<proc_fdinfo>.stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
+                var info = socket_fdinfo()
+                let size = Int32(MemoryLayout<socket_fdinfo>.size)
+                guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size else { continue }
+                if info.psi.soi_kind == Int32(SOCKINFO_TCP), info.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) { return true }
+            }
+        }
+        return children(of: pid).contains { listens($0, depth: depth + 1) }
+    }
+
     /// Current working directory of a process.
     static func cwd(of pid: pid_t) -> String? {
         guard pid > 0 else { return nil }

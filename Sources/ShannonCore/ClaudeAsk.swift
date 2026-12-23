@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Claude's open dialog asks, in a line: to allow something, or to pick an answer. Read off its
+/// What an AI's open dialog asks, in a line: to allow something, or to pick an answer. Read off its
 /// screen, so the page's own line can show it without the rest of the box.
 public struct ClaudeAsk: Equatable, Sendable {
     /// "Claude wants to run", "Which color do you prefer?".
@@ -15,6 +15,10 @@ public struct ClaudeAsk: Equatable, Sendable {
     public let details: [Int: String]
     /// What Claude says it's for ("Install the dependencies").
     public let reason: String?
+    /// What else the box says above its answers, so none of it goes unseen.
+    public let note: String?
+    /// It asks to run a command, `subject`.
+    public let runs: Bool
     /// The option Claude's cursor is on, where the arrows start from.
     public let current: Int
 
@@ -29,15 +33,48 @@ public struct ClaudeAsk: Equatable, Sendable {
     public func isSame(as other: ClaudeAsk) -> Bool {
         title == other.title && subject == other.subject && options.map(\.label) == other.options.map(\.label)
     }
+    /// What it asks, in plain words: what the command is for when that's said ("Put the winter sale live?"),
+    /// else what it wants to do ("Edit total.ts?").
+    public var question: String {
+        guard isPermission else { return title }
+        if let purpose { return purpose + "?" }
+        guard let subject, let wants = title.range(of: " wants to ") else { return title }
+        // A command nobody explained: its own first word says little, so it's shown under the question instead.
+        if runs { return title[..<wants.lowerBound] + " wants to run a command" }
+        let verb = title[wants.upperBound...]
+        return "\(verb.prefix(1).uppercased())\(verb.dropFirst()) \((subject as NSString).lastPathComponent)?"
+    }
+    /// What it means, under the question, when that isn't the question itself.
+    public var meaning: String? { purpose == nil ? reason : nil }
+    /// What the yes says: the question again when it's short, so the button repeats it.
+    public var yes: String {
+        if let purpose, purpose.count <= 26 { return purpose }
+        guard purpose == nil, !runs, let wants = title.range(of: " wants to "), subject != nil else { return "Yes, do it" }
+        let verb = title[wants.upperBound...]
+        return verb.count > 12 ? "Yes, do it" : "\(verb.prefix(1).uppercased())\(verb.dropFirst()) it"
+    }
+    /// The reason, when it reads as one: a line, without the period.
+    private var purpose: String? {
+        guard let reason, !reason.contains("\n"), reason.count <= 90 else { return nil }
+        let words = reason.trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
+        return words.isEmpty ? nil : words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     /// Simple enough to show as the app's own question: a command to allow, or one answer to pick. A diff, a
     /// list to tick or a panel shows as Claude draws it.
     public var isSimple: Bool {
-        isPermission ? subject != nil && title == "Claude wants to run" : !options.contains { $0.label.hasPrefix("[") || $0.label.hasPrefix("☐") || $0.label.hasPrefix("☑") } && options.count <= 8
+        if isPermission, !runs, !fromAnother { return false }
+        return options.count <= 8 && (note?.count ?? 0) <= 600
+            && !options.contains { o in ["[", "☐", "☑", "✔", "◯", "◉"].contains { o.label.hasPrefix($0) } }
     }
+    /// Another AI's, not Claude Code's.
+    private let fromAnother: Bool
 
     /// Nil when the box has no numbered options to pick.
-    public init?(rows: [String]) {
-        let parsed = DialogOption.parse(rows)
+    public init?(rows drawn: [String], by ai: AIProvider = .claude) {
+        let rows = ai == .claude ? drawn : drawn.map { AIScreen.plain($0, by: ai) }
+        let parsed = DialogOption.parse(drawn, by: ai)
+        fromAnother = ai != .claude
         var options: [DialogOption] = []
         for option in parsed.compactMap({ $0 }) where !options.contains(where: { $0.number == option.number }) { options.append(option) }
         guard let first = parsed.firstIndex(where: { $0 != nil }), let on = options.first(where: \.selected) else { return nil }
@@ -45,8 +82,11 @@ public struct ClaudeAsk: Equatable, Sendable {
         self.options = options
         var details: [Int: String] = [:]
         for (row, option) in zip(rows, parsed) {
-            guard let option, row.firstMatch(of: /^\s*(❯\s*)?\d+\.\s/) == nil else { continue }
+            guard let option else { continue }
+            if row.firstMatch(of: /^\s*(❯\s*)?\d+\.\s/) != nil { details[option.number] = option.detail; continue }
             let text = row.trimmingCharacters(in: .whitespaces)
+            // The rest of a label over several lines, already in it.
+            if ai == .openai, option.detail == nil, option.label.contains(text.replacing(/\s*\((?:[a-z]|esc|enter)\)$/, with: "")) { continue }
             details[option.number] = details[option.number].map { $0 + " " + text } ?? text
         }
         self.details = details
@@ -55,26 +95,100 @@ public struct ClaudeAsk: Equatable, Sendable {
             let text = row.trimmingCharacters(in: .whitespaces)
             return text.range(of: "     ").map { String(text[..<$0.lowerBound]) } ?? text
         }
-        let above = clean.filter { !$0.isEmpty && !Self.isRule($0) }
-        let question = above.last ?? "Claude is asking you something"
+        if ai != .claude {
+            (allow, refuse, title, subject, reason, note, runs) = Self.another(ai, clean, options)
+            return
+        }
+        // A long question goes over several lines: all of them, up to the empty one above.
+        let paragraphs = Self.paragraphs(clean)
+        let question = paragraphs.last?.joined(separator: " ") ?? "Claude is asking you something"
+        // Its tabs ("← ☐ Color ✔ Submit →") and its box's name aren't words to read.
+        let others = paragraphs.dropLast().filter { p in !(p.count == 1 && (p[0].count < 30 || p[0].contains("☐") || p[0].contains("☒"))) }
 
         let yes = options.first { Self.word($0.label) == "yes" }, no = options.last { Self.word($0.label) == "no" }
         guard let yes, let no else {
-            (allow, refuse, title, subject, reason) = (nil, nil, question, nil, nil)
+            (allow, refuse, title, subject, reason, runs) = (nil, nil, question, nil, nil, false)
+            note = others.isEmpty ? nil : others.map { $0.joined(separator: " ") }.joined(separator: "\n\n")
             return
         }
-        (allow, refuse) = (yes, no)
+        (allow, refuse, note) = (yes, no, nil)
+        let last = clean.last { !$0.isEmpty && !Self.isRule($0) } ?? question
         if let i = clean.firstIndex(where: { $0.lowercased().hasPrefix("bash command") }), let command = Self.command(in: rows[(i + 1)..<first]) {
-            (title, subject) = ("Claude wants to run", command)
-            let next = clean[(i + 1)...].first { !$0.isEmpty && !Self.isRule($0) }
-            reason = next.flatMap { $0 == command || command.hasPrefix($0) ? nil : $0 }
-        } else if let m = question.firstMatch(of: /^Do you want to (make this edit to|edit|create|overwrite|write to|read|delete|allow reading from) (.+?)\?$/) {
+            (title, subject, runs) = ("Claude wants to run", command, true)
+            // What it's for is over the command's box; a command nobody explained has only the box.
+            let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !"│┃▏▎|".contains($0.prefix(1)) }.joined(separator: " ")
+            reason = over.isEmpty || command.hasPrefix(over) || over.hasPrefix(command) ? nil : over
+        } else if let m = last.firstMatch(of: /^Do you want to (make this edit to|edit|create|overwrite|write to|read|delete|allow reading from) (.+?)\?$/) {
             let verb = String(m.1)
-            (title, subject) = ("Claude wants to " + (verb == "make this edit to" ? "edit" : verb == "allow reading from" ? "read" : verb), String(m.2))
-            reason = nil
+            // The question has the file's name, the box's second line where it is.
+            let name = String(m.2), path = clean.first { $0.contains("/") && ($0 as NSString).lastPathComponent == (name as NSString).lastPathComponent }
+            (title, subject) = ("Claude wants to " + (verb == "make this edit to" ? "edit" : verb == "allow reading from" ? "read" : verb), path ?? name)
+            (reason, runs) = (nil, false)
+        } else if clean.contains("Tool use"), let m = clean.compactMap({ $0.firstMatch(of: /^(.+?) - [\w-]+\s*\(/) }).first {
+            // "shop - publish_page(…) (MCP)": which app it is. What it does there is in the box.
+            (title, subject, reason, runs) = ("Claude wants to use \(m.1)", nil, nil, false)
         } else {
-            (title, subject, reason) = (question, nil, nil)
+            (title, subject, reason, runs) = (last, nil, nil, false)
         }
+    }
+
+    /// Another AI's question: "Would you like to run the following command?" over the command after a "$", a
+    /// question with its answers, or a notice with what to do about it ("Update available · 0.179.0 → 0.180.0").
+    private static func another(_ ai: AIProvider, _ lines: [String], _ options: [DialogOption])
+        -> (DialogOption?, DialogOption?, String, String?, String?, String?, Bool) {
+        // How far through its questions it is, and where a command runs when that's here, say nothing.
+        let clutter = /^(Field \d+\/\d+.*|Question \d+\/\d+.*|Environment: local|\d+ of \d+)$/
+        var blocks = paragraphs(lines.map { $0.firstMatch(of: clutter) != nil ? "" : $0 })
+        let yes = options.first { word($0.label) == "yes" }, no = options.last { word($0.label) == "no" }
+        let permission = yes != nil && no != nil
+        var command: String?, reason: String?
+        if let i = blocks.firstIndex(where: { $0[0].hasPrefix("$ ") }) {
+            command = blocks.remove(at: i).joined(separator: "\n").dropFirst(2).trimmingCharacters(in: .whitespaces)
+        }
+        if let i = blocks.firstIndex(where: { $0[0].hasPrefix("Reason: ") }) {
+            reason = String(blocks.remove(at: i).joined(separator: " ").dropFirst("Reason: ".count))
+        }
+        if permission, let command, let i = blocks.firstIndex(where: { $0.joined(separator: " ").localizedCaseInsensitiveContains("run the following command") }) {
+            blocks.remove(at: i)
+            var about = reason.map { [$0] } ?? []
+            about += blocks.map { $0.joined(separator: " ") }
+            return (yes, no, "\(ai.name) wants to run", command, about.joined(separator: "\n").nonEmpty, nil, true)
+        }
+        // The line that asks, else the first: a notice's own title.
+        var title = "\(ai.name) is asking you something"
+        let asks = blocks.lastIndex { $0.contains { $0.contains("?") && !$0.contains("://") } }
+        if let i = asks ?? blocks.indices.first {
+            var block = blocks[i]
+            let whole = block.joined(separator: " ")
+            if asks != nil, whole.count <= 200, whole.hasSuffix("?") {
+                title = whole
+                block = []
+            } else if asks != nil, let mark = whole.range(of: "?") {
+                // "Trust this folder? Codex can read, edit…": the question, then the rest of what it says.
+                let before = whole[..<mark.upperBound]
+                let start = before.range(of: ". ", options: .backwards)?.upperBound ?? before.startIndex
+                title = String(before[start...])
+                let rest = whole[..<start] + whole[mark.upperBound...].drop { $0 == " " }
+                block = rest.isEmpty ? [] : [String(rest)]
+            } else {
+                title = block.removeFirst()
+            }
+            blocks[i] = block
+        }
+        var words: [String] = []
+        if let command { words.append("$ " + command) }
+        if let reason { words.append(reason) }
+        for block in blocks where !block.isEmpty {
+            // A few short lines are a list ("Calendar: primary"); longer ones are a sentence that was wrapped.
+            let short = block.count <= 4 && block.allSatisfy { $0.count < 60 && $0.contains(": ") }
+            words.append(block.joined(separator: short ? "\n" : " "))
+        }
+        return (yes, no, title, nil, nil, words.joined(separator: "\n\n").nonEmpty, false)
+    }
+
+    /// The lines, in blocks set apart by empty ones and rules.
+    private static func paragraphs(_ lines: [String]) -> [[String]] {
+        lines.split { $0.isEmpty || isRule($0) }.map(Array.init)
     }
 
     /// The command in its box: between two dashed rules with a bar at their left, or (older boxes) the first line.
@@ -92,4 +206,8 @@ public struct ClaudeAsk: Equatable, Sendable {
 
     private static func word(_ label: String) -> String { label.lowercased().prefix { $0.isLetter }.description }
     private static func isRule(_ line: String) -> Bool { line.count > 3 && line.allSatisfy { "─╌▔━-".contains($0) } }
+}
+
+private extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
 }

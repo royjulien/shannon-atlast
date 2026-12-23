@@ -91,7 +91,9 @@ final class ClaudeAccount {
         Task {
             let answer = await Task.detached { Self.ask(claude) }.value
             // No answer (an old version, a slow disk) says nothing about the account.
+            if answer?.signedIn == false { PlanWatch.shared.forget(.claude) }
             if let answer { state = .known(answer) } else if state == .notInstalled { state = .unknown }
+            model?.startFirstChat()
         }
     }
 
@@ -161,6 +163,7 @@ final class ClaudeAccount {
         process = nil
         signingIn = false
         guard worked else { problem = "That didn’t go through. Try again."; refresh(); return }
+        PlanWatch.shared.forget(.claude) // it may be another account
         AtlastHost.closeSignInTabs(notIn: tabsBefore)
         // Back where you were.
         for (window, stage) in stagesBefore where model?.window(window) != nil { model?.stages[window] = stage }
@@ -168,7 +171,7 @@ final class ClaudeAccount {
         guard let claude = Self.claude else { return }
         Task {
             if let answer = await Task.detached(operation: { Self.ask(claude) }).value { state = .known(answer) }
-            if status?.signedIn == true { resumeChats() }
+            if status?.signedIn == true { resumeChats(); model?.startFirstChat() }
         }
     }
 

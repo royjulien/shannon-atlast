@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AtlastKit
 import ShannonCore
 
 /// A run of Claude's Markdown (headings, paragraphs, lists, quotes, rules) as one native
@@ -22,10 +23,10 @@ struct ProseText: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         view.isVerticallyResizable = false
         view.isHorizontallyResizable = false
-        // Links keep their own color: blue for web links, the code color for files.
-        view.linkTextAttributes = [.underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
+        // Links are the text's own color, underlined; what runs or edits something isn't underlined.
+        view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         view.delegate = context.coordinator
-        view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor] // keeps the orange markers
+        view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor] // keeps the text's colors
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return view
     }
@@ -108,8 +109,8 @@ struct ProseText: NSViewRepresentable {
 
     // MARK: Building the text
 
-    /// Space between blocks, as MarkdownView's stack had it.
-    static let blockSpacing: CGFloat = 9
+    /// Space between blocks, here and between text views (MarkdownView).
+    static let blockSpacing: CGFloat = 12
 
     /// `folder`: Claude's, for file paths in code spans and links, which become links that
     /// open the file (nil: no file links).
@@ -121,8 +122,8 @@ struct ProseText: NSViewRepresentable {
         }
         func paragraph(_ edit: (NSMutableParagraphStyle) -> Void) -> NSMutableParagraphStyle {
             let style = NSMutableParagraphStyle()
-            style.lineSpacing = 2
-            style.paragraphSpacing = blockSpacing
+            style.lineSpacing = ReaderStyle.lineSpacing * scale
+            style.paragraphSpacing = blockSpacing * scale
             edit(style)
             return style
         }
@@ -132,37 +133,37 @@ struct ProseText: NSViewRepresentable {
             line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
             out.append(line)
         }
-        let body = font(13.5)
+        let body = font(14)
 
         for block in blocks {
             switch block {
             case .heading(let level, let text):
-                let size: CGFloat = level == 1 ? 17 : level == 2 ? 15 : 13.5
-                append(inline(text, font: font(size, .bold), scale: scale, folder: folder, canRun: canRun), paragraph { $0.paragraphSpacingBefore = 4 })
+                let size: CGFloat = level == 1 ? 18 : level == 2 ? 16 : 14
+                append(inline(text, font: font(size, .semibold), scale: scale, folder: folder, canRun: canRun), paragraph { $0.paragraphSpacingBefore = 4 })
             case .paragraph(let text):
                 append(inline(text, font: body, scale: scale, folder: folder, canRun: canRun), paragraph { _ in })
             case .list(let items):
                 // Markers right-aligned in a column as wide as the widest, text after it,
                 // wrapped lines lined up with the text.
-                let markerFont = font(13, .semibold)
-                let column = max(12, items.map { ($0.marker as NSString).size(withAttributes: [.font: markerFont]).width }.max() ?? 0)
+                let markerFont = font(14)
+                let column = max(9 * scale, items.map { ($0.marker as NSString).size(withAttributes: [.font: markerFont]).width }.max() ?? 0)
                 for (i, item) in items.enumerated() {
                     let lead = CGFloat(item.indent) * 18
                     let line = NSMutableAttributedString(string: "\t" + item.marker + "\t",
-                                                         attributes: [.font: markerFont, .foregroundColor: Theme.claudeOrange])
+                                                         attributes: [.font: markerFont, .foregroundColor: item.marker.first?.isNumber == true ? Look.muted : Look.faint])
                     line.append(inline(item.text, font: body, scale: scale, folder: folder, canRun: canRun))
                     append(line, paragraph {
                         $0.tabStops = [NSTextTab(textAlignment: .right, location: lead + column),
-                                       NSTextTab(textAlignment: .left, location: lead + column + 7)]
-                        $0.headIndent = lead + column + 7
-                        $0.paragraphSpacing = i == items.count - 1 ? blockSpacing : 4
+                                       NSTextTab(textAlignment: .left, location: lead + column + 8 * scale)]
+                        $0.headIndent = lead + column + 8 * scale
+                        $0.paragraphSpacing = (i == items.count - 1 ? blockSpacing : 5) * scale
                     })
                 }
             case .quote(let text):
                 let italic = NSFontManager.shared.convert(body, toHaveTrait: .italicFontMask)
                 let line = NSMutableAttributedString(attributedString: inline(text, font: italic, scale: scale, folder: folder, canRun: canRun))
                 line.addAttribute(.proseMark, value: ProseMark.quote.rawValue, range: NSRange(location: 0, length: line.length))
-                append(line, paragraph { $0.firstLineHeadIndent = 13; $0.headIndent = 13 })
+                append(line, paragraph { $0.firstLineHeadIndent = 14; $0.headIndent = 14 })
             case .rule:
                 append(NSAttributedString(string: " ", attributes: [.font: font(6), .proseMark: ProseMark.rule.rawValue]), paragraph { _ in })
             case .code, .table:
@@ -173,8 +174,8 @@ struct ProseText: NSViewRepresentable {
         return out
     }
 
-    /// Bold, italics, code spans (monospaced, blue) and links, from inline Markdown.
-    /// `canRun`: a code span that's a command (`bash scripts/x.sh`) gets "▶ run" after it,
+    /// Bold, italics, code spans (monospaced) and links (underlined), from inline Markdown.
+    /// `canRun`: a code span that's a command (`bash scripts/x.sh`) gets "▶ Run" after it,
     /// which runs it in a terminal below Claude, as a code block's Run button does.
     @MainActor static func inline(_ text: String, font: NSFont, scale: CGFloat, folder: String? = nil, canRun: Bool = false) -> NSAttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -190,8 +191,7 @@ struct ProseText: NSViewRepresentable {
             if intent.contains(.stronglyEmphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask) }
             if intent.contains(.emphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask) }
             if intent.contains(.code) {
-                runFont = .monospacedSystemFont(ofSize: 12 * scale, weight: .regular)
-                attrs[.foregroundColor] = NSColor.themed(0x79C0FF)
+                runFont = .monospacedSystemFont(ofSize: 13 * scale, weight: .regular)
             }
             if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             attrs[.font] = runFont
@@ -202,13 +202,21 @@ struct ProseText: NSViewRepresentable {
                    let file = fileLink(link.isFileURL ? link.path : link.relativeString.removingPercentEncoding ?? link.relativeString, folder, spaces: true) {
                     attrs[.link] = file
                 } else {
-                    attrs[.link] = link
-                    attrs[.foregroundColor] = Theme.blue
+                    // "[usage](claude.ai/settings)" means the web page too.
+                    attrs[.link] = link.scheme == nil ? WebAddress.url(whole: link.relativeString) ?? link : link
                 }
-            } else if intent.contains(.code), let file = fileLink(piece, folder) {
+            } else if intent.contains(.code), !piece.contains("://"), let file = fileLink(piece, folder) {
                 attrs[.link] = file // `Sources/App.swift:12`
             }
-            out.append(NSAttributedString(string: piece, attributes: attrs))
+            if attrs[.link] != nil { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+            let drawn = NSMutableAttributedString(string: piece, attributes: attrs)
+            // A web address written out, plain or as code (`http://127.0.0.1:8741/`), opens like any link.
+            if attrs[.link] == nil {
+                for found in WebAddress.find(in: piece) {
+                    drawn.addAttributes([.link: found.url, .underlineStyle: NSUnderlineStyle.single.rawValue], range: found.range)
+                }
+            }
+            out.append(drawn)
             // A file that opens elsewhere (a web page in the browser) but is text also gets "edit", to
             // change it in the editor below.
             if let file = attrs[.link] as? URL, file.scheme == fileScheme, let folder {
@@ -216,8 +224,8 @@ struct ProseText: NSViewRepresentable {
                 if let (path, _) = AppModel.resolveFile(reference.removingPercentEncoding ?? reference, in: folder),
                    AppModel.opening(for: path) == .browser, let url = URL(string: editScheme + ":" + reference) {
                     out.append(NSAttributedString(string: " ", attributes: base))
-                    out.append(NSAttributedString(string: "✎ edit", attributes: [
-                        .font: NSFont.systemFont(ofSize: 11 * scale, weight: .medium),
+                    out.append(NSAttributedString(string: "✎ Edit", attributes: [
+                        .font: NSFont.systemFont(ofSize: 12 * scale, weight: .medium),
                         .foregroundColor: Theme.textMuted, .link: url,
                         .toolTip: "Edit it below (the link opens it). Right-click a link for more.",
                     ]))
@@ -227,10 +235,10 @@ struct ProseText: NSViewRepresentable {
                let encoded = command.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
                let url = URL(string: runScheme + ":" + encoded) {
                 out.append(NSAttributedString(string: " ", attributes: base))
-                out.append(NSAttributedString(string: "▶ run", attributes: [
-                    .font: NSFont.monospacedSystemFont(ofSize: 11 * scale, weight: .semibold),
-                    .foregroundColor: NSColor.themed(0x7EE787), .link: url,
-                    .toolTip: "Run it in a terminal below Claude; how it went goes back to Claude",
+                out.append(NSAttributedString(string: "▶ Run", attributes: [
+                    .font: NSFont.systemFont(ofSize: 12 * scale, weight: .medium),
+                    .foregroundColor: Theme.textMuted, .link: url,
+                    .toolTip: "Run it in a terminal below the chat. Claude hears how it went",
                 ]))
             }
         }

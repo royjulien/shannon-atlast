@@ -3,10 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build/build.mjs"
+    "build": "node build/build.mjs",
+    "docs": "node build/docs.mjs",
+    "check": "node build/check-docs.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "marked": "^18.4.4",
     "parse5": "^8.1.1",
     "preact": "^11.3.0",
     "preact-render-to-string": "^6.8.4"

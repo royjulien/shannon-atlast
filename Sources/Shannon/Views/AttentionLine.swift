@@ -2,7 +2,7 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// The one place for what Claude needs from you, right above the message field: a question, then a
+/// The one place for what an AI needs from you, right above the message field: a question, then a
 /// permission, then what it's doing in a tab you're not watching, then that it's done. The most urgent
 /// shows, alone. With the chat away from the page, the line still shows.
 struct AttentionLine: View {
@@ -27,22 +27,35 @@ struct AttentionLine: View {
         ZStack {
             switch shown {
             case .question(let question, let more):
-                QuestionBox(question: question, position: more, mine: question.chat == speaker && place != .terminal && place != .alone && speaker.map(model.hasClaude) == true, windowID: windowID, model: model)
+                QuestionBox(question: question, position: more, mine: question.chat == speaker && place != .terminal && place != .alone && speaker.map(model.hasClaude) == true,
+                            floats: floats, windowID: windowID, model: model)
             case .waiting(let pane):
-                WaitingLine(ask: ask, fallback: model.agents[pane]?.waitingFor, pick: { pick($0, in: pane) }, open: { openChat(pane) })
+                WaitingLine(ask: ask, name: (model.agents[pane]?.ai ?? .claude).name, isClaude: model.agents[pane]?.ai == nil,
+                            fallback: model.agents[pane]?.waitingFor, floats: floats, pick: { pick($0, in: pane) }, open: { openChat(pane) })
             case .working(let work):
-                line(Look.claude) { Text(work.doing).lineLimit(1).truncationMode(.tail) } buttons: {
+                SayPill {
+                    HStack(spacing: 10) {
+                        VoiceRing(mode: .working).frame(width: 14, height: 14)
+                        Text(work.doing).lineLimit(1).truncationMode(.tail)
+                    }
+                } buttons: {
                     Button("Watch") { model.atlast(windowID).watch(work) }.buttonStyle(.look(.plain, height: 28))
+                    if place == .alone { Button("Open chat") { openChat(work.chat) }.buttonStyle(.look(.quiet, height: 28)) }
                 }
             case .done(let pane):
-                line(Look.done) { Text(doneText(pane)).lineLimit(1).truncationMode(.tail) } buttons: {
+                SayPill {
+                    HStack(spacing: 10) {
+                        VoiceRing(mode: .done).frame(width: 14, height: 14)
+                        Text(doneText(pane)).lineLimit(1).truncationMode(.tail)
+                    }
+                } buttons: {
                     Button("Read answer") { if let readAnswer { readAnswer() } else { openChat(pane) } }.buttonStyle(.look(.plain, height: 28))
                     LookIcon("xmark", "Dismiss", size: 11) { model.markSeen(pane: pane) }
                 }
             case .nothing: EmptyView()
             }
         }
-        .shadow(color: .black.opacity(place == .chat ? 0 : 0.25), radius: 14, y: 6)
+        .frame(maxWidth: .infinity)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(.snappy(duration: 0.22), value: shown)
         .accessibilityElement(children: .contain)
@@ -50,8 +63,7 @@ struct AttentionLine: View {
             ask = nil
             guard let pane = shown.waitingPane else { return }
             while !Task.isCancelled {
-                let rows = model.sessions.existing(pane)?.claudeDialog(waiting: true)?.map { String($0.characters) }
-                let now = rows.flatMap(ClaudeAsk.init(rows:))
+                let now = model.sessions.existing(pane)?.openDialog(waiting: true)?.ask
                 if now != ask { ask = now }
                 try? await Task.sleep(for: .milliseconds(200))
             }
@@ -59,18 +71,16 @@ struct AttentionLine: View {
     }
 
     private var speaker: UUID? { pane ?? model.speaker(in: windowID) }
-
-    private func line<Words: View, Buttons: View>(_ color: NSColor, @ViewBuilder _ words: () -> Words, @ViewBuilder buttons: () -> Buttons) -> some View {
-        AttentionRow(color: color, words: words, buttons: buttons)
-    }
+    /// Over a page or a terminal: a shadow sets it apart.
+    private var floats: Bool { place != .chat }
 
     private func pick(_ option: DialogOption, in pane: UUID) {
         guard let ask else { return }
         model.pickDialogOption(option, from: ask.current, seen: ask, in: pane)
     }
 
-    private func openChat(_ pane: UUID) {
-        guard let tab = model.window(windowID)?.tab(containingPane: pane) else { return }
+    private func openChat(_ pane: UUID?) {
+        guard let pane, let tab = model.window(windowID)?.tab(containingPane: pane) else { return }
         if !model.isReading(pane) { model.toggleReader(pane) }
         model.open(tab.id)
     }
@@ -84,123 +94,206 @@ struct AttentionLine: View {
     }
 }
 
-/// A dot, words, and what you can do about it.
-struct AttentionRow<Words: View, Buttons: View>: View {
-    let color: NSColor
-    @ViewBuilder let words: Words
-    @ViewBuilder let buttons: Buttons
+// MARK: - A question
+
+/// What an AI needs from you: the yellow circle, the question, what it means, and under them how to answer.
+struct AskCard<Rest: View>: View {
+    let question: String
+    var detail: String?
+    /// The chat it comes from, when that's not the one you're in.
+    var from: String?
+    var position: (Int, Int)?
+    var floats = false
+    @ViewBuilder let rest: Rest
 
     var body: some View {
-        HStack(spacing: 10) {
-            LookDot(color)
-            words.font(Look.body).foregroundStyle(.look(Look.text)).frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) { buttons }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                AskWords(question: question, detail: detail, from: from)
+                Spacer(minLength: 0)
+                if let position, position.1 > 1 { Text("\(position.0) of \(position.1)").font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize() }
+            }
+            rest
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .frame(minHeight: 40)
-        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.line)))
+        .padding(16)
+        .modifier(AskBox(floats: floats))
     }
 }
 
-/// Claude's own dialog, in a line: allow it or not, or pick an answer.
+/// The circle and the words.
+private struct AskWords: View {
+    let question: String
+    let detail: String?
+    /// The command or the file it's about, as it is.
+    var subject: String?
+    var from: String?
+    var lines: Int?
+
+    var body: some View {
+        VoiceRing(mode: .needsYou).frame(width: 22, height: 22)
+        VStack(alignment: .leading, spacing: 2) {
+            if let from { Text(from).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1) }
+            Text(question).font(Look.readingStrong).foregroundStyle(.look(Look.text)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(lines).truncationMode(.middle)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+            if let subject {
+                Text(subject).font(Look.code).foregroundStyle(.look(Look.muted)).lineLimit(lines).truncationMode(.middle)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 1)
+        .textSelection(.enabled)
+    }
+}
+
+private struct AskBox: ViewModifier {
+    let floats: Bool
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.large, style: .continuous)
+        content.background(shape.fill(.look(Look.needsBox)).shadow(color: .black.opacity(floats ? 0.35 : 0), radius: 25, y: 12))
+            .overlay { if floats { shape.strokeBorder(.look(Look.fieldEdge)) } }
+    }
+}
+
+/// The same over a page, in one line where it fits: the question, then no and yes.
+private struct AskBar<Buttons: View>: View {
+    let question: String
+    var detail: String?
+    var subject: String?
+    let floats: Bool
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                AskWords(question: question, detail: detail, subject: subject, lines: 1)
+                Spacer(minLength: 12)
+                HStack(spacing: 12) { buttons }
+            }
+            .padding(12)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) { AskWords(question: question, detail: detail, subject: subject, lines: 4); Spacer(minLength: 0) }
+                HStack(spacing: 8) { Spacer(minLength: 0); buttons }
+            }
+            .padding(16)
+        }
+        .modifier(AskBox(floats: floats))
+    }
+}
+
+/// An AI's own dialog over a page: allow it or not, or pick an answer.
 private struct WaitingLine: View {
     let ask: ClaudeAsk?
+    let name: String
+    let isClaude: Bool
     let fallback: String?
+    let floats: Bool
     let pick: (DialogOption) -> Void
     let open: () -> Void
 
     var body: some View {
-        if let ask, ask.isPermission, let allow = ask.allow, let refuse = ask.refuse {
-            AttentionRow(color: Look.needsYou) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ask.title)
-                    if let subject = ask.subject { Text(subject).font(Look.code).lineLimit(2).truncationMode(.middle) }
+        if let ask, ask.isPermission, ask.runs || isClaude, let allow = ask.allow, let refuse = ask.refuse {
+            if let subject = ask.subject {
+                // The command or the file always shows: nobody says yes to what they can't see. All of it is in the chat.
+                AskBar(question: ask.question, detail: ask.meaning, subject: ask.runs || subject.contains("/") ? subject : nil, floats: floats) {
+                    LookIcon("arrow.up.left.and.arrow.down.right", "Show all of it in the chat", size: 12, action: open)
+                    Button("Not now") { pick(refuse) }.buttonStyle(.look)
+                    Button(ask.yes) { pick(allow) }.buttonStyle(.look(.main))
                 }
-                .help(ask.subject ?? ask.title)
-            } buttons: {
-                LookIcon("arrow.up.left.and.arrow.down.right", "Show all of it in the chat", size: 12, action: open)
-                Button("Don’t allow") { pick(refuse) }.buttonStyle(.look(.plain, height: 28))
-                Button("Allow") { pick(allow) }.buttonStyle(.look(.main, height: 28))
+                .help(subject)
+            } else {
+                // A plan, a tool of another app: what it's about is over the question, in the chat.
+                AskBar(question: ask.title, floats: floats) { Button("Answer in chat", action: open).buttonStyle(.look(.main)) }
             }
         } else if let ask, !ask.options.isEmpty {
-            ChoiceBox(ask: ask, pick: pick)
+            ChoiceBox(ask: ask, floats: floats, pick: pick)
         } else {
-            AttentionRow(color: Look.needsYou) {
-                Text(fallback.map { "Claude is waiting for \($0)" } ?? "Claude is asking you something").lineLimit(2)
-            } buttons: {
-                Button("Answer in chat", action: open).buttonStyle(.look(.main, height: 28))
+            AskBar(question: fallback.map { isClaude ? "Claude is waiting for \($0)" : "\(name) asks: \($0)" } ?? "\(name) is asking you something", floats: floats) {
+                Button("Answer in chat", action: open).buttonStyle(.look(.main))
             }
         }
     }
 }
 
-/// Claude's own question: its answers to click, and the message field below for other words.
+/// An AI's own question: its answers to click, and the message field below for other words.
 struct ChoiceBox: View {
     let ask: ClaudeAsk
+    /// Leaving it without picking ("Skip", "Back"), where it says a key does that.
+    var leave: KeyHint?
+    var floats = false
+    var press: (KeyHint) -> Void = { _ in }
     let pick: (DialogOption) -> Void
 
     var body: some View {
-        AskBox(title: ask.title, detail: nil, position: nil) {
-            ForEach(ask.options.filter(\.submits), id: \.number) { option in
-                AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current) { pick(option) }
+        AskCard(question: ask.title, detail: ask.note, floats: floats) {
+            AnswerGrid {
+                ForEach(ask.options.filter(\.submits), id: \.number) { option in
+                    AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current) { pick(option) }
+                }
             }
-        } footerContent: {
-            if ask.ownWords != nil { Text("Or type an answer below.").font(Look.label).foregroundStyle(.look(Look.muted)) }
+            if ask.ownWords != nil || leave != nil {
+                HStack(spacing: 12) {
+                    if ask.ownWords != nil { Text("Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)) }
+                    Spacer(minLength: 0)
+                    if let leave { Button(leave.label) { press(leave) }.buttonStyle(.look(.quiet, height: 28)) }
+                }
+            }
         }
     }
 }
 
-/// A command Claude wants to run, in the chat: all of it, what it's for, and every way to answer.
+/// Something Claude wants to do, in the chat: what it's for, all of the command, and every way to answer.
 struct CommandBox: View {
     let ask: ClaudeAsk
     let pick: (DialogOption) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                LookDot(Look.needsYou)
-                Text(ask.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.look(Look.text))
-                Spacer(minLength: 0)
-            }
-            if let reason = ask.reason { Text(reason).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true) }
+        AskCard(question: ask.question, detail: ask.meaning) {
             if let command = ask.subject {
                 ScrollView {
-                    Text(command).font(Look.code).foregroundStyle(.look(Look.text)).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    Text(command).font(Look.code).foregroundStyle(.look(Look.muted)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
                 }
+                .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: 160)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.card)))
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { others; Spacer(minLength: 8); answers }
-                VStack(alignment: .leading, spacing: 8) { others; HStack(spacing: 8) { Spacer(minLength: 0); answers } }
+                HStack(spacing: 8) { answers; Spacer(minLength: 8); always }
+                VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { answers }; always.padding(.leading, -14) }
             }
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.line)))
-    }
-
-    @ViewBuilder private var others: some View {
-        ForEach(ask.alsoAllow, id: \.number) { option in
-            let whole = [option.label, ask.details[option.number]].compactMap { $0 }.joined(separator: " ")
-            Button { pick(option) } label: { Text(Self.short(whole)).truncationMode(.middle).frame(maxWidth: 380) .fixedSize(horizontal: true, vertical: false) }
-                .buttonStyle(.look(.plain, height: 28)).help(whole)
         }
     }
 
     @ViewBuilder private var answers: some View {
-        if let refuse = ask.refuse { Button("Don’t allow") { pick(refuse) }.buttonStyle(.look(.plain, height: 28)) }
-        if let allow = ask.allow { Button("Allow") { pick(allow) }.buttonStyle(.look(.main, height: 28)) }
+        if let allow = ask.allow { Button(ask.yes) { pick(allow) }.buttonStyle(.look(.main)) }
+        if let refuse = ask.refuse { Button("Not now") { pick(refuse) }.buttonStyle(.look) }
     }
 
-    /// "Yes, and don't ask again for: rm *" → "Don't ask again for: rm *".
+    /// Yes from now on, in the one way it offers, or in one of a few.
+    @ViewBuilder private var always: some View {
+        let ways = ask.alsoAllow
+        if ways.count == 1 {
+            // In its own words: "Always allow git push *" is more than this one command.
+            Button { pick(ways[0]) } label: { Text(Self.short(whole(ways[0]))).truncationMode(.middle).frame(maxWidth: 300).fixedSize(horizontal: true, vertical: false) }
+                .buttonStyle(.look(.quiet)).help(whole(ways[0]))
+        } else if ways.count > 1 {
+            Menu("Always allow…") { ForEach(ways, id: \.number) { way in Button(Self.short(whole(way))) { pick(way) } } }
+                .menuStyle(.button).buttonStyle(.look(.quiet)).fixedSize()
+        }
+    }
+
+    private func whole(_ option: DialogOption) -> String { [option.label, ask.details[option.number]].compactMap { $0 }.joined(separator: " ") }
+
+    /// "Yes, and don't ask again for: rm *" → "Always allow rm *".
     static func short(_ label: String) -> String {
         var text = label
         for lead in ["Yes, and ", "Yes, "] where text.hasPrefix(lead) { text.removeFirst(lead.count); break }
         if let dot = text.range(of: " · ") { text = String(text[..<dot.lowerBound]) }
+        for lead in ["don't ask again for: ", "don’t ask again for: ", "don't ask again for ", "don’t ask again for "] where text.hasPrefix(lead) { text = "always allow " + text.dropFirst(lead.count); break }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
@@ -210,35 +303,44 @@ private struct QuestionBox: View {
     let question: BrowserQuestion
     let position: (Int, Int)?
     let mine: Bool
+    let floats: Bool
     let windowID: UUID
     let model: AppModel
 
-    init(question: BrowserQuestion, position: (Int, Int)?, mine: Bool, windowID: UUID, model: AppModel) {
-        self.question = question; self.position = position; self.mine = mine; self.windowID = windowID; self.model = model
-    }
-
     var body: some View {
-        AskBox(title: question.text, detail: question.detail, position: position, from: question.chat == model.speaker(in: windowID) ? nil : question.title) {
-            ForEach(question.choices) { choice in AnswerButton(choice.title, profile: choice.profile) { question.answer(choice) } }
-        } footerContent: {
-            HStack(spacing: 12) {
-                if !question.permission {
-                    // A code: its own field, where macOS offers the one Messages just got.
-                    if !mine || WordsField.asksForCode(question) { WordsField(question: question) }
-                    else { Text(question.choices.isEmpty ? "Type your answer below." : "Or type an answer below.").font(Look.label).foregroundStyle(.look(Look.muted)) }
+        AskCard(question: question.text, detail: question.detail, from: question.chat == model.speaker(in: windowID) ? nil : question.title, position: position, floats: floats) {
+            if !question.choices.isEmpty {
+                AnswerGrid {
+                    ForEach(question.choices) { choice in AnswerButton(choice.title, profile: choice.profile) { question.answer(choice) } }
                 }
-                Spacer(minLength: 0)
-                if question.pages.count == 1 {
-                    QuietButton("Show the page", tint: VoiceRing.Mode.needsYou.ink()) { model.atlast(windowID).showPage(of: question) }
-                } else {
-                    // A question about several pages: a button for each, by its site.
-                    ForEach(Array(question.pages.enumerated()), id: \.element.id) { index, page in
-                        QuietButton("Show \(page.site)", tint: VoiceRing.Mode.needsYou.ink()) { model.atlast(windowID).showPage(of: question, at: index) }
-                    }
-                }
-                QuietButton("Not now") { question.dismiss() }
+            }
+            // A code: its own field, where macOS offers the one Messages just got.
+            let field = !question.permission && (!mine || WordsField.asksForCode(question))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { if field { WordsField(question: question) } else { hint }; Spacer(minLength: 8); buttons.fixedSize() }
+                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; HStack(spacing: 8) { buttons.fixedSize() } }
+                // Several sites, in a narrow chat.
+                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; buttons }
             }
         }
+    }
+
+    @ViewBuilder private var hint: some View {
+        if !question.permission {
+            Text(question.choices.isEmpty ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize()
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if question.pages.count == 1 {
+            Button("Show the page") { model.atlast(windowID).showPage(of: question) }.buttonStyle(.look(.quiet))
+        } else {
+            // A question about several pages: a button for each, by its site.
+            ForEach(Array(question.pages.enumerated()), id: \.element.id) { index, page in
+                Button("Show \(page.site)") { model.atlast(windowID).showPage(of: question, at: index) }.buttonStyle(.look(.quiet))
+            }
+        }
+        Button("Not now") { question.dismiss() }.buttonStyle(.look)
     }
 }
 
@@ -271,17 +373,11 @@ private struct WordsField: View {
     }
 }
 
-struct QuietButton: View {
-    let title: String
-    /// A color of its own: "Show the page" is in the yellow of Needs you.
-    var tint: Color?
-    let action: () -> Void
-    init(_ title: String, tint: Color? = nil, action: @escaping () -> Void) { self.title = title; self.tint = tint; self.action = action }
+/// Answers, two to a row.
+private struct AnswerGrid<Answers: View>: View {
+    @ViewBuilder let answers: Answers
     var body: some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 12, weight: tint == nil ? .medium : .semibold)).foregroundStyle(tint ?? Color(nsColor: Look.muted)).lineLimit(1).frame(height: 28).contentShape(.rect)
-        }
-        .buttonStyle(.pointer)
+        LazyVGrid(columns: [GridItem(.flexible(minimum: 120), spacing: 8), GridItem(.flexible(minimum: 120), spacing: 8)], spacing: 8) { answers }
     }
 }
 
@@ -312,42 +408,13 @@ private struct AnswerButton: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 36, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.raised)).brightness(hovering ? 0.04 : 0))
-            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.done), lineWidth: 1.5).opacity(marked ? 0.8 : 0))
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).brightness(hovering ? 0.04 : 0))
+            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.muted), lineWidth: 1.5).opacity(marked ? 1 : 0))
             .contentShape(.rect)
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
         .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
-    }
-}
-
-/// The question, its answers two to a row, and a line under them.
-private struct AskBox<Answers: View, Footer: View>: View {
-    let title: String
-    let detail: String?
-    let position: (Int, Int)?
-    var from: String?
-    @ViewBuilder let answers: Answers
-    @ViewBuilder let footerContent: Footer
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                LookDot(Look.needsYou).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                VStack(alignment: .leading, spacing: 3) {
-                    if let from { Text(from).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1) }
-                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.look(Look.text)).fixedSize(horizontal: false, vertical: true)
-                    if let detail { Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true) }
-                }
-                Spacer(minLength: 8)
-                if let position, position.1 > 1 { LookKey("\(position.0) of \(position.1)") }
-            }
-            LazyVGrid(columns: [GridItem(.flexible(minimum: 120), spacing: 8), GridItem(.flexible(minimum: 120), spacing: 8)], spacing: 8) { answers }
-            footerContent
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.line)))
     }
 }
 
@@ -392,7 +459,8 @@ extension AppModel {
         let work = AtlastHost.work.first { $0.chat == pane && pane != nil && !(stage(windowID).showsPage && atlast(windowID).isWatching($0)) }
         switch AttentionKind.pick(question: !questions.isEmpty,
                                   waiting: !place.inChat && agent?.status == .waiting, // in the chat, the whole dialog shows
-                                  working: work != nil,
+                                  // In the chat, what it does is at the end of it; over its message field, PageChat says it.
+                                  working: work != nil && (place == .terminal || place == .alone),
                                   done: !place.inChat && agent?.status == .idle && pane.map(attentionPanes.contains) == true) {
         case .question: return .question(questions[0], questions.count > 1 ? (1, questions.count) : nil)
         case .waiting: return .waiting(pane!)

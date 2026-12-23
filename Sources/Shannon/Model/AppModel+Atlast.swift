@@ -127,7 +127,7 @@ extension AppModel {
             let page = await EmbeddedPage.open(thing.url, in: browser)
             // Gone elsewhere meanwhile: not wanted any more.
             guard let place = self.place(of: windowID), place == .library || place == .design, self.viewing[windowID] == nil else { return page.close() }
-            withAnimation(.snappy(duration: 0.18)) { self.viewing[windowID] = Viewed(thing: thing, page: page) }
+            self.viewing[windowID] = Viewed(thing: thing, page: page)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { page.focus() }
         }
     }
@@ -143,6 +143,41 @@ extension AppModel {
     func moveViewerToTabs(in windowID: UUID) {
         guard let viewed = viewing.removeValue(forKey: windowID) else { return }
         viewed.page.moveToTabs()
+    }
+
+    /// A private window's first tab, where you browse.
+    func openPrivate(in windowID: UUID) {
+        showPage(in: windowID)
+        atlast(windowID).newPrivateTab()
+    }
+
+    /// What a new tab offers to go back to: the chats that wait for you or work, then the ones you were in last.
+    /// Not the one you're on.
+    func chatsToPickUp(in windowID: UUID) -> [RecentChat] {
+        let on = window(windowID)?.activeTabID
+        let tabs = layout.windows.flatMap(\.tabs).filter { $0.id != on && status(ofTab: $0) != .none }
+        let order = tabs.enumerated().sorted { a, b in
+            let x = status(ofTab: a.element), y = status(ofTab: b.element)
+            func rank(_ s: PaneStatus) -> Int { switch s { case .needsYou: 0; case .finished, .activity: 1; case .working: 2; case .background: 3; default: 4 } }
+            if rank(x) != rank(y) { return rank(x) < rank(y) }
+            let seenA = lastSeen[a.element.id] ?? .distantPast, seenB = lastSeen[b.element.id] ?? .distantPast
+            return seenA == seenB ? a.offset < b.offset : seenA > seenB
+        }
+        return order.prefix(3).map { _, tab in
+            let status = status(ofTab: tab)
+            let ring: VoiceRing.Mode = switch status {
+            case .needsYou: .needsYou
+            case .finished, .activity: .done
+            case .working: .working
+            case .background: .background
+            default: .quiet
+            }
+            return RecentChat(id: tab.id, title: tab.displayTitle, project: project(ofTab: tab)?.name, ring: ring, turning: status == .finished && hasBackgroundWork(pane: tab.focusedPaneID)) { [weak self] in
+                guard let self else { return }
+                if let home = self.windowID(containingTab: tab.id), home != windowID { self.windows?.focusWindow(for: home) }
+                self.open(tab.id)
+            }
+        }
     }
 
     /// Back to a view saved before (Go back on a page a chat opened).
@@ -190,17 +225,9 @@ extension AppModel {
     /// A pass on the way to the sidebar doesn't.
     func pointer(at point: CGPoint?, in windowID: UUID) {
         guard let edge = stackEdges[windowID], view(of: windowID) == .stack, let point, edge.rect.contains(point) else {
-            stackHeld.remove(windowID)
             return rest(nil, in: windowID)
         }
-        if !stackHeld.contains(windowID) { rest(edge.side, in: windowID) }
-    }
-
-    /// Stacked: a card is being resized. Letting go over the other one (the edge stops before the pointer does)
-    /// doesn't bring it up: the pointer has to leave it and come back.
-    func holdCards(in windowID: UUID) {
-        stackHeld.insert(windowID)
-        rest(nil, in: windowID)
+        rest(edge.side, in: windowID)
     }
 
     private func rest(_ side: WindowStage.Side?, in windowID: UUID) {
@@ -241,7 +268,12 @@ extension AppModel {
     }
     /// ⌘\: back to the view before, as ⌘Tab does with apps.
     func flipView(in windowID: UUID) { stage(windowID) { $0.flip() } }
-    func resized(_ windowID: UUID, width: Double) { stage(windowID) { $0.resize(width: width) } }
+    func resized(_ windowID: UUID, width: Double) {
+        let was = stage(windowID).narrow
+        stage(windowID) { $0.resize(width: width) }
+        let narrow = stage(windowID).narrow
+        if narrow, !was { panelGivesWay(in: windowID) } else if !narrow { panelHasRoom(in: windowID) }
+    }
     /// The half you clicked or typed in, where ⌘W, ⌘1…9 and zoom go.
     func use(_ side: WindowStage.Side, in windowID: UUID) {
         let before = stage(windowID).side
@@ -399,9 +431,10 @@ extension AppModel: ProfileKeeper {
         windows?.focusWindow(for: windowID)
     }
 
+    /// Its agents count: after it answered, they go on in its tabs. A server it left running doesn't.
     func isWorking(_ caller: ClaudeCaller) -> Bool? {
         guard let pane = sessions.pane(ofProcess: caller.pid), let agent = agents[pane] else { return nil }
-        return agent.status != .idle
+        return agent.status != .idle || (agent.usage?.runningAgents ?? 0) + (agent.usage?.running(.workflow) ?? 0) > 0
     }
 
     func setBrowserProfile(_ profile: String?, project id: UUID) {

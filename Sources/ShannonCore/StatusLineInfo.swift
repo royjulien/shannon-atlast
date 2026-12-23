@@ -1,20 +1,13 @@
 import Foundation
 
 /// What Claude Code hands its status line, as last saved for a session (see the
-/// user's `~/.claude/statusline.sh`): the live model, effort, context and limits.
+/// user's `~/.claude/statusline.sh`): the live model, effort and context.
 public struct StatusLineInfo: Equatable, Sendable {
-    public struct Limit: Equatable, Sendable {
-        public let usedPercent: Double
-        public let resetsAt: Date?
-    }
-
     public var model: String?
     public var effort: String?
     public var contextPercent: Double?
     public var contextUsed: Int?
     public var contextSize: Int?
-    public var fiveHour: Limit?
-    public var sevenDay: Limit?
     public var cwd: String?
 
     public init() {}
@@ -35,12 +28,6 @@ public struct StatusLineInfo: Equatable, Sendable {
         }
         info.contextPercent = num(context?["used_percentage"])
             ?? both(info.contextUsed, info.contextSize).flatMap { p in p.1 > 0 ? Double(p.0) * 100 / Double(p.1) : nil }
-        func limit(_ name: String) -> Limit? {
-            guard let l = dict(dict(obj, "rate_limits"), name), let used = num(l["used_percentage"]) else { return nil }
-            return Limit(usedPercent: used, resetsAt: num(l["resets_at"]).map { Date(timeIntervalSince1970: $0) })
-        }
-        info.fiveHour = limit("five_hour")
-        info.sevenDay = limit("seven_day")
         info.cwd = dict(obj, "workspace")?["current_dir"] as? String ?? obj["cwd"] as? String
         return info
     }

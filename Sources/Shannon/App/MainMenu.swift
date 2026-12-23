@@ -29,19 +29,21 @@ enum MainMenu {
         _ = submenu(appName, [
             item("About \(appName)", #selector(AppDelegate.showAbout(_:))),
         ] + (Updater.available ? [item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))] : []) + [
+            item("Settings…", #selector(AppDelegate.showSettings(_:)), ","),
             item("Set Up \(appName)…", #selector(AppDelegate.showSetup(_:))),
             .separator(),
             item("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", to: nil),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], to: nil),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), to: nil),
             .separator(),
+            item("Warn Before Quitting (⌘Q)", #selector(AppDelegate.toggleQuitWarning(_:))),
             item("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", to: nil),
         ])
 
         // File
         _ = submenu("File", [
             item("New Web Tab", #selector(AppDelegate.newPage(_:)), "t"),
-            item("New Private Tab", #selector(AppDelegate.newPrivatePage(_:)), "n", [.command, .option]),
+            item("New Private Window", #selector(AppDelegate.newPrivatePage(_:)), "n", [.command, .option]),
             item("New Session", #selector(AppDelegate.newSession(_:)), "n", [.command, .shift]),
             item("New Terminal", #selector(AppDelegate.newTab(_:)), "t", [.command, .option]),
             item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),
@@ -114,12 +116,13 @@ enum MainMenu {
             item("Back", #selector(AppDelegate.goBackPage(_:))),
             item("Forward", #selector(AppDelegate.goForwardPage(_:))),
             item("Find on Page…", #selector(AppDelegate.findOnPage(_:)), "f", [.command, .option]),
+            item("Print…", #selector(AppDelegate.printPage(_:)), "p"),
             item("Reopen Closed Tab", #selector(AppDelegate.reopenClosedPage(_:)), "t", [.command, .shift]),
             .separator(),
             item("History", #selector(AppDelegate.showBrowserHistory(_:)), "y"),
             item("Bookmarks", #selector(AppDelegate.showBookmarks(_:)), "b", [.command, .option]),
             item("Downloads", #selector(AppDelegate.showDownloads(_:))),
-            item("Show on Several Devices", #selector(AppDelegate.toggleDevices(_:)), "r", [.command, .option]),
+            item("See It on Other Screens", #selector(AppDelegate.toggleDevices(_:)), "r", [.command, .option]),
             .separator(),
             item("Web Inspector", #selector(AppDelegate.toggleInspector(_:)), "i", [.command, .option]),
             item("Inspect an Element", #selector(AppDelegate.inspectElement(_:)), "c", [.command, .shift]),

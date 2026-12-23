@@ -53,6 +53,9 @@ struct PageChat: View {
                 if agent.status == .idle, showOutcomes, !below {
                     outcomes.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                // Folded under the page, only what you can watch it do: the rest is a drag away.
+                if attention == .nothing, !model.atlast(windowID).showingClaudeTab,
+                   below ? AtlastHost.work.contains(where: { $0.chat == pane }) : !showAnswer || agent.status == .busy { doing(agent, pane) }
             }
             if !(showOutcomes && !below && attention.isDone) {
                 AttentionLine(windowID: windowID, model: model, place: .page, readAnswer: below ? nil : { showAnswer = true; seen() })
@@ -60,10 +63,10 @@ struct PageChat: View {
             composer
         }
         .onHover(perform: hover)
-        .frame(maxWidth: below ? 920 : 652)
+        .frame(maxWidth: below ? 760 : 620)
         .padding(.horizontal, 16)
-        .padding(.top, below ? 9 : 0)
-        .padding(.bottom, below ? 9 : 18)
+        .padding(.vertical, below ? 10 : 0)
+        .padding(.bottom, below ? 0 : 16)
         .animation(.snappy(duration: 0.22), value: showOutcomes)
         .animation(.snappy(duration: 0.22), value: showAnswer)
         .animation(.snappy(duration: 0.22), value: agent?.status)
@@ -84,7 +87,7 @@ struct PageChat: View {
         // Asked as soon as Claude is done, so the pills are ready by the time you look.
         .onChange(of: finishedTurn, initial: true) { _, key in
             guard let key, let turn = lastTurn else { return }
-            OutcomeStore.shared.request(key, prompt: promptText(turn), answer: answerText(turn))
+            OutcomeStore.shared.request(key, prompt: promptText(turn), answer: answerText(turn), by: agent?.ai ?? .claude)
         }
         #if DEBUG
         .onChange(of: DebugUI.shared.dockHover) { _, on in hover(on) }
@@ -135,30 +138,21 @@ struct PageChat: View {
                 case .done(let pills) where !pills.isEmpty:
                     ForEach(pills) { pill($0) }
                 case .working, nil:
-                    HStack(spacing: 7) {
-                        ProgressView().controlSize(.mini)
-                        Text("Summing up…").foregroundStyle(.secondary)
+                    pillShell {
+                        VoiceRing(mode: .loading).frame(width: 14, height: 14)
+                        Text("Summing up").foregroundStyle(.look(Look.muted))
                     }
-                    .font(.system(size: 13))
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
-                    .background(PageShape())
                 default:
-                    pillShell { Text("Done").fontWeight(.semibold) }
+                    pillShell { Text("Done").font(Look.bodyStrong) }
                 }
                 Spacer(minLength: 8)
                 Button { showAnswer = !showAnswer } label: {
-                    HStack(spacing: 5) {
-                        Text(showAnswer ? "Hide answer" : "Full answer")
-                        Image(systemName: showAnswer ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
+                    pillShell {
+                        Text(showAnswer ? "Hide the answer" : "Read all of it")
+                        Image(systemName: showAnswer ? "chevron.down" : "chevron.up").font(.system(size: 11, weight: .semibold)).foregroundStyle(.look(Look.muted))
                     }
-                    .font(Look.body)
-                    .foregroundStyle(.look(Look.muted))
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(PageShape())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pointer)
                 .fixedSize()
             }
         }
@@ -168,66 +162,54 @@ struct PageChat: View {
         if let link = pill.link {
             Button { model.atlast(windowID).open(link) } label: {
                 pillShell {
-                    Text(pill.label).fontWeight(.semibold)
-                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .bold))
+                    Text(pill.label).font(Look.bodyStrong).underline()
+                    Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.look(Look.muted))
                 }
-                .foregroundStyle(.look(Look.done))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pointer)
             .help(link.absoluteString)
         } else {
             Button { showAnswer = true } label: {
                 pillShell {
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.look(Look.muted))
-                    Text(pill.label).fontWeight(.semibold).layoutPriority(1)
-                    if let detail = pill.detail { Text(detail).foregroundStyle(.secondary).truncationMode(.tail) }
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.look(Look.muted))
+                    Text(pill.label).font(Look.bodyStrong).layoutPriority(1)
+                    if let detail = pill.detail { Text(detail).foregroundStyle(.look(Look.muted)).truncationMode(.tail) }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pointer)
             .help("Show the full answer")
         }
     }
 
     private func pillShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 7) { content() }
-            .font(.system(size: 13))
+        HStack(spacing: 8) { content() }
+            .font(Look.body)
+            .foregroundStyle(.look(Look.text))
             .lineLimit(1)
             .padding(.horizontal, 14)
-            .frame(height: 34)
+            .frame(height: 36)
             .background(PageShape())
     }
 
     // MARK: Working
 
-    /// What Claude is doing right now, from its latest step.
-    private var currentStep: String {
-        guard let turn = lastTurn else { return "Working" }
-        for step in turn.steps.reversed() {
-            switch step {
-            case .tool(let call): return Self.describe(call)
-            case .text(let text):
-                let line = text.split(separator: "\n").first.map(String.init) ?? text
-                if !line.isEmpty { return line }
-            default: continue
+    /// What it does while you're on a page, and what still runs once it has answered.
+    @ViewBuilder private func doing(_ agent: AgentSnapshot, _ pane: UUID) -> some View {
+        let work = AtlastHost.work.first { $0.chat == pane }
+        let left = agent.status == .idle && agent.backgroundWork
+        if agent.status == .busy || left {
+            SayPill {
+                VoiceRing(mode: left ? .background : .working).frame(width: 14, height: 14)
+                Text(left ? agent.backgroundSummary.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "" : work?.doing ?? currentStep).lineLimit(1).truncationMode(.tail)
+            } buttons: {
+                if let work, !left { Button("Watch") { model.atlast(windowID).watch(work) }.buttonStyle(.look(.plain, height: 28)).help("See the tab it works in") }
+                Button("Open chat") { showInChat(pane) }.buttonStyle(.look(work != nil && !left ? .quiet : .plain, height: 28))
             }
+            .frame(maxWidth: .infinity)
         }
-        return "Working"
     }
 
-    static func describe(_ call: Conversation.ToolCall) -> String {
-        let what = call.summary.isEmpty ? "" : " " + call.summary
-        switch call.name {
-        case "Read": return "Reading" + what
-        case "Edit", "MultiEdit", "Write": return "Editing" + what
-        case "Bash": return "Running" + what
-        case "Grep", "Glob": return "Searching" + what
-        case "WebFetch", "WebSearch": return "Looking it up" + what
-        case "Task", "Agent": return "Asking an agent" + what
-        default:
-            if call.name.hasPrefix("mcp__atlast__") { return "In the browser:" + what }
-            return call.name + what
-        }
-    }
+    private var currentStep: String { lastTurn?.doingNow ?? "Thinking" }
 
     // MARK: The full answer
 
@@ -235,31 +217,24 @@ struct PageChat: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text(title(agent, pane)).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1)
-                if let duration = turn.duration { Text(Self.duration(duration)).font(Look.label).foregroundStyle(.look(Look.muted)) }
+                if let duration = turn.duration { Text(StepWords.time(duration)).font(Look.label).foregroundStyle(.look(Look.faint)).fixedSize() }
                 Spacer()
-                Button("Open in chat") { showInChat(pane) }.buttonStyle(.look(.plain, height: 28))
+                Button("Open chat") { showInChat(pane) }.buttonStyle(.look(.plain, height: 28))
                 LookIcon("xmark", "Close", size: 12) { showAnswer = false }
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 10)
-            .frame(height: 46)
-            Divider()
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .frame(height: 44)
+            Rectangle().fill(.look(Look.hairline)).frame(height: 1)
             ScrollView {
                 MarkdownView(text: answerText(turn))
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 420)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(Color(Theme.terminal)))
-        .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(Color(Theme.hairline)))
-        .shadow(color: .black.opacity(0.16), radius: 24, y: 10)
-    }
-
-    static func duration(_ seconds: TimeInterval) -> String {
-        seconds < 60 ? "\(Int(seconds)) s" : "\(Int(seconds / 60)) min"
+        .modifier(ComposerBox(floats: true))
     }
 
     // MARK: The message field
@@ -272,7 +247,8 @@ struct PageChat: View {
     /// Which Claude it talks to isn't written here: it's the tab highlighted in the sidebar. Only
     /// without the sidebar (tabs along the top, hidden by the page) is there a menu to pick one.
     private var composer: some View {
-        let canSend = (pane != nil || startsClaude) && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+        let written = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        let stops = agent?.status == .busy && !written
         let shape = RoundedRectangle(cornerRadius: Look.large, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
             if !attachments.isEmpty {
@@ -283,27 +259,30 @@ struct PageChat: View {
                     .padding(.top, 6)
             }
             HStack(alignment: .bottom, spacing: 6) {
-                ComposerIcon(symbol: "plus", help: "Add pictures or files (or drop or paste them here), up to \(ReaderView.attachmentLimit)",
-                             action: chooseFiles)
-                    .disabled(pane == nil || attachments.count >= ReaderView.attachmentLimit)
-                if !model.tabsOnLeft {
-                    sessionMenu.frame(height: Composer.row)
-                    Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 18).padding(.bottom, 6)
+                if pane != nil || startsClaude {
+                    AddMenu(model: model, room: pane == nil ? 0 : ReaderView.attachmentLimit - attachments.count, chooseFiles: chooseFiles, attach: { attach($0) }, insert: insert) { command in
+                        // Not while it asks something: what's sent then is the answer.
+                        if let pane, question == nil, agent?.status != .waiting { model.send(command, attaching: [], toPane: pane, focus: false) } else { insert(command) }
+                    }
                 }
+                if !model.tabsOnLeft { sessionMenu.frame(height: Composer.row) }
                 if let asking = askingFirst { askingButton(asking) } else { field }
-                if let pane { SessionMeter(paneID: pane, model: model) }
-                PageChatMenu(model: model)
-                if pane != nil { DictationButton { focusRequest += 1 } }
-                if let pane, agent?.status == .busy, !canSend {
-                    StopButton(doing: currentStep) { interrupt(pane) }
-                } else if canSend {
-                    SendButton(action: send)
+                if askingFirst == nil, pane != nil || startsClaude {
+                    DictationButton { focusRequest += 1 }
+                    SendOrStop(stops: stops, doing: currentStep) { if stops, let pane { interrupt(pane) } else { send() } }
                 }
             }
         }
-        .padding(8)
+        .padding(.leading, 10)
+        .padding([.trailing, .vertical], 7)
         .modifier(ComposerBox(floats: !below))
-        .overlay(shape.strokeBorder(Color(Theme.blue), lineWidth: 1.5).opacity(dropTargeted ? 1 : 0))
+        .overlay(shape.strokeBorder(.look(Look.text), lineWidth: 1.5).opacity(dropTargeted ? 1 : 0))
+        .contextMenu {
+            Picker("Chat on a page", selection: Bindable(model).pageChat.animation(.snappy(duration: 0.2))) {
+                ForEach(AppModel.PageChat.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+            if let pane { Button("Model, Permissions and Memory…") { model.sessionCard = pane } }
+        }
         .onDrop(of: DroppedFiles.utTypes, isTargeted: $dropTargeted) { providers in
             guard pane != nil else { return false }
             DroppedFiles.read(providers) { attach($0) }
@@ -327,7 +306,7 @@ struct PageChat: View {
                 if draft.isEmpty && !composing {
                     Text(placeholder)
                         .font(Font(Self.font))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.look(Look.faint))
                         .lineLimit(1)
                         .padding(.leading, 2) // after the cursor
                         .allowsHitTesting(false)
@@ -348,8 +327,9 @@ struct PageChat: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text("Claude is asking something before it starts").foregroundStyle(.primary).lineLimit(1)
-                Text("Open the chat").fontWeight(.semibold).foregroundStyle(Color(Theme.blue)).fixedSize()
+                VoiceRing(mode: .needsYou).frame(width: 14, height: 14)
+                Text("Claude asks something before it starts").foregroundStyle(.look(Look.text)).lineLimit(1)
+                Text("Open chat").underline().foregroundStyle(.look(Look.muted)).fixedSize()
                 Spacer(minLength: 0)
             }
             .font(Font(Self.font))
@@ -362,10 +342,13 @@ struct PageChat: View {
     }
 
     private var placeholder: String {
-        if question != nil { return "Type your answer…" }
-        if agent?.status == .waiting { return pane.flatMap(model.ask(in:))?.isPermission == true ? Composer.instead : "Type your answer…" }
-        if pane != nil { return Composer.placeholder }
-        return startsClaude ? "Ask Claude anything: a new chat starts" : "Pick a Claude in the sidebar to talk to it here"
+        if question != nil { return "Type your answer" }
+        if agent?.status == .waiting {
+            let ask = pane.flatMap(model.ask(in:))
+            return ask?.isPermission == true ? Composer.instead : ask?.takesWords == false ? "Pick an answer. A message waits until then" : "Type your answer"
+        }
+        if pane != nil { return agent?.status == .busy ? "Add to the queue" : "Ask about this page" }
+        return startsClaude ? "Ask about this page" : "Pick a chat to talk to it here"
     }
 
     private var sessionMenu: some View {
@@ -377,11 +360,10 @@ struct PageChat: View {
             if panes.isEmpty { Text("No Claude in this window") }
         } label: {
             HStack(spacing: 7) {
-                spark
                 Text(agent.flatMap { a in pane.map { title(a, $0) } } ?? "Claude")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(Look.bodyStrong)
                     .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .medium)).foregroundStyle(.look(Look.muted))
             }
             .frame(maxWidth: 220, alignment: .leading)
         }
@@ -389,7 +371,12 @@ struct PageChat: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("The Claude you're talking to")
+        .help("The chat you're talking to")
+    }
+
+    private func insert(_ words: String) {
+        draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + words
+        focusRequest += 1
     }
 
     private func attach(_ urls: [URL]) {
@@ -425,7 +412,14 @@ struct PageChat: View {
         }
         if agent?.status == .waiting, !midMessage {
             // A box only the chat shows whole: go there, with what you typed still here.
-            guard let ask = model.ask(in: pane), ask.takesWords else { return showInChat(pane) }
+            guard let ask = model.ask(in: pane), ask.takesWords || agent?.ai != nil else { return showInChat(pane) }
+            // Answers to pick, not to write: the message goes once it's answered.
+            guard ask.takesWords else {
+                model.send(text, attaching: attachments, toPane: pane, focus: false)
+                draft = ""
+                attachments = []
+                return
+            }
             model.reply(text, attaching: attachments, to: ask, in: pane)
             draft = ""
             attachments = []
@@ -439,12 +433,6 @@ struct PageChat: View {
     }
 
     // MARK: Helpers
-
-    private var spark: some View {
-        Image(systemName: "asterisk")
-            .font(.system(size: 11, weight: .heavy))
-            .foregroundStyle(Color(Theme.claudeOrange))
-    }
 
     private func title(_ agent: AgentSnapshot, _ pane: UUID) -> String {
         if let title = agent.title, !title.isEmpty { return title }
@@ -475,7 +463,7 @@ struct PageChat: View {
 /// What floats on a page: solid, so it reads on any site.
 struct PageShape: View {
     var body: some View {
-        Capsule().fill(.look(Look.line)).shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        Capsule().fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12).overlay(Capsule().strokeBorder(.look(Look.fieldEdge)))
     }
 }
 

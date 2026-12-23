@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import ShannonCore
+import AtlastKit
 
 extension UTType {
     static let shannonTab = UTType(exportedAs: "com.julienroy.shannon.tab")
@@ -11,7 +12,8 @@ extension UTType {
 
 enum StripMetrics {
     static let height: CGFloat = 36
-    static let minTabWidth: CGFloat = 64
+    /// Enough of a name to know it by; more sessions than fit scroll.
+    static let minTabWidth: CGFloat = 116
     static let maxTabWidth: CGFloat = 220
     static let newTabButtonWidth: CGFloat = 32
     static let groupNewTabButtonWidth: CGFloat = 22
@@ -78,6 +80,12 @@ struct TabStripView: View {
                     .onChange(of: window?.activeTabID) { _, id in
                         if let id { withAnimation { proxy.scrollTo(id) } }
                     }
+                    // Less room (a page came beside it, a smaller window): the one you're on stays in view.
+                    // Once the change of view has settled, as the tabs have to be laid out in it first.
+                    .task(id: geo.size.width) {
+                        try? await Task.sleep(for: .milliseconds(280))
+                        if !Task.isCancelled, let id = window?.activeTabID { proxy.scrollTo(id) }
+                    }
                 }
             }
             // Beside the scroll area, not over it, so it needs no background of its own.
@@ -112,7 +120,7 @@ private struct GroupNewTabButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .font(.system(size: 10 * scale, weight: .semibold))
+                .font(.system(size: 11 * scale, weight: .semibold))
                 .foregroundStyle(group.color.color)
                 .frame(width: 18 * scale, height: 18 * scale)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(group.color.color.opacity(hovering ? 0.2 : 0)))
@@ -120,7 +128,7 @@ private struct GroupNewTabButton: View {
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
         .help(group.name.isEmpty ? "New session in this group" : "New session in \(group.name)")
-        .frame(width: StripMetrics.groupNewTabButtonWidth)
+        .frame(width: StripMetrics.groupNewTabButtonWidth, height: StripMetrics.height - 4)
     }
 }
 
@@ -135,12 +143,12 @@ private struct NewTabButton: View {
                 .font(.system(size: 12 * scale, weight: .medium))
                 .foregroundStyle(Color(Theme.textMuted))
                 .frame(width: 24 * scale, height: 24 * scale)
-                .background(RoundedRectangle(cornerRadius: Theme.radius).fill(hovering ? Color.primary.opacity(0.08) : .clear))
+                .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering ? 1 : 0))
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
         .help("New terminal (⌥⌘T)")
-        .frame(width: StripMetrics.newTabButtonWidth)
+        .frame(width: StripMetrics.newTabButtonWidth, height: StripMetrics.height - 4)
     }
 }
 

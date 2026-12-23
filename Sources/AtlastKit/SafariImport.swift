@@ -56,7 +56,7 @@ enum SafariImport {
 
         let links = read.bookmarks.flatMap(\.links).count
         let summary = ["\(links.formatted()) bookmarks", "\(read.history.count.formatted()) pages of history", "\(passwords.formatted()) new passwords"]
-            .joined(separator: " · ")
+            .joined(separator: ", ")
         if read.passwords.isEmpty {
             await Dialogs.shared.tell("Safari’s things are in \(profile.name)", summary)
         } else if await Dialogs.shared.confirm("Safari’s things are in \(profile.name)",

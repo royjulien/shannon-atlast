@@ -29,10 +29,14 @@ public struct Conversation: Equatable, Sendable {
         /// Text after the last tool call: what Claude answered. Earlier text is narration.
         public var answerStart: Int {
             (steps.lastIndex {
-                switch $0 { case .text, .message: false; case .tool, .notice: true }
+                switch $0 { case .text, .message, .note: false; case .tool, .notice: true }
             }).map { $0 + 1 } ?? 0
         }
         public var work: ArraySlice<Step> { steps[..<answerStart] }
+        /// What the AI's app said beside the answer.
+        public var notes: [(text: String, isError: Bool)] {
+            steps.compactMap { if case .note(let text, let isError) = $0 { (text, isError) } else { nil } }
+        }
         /// Messages you sent while Claude worked on this turn.
         public var messages: [String] { steps.compactMap { if case .message(let m, _) = $0 { m } else { nil } } }
         /// The same, with where each one's images came from.
@@ -49,6 +53,19 @@ public struct Conversation: Equatable, Sendable {
                 let asked = Asked(id: call.id, text: text, answers: call.answers)
                 return asked.text.isEmpty && asked.answers.isEmpty ? nil : asked
             }
+        }
+        /// What it wrote right before the steps it waits on now: with a yes to give, that says what it's about.
+        public var saidLast: [String] {
+            var at = steps.count - 1, waits = false
+            while at >= 0, case .tool(let call) = steps[at], call.result == nil {
+                if ["AskUserQuestion", "ExitPlanMode"].contains(call.name) { return [] } // `asked` has it
+                at -= 1
+                waits = true
+            }
+            guard waits else { return [] }
+            var said: [String] = []
+            while at >= 0, case .text(let t) = steps[at] { said.insert(t, at: 0); at -= 1 }
+            return said
         }
         public var answer: [String] {
             steps[answerStart...].compactMap { if case .text(let t) = $0 { t } else { nil } }
@@ -74,6 +91,9 @@ public struct Conversation: Equatable, Sendable {
         /// A message you sent while Claude worked, which it read mid-turn, with where its
         /// images came from (when known).
         case message(String, images: [String] = [])
+        /// What the AI's app itself said, not the AI: a slash command's result, a limit reached, a connection
+        /// lost. Shown where it came, as the terminal does.
+        case note(String, isError: Bool = false)
     }
 
     public struct ToolCall: Equatable, Sendable, Identifiable {
@@ -81,6 +101,10 @@ public struct Conversation: Equatable, Sendable {
         public let name: String
         /// What goes in the parentheses: a command, a path, a pattern.
         public var summary: String
+        /// What Claude says a command is for ("Run the tests").
+        public var about: String?
+        /// The file it reads or changes, whole.
+        public var path: String?
         /// First lines of the result; nil while it runs.
         public var result: String?
         public var isError = false
@@ -92,6 +116,13 @@ public struct Conversation: Equatable, Sendable {
         public var diffMore = 0
         /// AskUserQuestion: the questions and their options.
         public var questions: [Question] = []
+        /// You said no to it: it never ran.
+        public var refused: Bool { isError && result?.hasPrefix("The user doesn't want to") == true }
+        /// It ran and did what it says. Tests that fail did run, and a question is asked before it's answered.
+        public var happened: Bool {
+            let kind = ToolKind(name)
+            return kind == .question || (result != nil && !refused && (!isError || (kind == .shell && StepWords.runsTests(summary))))
+        }
         /// What you answered, from `"question"="answer"` pairs in its result.
         var answers: [Answer] {
             guard let result, !isError else { return [] }
@@ -130,6 +161,8 @@ public struct Conversation: Equatable, Sendable {
     public init() {}
 
     static let diffLimit = 400
+    /// What a turn you stopped ends with.
+    static let stopped = "You stopped it"
     /// The turn holding steps that came before any prompt.
     static let earlier = "Earlier"
     static let resultLines = 6
@@ -142,7 +175,7 @@ public struct Conversation: Equatable, Sendable {
     }
 
     /// Replaces the turns kept (a window on a long transcript, see `TranscriptWindow`).
-    public mutating func setTurns(_ kept: [Turn]) { turns = kept }
+    public mutating func setTurns(_ kept: [Turn]) { turns = kept; announced = [:] }
     public mutating func setPermissionMode(_ mode: String) { permissionMode = mode }
 
     public mutating func ingest(line: some StringProtocol) {
@@ -181,6 +214,15 @@ public struct Conversation: Equatable, Sendable {
                 turns[turns.count - 1].endedAt = time
             case "compact_boundary":
                 startTurn(.compacted, time: time)
+            case "local_command":
+                if let text = obj["content"] as? String { command(text, time: time) }
+            case "informational", "away_summary":
+                if obj["isMeta"] as? Bool != true, let text = (obj["content"] as? String).map(Self.plainOutput), !text.isEmpty {
+                    append(.note(text, isError: obj["level"] as? String == "error"), time: time)
+                }
+            case "api_error":
+                let tries = (obj["retryAttempt"] as? Int).flatMap { n in (obj["maxRetries"] as? Int).map { " (try \(n) of \($0))" } } ?? ""
+                retrying(Self.retryNote + tries, time: time)
             default:
                 break
             }
@@ -190,8 +232,11 @@ public struct Conversation: Equatable, Sendable {
             if let a = obj["attachment"] as? [String: Any], a["type"] as? String == "queued_command",
                let text = (a["prompt"] as? String) ?? (a["prompt"] as? [[String: Any]]).map(Self.text(of:)) {
                 switch a["commandMode"] as? String {
-                case "task-notification": notifications(text, time: time)
-                case "prompt": append(.message(Self.unwrapPastes(text)), time: time)
+                case "task-notification": notifications(text, midTurn: true, time: time)
+                case "prompt":
+                    let origin = a["origin"] as? [String: Any]
+                    if Self.isFromAnotherClaude(origin, text) { report(origin, text, midTurn: true, time: time) }
+                    else if a["isMeta"] as? Bool != true || origin?["kind"] as? String == "human" { append(.message(Self.unwrapPastes(text)), time: time) }
                 default: break
                 }
             }
@@ -211,7 +256,8 @@ public struct Conversation: Equatable, Sendable {
             return
         }
         if obj["isMeta"] as? Bool == true {
-            imageSources(content)
+            let origin = obj["origin"] as? [String: Any], text = (content as? String) ?? Self.text(of: content as? [[String: Any]] ?? [])
+            if Self.isFromAnotherClaude(origin, text) { report(origin, text, midTurn: false, time: time) } else { imageSources(content) }
             return
         }
         guard obj["isCompactSummary"] as? Bool != true else { return }
@@ -219,19 +265,56 @@ public struct Conversation: Equatable, Sendable {
         let text = (content as? String) ?? Self.text(of: blocks)
         let images = blocks.filter { $0["type"] as? String == "image" }.count
         let t = Self.unwrapPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.contains("<task-notification>") { notifications(t, time: time); return }
-        if t.hasPrefix("[Request interrupted") { append(.notice("Interrupted"), time: time); return }
-        if let command = Self.tag("command-name", in: t) {
-            if command == "/focus" { return } // Shannon's own doing, in older versions
-            let args = Self.tag("command-args", in: t) ?? ""
-            startTurn(.prompt(args.isEmpty ? command : "\(command) \(args)"), time: time)
-            return
-        }
-        // Command output, hook messages, reminders: not something you typed.
+        if t.contains("<task-notification>") { notifications(t, midTurn: false, time: time); return }
+        if case let origin = obj["origin"] as? [String: Any], Self.isFromAnotherClaude(origin, t) { report(origin, t, midTurn: false, time: time); return }
+        if t.hasPrefix("[Request interrupted") { append(.notice(Self.stopped), time: time); return }
+        if command(t, time: time) { return }
+        // Hook messages, reminders: not something you typed.
         guard !t.hasPrefix("<") else { return }
         guard !t.isEmpty || images > 0 else { return }
         startTurn(.prompt(t), time: time)
         turns[turns.count - 1].images = images
+    }
+
+    /// A slash command, a shell command ("! ls") or what either printed, which Claude Code logs in tags.
+    @discardableResult
+    private mutating func command(_ text: String, time: Date?) -> Bool {
+        if let name = Self.tag("command-name", in: text) {
+            if name == "/focus" { return true } // Shannon's own doing, in older versions
+            let args = Self.tag("command-args", in: text) ?? ""
+            startTurn(.prompt(args.isEmpty ? name : "\(name) \(args)"), time: time)
+            return true
+        }
+        if let run = Self.tag("bash-input", in: text) {
+            startTurn(.prompt("! " + run), time: time)
+            return true
+        }
+        var known = false
+        for (name, isError) in [("local-command-stdout", false), ("local-command-stderr", true), ("bash-stdout", false), ("bash-stderr", true)] {
+            guard let output = Self.tag(name, in: text).map(Self.plainOutput) else { continue }
+            known = true
+            if !output.isEmpty, !output.hasPrefix("Focus view ") { append(.note(output, isError: isError), time: time) }
+        }
+        return known
+    }
+
+    static let retryNote = "Claude can’t be reached. Trying again"
+
+    /// Each try takes the place of the one before; none is left once an answer comes.
+    private mutating func retrying(_ text: String, time: Date?) {
+        dropRetry()
+        append(.note(text, isError: true), time: time)
+    }
+
+    private mutating func dropRetry() {
+        guard let t = turns.indices.last, case .note(let last, _) = turns[t].steps.last, last.hasPrefix(Self.retryNote) else { return }
+        turns[t].steps.removeLast()
+    }
+
+    /// What a command printed, without the terminal's colors and with its lines kept.
+    static func plainOutput(_ text: String) -> String {
+        text.replacing(/\u{1B}\[[0-9;?]*[A-Za-z]/, with: "").replacingOccurrences(of: "\u{A0}", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func text(of blocks: [[String: Any]]) -> String {
@@ -256,21 +339,75 @@ public struct Conversation: Equatable, Sendable {
         }
     }
 
-    private mutating func notifications(_ text: String, time: Date?) {
+    /// Background tasks that ended, a line each.
+    private mutating func notifications(_ text: String, midTurn: Bool, time: Date?) {
         for chunk in text.components(separatedBy: "<task-notification>").dropFirst() {
             let summary = Self.tag("summary", in: chunk) ?? "A background task finished"
-            startTurn(.notice(summary.replacingOccurrences(of: "&amp;", with: "&")), time: time)
+            let line = summary.replacingOccurrences(of: "&amp;", with: "&"), id = Self.tag("task-id", in: chunk)
+            // Its report came first: the same line, in Claude Code's words.
+            if let id, let at = announced[id], turns.indices.contains(at.turn) {
+                if let step = at.step { turns[at.turn].steps[step] = .notice(line) } else { turns[at.turn].kind = .notice(line) }
+            } else {
+                announce(line, about: id, midTurn: midTurn, time: time)
+            }
         }
     }
 
+    /// Written by another Claude, an agent this one started or another chat, and not by you, though it comes in
+    /// your place.
+    static func isFromAnotherClaude(_ origin: [String: Any]?, _ text: String) -> Bool {
+        if let kind = origin?["kind"] as? String { return kind == "peer" }
+        return ["<agent-message ", "<teammate-message ", "<cross-session-message "].contains { text.hasPrefix($0) }
+    }
+
+    /// What another Claude wrote is for this one, which tells you what matters in it: you get a line saying that it came.
+    private mutating func report(_ origin: [String: Any]?, _ text: String, midTurn: Bool, time: Date?) {
+        let from = origin?["senderTaskId"] as? String ?? origin?["from"] as? String ?? Self.attribute("from", in: text)
+        if origin?["handback"] as? Bool == true || text.contains("\n[Subagent hand-back]") {
+            if let from, announced[from] != nil { return }
+            let name = from.flatMap { agents[$0] }
+            return announce(name.map { "Agent \"\($0)\" finished" } ?? "An agent finished", about: from, midTurn: midTurn, time: time)
+        }
+        let name = origin?["name"] as? String ?? Self.attribute("from-name", in: text) ?? Self.attribute("teammate_id", in: text)
+        announce(name.map { "Message from “\($0)”" } ?? "Message from another chat", about: nil, midTurn: midTurn, time: time)
+    }
+
+    /// A line for something that came by itself. While Claude works it's one of its steps: what it wrote before
+    /// isn't its answer. Otherwise it's what woke it, with any others that came along.
+    private mutating func announce(_ line: String, about id: String?, midTurn: Bool, time: Date?) {
+        let before = announced
+        var isStep = midTurn
+        if let last = turns.last, case .notice(let text) = last.kind, text != Self.earlier, last.steps.isEmpty { isStep = false }
+        if isStep { append(.notice(line), time: time) } else { startTurn(.notice(line), time: time) }
+        announced = before
+        if let id { announced[id] = Announced(turn: turns.count - 1, step: isStep ? turns[turns.count - 1].steps.count - 1 : nil) }
+    }
+
+    private struct Announced: Equatable, Sendable { let turn: Int, step: Int? }
+    /// Where the lines since Claude last did something are, by the agent or task they're about: an agent that ends
+    /// is told twice, by its report and by Claude Code, and gets one.
+    private var announced: [String: Announced] = [:]
+    /// The agents it started, by their id: what each was for.
+    private var agents: [String: String] = [:]
+
+    private static func attribute(_ name: String, in text: String) -> String? {
+        guard let tag = text.firstIndex(of: "<"), let end = text[tag...].firstIndex(of: ">"),
+              let open = text.range(of: " \(name)=\"", range: tag..<end),
+              let close = text[open.upperBound..<end].firstIndex(of: "\"") else { return nil }
+        return String(text[open.upperBound..<close])
+    }
+
     private mutating func startTurn(_ kind: Turn.Kind, time: Date?) {
+        announced = [:]
         turns.append(Turn(id: nextID, kind: kind, startedAt: time))
         nextID += 1
     }
 
     /// Steps before any prompt (a resumed session's first reply) get a turn of their own.
     private mutating func append(_ step: Step, time: Date?) {
+        dropRetry()
         if turns.isEmpty { startTurn(.notice(Self.earlier), time: time) }
+        announced = [:]
         turns[turns.count - 1].steps.append(step)
     }
 
@@ -279,6 +416,7 @@ public struct Conversation: Equatable, Sendable {
         for t in turns.indices.reversed() {
             for s in turns[t].steps.indices.reversed() {
                 guard case .tool(var call) = turns[t].steps[s], call.id == id else { continue }
+                if let agent = edit?["agentId"] as? String, ToolKind(call.name) == .agent, call.name != "SendMessage" { agents[agent] = call.summary }
                 call.result = SubagentActivity.firstLines(text)
                 call.isError = isError
                 if let edit { Self.applyPatch(&call, edit) }
@@ -292,6 +430,8 @@ public struct Conversation: Equatable, Sendable {
     static func toolCall(id: String, name: String, input: [String: Any]) -> ToolCall {
         var call = ToolCall(id: id, name: name, summary: SubagentActivity.summary(name, input))
         call.background = input["run_in_background"] as? Bool == true
+        if ToolKind(name) == .shell { call.about = input["description"] as? String }
+        call.path = input["file_path"] as? String ?? input["notebook_path"] as? String
         func lines(_ s: Any?) -> [String] {
             guard let s = s as? String, !s.isEmpty else { return [] }
             return s.components(separatedBy: "\n")
@@ -380,31 +520,9 @@ public struct Conversation: Equatable, Sendable {
     }
 }
 
-extension Conversation.Turn {
-    /// "31 commands · 6 edits · 4 reads · 2 agents", for the folded work line.
-    public var workSummary: String {
-        var commands = 0, edits = 0, reads = 0, web = 0, agents = 0, other = 0
-        for step in work {
-            guard case .tool(let call) = step else { continue }
-            switch ToolKind(call.name) {
-            case .shell: commands += 1
-            case .edit: edits += 1
-            case .read: reads += 1
-            case .web: web += 1
-            case .agent: agents += 1
-            case .question, .other: other += 1
-            }
-        }
-        func n(_ count: Int, _ one: String, _ many: String) -> String? { count == 0 ? nil : "\(count) \(count == 1 ? one : many)" }
-        return [n(commands, "command", "commands"), n(edits, "edit", "edits"), n(reads, "read", "reads"),
-                n(web, "web lookup", "web lookups"), n(agents, "agent", "agents"), n(other, "other step", "other steps")]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
-/// What a tool does, for its color and the work summary.
+/// What a tool does, for the words its steps are told in (`StepWords`).
 public enum ToolKind: Sendable {
-    case shell, edit, read, web, agent, question, other
+    case shell, edit, read, web, agent, question, browser, other
 
     public init(_ name: String) {
         switch name {
@@ -414,7 +532,7 @@ public enum ToolKind: Sendable {
         case "WebFetch", "WebSearch": self = .web
         case "Agent", "Task", "SendMessage", "Workflow": self = .agent
         case "AskUserQuestion": self = .question
-        default: self = .other
+        default: self = name.hasPrefix("mcp__atlast__") ? .browser : .other
         }
     }
 }

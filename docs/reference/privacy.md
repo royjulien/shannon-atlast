@@ -1,0 +1,105 @@
+---
+title: Privacy
+description: What leaves your Mac and who gets it, where Shannon keeps things, and what your AI can and can't see.
+---
+
+Shannon Atlast has no account, no ads and no tracking. There's no Shannon server: what you do in the app is never sent to us. Here is all of what does go out, and to whom.
+
+## What leaves your Mac
+
+| When | Who gets it | What they get |
+| --- | --- | --- |
+| You talk to your AI | The maker of that AI: Anthropic, OpenAI, xAI or Google | Your messages, and the files and pages your AI reads |
+| You or your AI open a page | That website | What any browser sends |
+| You type words in the address bar and press `Return` | Google | Your search |
+| You see a site's icon | That same site | A request for the icon |
+| You type a site's name, or point at a link | That site | A first contact, so the page opens faster. **Load pages ahead** in Settings turns this off |
+| Once a week, with the ad blocker on | pgl.yoyo.org | A request for the list of ad servers. Nothing about you |
+| Once a day | GitHub | A check for a new version of Shannon |
+| The right panel is open on a project that's on GitHub | GitHub | Questions about its pull requests, signed in as you |
+| You press **Install** for an AI | The maker of that AI. For Gemini, also nodejs.org and npm | A download |
+
+The first line is the big one. What you tell an AI goes to its maker, as it does in the AI's own app. Your plan and your settings there decide what they do with it.
+
+### Text that goes to Claude without you typing it
+
+3 small features ask Claude something by themselves, through your own Claude Code. They count toward your Claude usage.
+
+- The short summary over a page. When a chat finishes while you look at a page alone, Shannon asks Claude to sum up the answer in a few words. Up to 2,000 letters of your message and 8,000 of the answer go to Anthropic. Only for chats with Claude: what ChatGPT, Grok or Gemini say is never sent to Claude.
+- **Write it for me**, when you press it for a pull request. It sends the names of the changed files, up to about 60,000 letters of the changes, and your commit messages.
+- How much of your plan is used. Shannon asks Claude Code for the numbers now and then. No message is sent, and it costs nothing. You can turn the line off in **Settings › Chat**.
+
+## What never leaves
+
+- Your saved passwords and cards.
+- Your history, bookmarks and tabs.
+- What you copied.
+- Reports about how you use Shannon, or about crashes. There are none.
+
+## What your AI can see
+
+On the web, your AI works in its own tabs, signed in as the profile of its project.
+
+| Your AI can | Your AI can't |
+| --- | --- |
+| Read and use any page in its own tabs, with your sign-ins | See or touch your tabs |
+| Run code in those pages | Work in private tabs |
+| Ask for another profile. You must say yes | Read your saved passwords or cards. A filled password shows only as "filled" |
+
+On your Mac, your AI's own app decides what it may read and do. In a terminal it can do what you can do, after it asks you, unless you let it go ahead. See [Model, effort and permissions](../ai/model-and-effort.md#choose-what-it-may-do-alone).
+
+A web page can hold words meant to trick an AI. Keep accounts with a lot to lose, like your bank, in a profile that no project uses. See [The right account](../web-for-ai/right-account.md).
+
+## Where things are kept
+
+Everything stays on your Mac.
+
+| What | Where |
+| --- | --- |
+| Passwords and cards | Your Mac's keychain. The sites, user names and last 4 numbers are also in a file, so lists can show without a Touch ID |
+| Cookies and sign-ins | macOS's own store for web pages, one per profile |
+| History, bookmarks, open tabs, form entries | Files in your Library folder |
+| Your windows, projects and the names of your chats | A file in your Library folder |
+| Your chats | In the AI's own files. Shannon only reads them. For ChatGPT, Grok and Gemini it keeps a copy, to show them faster |
+| An API key you added | A file only you can read. It isn't in the keychain |
+| What you copied | In memory: the last 50 things. Gone when you quit |
+
+The exact folders are in [Files and variables](files-and-variables.md).
+
+What you copied shows behind the `+` in the message field, so you can use it again. Copies that a password app marks as secret are skipped.
+
+Many sites forget your sign-in when a browser closes. Shannon keeps those for 30 days, as Chrome does when it brings back your tabs.
+
+### In a private tab
+
+A private tab keeps no history, tabs, cookies or passwords. Its answers about the camera, the microphone and your location go too. See [Private browsing](../browser/private.md).
+
+### Clear what's there
+
+Go to **Settings › Privacy**, pick a profile, and press **Clear**. See [Settings](settings.md#privacy).
+
+## What Shannon does on your Mac
+
+You may want to know, before you let an app do this much:
+
+- It opens a terminal with your own shell for each chat, and starts your AI's app in it.
+- It reads the chats of Claude Code, ChatGPT, Grok and Gemini on your Mac, to show them. It never changes them.
+- It adds its browser to Claude Code's settings when it opens, under the name `atlast`. It copies your `~/.claude.json` first if it has to write in it itself.
+- It runs your [routines](../places/scheduled.md) on time, while it's open.
+- It runs `git` and GitHub's `gh` while the right panel is open, to show your changes. They only look, until you press a button there.
+- It copies from Chrome only when you ask, and macOS asks you for Chrome's key first. Chrome's own files are never changed. In a profile that came from Chrome, Shannon also lists the sites Chrome has passwords for.
+- If Shannon freezes, it writes down where it got stuck, in a file on your Mac. Nobody gets it unless you send it.
+
+macOS asks you before Shannon can use your camera, microphone, screen, location, notifications or other apps. The list is in **Settings › Permissions**.
+
+## Is the app really from us?
+
+The app you download is signed with an Apple Developer ID and checked by Apple. macOS says so the first time you open it. Each update is signed too, and Shannon refuses one that isn't.
+
+All the code is public on [GitHub](https://github.com/royjulien/shannon-atlast), so you can check this page against it, or [build it yourself](build.md).
+
+## Report a security problem
+
+Please don't open a public issue. Write to us [in private on GitHub](https://github.com/royjulien/shannon-atlast/security/advisories/new). Say what you did, what happened, and what you expected.
+
+Only the newest version gets fixes.

@@ -2,64 +2,84 @@ import SwiftUI
 import ShannonCore
 import AtlastKit
 
-/// One window: the sidebar, and beside it the toolbar, the web tabs, and the chat, a page, or both.
+/// One window: a row at its top (its buttons, the sidebar's, the views, and the web tabs or the address), then the
+/// sidebar, and the chat, a page, or both, each on a card with a bar of its own. The right panel, about the chat's
+/// project, comes last. What each style moves is in `BrowserVibe`.
 struct WindowContentView: View {
     let windowID: UUID
     @Bindable var model: AppModel
-    @AppStorage("tabSidebarWidth") private var sidebarWidth: Double = 264
+    @AppStorage("tabSidebarWidth") private var sidebarWidth: Double = Self.usualSidebar
+    @AppStorage("sidebarWidth") private var panelWidth: Double = SidebarPanel.usual
+    /// The share of the width the chat has beside a page.
+    @AppStorage("chatShare") private var chatShare = StagePanes.usualShare
     /// The whole sidebar, over the rest, in a window too narrow to keep it open.
     @State private var peeking = false
     @State private var size = CGSize(width: 1360, height: 860)
-    /// The share of the width the chat has beside a page.
-    @AppStorage("chatShare") private var chatShare = Self.usualShare
 
     static let gap: CGFloat = 8
-    static let usualShare = 0.425
-    static let toolbarRow: CGFloat = 40
-    static let tabsRow: CGFloat = 36
+    static let topRow: CGFloat = 48
+    static let chromeRow: CGFloat = 46
+    static let usualSidebar = 240.0
 
     private var narrow: Bool { size.width < WindowStage.roomForTwo }
-    /// What the toolbar has: the whole width in the Chrome style, what an open sidebar leaves in the others.
-    private var room: ToolbarRoom {
-        let width = size.width - (chrome || folded || !model.tabsOnLeft ? 0 : sidebarWidth)
-        return width < (narrow ? 700 : 780) ? .small : // four views from there on, three in a narrow window
-            width < WindowStage.roomForTwo ? .medium : .wide
-    }
     private var folded: Bool { model.isRail(windowID) || narrow }
-    private var chrome: Bool { model.browserVibe == .chrome }
+    /// Stacked in cards, the tabs and the address share the top row; not in a window this small.
+    private var tight: Bool { size.width < 740 }
+    private var vibe: BrowserVibe { model.browserVibe }
+    private var chrome: Bool { vibe == .chrome }
+    /// Between two cards; Chrome-like, a line on a card's own edge does.
+    private var gap: CGFloat { chrome ? 0 : Self.gap }
 
     var body: some View {
         let atlast = model.atlast(windowID)
-        ZStack(alignment: .topLeading) {
-            if chrome { chromeLayout(atlast) } else { layout(atlast) }
-            if peeking, narrow, model.tabsOnLeft { peek }
-        }
-        .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID).padding(.top, 100) }
-        // Under the browser's own sheets: importing from Chrome opens one over it.
-        .overlay { if model.welcoming == windowID { Welcome(windowID: windowID, model: model).transition(.opacity) } }
-        .overlay { atlast.layers }
-        .overlay { if model.searching == windowID { SearchPalette(windowID: windowID, model: model) } }
-        .overlay { if model.editingProject?.windowID == windowID, let id = model.editingProject?.id { ProjectDialog(projectID: id, model: model) } }
-        .overlay { if let e = RoutineBook.shared.editing, e.windowID == windowID { RoutineDialog(routine: e.routine, model: model).id(e.routine.id) } }
-        .overlay { if let importing = model.importing, importing.windowID == windowID { importDialog(importing.candidates) } }
-        .overlay { DialogLayer() }
-        .overlay { if model.launching { LaunchSplash(windowID: windowID, model: model).transition(.opacity) } }
-        .background(Color(Theme.chrome))
-        .ignoresSafeArea()
-        .frame(minWidth: 560, minHeight: 420)
-        // Picking a web tab brings up the chat it's kept with.
-        .onChange(of: atlast.shownTab?.id) { _, _ in model.followLink(ofPageIn: windowID) }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
-            size = new
-            model.resized(windowID, width: new.width)
-            if new.width >= WindowStage.roomForTwo { peeking = false }
-        }
-        .tint(Color(Theme.accent))
+        layout(atlast)
+            .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
+            .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID).padding(.top, 100) }
+            // Under the browser's own sheets: importing from Chrome opens one over it.
+            .overlay {
+                ZStack { if model.welcoming == windowID { Welcome(windowID: windowID, model: model).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.22), value: model.welcoming)
+            }
+            .overlay { atlast.layers }
+            .overlay { if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID { SessionCard(paneID: pane, model: model) } }
+            .overlay { if model.searching == windowID { SearchPalette(windowID: windowID, model: model) } }
+            .overlay { if model.editingProject?.windowID == windowID, let id = model.editingProject?.id { ProjectDialog(projectID: id, model: model) } }
+            .overlay { if let e = RoutineBook.shared.editing, e.windowID == windowID { RoutineDialog(routine: e.routine, model: model).id(e.routine.id) } }
+            .overlay { if let importing = model.importing, importing.windowID == windowID { importDialog(importing.candidates) } }
+            .overlay { PopLayer() }
+            .overlay { DialogLayer() }
+            .overlay {
+                // The motion is here and not where the change is made: that comes from a timer, and SwiftUI can miss
+                // a change made inside `withAnimation` from there. The window would stay behind this for good.
+                ZStack { if model.launching { LaunchSplash(windowID: windowID, model: model).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.5), value: model.launching)
+            }
+            .background(Color(Theme.chrome))
+            .ignoresSafeArea()
+            .frame(minWidth: 560, minHeight: 420)
+            // Another session picked (⌘2, the next one): the card about the one before goes with it.
+            .onChange(of: model.window(windowID)?.activeTabID) { _, _ in
+                if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID, model.window(windowID)?.activeTab?.paneIDs.contains(pane) != true { model.sessionCard = nil }
+            }
+            // A panel over all of a small window makes way for what you turn to: a session, a page, another view.
+            .onChange(of: Shown(tab: model.window(windowID)?.activeTabID, pane: model.window(windowID)?.activeTab?.focusedPaneID, view: model.view(of: windowID), side: model.stage(windowID).side, page: atlast.shownTab?.id)) { _, _ in
+                model.panelGivesWay(in: windowID)
+            }
+            // Picking a web tab brings up the chat it's kept with.
+            .onChange(of: atlast.shownTab?.id) { _, _ in model.followLink(ofPageIn: windowID) }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+                size = new
+                model.resized(windowID, width: new.width)
+                if new.width >= WindowStage.roomForTwo { peeking = false }
+            }
+            .tint(Color(Theme.accent))
     }
+
+    private struct Shown: Equatable { var tab, pane: UUID?; var view: WindowStage.View; var side: WindowStage.Side; var page: UUID? }
 
     private func importDialog(_ candidates: [ImportCandidate]) -> some View {
         ZStack {
-            Color.black.opacity(0.45).contentShape(.rect).onTapGesture {}.background(EscapeKey { model.importing = nil })
+            Color.look(Look.dim).contentShape(.rect).onTapGesture {}.background(EscapeKey { model.importing = nil })
             ImportSheet(candidates: candidates, onImport: { chosen in
                 model.importing = nil
                 TerminalAppImport.perform(chosen, into: windowID, model: model) { report in
@@ -71,205 +91,237 @@ struct WindowContentView: View {
         .ignoresSafeArea()
     }
 
-    // MARK: The sidebar beside everything
+    // MARK: How the window is divided
+
+    /// Where the right panel goes: beside the rest, over it where there's no room beside, or, in a small window, in
+    /// its place with a way back.
+    enum PanelPlace { case none, beside, over, whole }
+
+    /// Worked out once, for the top row as for what's under it.
+    private struct Room {
+        /// Where the chat and the page begin, and their width together.
+        var start: CGFloat
+        var width: CGFloat
+        var panel: PanelPlace
+        var panelWidth: CGFloat
+        /// A page on its own, edge to edge, with the sidebar and the panel over it (Safari-like).
+        var under: Bool
+    }
+
+    /// A private page on show: nothing of your projects beside it. In a chat alone, the window is as ever.
+    private var secret: Bool { model.stage(windowID).showsPage && model.atlast(windowID).isPrivate }
+
+    private var room: Room {
+        let stage = model.stage(windowID), under = vibe == .safariFull && stage.view == .web && stage.place == nil
+        let start = model.tabsOnLeft ? (folded ? ProjectRail.width : sidebarWidth) + gap : gap
+        let whole = size.width - start - gap
+        let wanted = SidebarPanel.width(panelWidth)
+        let least: CGFloat = switch stage.view { case .chat: 420; case .both: StagePanes.leastChat + StagePanes.seam(vibe) + StagePanes.leastPage; case .stack, .web: 480 }
+        let open = model.isSidebarOpen(windowID) && stage.place == nil && !secret
+        let panel: PanelPlace = !open ? .none : narrow ? .whole : whole - wanted - gap >= least ? .beside : .over
+        return Room(start: start, width: whole - (panel == .beside ? wanted + gap : 0), panel: panel, panelWidth: wanted, under: under)
+    }
 
     private func layout(_ atlast: AtlastWindow) -> some View {
-        let side = model.tabsOnLeft ? Self.gap * 2 + (folded ? ProjectRail.width : sidebarWidth) : Self.gap
-        let page = model.stage(windowID).showsPage
-        // In Safari's full style a page on its own fills the window and runs on under the sidebar.
-        let full = model.browserVibe == .safariFull && model.view(of: windowID) == .web
-        let place = model.place(of: windowID)
+        let room = room, place = model.place(of: windowID)
+        let band = chrome ? WindowChrome.bandHeight + Self.chromeRow : Self.topRow
         return ZStack(alignment: .topLeading) {
-            VStack(spacing: 6) {
-                toolbar(atlast)
-                    .frame(height: Self.toolbarRow)
-                    .padding(.leading, model.tabsOnLeft ? side : 84)
-                    .padding(.trailing, Self.gap)
-                if page {
-                    atlast.tabStrip.frame(height: Self.tabsRow * model.interfaceScale("tabs"))
-                        .zoomable("tabs", model)
-                        .padding(.leading, side).padding(.trailing, Self.gap)
+            VStack(spacing: 0) {
+                if chrome {
+                    // The window's own band is the tabs'.
+                    atlast.tabs(.chrome).zoomable("tabs", model, upTo: 1.15)
+                        .padding(.leading, WindowChrome.buttonsEnd + 16).padding(.trailing, 10)
+                        .frame(height: WindowChrome.bandHeight)
+                        .background(TitleBarArea())
+                    chromeRow(atlast, room)
+                } else {
+                    topRow(atlast, room)
                 }
-                panes(atlast, radius: full ? 0 : Look.medium, reach: full && model.tabsOnLeft ? side : 0)
-                    .padding(.leading, full && !model.tabsOnLeft ? 0 : side)
-                    .padding(.trailing, full ? 0 : Self.gap)
-                    .padding(.bottom, full ? 0 : Self.gap)
-            }
-            .padding(.top, Self.gap)
-            .background(alignment: .top) { TitleBarArea().frame(height: Self.gap + Self.toolbarRow) }
-            .covered(by: place)
-            if let place {
-                placeCard(place)
-                    .padding(.leading, model.tabsOnLeft ? side : Self.gap)
-                    .padding([.top, .trailing, .bottom], Self.gap)
+                ZStack(alignment: .topLeading) {
+                    panes(atlast, room).covered(by: place)
+                    if let place { placeCard(place, start: room.start) }
+                }
             }
             if model.tabsOnLeft {
-                TabSidebar(windowID: windowID, model: model, folded: folded, canWiden: !narrow, holdsWindowButtons: true, gap: Self.gap,
-                           open: open, fold: fold)
+                TabSidebar(windowID: windowID, model: model, folded: folded, canWiden: !narrow, over: room.under ? .page : nil, gap: gap, open: open, fold: fold)
                     .zoomable("sidebar", model)
-                    .padding(Self.gap)
+                    .padding(.top, band + (chrome ? 4 : 0))
+                    .padding(room.under ? .leading : [], Self.gap)
+                    .padding(room.under ? [.top] : [], 4)
+                    .padding(room.under ? .bottom : [], Self.gap)
             }
         }
     }
 
-    // MARK: Chrome's way: the web tabs along the top
+    // MARK: The top row
 
-    private func chromeLayout(_ atlast: AtlastWindow) -> some View {
-        let place = model.place(of: windowID)
-        return VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                TitleBarArea()
-                // Always there, as in Chrome: the band is there anyway, and picking a tab brings its page up.
-                // Chrome's band keeps its height (the window's buttons sit in it): its tabs grow only as far as it holds.
-                atlast.chromeTabStrip.zoomable("tabs", model, upTo: 1.15).padding(.leading, 74).padding(.trailing, 8).covered(by: place)
+    /// The window's buttons, the sidebar's, the views; then, by what shows and in which style, the web tabs, the
+    /// address, or in a chat what the browser is up to; and the right panel's button, past a line.
+    private func topRow(_ atlast: AtlastWindow, _ room: Room) -> some View {
+        let stage = model.stage(windowID), page = stage.showsPage && stage.place == nil
+        let tabsOverPage = page && vibe == .safari && stage.view == .both
+        return HStack(spacing: Self.gap) {
+            // The window's buttons are the Mac's own, over this.
+            Color.clear.frame(width: (model.tabsOnLeft ? topStart : WindowChrome.buttonsEnd + 14) - Self.gap)
+                .overlay(alignment: .trailing) { if model.tabsOnLeft { foldButton.padding(.trailing, folded ? 0 : Self.gap) } }
+            views(stage, box: Look.raised)
+            if page, atlast.isPrivate { atlast.privateLabel }
+            if page, vibe == .safari, stage.view != .both {
+                atlast.tabs(.cards).zoomable("tabs", model, upTo: 1.15).frame(maxWidth: .infinity)
             }
-            .frame(height: WindowChrome.bandHeight)
-            .background(AtlastWindow.chromeFrame)
-            .zIndex(1)
-            toolbar(atlast)
-                .padding(.horizontal, Self.gap)
-                .frame(height: 46)
-                .covered(by: place)
-                .background(AtlastWindow.chromeToolbarColor)
-                .overlay(alignment: .bottom) { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
-            HStack(spacing: 0) {
-                if model.tabsOnLeft {
-                    TabSidebar(windowID: windowID, model: model, folded: folded, canWiden: !narrow, open: open, fold: fold)
-                        .zoomable("sidebar", model)
-                        .zIndex(1) // its edge is dragged over the page's
-                        .overlay(alignment: .trailing) { Rectangle().fill(.look(Look.hairline)).frame(width: 1) }
-                }
-                ZStack {
-                    panes(atlast, radius: 0, reach: 0).covered(by: place)
-                    if let place { PlaceView(windowID: windowID, place: place, model: model).transition(.opacity) }
-                }
+            if page, vibe == .safariFull || (stage.view == .stack && !tight) {
+                atlast.addressBar(vibe == .safariFull ? .safari : .cards).frame(minWidth: 260, maxWidth: .infinity)
+            }
+            if !page || tabsOverPage { Spacer(minLength: 0) }
+            if !page { atlast.folded(tabs: true) { openWeb() } }
+            panelButton(room, inset: 4)
+        }
+        .padding(.trailing, 10)
+        .frame(height: Self.topRow)
+        // Beside a chat, the tabs are over their page: from its left edge to its right one.
+        .overlay(alignment: .topLeading) {
+            if tabsOverPage {
+                let seam = StagePanes.seam(vibe), start = room.start + StagePanes.chatWidth(in: room.width, share: chatShare, seam: seam) + seam
+                atlast.tabs(.cards).zoomable("tabs", model, upTo: 1.15)
+                    .padding(.leading, start)
+                    .padding(.trailing, max(size.width - room.start - room.width, 58))
+                    .frame(height: Self.topRow)
             }
         }
+        .background(TitleBarArea())
+        .overlay(alignment: .bottom) { if page, atlast.isPrivate { PrivateLine() } }
+        .animation(.snappy(duration: 0.25), value: room.panel)
+    }
+
+    /// Where the views begin: over the chat and the page, past the sidebar.
+    private var topStart: CGFloat { folded ? WindowChrome.buttonsEnd + 14 + Look.target + Self.gap : max(sidebarWidth + Self.gap, 120) }
+
+    /// Chrome-like: the one bar under the tabs, with the address whatever shows.
+    private func chromeRow(_ atlast: AtlastWindow, _ room: Room) -> some View {
+        let stage = model.stage(windowID)
+        return HStack(spacing: Self.gap) {
+            if model.tabsOnLeft { foldButton }
+            views(stage, box: Look.well)
+            if stage.place == nil, atlast.isPrivate { atlast.privateLabel }
+            if stage.place == nil { atlast.addressBar(.chrome) } else { Spacer(minLength: 0); atlast.folded(tabs: false) {} }
+            panelButton(room, inset: 9)
+        }
+        .padding(.horizontal, 9)
+        .frame(height: Self.chromeRow)
+        .background(.look(Look.bar))
+        .overlay(alignment: .bottom) { if stage.place == nil, atlast.isPrivate { PrivateLine() } }
+    }
+
+    private var foldButton: some View {
+        LookIcon("sidebar.left", narrow ? (peeking ? "Close the sidebar" : "Open the sidebar") : folded ? "Open the sidebar" : "Fold the sidebar", size: 15) {
+            if narrow { withAnimation(.snappy(duration: 0.2)) { peeking.toggle() } } else if folded { open() } else { fold() }
+        }
+    }
+
+    private func views(_ stage: WindowStage, box: NSColor) -> some View {
+        HStack(spacing: 4) {
+            // Stacked in cards, the tabs and the address share the row with it.
+            ViewSwitch(stage: stage, box: box, iconsOnly: size.width < (vibe == .safari && stage.view == .stack ? 900 : 700)) { view in
+                withAnimation(.snappy(duration: 0.2)) { model.pick(view, in: windowID) }
+            }
+            // The chat you put away on pages: back with a click.
+            if stage.view == .web, stage.place == nil, model.pageChat == .hidden {
+                LookIcon("bubble.left", "Show the chat on this page", keys: "⌘J") { withAnimation(.snappy(duration: 0.2)) { model.toggleChat(in: windowID) } }
+            }
+        }
+    }
+
+    /// The right panel's own button. It isn't the browser's, so a line sets it apart; open, it sits over its panel.
+    @ViewBuilder private func panelButton(_ room: Room, inset: CGFloat) -> some View {
+        let stage = model.stage(windowID), open = room.panel != .none
+        HStack(spacing: 8) {
+            if stage.place == nil, !secret {
+                if !open || room.panel == .whole { Rectangle().fill(.look(Look.fieldEdge)).frame(width: 1, height: 16).padding(.leading, 2) }
+                let project = model.panelProject(in: windowID)
+                LookIcon("sidebar.right", open ? "Close the project’s files" : "Files and changes" + (project.map { " in \($0)" } ?? ""), keys: "⌃⌘S", size: 15, lit: open) {
+                    withAnimation(.snappy(duration: 0.25)) { model.toggleSidebar(windowID) }
+                }
+            }
+            // At the foot of the sidebar when there is one.
+            if !model.tabsOnLeft { LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { SettingsPanel.shared.toggle(windowID: windowID, model: model) } }
+        }
+        .frame(width: room.panel == .beside || room.panel == .over ? room.panelWidth - inset : nil, alignment: .trailing)
+    }
+
+    private func openWeb() { withAnimation(.snappy(duration: 0.2)) { model.showPage(in: windowID) } }
+
+    // MARK: Under it
+
+    private func panes(_ atlast: AtlastWindow, _ room: Room) -> some View {
+        let panel = room.panel, beside = panel == .beside
+        // Edge to edge, the page runs on under the sidebar and the panel, which float on it.
+        let edge: CGFloat = room.under ? 0 : gap, taken = room.panelWidth + (room.under ? Self.gap : gap)
+        return StagePanes(windowID: windowID, model: model, share: $chatShare, vibe: vibe, tight: tight, alone: model.view(of: windowID) == .web,
+                          reach: room.under ? EdgeInsets(top: 0, leading: model.tabsOnLeft ? room.start : 0, bottom: 0, trailing: beside ? taken : 0) : .init(),
+                          underPanel: panel == .over ? room.panelWidth : 0, covered: panel == .whole)
+            .padding(.trailing, beside ? taken : 0)
+            .overlay(alignment: .trailing) {
+                if panel != .none {
+                    SidebarPanel(windowID: windowID, model: model, radius: chrome ? 0 : Look.medium, whole: panel == .whole, floats: panel == .over || room.under)
+                        .padding(.top, room.under ? 4 : 0)
+                        .padding(room.under ? [.trailing, .bottom] : [], Self.gap)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    // Closed, the window's edge pulls it out.
+                    EdgeResizer(drag: { if $0 < -24 { model.setSidebar(windowID, open: true) } },
+                                toggle: { model.setSidebar(windowID, open: true) }, help: "Drag or double-click to open the right panel")
+                        .offset(x: EdgeResizer.grab)
+                }
+            }
+            .padding(.leading, room.under && !model.tabsOnLeft ? 0 : room.start)
+            .padding([.trailing, .bottom], edge)
+            .animation(.snappy(duration: 0.25), value: panel)
     }
 
     /// Library, Scheduled and the like, as a card where the chat and the page were.
-    private func placeCard(_ place: WindowStage.Place) -> some View {
+    private func placeCard(_ place: WindowStage.Place, start: CGFloat) -> some View {
         PlaceView(windowID: windowID, place: place, model: model)
-            .clipShape(.rect(cornerRadius: Look.medium, style: .continuous))
-            // Its top edge still moves the window, as the toolbar it covers did.
-            .overlay(alignment: .top) { TitleBarArea().frame(height: 22) }
+            .clipShape(.rect(cornerRadius: chrome ? 0 : Look.medium, style: .continuous))
+            .overlay(alignment: .leading) { if chrome { Rectangle().fill(.look(Look.hairline)).frame(width: 1) } }
+            .padding(.leading, start)
+            .padding([.trailing, .bottom], gap)
             .transition(.opacity)
     }
 
-    private func open() { if narrow { withAnimation(.snappy(duration: 0.2)) { peeking = true } } else { withAnimation(.snappy(duration: 0.2)) { model.setRail(windowID, false) } } }
-    private func fold() { withAnimation(.snappy(duration: 0.2)) { model.setRail(windowID, true) } }
+    // MARK: The sidebar
 
+    private func open() { withAnimation(.snappy(duration: 0.2)) { if narrow { peeking = true } else { model.setRail(windowID, false) } } }
+    private func fold() { withAnimation(.snappy(duration: 0.2)) { model.setRail(windowID, true) } }
+    private func closePeek() { withAnimation(.snappy(duration: 0.2)) { peeking = false } }
+
+    /// In a window too narrow to keep it open: over the rest, until you pick something.
     private var peek: some View {
         ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.25).contentShape(.rect).onTapGesture { withAnimation(.snappy(duration: 0.2)) { peeking = false } }
+            Color.black.opacity(0.35).contentShape(.rect).onTapGesture(perform: closePeek)
                 .accessibilityHidden(true)
-                .background(EscapeKey { withAnimation(.snappy(duration: 0.2)) { peeking = false } })
-            TabSidebar(windowID: windowID, model: model, folded: false, canWiden: false, holdsWindowButtons: !chrome, gap: 0,
-                       open: {}, fold: { withAnimation(.snappy(duration: 0.2)) { peeking = false } })
+                .background(EscapeKey(closePeek))
+            TabSidebar(windowID: windowID, model: model, folded: false, canWiden: false, over: .window, gap: 0, open: {}, fold: closePeek)
                 .zoomable("sidebar", model)
-                .shadow(color: .black.opacity(0.35), radius: 24, x: 6)
-                .padding(chrome ? 0 : Self.gap)
-                .padding(.top, chrome ? WindowChrome.bandHeight : 0)
-                .transition(.move(edge: .leading))
+                .padding(.leading, Self.gap).padding(.bottom, Self.gap)
+                .padding(.top, (chrome ? WindowChrome.bandHeight + Self.chromeRow : Self.topRow) + 4)
+                .transition(.move(edge: .leading).combined(with: .opacity))
         }
-        .onChange(of: model.window(windowID)?.activeTabID) { withAnimation(.snappy(duration: 0.2)) { peeking = false } }
+        .onChange(of: model.window(windowID)?.activeTabID) { closePeek() }
+        .onChange(of: model.place(of: windowID)) { closePeek() }
+        .onChange(of: model.searching) { closePeek() }
     }
+}
 
-    // MARK: The toolbar
-
-    /// It follows the view: what acts on a page is only there with a page.
-    private func toolbar(_ atlast: AtlastWindow) -> some View {
-        let stage = model.stage(windowID)
-        return HStack(spacing: 10) {
-            ViewSwitch(stage: stage, iconsOnly: room == .small) { view in
-                withAnimation(.snappy(duration: 0.2)) { model.pick(view, in: windowID) }
-            }
-            if room != .small || !stage.showsPage { atlast.profilePill(short: room == .small) }
-            if stage.showsPage { atlast.pageTools(room) } else { Spacer(minLength: 0) }
-            HStack(spacing: 0) {
-                if stage.view == .web, model.pageChat == .hidden {
-                    LookIcon("bubble.left", "Show chat", keys: "⌘J") { withAnimation(.snappy(duration: 0.2)) { model.toggleChat(in: windowID) } }
-                }
-                LookIcon("sidebar.right", model.isSidebarOpen(windowID) ? "Hide right panel" : "Right panel: changes, pull requests, clipboard and commands", keys: "⌃⌘S",
-                         tint: model.isSidebarOpen(windowID) ? Look.done : nil) {
-                    withAnimation(.snappy(duration: 0.25)) { model.toggleSidebar(windowID) }
-                }
-                // It's at the foot of the sidebar when there is one.
-                if !model.tabsOnLeft { LookIcon("gearshape", "Settings", keys: "⌘,") { SettingsPanel.shared.toggle(windowID: windowID, model: model) } }
-            }
+/// Under the top row of a private window, dashed like the private circle.
+private struct PrivateLine: View {
+    var body: some View {
+        GeometryReader { g in
+            Path { $0.move(to: CGPoint(x: 0, y: 0.5)); $0.addLine(to: CGPoint(x: g.size.width, y: 0.5)) }
+                .stroke(.look(Look.fieldEdge), style: StrokeStyle(lineWidth: 1, dash: [6, 6]))
         }
-    }
-
-    // MARK: The chat and the page
-
-    @AppStorage("sidebarWidth") private var panelWidth: Double = 340
-    /// Too little room beside the rest: the panel goes over it.
-    private var panelFloats: Bool { size.width < 1240 }
-
-    private func panes(_ atlast: AtlastWindow, radius: CGFloat, reach: CGFloat) -> some View {
-        let panel = model.isSidebarOpen(windowID)
-        return HStack(spacing: Self.gap) {
-            StagePanes(windowID: windowID, model: model, share: $chatShare, gap: chrome ? 1 : Self.gap, radius: radius,
-                       underPanel: panel && panelFloats ? SidebarPanel.width(panelWidth) + (reach > 0 || chrome ? Self.gap : 0) : 0) {
-                chatColumn(radius: chrome ? 0 : Look.medium)
-            } page: {
-                atlast.page(radius: radius, reach: reach)
-            }
-            if panel, !panelFloats {
-                SidebarPanel(windowID: windowID, model: model, radius: chrome ? 0 : Look.medium)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .trailing) {
-            if panel, panelFloats {
-                SidebarPanel(windowID: windowID, model: model, radius: Look.medium)
-                    .shadow(color: .black.opacity(0.35), radius: 24, x: -6)
-                    .padding(reach > 0 || chrome ? Self.gap : 0)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        // Closed, the window's edge pulls it out.
-        .overlay(alignment: .trailing) {
-            if !panel {
-                EdgeResizer(drag: { if $0 < -24 { model.setSidebar(windowID, open: true) } },
-                            toggle: { model.setSidebar(windowID, open: true) }, help: "Drag or double-click to open the right panel")
-                    .offset(x: EdgeResizer.grab)
-            }
-        }
-        .animation(.snappy(duration: 0.25), value: panel)
-    }
-
-    private func chatColumn(radius: CGFloat) -> some View {
-        let window = model.window(windowID)
-        return VStack(spacing: 6) {
-            if !model.tabsOnLeft { TabStripView(windowID: windowID, model: model).padding(.horizontal, 4) }
-            if let tab = window?.activeTab, case let pane = tab.focusedPaneID, let recovery = model.recovery(pane) {
-                ResumeBar(recovery: recovery, command: recovery.command(cwd: tab.pane(pane)?.cwd),
-                          resume: { model.resumeAgent(pane) }, dismiss: { model.dismissResume(pane) })
-            }
-            // Always present (never inside an if/else) so SwiftUI keeps the container alive and only swaps
-            // the terminal view inside it.
-            TerminalContainer(tab: window?.activeTab, model: model)
-                .background(terminalBackground)
-                .clipShape(.rect(cornerRadius: radius, style: .continuous))
-                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(Theme.terminal)))
-                .overlay { if window?.tabs.isEmpty == true { NoSessions(windowID: windowID, model: model) } }
-                .overlay(alignment: .bottom) {
-                    // In a terminal there's no message field to sit above; a chat has its own line.
-                    if let pane = model.speaker(in: windowID), !model.isReading(pane) {
-                        AttentionLine(windowID: windowID, model: model, place: .terminal, pane: pane).frame(maxWidth: 620).padding(16)
-                    }
-                }
-        }
-    }
-
-    /// The terminal paints its own (possibly translucent) background; underneath
-    /// it we only add Terminal.app's background blur for "Clear" profiles.
-    @ViewBuilder private var terminalBackground: some View {
-        let profile = model.sessions.profile
-        if profile.isTranslucent && profile.blur {
-            VisualEffectBackground()
-        }
+        .frame(height: 1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -283,33 +335,29 @@ extension View {
 }
 
 /// A window whose last session was closed: it stays, with its pages, ready for the next one.
-private struct NoSessions: View {
+struct NoSessions: View {
     let windowID: UUID
     let model: AppModel
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text("No sessions in this window").font(Look.bodyStrong).foregroundStyle(.look(Look.text))
-            Text("Start one to talk to Claude here. Your web tabs are still open.").font(Look.body).foregroundStyle(.look(Look.muted))
-            Button("New session") { model.newSession(in: windowID) }
-                .buttonStyle(.look(.main))
-                .help("New session (⇧⌘N)")
-                .padding(.top, 6)
+        LookEmpty("No sessions in this window", "Start one to talk to Claude here. Your web tabs are still open.") {
+            VoiceRing(mode: .quiet).frame(width: 64, height: 64)
+        } action: {
+            Button("New session") { model.newSession(in: windowID) }.buttonStyle(.look(.main)).help("New session (⇧⌘N)")
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(Theme.terminal))
     }
 }
 
-/// Chat, side by side, or web, in words, at the start of the toolbar.
+/// Chat, side by side, stacked, or web: what the window shows. In a place (Library…), none of them, and each the way out.
 struct ViewSwitch: View {
     let stage: WindowStage
+    let box: NSColor
     let iconsOnly: Bool
     let pick: (WindowStage.View) -> Void
 
     var body: some View {
-        LookSwitch(stage.offered.map(Self.item), on: stage.view, iconsOnly: iconsOnly, pick: pick)
+        LookSwitch(stage.offered.map(Self.item), on: stage.place == nil ? stage.view : nil, box: box, iconsOnly: iconsOnly, pick: pick)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("View")
     }
@@ -324,288 +372,116 @@ struct ViewSwitch: View {
     }
 }
 
-/// The chat, the page, or both with an edge between them to drag. The chat's view is always there, behind
-/// the page when only the page shows, so switching keeps the terminal's keyboard and the page's state.
-struct StagePanes<Chat: View, Page: View>: View {
-    let windowID: UUID
-    let model: AppModel
-    @Binding var share: Double
-    let gap: CGFloat
-    let radius: CGFloat
-    /// How much of the right a floating panel covers.
-    let underPanel: CGFloat
-    @ViewBuilder let chat: Chat
-    @ViewBuilder let page: Page
-    @State private var dragStart: CGFloat?
-    /// The chat's width when it was last on screen: behind a page it keeps it, so nothing rewraps.
-    @State private var lastChat: CGFloat?
-
-    static var leastChat: CGFloat { 340 }
-    static var leastPage: CGFloat { 400 }
-
-    /// Stacked: how much of the chat shows beside the page, and of the page beside the chat, as shares of the
-    /// width. Each card's own edge sets its own: drag it for a wider or narrower card.
-    @AppStorage("stackChatPeek") private var chatPeekShare = StackPeek.usual
-    @AppStorage("stackPagePeek") private var pagePeekShare = StackPeek.usual
-
-    /// Stacked: where resting the pointer brings up the card underneath, in the window: what shows of it, less the
-    /// strip along the edge that's for dragging.
-    static func edge(of stage: CGRect, peek: CGFloat, pageOnTop: Bool) -> CGRect {
-        let room = max(peek - StackPeek.grip, 0)
-        return CGRect(x: pageOnTop ? stage.minX : stage.maxX - room, y: stage.minY, width: room, height: stage.height)
-    }
-
-    var body: some View {
-        // Read here, not inside the GeometryReader: a change read only in there could leave the halves as
-        // they were while the switch above already showed the new view.
-        let view = model.view(of: windowID)
-        let stacked = view == .stack
-        let pageOnTop = model.stage(windowID).side == .page
-        let review = model.review(in: windowID)
-        GeometryReader { geo in
-            let total = geo.size.width
-            // The changes go where the page is, or beside a chat on its own; where there's no room for two, over all,
-            // next to the panel they're picked in.
-            let reviewRoom = underPanel > 0 ? max(total - underPanel, min(total, AppModel.leastReview)) : total
-            let reviewBeside = review != nil && view == .chat && underPanel == 0 && total >= Self.leastChat + gap + Self.leastPage
-            let both = min(max(Self.leastChat, (total - gap) * share), max(Self.leastChat, total - gap - Self.leastPage))
-            // Stacked, each card is as wide as the window less what shows of the other, and neither moves: the
-            // one you use comes on top, the other stays put under it, so nothing rewraps or reloads.
-            let peeks = StackPeek.points(chat: chatPeekShare, page: pagePeekShare, total: total)
-            let peek = pageOnTop ? peeks.chat : peeks.page
-            let chatWidth = view == .both || reviewBeside ? both : view == .chat ? total : stacked ? max(total - peeks.page, 1) : min(lastChat ?? total, total)
-            let pageX = view == .both ? both + gap : stacked ? peeks.chat : 0
-            ZStack(alignment: .topLeading) {
-                chat
-                    .frame(width: max(chatWidth, 1))
-                    .modifier(StackCard(on: stacked, top: !pageOnTop, radius: radius, anchor: .leading))
-                    .opacity(view == .web ? 0 : 1)
-                    .allowsHitTesting(view != .web)
-                    .accessibilityHidden(view == .web)
-                    .zIndex(stacked && !pageOnTop ? 2 : 0)
-                    .onChange(of: chatWidth, initial: true) { _, width in if view != .web { lastChat = width } }
-                if view != .chat {
-                    PageWithChat(windowID: windowID, model: model, alone: view == .web) { page }
-                        .clipShape(StageClip(radius: view.isPair ? radius : nil))
-                        .modifier(StackCard(on: stacked, top: pageOnTop, radius: radius, anchor: .trailing))
-                        .frame(width: max(total - pageX, 1))
-                        .offset(x: pageX)
-                        .zIndex(1)
-                }
-                if stacked {
-                    // The edge of the card underneath, for a click (resting the pointer there is read below).
-                    StackEdge(side: pageOnTop ? .chat : .page) { model.raiseCard($0, in: windowID) }
-                    .frame(width: peek, height: geo.size.height)
-                    .frame(width: total, alignment: pageOnTop ? .leading : .trailing)
-                    .zIndex(4)
-                    // The top card's edge, to drag: mostly over the other card, so the top one's scroll bar stays free.
-                    let at = pageOnTop ? peek : total - peek
-                    EdgeResizer(drag: { dragCard($0, from: at, total: total, pageOnTop: pageOnTop) }, ended: { dragStart = nil },
-                                toggle: { withAnimation(.snappy(duration: 0.2)) { resetCard(pageOnTop: pageOnTop) } },
-                                help: "Drag to make this card wider or narrower. Double-click for the usual width")
-                        .offset(x: pageOnTop ? at - EdgeResizer.grab + 3 : at - 3)
-                        .zIndex(5)
-                }
-                if let review {
-                    let beside = reviewBeside || view == .both && underPanel == 0
-                    let x = beside ? both + gap : 0
-                    ReviewPage(windowID: windowID, model: model, review: review, radius: radius)
-                        .id(ObjectIdentifier(review))
-                        .frame(width: max(reviewRoom - x, 1))
-                        .offset(x: x)
-                        .zIndex(beside ? 1.5 : 6)
-                        .transition(.opacity)
-                }
-                if view == .both || reviewBeside {
-                    EdgeResizer(drag: { drag($0, from: both, total: total) }, ended: { dragStart = nil },
-                                toggle: { withAnimation(.snappy(duration: 0.2)) { share = WindowContentView.usualShare } },
-                                help: "Drag to give one side more room, all the way to show only the other. Double-click for the usual split")
-                        .offset(x: both + (gap - EdgeResizer.grab) / 2)
-                        .zIndex(2)
-                    if review == nil {
-                        LinkKnob(windowID: windowID, model: model)
-                            .position(x: both + gap / 2, y: geo.size.height / 2)
-                            .zIndex(3)
-                    }
-                }
-            }
-            .frame(width: total, height: geo.size.height, alignment: .topLeading)
-            // Stacked, where the edge of the card underneath is in the window: the window's own pointer tracking
-            // reads it (AppModel.pointer), as SwiftUI's hovering lost the pointer over the terminal and the page.
-            .onChange(of: stacked ? Self.edge(of: geo.frame(in: .global), peek: peek, pageOnTop: pageOnTop) : .null, initial: true) { _, rect in
-                model.setStackEdge(rect.isNull ? nil : (rect, pageOnTop ? .chat : .page), in: windowID)
-            }
-        }
-        // Whatever brought the other card up (the pointer, a page a chat opened, a chat picked), the keyboard
-        // goes with it.
-        .onChange(of: stacked ? pageOnTop : nil) { _, _ in model.keysToTopCard(in: windowID) }
-    }
-
-    /// On the line between the chat and the page: keeps this page with this chat, or lets it go. Kept, picking
-/// one brings up the other, and the page reloads when Claude finishes.
-private struct LinkKnob: View {
-    let windowID: UUID
-    let model: AppModel
-    @State private var hovering = false
-
-    var body: some View {
-        let atlast = model.atlast(windowID)
-        if let chat = model.window(windowID)?.activeTab, let address = atlast.shownTab?.address {
-            let linked = AtlastWindow.samePage(chat.linkedPage.flatMap(URL.init(string:)), address)
-            Button {
-                withAnimation(.snappy(duration: 0.15)) { model.link(chat.id, to: linked ? nil : address) }
-            } label: {
-                // Just the link, standing up between the two sides: blue while they're kept together.
-                Image(systemName: "link")
-                    .font(.system(size: 14, weight: .bold))
-                    .rotationEffect(.degrees(-45))
-                    .foregroundStyle(linked ? Color(Theme.blue) : .look(hovering ? Look.text : Look.muted))
-                    .frame(width: 26, height: 26)
-                    // A card's color with a thin edge, so it reads on the window's background in light and dark.
-                    .background(Circle().fill(.look(Look.card)))
-                    .overlay(Circle().strokeBorder(.look(Look.fieldEdge), lineWidth: 1))
-                    .contentShape(Circle())
-            }
-            // The pointing hand, over the edge's own resize cursor beneath it.
-            .buttonStyle(.pointer)
-            .onHover { hovering = $0 }
-            .help(linked ? "Kept with “\(chat.displayTitle)”. Click to let them go"
-                  : "Keep this page with “\(chat.displayTitle)”: picking one brings up the other, and the page reloads when Claude finishes")
-            .accessibilityLabel(linked ? "Unlink this page from \(chat.displayTitle)" : "Keep this page with \(chat.displayTitle)")
-        }
-    }
-}
-
-    /// Stacked: the edge of the card on top follows the pointer; the other card keeps its size.
-    private func dragCard(_ dx: CGFloat, from current: CGFloat, total: CGFloat, pageOnTop: Bool) {
-        let start = dragStart ?? current
-        dragStart = start
-        model.holdCards(in: windowID)
-        let shares = StackPeek.dragged(to: start + dx, pageOnTop: pageOnTop, chat: chatPeekShare, page: pagePeekShare, total: total)
-        chatPeekShare = shares.chat
-        pagePeekShare = shares.page
-    }
-
-    private func resetCard(pageOnTop: Bool) {
-        if pageOnTop { chatPeekShare = StackPeek.usual } else { pagePeekShare = StackPeek.usual }
-    }
-
-/// Past the smallest either side can be, that side goes.
-    private func drag(_ dx: CGFloat, from current: CGFloat, total: CGFloat) {
-        let start = dragStart ?? current
-        dragStart = start
-        let wanted = start + dx
-        if model.review(in: windowID) != nil {
-            // Dragged away, the changes close; the chat beside them stays.
-            if total - wanted < Self.leastPage * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.closeReview(in: windowID) }; return }
-            share = min(max(Self.leastChat, wanted), total - gap - Self.leastPage) / (total - gap)
-            return
-        }
-        if wanted < Self.leastChat * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.pick(.web, in: windowID) }; return }
-        if total - wanted < Self.leastPage * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.pick(.chat, in: windowID) }; return }
-        share = min(max(Self.leastChat, wanted), total - gap - Self.leastPage) / (total - gap)
-    }
-}
-
-/// Stacked, a card: the one on top lifted off the other by a shadow; the one underneath dimmed, its edge
-/// peeking out on its own side. Not stacked, it adds nothing.
-private struct StackCard: ViewModifier {
-    let on: Bool
-    let top: Bool
-    let radius: CGFloat
-    let anchor: UnitPoint
-
-    // One shape whether stacked or not, never an if/else: two branches are two views, and while the switch
-    // animates both are there, each with the same terminal, pulling it to its own size on every layout pass
-    // until AppKit gives up.
-    func body(content: Content) -> some View {
-        content
-            .clipShape(StageClip(radius: on ? radius : nil))
-            .overlay {
-                // Dimmed underneath; an edge on each, so the two read as cards in the dark too.
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.black.opacity(on && !top ? 0.3 : 0))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(.look(Look.fieldEdge), lineWidth: 1)
-                            .opacity(on ? 1 : 0)
-                    }
-                    .animation(.snappy(duration: 0.22), value: top)
-                    .allowsHitTesting(false)
-            }
-            // The shadow from a shape behind the card, not from the card: its terminal or page stays as drawn.
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.black.opacity(on ? 1 : 0))
-                    .shadow(color: .black.opacity(on && top ? 0.4 : 0), radius: 16, x: anchor == .leading ? 6 : -6)
-                    .animation(.snappy(duration: 0.22), value: top)
-            }
-    }
-}
-
-/// Stacked, over what shows of the card underneath: a click brings that card up. A button, not a tap gesture, so the
-/// click counts even when it's also the one that brings Shannon to the front.
-private struct StackEdge: View {
-    let side: WindowStage.Side
-    let raise: (WindowStage.Side) -> Void
-
-    var body: some View {
-        Button { raise(side) } label: { Color.clear.contentShape(.rect) }
-            .buttonStyle(.plain)
-            .help(side == .chat ? "The chat" : "The page")
-            .accessibilityLabel(side == .chat ? "Bring up the chat" : "Bring up the page")
-    }
-}
-
-/// What floats over the page, kept clear of the Web Inspector docked beside it. The room is read here alone,
-/// so a change to it redraws only this: read by the page's own view, each change moved the page again,
+/// What floats over the page, or is over it, kept clear of the Web Inspector docked beside it. The room is read
+/// here alone, so a change to it redraws only this: read by the page's own view, each change moved the page again,
 /// which changed the room again, without end.
-private struct ClearOfInspector<Content: View>: View {
+struct ClearOfInspector<Content: View>: View {
     let atlast: AtlastWindow
+    /// Over the page rather than on it: only what's beside it counts.
+    var above = false
     @ViewBuilder let content: Content
 
     var body: some View {
         let room = atlast.inspectorRoom
-        content.padding(.trailing, room.trailing).padding(.bottom, room.bottom)
+        if above {
+            // A page squeezed narrower than its bar cuts the bar, rather than being pushed wide by it.
+            content.frame(minWidth: 0, maxWidth: .infinity)
+                .clipShape(Rectangle().inset(by: room.leading + room.trailing > 0 ? 0 : -4000))
+                .padding(.leading, room.leading).padding(.trailing, room.trailing)
+        } else {
+            content.padding(.leading, room.leading).padding(.trailing, room.trailing).padding(.bottom, room.bottom)
+        }
     }
 }
 
-/// The page's corners beside the chat; on its own nothing is cut, so it can run on under the sidebar.
-private struct StageClip: Shape {
-    let radius: CGFloat?
+/// The Web Inspector docked beside the page, as one more card: the window's ground between the two, round corners,
+/// and, where the page has a bar, one with its name and the way out. WebKit lays the two out itself; this draws over them.
+struct InspectorCard: View {
+    let atlast: AtlastWindow
+    /// The height of the bar over the page, or none.
+    let bar: CGFloat
+    let radius: CGFloat
+
+    var body: some View {
+        let room = atlast.inspectorRoom
+        if room != .init() {
+            InspectorGap(room: room, radius: radius).fill(.look(Look.chrome), style: .init(eoFill: true)).allowsHitTesting(false)
+            if bar > 0, room.leading + room.trailing > 0 {
+                HStack(spacing: 8) {
+                    Text("Inspector").font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    LookIcon("xmark", "Close the inspector", keys: "⌥⌘I", size: 13) { atlast.inspect(.toggle) }
+                }
+                .padding(.leading, 14).padding(.trailing, 6)
+                .frame(width: max(room.leading + room.trailing - WebInspector.gap, 1), height: bar)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: room.trailing > 0 ? .topTrailing : .topLeading)
+            }
+        }
+    }
+}
+
+/// The gap between the page and its inspector, with the corners the two turn to each other cut round: the outer ones
+/// are the card's own.
+private struct InspectorGap: Shape {
+    let room: EdgeInsets
+    let radius: CGFloat
+
     func path(in rect: CGRect) -> Path {
-        radius.map { Path(roundedRect: rect, cornerRadius: $0, style: .continuous) } ?? Path(rect.insetBy(dx: -4000, dy: -4000))
+        let gap = WebInspector.gap, r = radius, wide = gap + 2 * r
+        var path = Path()
+        func cut(_ card: CGRect, _ corners: RectangleCornerRadii) { path.addPath(Path(roundedRect: card, cornerRadii: corners, style: .continuous)) }
+        if room.bottom > 0 {
+            let top = rect.maxY - room.bottom - r
+            path.addRect(CGRect(x: rect.minX, y: top, width: rect.width, height: wide))
+            cut(CGRect(x: rect.minX, y: top, width: rect.width, height: r), .init(bottomLeading: r, bottomTrailing: r))
+            cut(CGRect(x: rect.minX, y: top + wide - r, width: rect.width, height: r), .init(topLeading: r, topTrailing: r))
+        } else {
+            let left = room.trailing > 0 ? rect.maxX - room.trailing - r : rect.minX + room.leading - gap - r
+            path.addRect(CGRect(x: left, y: rect.minY, width: wide, height: rect.height))
+            cut(CGRect(x: left, y: rect.minY, width: r, height: rect.height), .init(bottomTrailing: r, topTrailing: r))
+            cut(CGRect(x: left + wide - r, y: rect.minY, width: r, height: rect.height), .init(topLeading: r, bottomLeading: r))
+        }
+        return path
     }
 }
 
 /// A page, and the chat where you want it when the page has the window to itself: floating on it, below it,
-/// or away (⌘J, Settings, or the message field's own menu). Below, the edge between them pulls the whole
-/// conversation up, or pushes it back down to the message field. Away, what Claude needs still shows.
+/// or away (⌘J, Settings, or a right-click on the message field). Below, the edge between them pulls the whole
+/// conversation up.
 struct PageWithChat<Page: View>: View {
     let windowID: UUID
-    let model: AppModel
+    @Bindable var model: AppModel
     /// The page has the window to itself; beside the chat there's nothing to add to it.
     let alone: Bool
-    @ViewBuilder let page: Page
+    let corners: RectangleCornerRadii
+    /// How far the page's card runs on past its frame, under the sidebar and the panel (Safari-like).
+    let reach: EdgeInsets
+    @ViewBuilder let page: (RectangleCornerRadii) -> Page
     @State private var dragStart: Double?
     @State private var room: CGFloat = 800
 
     private static var smallest: Double { 190 }
 
     var body: some View {
+        let atlast = model.atlast(windowID)
         let pane = model.seamlessPane(windowID)
         let open = model.pageChatHeight > 0 && pane != nil
+        let below = alone && model.pageChat == .below
         VStack(spacing: 0) {
             // Always the same view, whatever the chat does, so the page never reloads.
-            page.overlay(alignment: .bottom) {
-                ClearOfInspector(atlast: model.atlast(windowID)) {
-                    if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
-                    if alone, model.pageChat == .hidden {
-                        AttentionLine(windowID: windowID, model: model, place: .alone).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 18)
+            page(below ? .init(topLeading: corners.topLeading, topTrailing: corners.topTrailing) : corners).overlay(alignment: .bottom) {
+                ClearOfInspector(atlast: atlast) {
+                    VStack(spacing: 8) {
+                        // Watching Claude at work: what it does, and the way back to your page.
+                        if atlast.showsPagePill { atlast.pagePill.padding(.bottom, alone && model.pageChat == .floating ? 0 : 16) }
+                        if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
+                        if alone, model.pageChat == .hidden {
+                            AttentionLine(windowID: windowID, model: model, place: .alone).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 16)
+                        }
                     }
                 }
             }
-            if alone, model.pageChat == .below {
+            if below {
                 // One view whichever it holds, so the edge keeps the drag that swaps them.
                 ZStack {
                     if open, let pane {
@@ -618,8 +494,12 @@ struct PageWithChat<Page: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .background(Color(Theme.terminal))
-                .overlay(alignment: .top) { Rectangle().fill(Color(Theme.hairline)).frame(height: 1) }
+                .background {
+                    UnevenRoundedRectangle(bottomLeadingRadius: corners.bottomLeading, bottomTrailingRadius: corners.bottomTrailing, style: .continuous)
+                        .fill(Color(Theme.terminal))
+                        .overlay(alignment: .top) { Rectangle().fill(Color(Theme.hairline)).frame(height: 1) }
+                        .padding(.leading, -reach.leading).padding(.trailing, -reach.trailing)
+                }
                 .overlay(alignment: .top) {
                     EdgeResizer(axis: .vertical, drag: resize, ended: { dragStart = nil }, toggle: toggle,
                                 help: "Drag up for the conversation, down for just the message field")
@@ -641,28 +521,6 @@ struct PageWithChat<Page: View>: View {
 
     private func toggle() {
         withAnimation(.snappy(duration: 0.2)) { model.pageChatHeight = model.pageChatHeight > 0 ? 0 : min(380, room / 2) }
-    }
-}
-
-/// Where the chat goes on web pages, from the message field itself.
-struct PageChatMenu: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        Menu {
-            Picker("Chat on web pages", selection: $model.pageChat.animation(.snappy(duration: 0.2))) {
-                ForEach(AppModel.PageChat.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            LookIconLabel(symbol: model.pageChat.symbol, size: 13, box: Composer.row)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Where the chat goes on web pages (⌘J hides it)")
-        .accessibilityLabel("Where the chat goes")
     }
 }
 
@@ -704,7 +562,7 @@ struct ResumeBar: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.line)))
+        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
     }
 
     private func quoted(_ s: String?) -> String { s.map { "“\($0)”" } ?? "" }

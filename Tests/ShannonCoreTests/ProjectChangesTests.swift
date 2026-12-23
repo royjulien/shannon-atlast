@@ -29,6 +29,42 @@ import Testing
         #expect(edited.map(\.gitPaths) == [["new"]])
     }
 
+    /// What git 2.54 says for each: a new file is never sent as part of another, and one git was told to let go of goes as gone.
+    @Test func aNewFileWhereAnotherWasIsItsOwn() {
+        // ".env" moved in an earlier commit; a new one was written in its place.
+        let moved = ChangedFile.read(diff: ":100644 100644 a b R100\0.env\0.env.example\0" + "0\t0\t\0.env\0.env.example\0", status: "?? .env\0")
+        #expect(moved.map(\.path) == [".env.example", ".env"])
+        #expect(!moved[0].uncommitted && moved[0].gitPaths == [".env.example"])
+        #expect(moved[1].isNew && moved[1].untracked && moved[1].uncommitted && moved[1].kind == .added && moved[1].mayHoldSecrets)
+        // Deleted in an earlier commit, and there again.
+        let back = ChangedFile.read(diff: ":100644 000000 a 0 D\0.env\0" + "0\t3\t.env\0", status: "?? .env\0")
+        #expect(back.map(\.kind) == [.added] && back[0].isNew && back[0].untracked && back[0].removed == 0)
+        // Moved with `git mv` and not committed: the move is one, the new file another.
+        let both = ChangedFile.read(diff: ":100644 100644 a b R100\0a.txt\0b.txt\0" + "0\t0\t\0a.txt\0b.txt\0", status: "R  b.txt\0a.txt\0?? a.txt\0")
+        #expect(both.map(\.path) == ["a.txt", "b.txt"])
+        #expect(both[0].isNew && both[0].gitPaths == ["a.txt"] && both[1].movedFrom == "a.txt")
+        // `git rm --cached`: still in the folder, gone from git.
+        let letGo = ChangedFile.read(diff: ":100644 000000 a 0 D\0.env\0" + "0\t3\t.env\0", status: "D  .env\0?? .env\0")
+        #expect(letGo.map(\.kind) == [.deleted] && letGo[0].uncommitted && !letGo[0].isNew && !letGo[0].untracked)
+        // Moved in a commit, and the old place taken out of git since the one before: its own place goes with it.
+        let late = ChangedFile.read(diff: ":100644 100644 a b R060\0old\0new\0" + "4\t4\t\0old\0new\0", status: "D  old\0A  new\0")
+        #expect(late.map(\.gitPaths) == [["new", "old"]])
+    }
+
+    @Test func aFileMovedWithoutTellingGitIsOneLine() {
+        let raw = ":100644 000000 aaaa 0000000 D\0guide.md\0:100644 000000 bbbb 0000000 D\0logo.png\0:100644 000000 aaaa 0000000 D\0copy.md\0"
+        let files = ChangedFile.read(diff: raw + "0\t24\tguide.md\0-\t-\tlogo.png\0" + "0\t24\tcopy.md\0",
+                                     status: " D guide.md\0 D logo.png\0 D copy.md\0?? docs/guide.md\0?? other.png\0?? .env\0")
+        let before = ChangedFile.heldBefore(diff: raw + "0\t24\tguide.md\0")
+        #expect(before == ["guide.md": "aaaa", "logo.png": "bbbb", "copy.md": "aaaa"])
+        let joined = ChangedFile.joiningMoves(files, before: before, now: ["docs/guide.md": "aaaa", "other.png": "cccc", ".env": "dddd"])
+        #expect(joined.map(\.path) == ["copy.md", "docs/guide.md", "logo.png", "other.png", ".env"])
+        #expect(joined[1].kind == .renamed && joined[1].oldPath == "guide.md" && joined[1].gitPaths == ["docs/guide.md", "guide.md"])
+        #expect(joined[1].uncommitted && !joined[1].untracked && joined[1].added == 0 && joined[1].removed == 0)
+        #expect(joined[0].kind == .deleted, "it held the same, but the new one is guide.md")
+        #expect(ChangedFile.joiningMoves(files, before: [:], now: [:]) == files)
+    }
+
     @Test func aFileChangedBackIsStillAChangeToSend() {
         // Added and committed on the branch, then deleted: no difference from the base, but the branch has it.
         let files = ChangedFile.read(diff: "", status: " D gone.txt\0 M back.txt\0")

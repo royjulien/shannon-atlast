@@ -48,6 +48,7 @@ enum Offscreen {
     }
 
     private static var resting = Set<ObjectIdentifier>()
+    static func isResting(_ webView: WKWebView) -> Bool { resting.contains(ObjectIdentifier(webView)) }
 
     /// Claude's tabs run as if on screen even when nobody is looking: the page sees itself as visible
     /// (document.visibilityState, requestAnimationFrame, full-speed timers), so sites that wait for a
@@ -287,26 +288,38 @@ struct FindBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Find on page", text: $query)
+        HStack(spacing: 2) {
+            Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.look(Look.muted)).padding(.trailing, 7)
+            TextField("", text: $query)
                 .textFieldStyle(.plain)
-                .frame(width: 200)
                 .focused($focused)
+                .lookPrompt("Find on this page", query)
+                .font(Look.body)
+                .frame(width: 200)
                 .onChange(of: query) { find(backwards: false, asTyped: true) }
                 .onSubmit { find(backwards: NSEvent.modifierFlags.contains(.shift)) }
-            if !found && !query.isEmpty { Text("Not found").font(Look.label).foregroundStyle(.secondary) }
-            LookIcon("chevron.up", "Previous match", keys: "⇧↩", size: 11) { find(backwards: true) }
-            LookIcon("chevron.down", "Next match", keys: "↩", size: 11) { find(backwards: false) }
-            LookIcon("xmark", "Close", keys: "esc", size: 11) { browser.findVisible = false }
+            if !found && !query.isEmpty { Text("Not found").font(Look.label).foregroundStyle(.look(Look.muted)).padding(.trailing, 6) }
+            LookIcon("chevron.up", "Previous match", keys: "⇧⌘G", size: 12) { find(backwards: true) }
+            LookIcon("chevron.down", "Next match", keys: "⌘G", size: 12) { find(backwards: false) }
+            LookIcon("xmark", "Close", keys: "esc", size: 12) { browser.findVisible = false }
         }
-        .font(Look.body)
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 40)
         .pageCard()
         .background(EscapeKey { browser.findVisible = false })
+        .background {
+            // While you type here the menu's ⌘G goes to the field, which has nothing to find in.
+            if focused {
+                Group {
+                    Button("") { find(backwards: false) }.keyboardShortcut("g", modifiers: .command)
+                    Button("") { find(backwards: true) }.keyboardShortcut("g", modifiers: [.command, .shift])
+                }
+                .opacity(0).accessibilityHidden(true)
+            }
+        }
         .onAppear { focused = true }
+        .onChange(of: browser.findStep) { find(backwards: browser.findStep.backwards) }
     }
 
     private func find(backwards: Bool, asTyped: Bool = false) {
@@ -353,7 +366,11 @@ struct AddressField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: size)
-        field.placeholderString = placeholder
+        let place = NSMutableParagraphStyle()
+        place.alignment = alignment
+        place.lineBreakMode = .byTruncatingTail
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
+            .font: NSFont.systemFont(ofSize: size), .foregroundColor: Look.faint, .paragraphStyle: place])
         field.alignment = alignment
         field.cell?.isScrollable = true
         field.cell?.wraps = false

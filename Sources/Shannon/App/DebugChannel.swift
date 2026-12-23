@@ -2,6 +2,8 @@
 import AppKit
 import SwiftUI
 import UserNotifications
+import WebKit
+import SwiftTerm
 import ShannonCore
 import AtlastKit
 
@@ -57,6 +59,31 @@ final class DebugChannel {
     private var activeTab: TerminalTab? { keyWindowID.flatMap { model.window($0)?.activeTab } }
 
     private var filming = false
+
+    private func holdQuit(_ held: Int, again: Int?) {
+        guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+        func post(_ type: NSEvent.EventType, repeating: Bool = false) {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q",
+                                               isARepeat: repeating, keyCode: 12) else { return }
+            NSApp.postEvent(event, atStart: false)
+        }
+        @MainActor func press(_ ms: Int) async {
+            QuitWatch.shared.pretendDown = true
+            post(.keyDown)
+            let end = ContinuousClock.now + .milliseconds(ms)
+            while ContinuousClock.now < end {
+                try? await Task.sleep(for: .milliseconds(min(90, max(1, ms))))
+                if ContinuousClock.now < end { post(.keyDown, repeating: true) }
+            }
+            QuitWatch.shared.pretendDown = false
+            post(.keyUp)
+        }
+        Task { @MainActor in
+            await press(held)
+            if let again { try? await Task.sleep(for: .milliseconds(again)); await press(80) }
+        }
+    }
 
     /// The mouse on a web tab, as macOS sends it, without moving yours.
     private func pullTab(_ steps: [String], window index: Int, tab: Int) {
@@ -119,7 +146,7 @@ final class DebugChannel {
         let a2 = args.count > 2 ? args[2] : ""
         switch cmd {
         case "snapshot":
-            snapshot(to: a1)
+            snapshot(to: a1, window: Int(a2) ?? 0)
         case "capture":
             capture(to: a1, window: Int(a2) ?? 0)
         case "click", "move":
@@ -146,10 +173,10 @@ final class DebugChannel {
             // webTab <n>: the window's nth web tab, as ⌘1…9 on a page.
             if let w = keyWindowID ?? model.layout.windows.first?.id, let n = Int(a1) { model.atlast(w).selectTab(number: n) }
         case "inspector?":
-            // inspector? <path>: the active page's Web Inspector: shown or not, and what it shows.
+            // inspector? <path> [js]: the active page's Web Inspector: shown or not, and what it shows.
             if let w = keyWindowID ?? model.layout.windows.first?.id {
                 let atlast = model.atlast(w)
-                Task { let state = await atlast.debugInspector(); try? state.write(toFile: a1, atomically: true, encoding: .utf8) }
+                Task { let state = await atlast.debugInspector(js: a2.isEmpty ? nil : a2); try? state.write(toFile: a1, atomically: true, encoding: .utf8) }
             }
         case "comeForward":
             // comeForward <path>: what macOS tells an app as you switch to it, step by step, and how long each keeps
@@ -247,6 +274,22 @@ final class DebugChannel {
                         case .leftMouseUp: view?.mouseUp(with: event)
                         default: view?.mouseDragged(with: event)
                         }
+                    }
+                }
+            }
+        case "tap":
+            // tap <x> <y> [count] [hold ms]: a click straight on the view there, held as long as a hand does.
+            let at = args.dropFirst().compactMap(Double.init)
+            guard at.count >= 2, let window = debugWindow else { return }
+            let point = NSPoint(x: at[0], y: window.frame.height - at[1])
+            let view = window.contentView?.superview?.hitTest(point)
+            let hold = at.count > 3 ? at[3] / 1000 : 0.08
+            for n in 1...Int(at.count > 2 ? at[2] : 1) {
+                for down in [true, false] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(n - 1) * 0.16 + (down ? 0 : hold)) {
+                        guard let event = NSEvent.mouseEvent(with: down ? .leftMouseDown : .leftMouseUp, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) else { return }
+                        if down { view?.mouseDown(with: event) } else { view?.mouseUp(with: event) }
                     }
                 }
             }
@@ -409,11 +452,14 @@ final class DebugChannel {
         case "siteAccess":
             // siteAccess allow|deny: answers the shown page's microphone or camera card.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSiteAccess(a1 == "allow") }
+        case "pageAsks":
+            // pageAsks microphone|camera|passkey: that card, as if the shown page had asked.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugAsk(a1) }
         case "atlastSelect":
             // atlastSelect <index>: goes to that tab.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSelect(Int(a1) ?? 0) }
         case "autofillMenu":
-            // autofillMenu <path>: the rows of the menu under the page's field.
+            // autofillMenu <path>: the rows of the menu under the page's field; a path ending in .png gets its picture.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugAutofill(to: a1) }
         case "atlastFocusPage":
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).focusPage() }
@@ -467,8 +513,8 @@ final class DebugChannel {
             // profileWindow <id>: a window opened for a profile, as the profile menu's Open in New Window does.
             model.openProfileWindow()?.show(profile: a1)
         case "profiles?":
-            // profiles? <path>: each window's profile, as its browser has it.
-            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-"))" }
+            // profiles? <path>: each window's profile, as its browser has it, and its two sidebars.
+            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-")) left \(model.isRail($0.id) ? "folded" : "open") right \(model.isSidebarOpen($0.id) ? "open" : "closed")" }
                 .joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
         case "vibe":
             model.browserVibe = BrowserVibe(rawValue: a1) ?? .safari
@@ -506,10 +552,8 @@ final class DebugChannel {
         case "newTabInGroup":
             if let g = activeTab?.groupID { model.newTab(inGroup: g) }
         case "sidebar":
-            if let w = keyWindowID { model.toggleSidebar(w) }
-        case "sidebarPane":
-            // Shows a sidebar pane by name (clipboard, commands, claude), as its icon does.
-            UserDefaults.standard.set(a1, forKey: "sidebarPane")
+            // sidebar [window]: opens or closes the right panel, in the nth window or the one with the keyboard.
+            if let w = Int(a1).flatMap({ model.layout.windows.indices.contains($0) ? model.layout.windows[$0].id : nil }) ?? keyWindowID { model.toggleSidebar(w) }
         case "panel":
             // panel <what> [argument]: the right panel's project, as its buttons do it. dump <path>: where it stands.
             guard let w = keyWindowID, let desk = model.projectDesk(in: w) else { return DebugLog.write("panel: no project") }
@@ -541,7 +585,7 @@ final class DebugChannel {
                 let l = desk.local, m = desk.mine
                 let lines = ["github \(desk.github)", "branch \(l?.branch ?? "-") base \(l?.base ?? "-") ahead \(l?.ahead ?? 0) unpushed \(l?.unpushed ?? 0) unfinished \(l?.unfinished ?? "-")",
                              "mine \(m.map { "#\($0.number) \($0.state) “\($0.title)” \($0.mergeState ?? "-")" } ?? "-")", "open \(desk.open.map(\.number))",
-                             "working \(desk.working ?? "-")", "problem \(desk.problem.map { "\($0.title) | \($0.text) | newer \($0.getsNewer) ask \($0.ask != nil)" } ?? "-")",
+                             "working \(desk.working ?? "-") steps \(desk.steps) at \(desk.stepAt) \(desk.stepSays ?? "")", "problem \(desk.problem.map { "\($0.title) | \($0.text) | newer \($0.getsNewer) ask \($0.ask != nil)" } ?? "-")",
                              "title \(desk.title ?? "-")", "body \(desk.body ?? "-")", "review \(model.review(in: w).map { "\($0.current ?? "-") whole \($0.whole ?? "-") of \($0.files.count)" } ?? "-")"]
                     + (l?.files ?? []).map { "\($0.uncommitted ? (desk.isTicked($0) ? "[x]" : "[ ]") : "   ") \($0.kind) \($0.path) +\($0.added) -\($0.removed)\($0.binary ? " binary" : "")" }
                 func pages(in view: NSView) -> [DiffTextView] { (view as? DiffTextView).map { [$0] } ?? view.subviews.flatMap(pages) }
@@ -564,7 +608,7 @@ final class DebugChannel {
             guard let w = keyWindowID ?? model.layout.windows.first?.id else { return }
             if !a2.isEmpty { UserDefaults.standard.set(a2, forKey: "settingsTab") }
             let host = NSHostingView(rootView: SettingsView(windowID: w, model: model))
-            host.frame = NSRect(x: 0, y: 0, width: 820, height: 640)
+            host.frame = NSRect(x: 0, y: 0, width: 900, height: 640)
             let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             holder.isReleasedWhenClosed = false // ARC owns it
             holder.contentView = host
@@ -619,32 +663,25 @@ final class DebugChannel {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
                 holder.close()
             }
-        case "cardSnapshot":
-            // cardSnapshot <ai> <path> [list]: draws the model and effort card with that AI's models.
-            guard let ai = AIProvider(rawValue: a1) else { return }
-            let models = ai == .claude ? ModelChoice.options(including: nil).map { AIModel(id: $0.id, name: $0.name, detail: nil, efforts: ModelChoice.efforts(of: $0).map { AIEffort(id: $0.level, name: $0.name) }, defaultEffort: "high") }
-                : (AIAccounts.shared.models[ai] ?? [])
-            let first = models.first { $0.detail == "Default" } ?? models.first
-            let card = ModelCard(models: models.map { .init(id: $0.id, name: $0.name, detail: $0.detail) }, model: first?.id,
-                                 efforts: (first?.efforts ?? []).map { .init(id: $0.id, name: $0.name) }, effort: first?.defaultEffort,
-                                 ready: true, note: nil, pickModel: { _ in }, pickEffort: { _ in })
-            let host = NSHostingView(rootView: card.padding(16).frame(width: 320).background(.look(Look.line)))
-            host.frame = NSRect(origin: .zero, size: host.fittingSize)
-            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            holder.isReleasedWhenClosed = false
-            holder.contentView = host
-            host.layoutSubtreeIfNeeded()
-            try? "\(models.count) models; first \(first?.name ?? "-") efforts \(first?.efforts.map(\.id) ?? []) default \(first?.defaultEffort ?? "-")".write(toFile: a2 + ".txt", atomically: true, encoding: .utf8)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-                host.cacheDisplay(in: host.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
-                holder.close()
-            }
         case "hover":
-            // hover <x> <y>: the pointer over a point of the first window (from its top left), as its tracking sees it.
+            // hover <x> <y> [seconds]: the pointer over a point of the first window (from its top left), as its tracking
+            // sees it. For that long, since where yours really is wins again at the next update.
             if let window = debugWindow as? TerminalWindow, let x = Double(a1), let y = Double(a2) {
-                window.holdStill(at: NSPoint(x: x, y: window.frame.height - y))
+                let place = NSPoint(x: x, y: window.frame.height - y)
+                window.holdStill(at: place)
+                // As AppKit tells them: every view that follows the pointer there.
+                func tell(_ view: NSView) {
+                    for area in view.trackingAreas where area.options.contains(.mouseMoved) || area.options.contains(.mouseEnteredAndExited) {
+                        guard let owner = area.owner as? NSResponder,
+                              let event = NSEvent.mouseEvent(with: .mouseMoved, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { continue }
+                        owner.mouseMoved(with: event)
+                    }
+                    view.subviews.forEach(tell)
+                }
+                window.contentView.map(tell)
+                let until = Date.now.addingTimeInterval(args.count > 3 ? Double(args[3]) ?? 0 : 0)
+                Task { while Date.now < until { try? await Task.sleep(for: .milliseconds(15)); window.contentView.map(tell) } }
             }
         case "dragRegion?":
             // dragRegion? <path>: where the Mac itself moves the first window on a press, as AppKit last told it.
@@ -681,10 +718,13 @@ final class DebugChannel {
         case "pickEffort":
             // pickEffort <level>: as if picked on the active chat's effort slider.
             if let pane = activeTab?.focusedPaneID { model.pick(model: nil, effort: a1, ai: model.ai(ofPane: pane) ?? .claude, inPane: pane) }
-        case "modelSnapshot":
-            // modelSnapshot <path>: draws the model and effort popover of the active chat to a PNG.
+        case "session":
+            // session [close]: the active chat's "This session".
+            model.sessionCard = a1 == "close" ? nil : activeTab?.focusedPaneID
+        case "planSnapshot":
+            // planSnapshot <path>: draws the popover with every limit of the active chat's plan to a PNG.
             guard let pane = activeTab?.focusedPaneID else { return }
-            let host = NSHostingView(rootView: SessionDetails(paneID: pane, model: model, info: nil, branch: nil) {}.fixedSize())
+            let host = NSHostingView(rootView: PlanUsageDetails(ai: model.ai(ofPane: pane) ?? .claude) {}.fixedSize())
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             holder.isReleasedWhenClosed = false
@@ -695,6 +735,15 @@ final class DebugChannel {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
                 holder.close()
+            }
+        case "plan?":
+            // plan? <path>: asks how much of the plan is used, now; then writes what the chat on screen says of it.
+            PlanWatch.shared.refresh(ifOlderThan: 0)
+            guard let pane = activeTab?.focusedPaneID else { return }
+            let ai = model.ai(ofPane: pane) ?? .claude, name = model.pickedClaudeModel(ofPane: pane) ?? model.agents[pane]?.usage?.model
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                try? "\(ai.rawValue) \(name ?? "-"): \(PlanWatch.shared.usage[ai]?.line(model: name, now: Date()).map { "\($0.text) [\($0.level)]" } ?? "nothing")"
+                    .write(toFile: a1, atomically: true, encoding: .utf8)
             }
         case "openSettings":
             // openSettings <path>: toggles the Settings panel, draws it to a PNG, its frame and the window's to <path>.txt.
@@ -725,10 +774,10 @@ final class DebugChannel {
             let rows = (0..<term.rows).map { term.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
             try? rows.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
         case "pickDialog":
-            // pickDialog <n>: as a click on option n of Claude's dialog in the chat.
+            // pickDialog <n>: as a click on option n of the AI's dialog in the chat.
             guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID),
-                  let rows = s.claudeDialog(waiting: model.agents[t.focusedPaneID]?.status == .waiting) else { return }
-            let options = DialogOption.parse(rows.map { String($0.characters) }).compactMap { $0 }
+                  let open = s.openDialog(waiting: model.agents[t.focusedPaneID]?.status == .waiting) else { return }
+            let options = DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
             if let current = options.first(where: \.selected)?.number, let option = options.first(where: { $0.number == Int(a1) }) {
                 model.pickDialogOption(option, from: current, in: t.focusedPaneID)
             }
@@ -807,9 +856,6 @@ final class DebugChannel {
             w.title = "Subagent"
             w.makeKeyAndOrderFront(nil)
             debugWindows.append(w)
-        case "pane":
-            // Switches the right panel: pane clipboard|commands
-            UserDefaults.standard.set(a1, forKey: "sidebarPane")
         case "dockHover":
             // dockHover on|off: as moving the pointer over Seamless's floating chat, or away.
             DebugUI.shared.dockHover = a1 == "on"
@@ -820,26 +866,6 @@ final class DebugChannel {
         case "activate":
             NSApp.activate()
             NSApp.windows.first { $0 is TerminalWindow }?.makeKeyAndOrderFront(nil)
-        case "snapshotSidebar":
-            // Renders the panel on its own, e.g. to check rows at a fixed size.
-            guard let w = keyWindowID else { return }
-            // ImageRenderer draws ScrollViews as placeholders, so rows go in a plain stack.
-            let entries = model.clipboard.entries
-            let panel = entries.isEmpty ? AnyView(SidebarView(windowID: w, model: model)) : AnyView(
-                VStack(spacing: 6) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                        ClipRow(entry: e, isConfirmed: a2 == "confirm" && i == 1, isFlashing: i == 0,
-                                copy: {}, paste: {}, delete: {})
-                    }
-                    Spacer()
-                }.padding(10))
-            let r = ImageRenderer(content: panel
-                .frame(width: 280, height: 520).background(.background).environment(\.colorScheme, .dark))
-            r.scale = 2
-            if let img = r.nsImage, let tiff = img.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: a1))
-            }
         case "newWindow":
             model.newWindow()
         case "shutWindow":
@@ -943,7 +969,7 @@ final class DebugChannel {
                                          125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
             if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
             let keys: [UInt16: String] = [51: "\u{7f}", 50: "`", 53: "\u{1b}", 36: "\r", 0: "a", 1: "s", 2: "d", 3: "f", 11: "b", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t", 18: "1", 37: "l",
-                                          38: "j", 40: "k", 42: "\\", 45: "n"]
+                                          38: "j", 40: "k", 42: "\\", 45: "n", 5: "g", 21: "4", 43: ","]
             let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? keys[code] ?? ""
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
@@ -952,6 +978,26 @@ final class DebugChannel {
                     NSApp.postEvent(e, atStart: false)
                 }
             }
+        case "holdQuit":
+            // holdQuit <ms> [again ms]: ⌘Q held that long, through the real event queue; pressed again that
+            // much later. Never the keyboard itself, so it touches nothing else.
+            holdQuit(Int(a1) ?? 100, again: Int(a2))
+        case "quit?":
+            // quit? <path> [png]: how far ⌘Q got, and what it shows.
+            try? QuitWatch.shared.debugState(picture: a2.isEmpty ? nil : a2).write(toFile: a1, atomically: true, encoding: .utf8)
+        case "shortcut":
+            // shortcut <path> <character> <mods: s=shift o=opt c=ctrl>: ⌘ and that key, given to the window that way AppKit does
+            // before the menu gets it; writes who has the keyboard and whether something in the window took it.
+            guard let window = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) else { return }
+            var flags: NSEvent.ModifierFlags = [.command]
+            let mods = args.count > 3 ? args[3] : ""
+            if mods.contains("s") { flags.insert(.shift) }
+            if mods.contains("o") { flags.insert(.option) }
+            if mods.contains("c") { flags.insert(.control) }
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, characters: a2, charactersIgnoringModifiers: a2, isARepeat: false, keyCode: a2 == "g" ? 5 : 0) else { return }
+            let took = window.performKeyEquivalent(with: e)
+            try? "\(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") took \(took)".write(toFile: a1, atomically: true, encoding: .utf8)
         case "lostKeys":
             // lostKeys <path>: the window loses its keyboard (as after a video's full screen), then Space is
             // pressed in it; writes who has the keyboard after.
@@ -1001,6 +1047,21 @@ final class DebugChannel {
         case "resize":
             if let w = Double(a1), let h = Double(a2), let win = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) {
                 win.setContentSize(NSSize(width: w, height: h))
+            }
+        case "sheet":
+            // sheet chrome|terminal|group|none: a dialog, with made-up tabs from Terminal, to look at.
+            guard let w = model.layout.windows.first?.id else { return }
+            switch a1 {
+            case "chrome": model.atlast(w).importFromChrome()
+            case "group": model.editingGroupID = model.window(w)?.activeTab?.groupID
+            case "terminal":
+                let ref = AgentSessionRef(sessionID: UUID().uuidString, title: "Discount codes in the cart", arguments: ["claude"])
+                model.importing = ([
+                    ImportCandidate(tty: "/dev/ttys901", terminalWindowID: 1, terminalTabIndex: 0, cwd: "/Users/ana/shop", customTitle: nil, kind: .claude(ref: ref, pid: 1, busy: true)),
+                    ImportCandidate(tty: "/dev/ttys902", terminalWindowID: 1, terminalTabIndex: 1, cwd: "/Users/ana/shop", customTitle: "Tests", kind: .shell(runningCommand: "npm")),
+                    ImportCandidate(tty: "/dev/ttys903", terminalWindowID: 2, terminalTabIndex: 0, cwd: "/Users/ana/books", customTitle: nil, kind: .tmux(session: "server")),
+                ], w)
+            default: model.importing = nil; model.editingGroupID = nil
             }
         case "projectEdit":
             // Opens project N's editor (0 = the first in the sidebar), as its sliders button does.
@@ -1223,52 +1284,57 @@ final class DebugChannel {
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
-    private func snapshot(to path: String) {
-        let windows = NSApp.windows.compactMap { $0 as? TerminalWindow }.filter(\.isVisible)
-        for (i, window) in windows.enumerated() {
-            guard let view = window.contentView?.superview ?? window.contentView else { continue }
-            view.wantsLayer = true
-            guard let layer = view.layer else { continue }
-            let scale = window.backingScaleFactor
-            let size = view.bounds.size
-            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
-                                             pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
-                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+    /// A window (the first, or the nth) as it's drawn, its panels over it, without the screen: works while the display sleeps, when
+    /// the window server has no picture to give (`capture`). What each web page and conversation shows goes in as a
+    /// picture where it is, so what's over and around it still is.
+    private func snapshot(to path: String, window index: Int) {
+        Task { @MainActor in
+            guard let main = NSApp.windows.filter({ $0 is TerminalWindow && $0.isVisible }).dropFirst(index).first, let frame = main.contentView?.superview else { return }
+            func family(_ w: NSWindow) -> [NSWindow] { [w] + (w.childWindows ?? []).filter { $0.isVisible }.flatMap(family) }
+            let scale = main.backingScaleFactor, size = frame.bounds.size
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                  let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { continue }
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return }
             ctx.scaleBy(x: scale, y: scale)
-            // Layer rendering drops SwiftTerm's background; paint it underneath.
-            ctx.setFillColor(model.sessions.profile.background.withAlphaComponent(1).cgColor)
-            ctx.fill(CGRect(origin: .zero, size: size))
-            if !layer.isGeometryFlipped, view.isFlipped {
-                ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
+            for window in family(main) + (main.attachedSheet.map { [$0] } ?? []) {
+                guard let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { continue }
+                var pictures: [CALayer] = []
+                func put(_ image: CGImage, over v: NSView) {
+                    guard let host = v.layer else { return }
+                    let l = CALayer()
+                    l.contents = image
+                    l.frame = host.bounds
+                    l.zPosition = 1000
+                    host.addSublayer(l)
+                    pictures.append(l)
+                }
+                func shown(_ v: NSView) -> Bool { !v.isHiddenOrHasHiddenAncestor && v.bounds.width > 1 && v.bounds.height > 1 }
+                func find(_ v: NSView, _ match: (NSView) -> Bool) -> [NSView] { match(v) ? [v] : v.subviews.flatMap { find($0, match) } }
+                for case let web as WKWebView in find(view, { $0 is WKWebView }) where shown(web) {
+                    let config = WKSnapshotConfiguration()
+                    config.afterScreenUpdates = false
+                    if let image = try? await web.takeSnapshot(configuration: config), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) { put(cg, over: web) }
+                }
+                for v in find(view, { String(describing: type(of: $0)).contains("ReaderView") }) where shown(v) {
+                    guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                    v.cacheDisplay(in: v.bounds, to: r)
+                    if let cg = r.cgImage { put(cg, over: v) }
+                }
+                for case let term as TerminalView in find(view, { $0 is TerminalView }) where shown(term) {
+                    guard let r = term.bitmapImageRepForCachingDisplay(in: term.bounds) else { continue }
+                    term.cacheDisplay(in: term.bounds, to: r)
+                    if let cg = r.cgImage { put(cg, over: term) }
+                }
+                CATransaction.flush()
+                ctx.saveGState()
+                ctx.translateBy(x: window.frame.minX - main.frame.minX, y: window.frame.minY - main.frame.minY)
+                if view.isFlipped, !layer.isGeometryFlipped { ctx.translateBy(x: 0, y: view.bounds.height); ctx.scaleBy(x: 1, y: -1) }
+                (layer.presentation() ?? layer).render(in: ctx)
+                ctx.restoreGState()
+                pictures.forEach { $0.removeFromSuperlayer() }
             }
-            layer.render(in: ctx)
-            // Layer rendering loses the terminals' content; draw each pane on top from cacheDisplay.
-            // In Seamless the page covers them all.
-            let browsing = !model.stage(window.windowID).showsChat
-            let tab = browsing ? nil : model.window(window.windowID)?.activeTab
-            for paneID in tab?.paneIDs ?? [] {
-                guard let term = model.sessions.existing(paneID)?.view, term.window === window, !term.isHidden,
-                      let trep = term.bitmapImageRepForCachingDisplay(in: term.bounds) else { continue }
-                term.cacheDisplay(in: term.bounds, to: trep)
-                let dst = term.convert(term.bounds, to: view)
-                let bg = model.sessions.profile.background.withAlphaComponent(1)
-                ctx.setFillColor(bg.cgColor)
-                ctx.fill(dst)
-                if let cg = trep.cgImage { ctx.draw(cg, in: dst) }
-            }
-            // Readers (SwiftUI over a hidden terminal) don't come through layer rendering either.
-            func readers(in v: NSView) -> [NSView] {
-                String(describing: type(of: v)).contains("ReaderView") ? [v] : v.subviews.flatMap(readers)
-            }
-            for reader in browsing ? [] : readers(in: view) {
-                guard let rrep = reader.bitmapImageRepForCachingDisplay(in: reader.bounds) else { continue }
-                reader.cacheDisplay(in: reader.bounds, to: rrep)
-                if let cg = rrep.cgImage { ctx.draw(cg, in: reader.convert(reader.bounds, to: view)) }
-            }
-            let out = windows.count == 1 ? path : path.replacingOccurrences(of: ".png", with: "-\(i).png")
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         }
     }
 }

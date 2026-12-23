@@ -46,7 +46,7 @@ extension AppModel {
     }
 
     /// The AIs ready to start a session with, for menus: "New Session with Grok".
-    var readyAIs: [AIProvider] { AIAccounts.shared.added.filter { AIAccounts.shared.status($0).ready } }
+    var readyAIs: [AIProvider] { AIAccounts.shared.added.filter { AIAccounts.shared.ready($0) } }
 
     func ai(ofTab tab: TerminalTab) -> AIProvider? {
         tab.paneIDs.lazy.compactMap { self.ai(ofPane: $0) }.first

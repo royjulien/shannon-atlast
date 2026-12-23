@@ -57,4 +57,24 @@ import Testing
         #expect(!AISessionMatch.resumesUnnamed(.openai, arguments: ["codex", "resume", "abc"]))
         #expect(!AISessionMatch.resumesUnnamed(.openai, arguments: ["codex"]))
     }
+
+    /// A chat from days ago: its folder is the day it began, told by its id.
+    @Test func whereAnOldCodexChatIs() throws {
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let ms = UInt64(1_766_230_000_000) // 2025-12-20 11:26:40 UTC
+        let hex = String(ms, radix: 16)
+        let digits = String(repeating: "0", count: 12 - hex.count) + hex
+        let id = "\(digits.prefix(8))-\(digits.suffix(4))-7abc-8def-0123456789ab"
+        #expect(AISessionMatch.codexFolders(id: id, timeZone: utc) == ["2025/12/20", "2025/12/19", "2025/12/21"])
+        #expect(AISessionMatch.codexFolders(id: "not-an-id", timeZone: utc).isEmpty)
+        #expect(AISessionMatch.codexFolders(id: "9b4e0c1a-1111-4222-8333-444455556666", timeZone: utc).isEmpty) // not a time
+    }
+
+    @Test func aProcessAsACommand() {
+        #expect(AISessionMatch.command(["node", "/opt/homebrew/bin/codex", "resume", "01a2"]) == "/opt/homebrew/bin/codex resume 01a2")
+        #expect(AISessionMatch.command(["codex", "-m", "a b"]) == "codex -m 'a b'")
+        #expect(AISessionMatch.command(["/usr/local/bin/node", "--no-warnings", "/opt/homebrew/bin/codex"]) == "/opt/homebrew/bin/codex")
+        #expect(AISessionMatch.command(["node", "/x/bin/codex.js", "-m", "a"]) == "/x/bin/codex.js -m a")
+        #expect(AISessionMatch.command([]) == nil && AISessionMatch.command(["node"]) == nil)
+    }
 }

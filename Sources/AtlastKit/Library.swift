@@ -19,7 +19,7 @@ struct LibraryView: View {
             HStack(spacing: 10) {
                 LookSwitch([.init(.history, "History", symbol: "clock", help: "History (⌘Y)"),
                             .init(.bookmarks, "Bookmarks", symbol: "star", help: "Bookmarks (⌥⌘B)"),
-                            .init(LibraryList.downloads, "Downloads", symbol: "arrow.down.to.line")], on: list, height: 36) { browser.library = $0 }
+                            .init(LibraryList.downloads, "Downloads", symbol: "arrow.down.to.line")], on: list) { browser.library = $0 }
                 Spacer(minLength: 8)
                 if list == .downloads {
                     Button("Open folder") { OtherApp.open(DownloadCenter.folder) }.buttonStyle(.look)
@@ -34,13 +34,14 @@ struct LibraryView: View {
             if list != .downloads {
                 HStack(spacing: 9) {
                     Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(.look(Look.muted))
-                    TextField(list == .history ? "Search history" : "Search bookmarks", text: $query)
-                        .textFieldStyle(.plain).font(Look.reading).focused($searching)
-                        .accessibilityLabel(list == .history ? "Search history" : "Search bookmarks")
+                    TextField("", text: $query)
+                        .textFieldStyle(.plain).focused($searching)
+                        .lookPrompt(list == .history ? "Search history" : "Search bookmarks", query)
+                        .font(Look.reading)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.pill)))
+                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -55,9 +56,8 @@ struct LibraryView: View {
             .scrollIndicators(.automatic)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
+        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 30, y: 14))
         .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 14)
         .onAppear { searching = true }
         .onChange(of: list) { query = ""; searching = true }
         .accessibilityElement(children: .contain)
@@ -213,7 +213,7 @@ private struct LibraryRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(height: 46)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.hover)).opacity(hovering ? 1 : 0))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering ? 1 : 0))
         .onHover { hovering = $0 }
     }
 }
@@ -243,6 +243,25 @@ struct Bookmark: Codable, Identifiable, Hashable, Sendable {
             var folder = item
             folder.children = removing(drop, from: item.children ?? [])
             return folder
+        }
+    }
+}
+
+extension Bookmark {
+    /// `new` (a browser brought over again) with the ones kept here: those stay, where they are. A page kept
+    /// anywhere isn't added twice, and the rest goes into the folder of the same name.
+    static func merging(_ new: [Bookmark], into saved: [Bookmark]) -> [Bookmark] {
+        guard !saved.isEmpty else { return new }
+        let kept = Set(saved.flatMap(\.links).compactMap(\.url))
+        return adding(removing({ $0.url.map(kept.contains) == true }, from: new), to: saved)
+    }
+
+    private static func adding(_ new: [Bookmark], to saved: [Bookmark]) -> [Bookmark] {
+        new.reduce(into: saved) { all, item in
+            guard !item.links.isEmpty else { return }
+            if item.url == nil, let same = all.firstIndex(where: { $0.url == nil && $0.title == item.title }) {
+                all[same].children = adding(item.children ?? [], to: all[same].children ?? [])
+            } else { all.append(item) }
         }
     }
 }

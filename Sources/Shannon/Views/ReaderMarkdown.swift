@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AtlastKit
 import ShannonCore
 
 /// Claude's Markdown as native text: headings, lists, tables, quotes and code blocks
@@ -9,7 +10,7 @@ struct MarkdownView: View {
     let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: ProseText.blockSpacing * ReaderZoom.shared.scale) {
             ForEach(Array(Self.runs(MarkdownBlock.parse(text)).enumerated()), id: \.offset) { _, run in
                 switch run.first {
                 case .code(let language, let code)?: CodeBlock(language: language, code: code)
@@ -39,36 +40,38 @@ struct MarkdownView: View {
         return runs
     }
 
-    /// An http or https address, up to the next space.
-    nonisolated(unsafe) static let address = /https?:\/\/[^\s<>`]+/
-
-    /// Bold, italics, code spans (monospaced, blue) and links, from inline Markdown.
+    /// Bold, italics, code spans (monospaced) and links (underlined), from inline Markdown.
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard var s = try? AttributedString(markdown: text, options: options) else { return AttributedString(text) }
-        // A web address written out, plain or as code (`http://127.0.0.1:8741/`), opens like any link.
-        var found: [(Range<AttributedString.Index>, URL)] = []
-        for run in s.runs where run.link == nil {
-            let words = String(s[run.range].characters)
-            for match in words.matches(of: Self.address) {
-                let text = String(words[match.range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)]'\""))
-                guard let url = URL(string: text),
-                      let start = s.characters.index(run.range.lowerBound, offsetBy: words.distance(from: words.startIndex, to: match.range.lowerBound), limitedBy: run.range.upperBound),
-                      let end = s.characters.index(start, offsetBy: text.count, limitedBy: run.range.upperBound) else { continue }
-                found.append((start..<end, url))
-            }
-        }
-        for (range, url) in found { s[range].link = url }
+        s.linkAddresses()
         for run in s.runs {
             if run.inlinePresentationIntent?.contains(.code) == true {
-                s[run.range].font = Theme.readerCode(12)
-                s[run.range].foregroundColor = ReaderStyle.code
+                s[run.range].font = Theme.readerCode(13)
             }
             if run.link != nil {
-                s[run.range].foregroundColor = Color(Theme.blue)
                 s[run.range].underlineStyle = .single
             }
         }
+        return s
+    }
+}
+
+extension AttributedString {
+    /// Makes links of the web addresses in it (`WebAddress`), beside those it has already. `inFull` for code and
+    /// what commands print.
+    mutating func linkAddresses(inFull: Bool = false) {
+        for found in WebAddress.find(in: String(characters), inFull: inFull) {
+            guard let range = Range(found.range, in: self), self[range].runs.allSatisfy({ $0.link == nil }) else { continue }
+            self[range].link = found.url
+            self[range].underlineStyle = .single
+        }
+    }
+
+    /// Plain text whose web addresses open with a click.
+    static func linking(_ text: String, inFull: Bool = false) -> AttributedString {
+        var s = AttributedString(text)
+        s.linkAddresses(inFull: inFull)
         return s
     }
 }
@@ -88,6 +91,12 @@ struct ReaderActions {
     var fileAction: ((String, AppModel.FileOpening) -> Void)?
     /// Claude's folder, for the relative paths it writes.
     var folder: String?
+    /// The top of the project it's in.
+    var project: String?
+    /// An agent it started, by the call that did, and its session's transcript.
+    var agent: ((String) -> (ClaudeSubagent, String)?)?
+    /// Shows what changed in a file beside the chat; false where only the chat has it.
+    var showChange: ((String) async -> Bool)?
 }
 
 extension EnvironmentValues {
@@ -102,77 +111,69 @@ private struct CodeBlock: View {
     var body: some View {
         let command = actions.run == nil ? nil : ShellCommand.runnable(language: language, code: code)
         VStack(alignment: .leading, spacing: 0) {
-            if language != nil || command != nil {
-                HStack(spacing: 8) {
-                    if let language { Text(language).font(Theme.reader(12)).foregroundStyle(Color(Theme.textFaint)) }
-                    Spacer()
-                    if let command { runControls(command).font(Theme.reader(12)) }
+            HStack(spacing: 8) {
+                if let language { Text(language).font(Theme.reader(12)).foregroundStyle(.look(Look.faint)) }
+                Spacer(minLength: 0)
+                if let command { runControls(command) }
+                LookIcon("doc.on.doc", "Copy", size: 12) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command ?? code, forType: .string)
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
             }
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .frame(height: 36)
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(SyntaxColors.highlight(code, language: language))
+                Text(colored)
                     .font(Theme.readerCode(12))
+                    .lineSpacing(3)
                     .fixedSize()
-                    .padding(10)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 2)
+                    .padding(.bottom, 12)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(Theme.raisedHover))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color(Theme.hairline)))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
+        .clipShape(RoundedRectangle(cornerRadius: Look.medium, style: .continuous))
     }
 
-    /// Copy, Run, and how the last run of this command went.
+    private var colored: AttributedString {
+        var s = SyntaxColors.highlight(code, language: language)
+        s.linkAddresses(inFull: true)
+        return s
+    }
+
+    /// Run, and how the last run of this command went.
     @ViewBuilder private func runControls(_ command: String) -> some View {
         let run = actions.runState?(command)
         let state = run?.state
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(command, forType: .string)
-        } label: { Image(systemName: "doc.on.doc") }
-            .buttonStyle(.pointer)
-            .foregroundStyle(Color(Theme.textMuted))
-            .help("Copy")
-        switch state {
-        case .running:
-            HStack(spacing: 5) {
-                ProgressView().controlSize(.mini)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let s = Int(ctx.date.timeIntervalSince(run?.startedAt ?? ctx.date))
-                    Text(String(format: "Running… %d:%02d", s / 60, s % 60)).monospacedDigit()
+        Group {
+            switch state {
+            case .running:
+                HStack(spacing: 8) {
+                    VoiceRing(mode: .background).frame(width: 12, height: 12)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text("Running " + StepWords.clock(ctx.date.timeIntervalSince(run?.startedAt ?? ctx.date))).monospacedDigit()
+                    }
                 }
-            }
-            .foregroundStyle(Color(Theme.textMuted))
-            if run?.reportNow == false {
-                Button { actions.reportNow?(command) } label: {
-                    Text("Tell Claude now")
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color(Theme.textFaint)))
-                        .foregroundStyle(Color(Theme.textMuted))
+                .foregroundStyle(.look(Look.muted))
+                if run?.reportNow == false {
+                    Button("Tell Claude now") { actions.reportNow?(command) }.buttonStyle(.look(.quiet, height: 28))
+                        .help("Claude hears when it ends. For one that doesn’t (a server, a watcher): send what it printed so far; it keeps running")
                 }
-                .buttonStyle(.pointer)
-                .help("Claude hears when it ends. For one that doesn't (a server, a watcher): send what it printed so far; it keeps running")
+            case .succeeded: Label("Worked", systemImage: "checkmark").foregroundStyle(.look(Look.muted))
+            case .stillRunning: Label("Still running", systemImage: "play").foregroundStyle(.look(Look.muted))
+            case .failed: Label("Failed. Claude knows", systemImage: "xmark").foregroundStyle(.look(Look.danger))
+            case nil: EmptyView()
             }
-        case .succeeded:
-            Label("Worked", systemImage: "checkmark.circle.fill").foregroundStyle(ReaderStyle.added)
-        case .stillRunning:
-            Label("Running in terminal", systemImage: "play.circle.fill").foregroundStyle(ReaderStyle.added)
-        case .failed:
-            Label("Failed · sent to Claude", systemImage: "xmark.circle.fill").foregroundStyle(ReaderStyle.error)
-        case nil:
-            EmptyView()
         }
+        .font(Theme.reader(12))
+        .lineLimit(1)
         if state != .running {
-            Button { actions.run?(command, ShellCommand.expectsYou(code)) } label: {
-                Label(state == nil ? "Run in terminal" : "Run again", systemImage: "play.fill")
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: Theme.radius).fill(ReaderStyle.added.opacity(0.16)))
-                    .foregroundStyle(ReaderStyle.added)
-            }
-            .buttonStyle(.pointer)
-            .help("Run it in a terminal below Claude; when it ends, Claude hears how it went")
+            Button(state == nil ? "Run in terminal" : "Run again") { actions.run?(command, ShellCommand.expectsYou(code)) }
+                .buttonStyle(.look(.plain, height: 28))
+                .help("Run it in a terminal below the chat. When it ends, Claude hears how it went")
         }
     }
 }
@@ -188,7 +189,7 @@ private struct TableBlock: View {
                     Text(MarkdownView.inline(cell)).font(Theme.reader(13, .semibold)).modifier(Cell())
                 }
             }
-            .background(Color(Theme.raised))
+            .background(.look(Look.raised))
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 GridRow {
                     ForEach(0..<header.count, id: \.self) { i in
@@ -197,19 +198,19 @@ private struct TableBlock: View {
                 }
             }
         }
-        .foregroundStyle(Color(Theme.text))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color(Theme.hairline)))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .foregroundStyle(.look(Look.text))
+        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.hairline)))
+        .clipShape(RoundedRectangle(cornerRadius: Look.small, style: .continuous))
     }
 
     private struct Cell: ViewModifier {
         func body(content: Content) -> some View {
             content
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .border(Color(Theme.hairline), width: 0.5)
+                .border(.look(Look.hairline), width: 0.5)
         }
     }
 }

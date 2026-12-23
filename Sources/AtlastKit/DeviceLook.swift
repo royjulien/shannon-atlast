@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A whole device as drawn on the canvas: its frame, the system's status bar, the browser's bars
-/// and the page. Everything is laid out in CSS pixels and scaled by the canvas zoom `s`.
+/// A whole device as it's drawn: its frame, the system's status bar, the browser's bars
+/// and the page. Everything is laid out in CSS pixels and scaled by the zoom `s`.
 struct DeviceBody: View {
     let device: Device
     let zoom: Double
@@ -10,26 +10,15 @@ struct DeviceBody: View {
         let look = device.look, s = zoom
         let radius = look.screenRadius * s
         ZStack(alignment: .topLeading) {
-            if look.bezel > 0 {
-                RoundedRectangle(cornerRadius: look.outerRadius * s, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(white: 0.24), Color(white: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: look.outerRadius * s, style: .continuous)
-                            .strokeBorder(Color(white: 0.55).opacity(0.7), lineWidth: max(0.5, 1.5 * s))
-                    )
-                    .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
-            } else {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.white)
-                    .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
-            }
+            RoundedRectangle(cornerRadius: look.outerRadius * s, style: .continuous)
+                .fill(.black)
+                .overlay { RoundedRectangle(cornerRadius: look.outerRadius * s + 1.5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).padding(-1.5) }
             screen(look: look, s: s, radius: radius)
                 .frame(width: device.width * s, height: device.height * s)
                 .offset(x: look.bezel * s, y: look.bezel * s)
+                .environment(\.colorScheme, .light)
         }
         .frame(width: device.outer.width * s, height: device.outer.height * s, alignment: .topLeading)
-        .environment(\.colorScheme, .light)
     }
 
     private func screen(look: DeviceLook, s: Double, radius: Double) -> some View {
@@ -144,7 +133,7 @@ private struct TrafficLights: View {
 /// A page's title for a tab: the page's own, or its address.
 @MainActor private func tabTitle(_ device: Device) -> String {
     let title = device.tab.title
-    return title.isEmpty ? (device.host.isEmpty ? "New Tab" : device.host) : title
+    return title.isEmpty ? (device.host.isEmpty ? "New tab" : device.host) : title
 }
 
 // MARK: Status bars

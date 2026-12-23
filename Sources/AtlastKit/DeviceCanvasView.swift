@@ -1,330 +1,180 @@
 import SwiftUI
 import WebKit
 
+/// The page on other screens, in the page's place: one phone, one tablet, or several side by side.
 struct DeviceCanvasView: View {
-    @Bindable var canvas: DeviceCanvas
+    let canvas: DeviceCanvas
+    @Environment(\.atlastPageFoot) private var foot
     @State private var pinchStart: Double?
 
-    static let pad: CGFloat = 40
-    static let header: CGFloat = 34
-    static let barRoom: CGFloat = 72
+    var body: some View {
+        VStack(spacing: 0) {
+            ScreensBar(canvas: canvas).padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 20)
+            GeometryReader { room in
+                ScrollView([.horizontal, .vertical]) {
+                    HStack(alignment: .bottom, spacing: DeviceCanvas.gap) {
+                        ForEach(canvas.shown) { DeviceFrame(device: $0, canvas: canvas) }
+                    }
+                    .padding(.horizontal, DeviceCanvas.gap)
+                    .padding(.vertical, 4)
+                    .frame(minWidth: room.size.width, minHeight: room.size.height)
+                    .contentShape(.rect)
+                    .gesture(MagnifyGesture()
+                        .onChanged { value in
+                            if pinchStart == nil { pinchStart = canvas.zoom }
+                            canvas.zoom(to: (pinchStart ?? 1) * value.magnification)
+                        }
+                        .onEnded { _ in pinchStart = nil })
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { canvas.fit(in: $0) }
+            .padding(.bottom, max(28, foot))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("The page on other screens")
+    }
+}
+
+/// The title, which screens, what they can do, and the way back.
+private struct ScreensBar: View {
+    let canvas: DeviceCanvas
+    @Environment(Browser.self) private var browser
 
     var body: some View {
-        GeometryReader { geo in
-            let zoom = canvas.zoom
-            let width = canvas.devices.map { $0.x + $0.outer.width }.max() ?? 0
-            let height = canvas.devices.map { $0.y + $0.outer.height }.max() ?? 0
-            ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    CanvasGrid()
-                        .frame(width: max(geo.size.width, width * zoom + Self.pad * 2 + 40),
-                               height: max(geo.size.height, height * zoom + Self.pad * 2 + Self.header + Self.barRoom))
-                        .gesture(MagnifyGesture()
-                            .onChanged { value in
-                                if pinchStart == nil { pinchStart = canvas.zoom }
-                                canvas.zoom = min(1.5, max(0.1, (pinchStart ?? 1) * value.magnification))
-                            }
-                            .onEnded { _ in pinchStart = nil; canvas.save() })
-                    ForEach(canvas.devices) { device in
-                        DeviceFrame(device: device, canvas: canvas)
-                            .offset(x: Self.pad + device.x * zoom, y: Self.pad + device.y * zoom)
-                            .zIndex(device.z)
-                    }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { title; Spacer(minLength: 20); controls }
+            VStack(alignment: .leading, spacing: 12) { title; HStack(spacing: 10) { controls } }
+            VStack(alignment: .leading, spacing: 12) { title; HStack(spacing: 10) { which; more }; back }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: some View { Text("On other screens").title().foregroundStyle(.look(Look.text)).lineLimit(1).fixedSize() }
+
+    @ViewBuilder private var controls: some View { which; more; back }
+
+    private var which: some View {
+        LookSwitch([.init(.phone, "Phone"), .init(.tablet, "Tablet"), .init(DeviceCanvas.Show.all, "All at once")], on: canvas.show) { canvas.show($0) }
+            .fixedSize()
+    }
+
+    private var more: some View {
+        LookMenu("ellipsis", "More for these screens") {
+            if canvas.show != .all, let device = canvas.shown.first {
+                DeviceChoices(device: device, canvas: canvas)
+                Divider()
+            }
+            Menu("Add a Screen") { PresetChoices(kinds: DevicePreset.Kind.allCases) { canvas.add($0) } }
+                .disabled(canvas.devices.count >= DeviceCanvas.limit)
+            if canvas.show == .all {
+                Toggle("What You Do on One Happens on All", isOn: Binding { canvas.mirror } set: { canvas.mirror = $0 })
+            }
+            Divider()
+            Button("Bigger") { canvas.zoomIn() }
+            Button("Smaller") { canvas.zoomOut() }
+            Button("Fit in the Window") { canvas.fit() }
+        }
+    }
+
+    private var back: some View {
+        Button("Back to the page") { browser.toggleDevices() }.buttonStyle(.look).fixedSize().help("Back to one page (⌥⌘R)")
+    }
+}
+
+/// Every device there is, by kind.
+private struct PresetChoices: View {
+    let kinds: [DevicePreset.Kind]
+    let pick: (DevicePreset) -> Void
+    var body: some View {
+        ForEach(kinds, id: \.self) { kind in
+            Section(kind.title) {
+                ForEach(DevicePreset.all.filter { $0.kind == kind }) { preset in
+                    Button("\(preset.name), \(Int(preset.width)) × \(Int(preset.height))") { pick(preset) }
                 }
             }
-            .overlay(alignment: .bottom) {
-                CanvasBar(canvas: canvas) { canvas.fit(in: geo.size) }
-                    .padding(.bottom, 16)
-            }
-            .onAppear { if canvas.needsFit { canvas.fit(in: geo.size) } }
         }
     }
 }
 
-/// One device with its name above it. While you drag it, only this view moves; the model is
-/// updated once, when you let go.
+/// What can be changed about one screen.
+private struct DeviceChoices: View {
+    let device: Device
+    let canvas: DeviceCanvas
+
+    var body: some View {
+        // Alone, a phone is changed for another phone: with a tablet in its place there'd be no phone to show.
+        let kinds: [DevicePreset.Kind] = switch canvas.show { case .phone: [.phone, .android]; case .tablet: [.tablet]; case .all: DevicePreset.Kind.allCases }
+        Section("\(device.name), \(Int(device.width)) × \(Int(device.height))") {
+            Menu("Change It To") { PresetChoices(kinds: kinds) { canvas.apply($0, to: device) } }
+            Picker("Browser", selection: Binding { device.browser } set: { canvas.apply($0, to: device) }) {
+                ForEach(device.kind.browsers, id: \.self) { Text($0.title) }
+            }
+            Button(device.width > device.height && device.kind != .desktop ? "Turn It Upright" : "Turn It on Its Side") { canvas.rotate(device) }
+            Button("Reload It") { device.tab.webView.reload() }
+            if canvas.show == .all, canvas.devices.count > 1 { Button("Take It Away") { canvas.remove(device) } }
+        }
+    }
+}
+
+/// One screen, its name under it when there are several. Its corner changes its size.
 private struct DeviceFrame: View {
     let device: Device
     let canvas: DeviceCanvas
     @State private var hovering = false
-    @State private var drag: CGSize = .zero
-    @State private var moving = false
+    @State private var overName = false
     @State private var sizeStart: CGSize?
 
     var body: some View {
-        let zoom = canvas.zoom
-        let leading = canvas.mirror && canvas.devices.count > 1 && canvas.leaderID == device.id
-        VStack(alignment: .leading, spacing: 0) {
-            header
-                .frame(width: max(device.outer.width * zoom + 30, 150), height: DeviceCanvasView.header, alignment: .leading)
-            DeviceBody(device: device, zoom: zoom)
-                .overlay {
-                    RoundedRectangle(cornerRadius: device.look.outerRadius * zoom + 4, style: .continuous)
-                        .strokeBorder(Color.look(Look.done).opacity(leading ? 0.7 : 0), lineWidth: 2)
-                        .padding(-4)
-                        .allowsHitTesting(false)
-                }
-                .overlay(alignment: .bottomTrailing) { resizeGrip.offset(x: 16, y: 16) }
+        VStack(spacing: 0) {
+            DeviceBody(device: device, zoom: canvas.zoom)
+                .overlay(alignment: .bottomTrailing) { resizeGrip.offset(x: 14, y: 14) }
+            if canvas.show == .all { name.frame(height: DeviceCanvas.caption, alignment: .bottom) }
         }
-        .offset(drag)
+        .fixedSize()
         .onHover { hovering = $0 }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            // Names drop the size, then the browser, when the device is too narrow for all three.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { deviceMenu; browserMenu; sizeLabel }
-                HStack(spacing: 8) { deviceMenu; browserMenu }
-                deviceMenu
+    private var name: some View {
+        // Two phones: each by its own name.
+        let twins = canvas.shown.filter { $0.word == device.word }.count > 1
+        return Menu { DeviceChoices(device: device, canvas: canvas) } label: {
+            HStack(spacing: 5) {
+                Text(twins ? device.name : device.word).font(Look.body)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).opacity(hovering ? 1 : 0)
             }
-            if device.tab.isLoading { ProgressView().controlSize(.mini) }
-            Spacer(minLength: 4)
-            if hovering {
-                HeaderIcon("rotate.right", help: "Rotate") { canvas.rotate(device) }
-                HeaderIcon("arrow.clockwise", help: "Reload this device") { device.tab.webView.reload() }
-                if canvas.devices.count > 1 {
-                    HeaderIcon("xmark", help: "Remove device") { canvas.remove(device) }
-                }
-            }
+            .foregroundStyle(.look(overName ? Look.text : Look.muted))
+            .padding(.leading, 14) // the chevron's: the word stays under the middle
+            .frame(height: Look.target)
+            .contentShape(.rect)
         }
-        .padding(.trailing, 2)
-        .contentShape(.rect)
-        .pointerStyle(moving ? .grabActive : .grabIdle)
-        // Measured in window coordinates: measuring in the moving view's own space makes it fight the pointer.
-        .gesture(moveGesture)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { overName = $0 }
+        .help("\(device.name), \(Int(device.width)) × \(Int(device.height)), \(device.browser.title)")
+        .accessibilityLabel(device.name)
     }
 
-    private var deviceMenu: some View {
-            Menu {
-                ForEach(DevicePreset.Kind.allCases, id: \.self) { kind in
-                    Section(kind.title) {
-                        ForEach(DevicePreset.all.filter { $0.kind == kind }) { preset in
-                            Button("\(preset.name)  \(Int(preset.width)) × \(Int(preset.height))") { canvas.apply(preset, to: device) }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: device.kind.symbol).font(.system(size: 11))
-                    Text(device.name).font(.system(size: 12, weight: .semibold))
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
-                }
-                .fixedSize()
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Change device")
-    }
-
-    private var browserMenu: some View {
-            Menu {
-                ForEach(device.kind.browsers, id: \.self) { browser in
-                    Button(browser.title) { canvas.apply(browser, to: device) }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(device.browser.title).font(.system(size: 12, weight: .medium))
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .frame(height: 20)
-                .background(Capsule().fill(Color.primary.opacity(0.07)))
-                .fixedSize()
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Browser")
-    }
-
-    private var sizeLabel: some View {
-        Text("\(Int(device.width)) × \(Int(device.height))")
-            .font(.system(size: 12).monospacedDigit())
-            .foregroundStyle(.secondary)
-            .fixedSize()
-            .help("Page area \(Int(device.viewport.width)) × \(Int(device.viewport.height))")
-    }
-
-    private var moveGesture: some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
-            .onChanged { value in
-                if !moving { moving = true; canvas.bringToFront(device) }
-                drag = CGSize(width: max(-device.x * canvas.zoom, value.translation.width),
-                              height: max(-device.y * canvas.zoom, value.translation.height))
-            }
-            .onEnded { _ in
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    device.x = max(0, (device.x + drag.width / canvas.zoom).rounded())
-                    device.y = max(0, (device.y + drag.height / canvas.zoom).rounded())
-                    drag = .zero
-                }
-                moving = false
-                canvas.save()
-            }
-    }
-
-    /// Drag the corner to change the device's size; its size in CSS pixels shows in the header.
     private var resizeGrip: some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.secondary)
-            .frame(width: 22, height: 22)
-            .background(Circle().fill(.regularMaterial))
-            .overlay(Circle().strokeBorder(Color.primary.opacity(0.1)))
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.look(Look.text))
+            .frame(width: 24, height: 24)
+            .background(Circle().fill(.look(Look.on)))
+            .overlay(Circle().strokeBorder(.look(Look.fieldEdge)))
             .opacity(hovering || sizeStart != nil ? 1 : 0)
-            .contentShape(.rect)
+            .contentShape(.circle)
             .pointerStyle(.frameResize(position: .bottomTrailing))
+            // Measured in the window: in the view that changes size, it would fight the pointer.
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { value in
                     if sizeStart == nil { sizeStart = CGSize(width: device.width, height: device.height) }
                     guard let start = sizeStart else { return }
-                    let width = min(3840, max(240, (start.width + value.translation.width / canvas.zoom).rounded()))
-                    let height = min(3840, max(320, (start.height + value.translation.height / canvas.zoom).rounded()))
-                    if width != device.width { device.width = width }
-                    if height != device.height { device.height = height }
+                    canvas.resize(device, to: CGSize(width: start.width + value.translation.width / canvas.zoom, height: start.height + value.translation.height / canvas.zoom))
                 }
-                .onEnded { _ in sizeStart = nil; canvas.save() })
-            .help("Drag to resize")
-    }
-}
-
-private struct HeaderIcon: View {
-    let symbol: String
-    let help: String
-    let action: () -> Void
-
-    init(_ symbol: String, help: String, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.help = help
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 20, height: 20)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help(help)
-    }
-}
-
-/// Add a device, zoom, mirror on or off, done.
-private struct CanvasBar: View {
-    @Bindable var canvas: DeviceCanvas
-    let fit: () -> Void
-    @Environment(Browser.self) private var browser
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Menu {
-                ForEach(DevicePreset.Kind.allCases, id: \.self) { kind in
-                    Section(kind.title) {
-                        ForEach(DevicePreset.all.filter { $0.kind == kind }) { preset in
-                            Button("\(preset.name)  \(Int(preset.width)) × \(Int(preset.height))") { canvas.add(preset) }
-                        }
-                    }
-                }
-            } label: {
-                Label("Add Device", systemImage: "plus").font(.system(size: 13, weight: .medium))
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .padding(.horizontal, 10)
-            .disabled(canvas.devices.count >= DeviceCanvas.limit)
-            .help(canvas.devices.count >= DeviceCanvas.limit ? "Up to \(DeviceCanvas.limit) devices" : "Add a device")
-
-            divider
-            BarIcon("minus", help: "Zoom out (⌘−)") { canvas.zoomOut() }
-            Menu {
-                ForEach([0.25, 0.33, 0.5, 0.75, 1], id: \.self) { step in
-                    Button("\(Int((step * 100).rounded()))%") { canvas.zoom = step; canvas.save() }
-                }
-                Divider()
-                Button("Zoom to Fit", action: fit)
-            } label: {
-                Text("\(Int((canvas.zoom * 100).rounded()))%")
-                    .font(.system(size: 13, weight: .medium).monospacedDigit())
-                    .frame(minWidth: 42)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Zoom").accessibilityLabel("Zoom, \(Int((canvas.zoom * 100).rounded())) percent")
-            BarIcon("plus", help: "Zoom in (⌘+)") { canvas.zoomIn() }
-            BarIcon("arrow.up.left.and.down.right.magnifyingglass", help: "Zoom to fit", action: fit)
-
-            divider
-            Button { canvas.mirror.toggle() } label: {
-                Label(canvas.mirror ? "Mirroring" : "Mirror off", systemImage: canvas.mirror ? "link" : "link.badge.plus")
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(canvas.mirror ? Color.look(Look.done) : .secondary)
-            .help(canvas.mirror ? "Scrolling, clicks and typing on one device happen on all of them" : "Each device on its own")
-
-            divider
-            Button("Done") { browser.toggleDevices() }
-                .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 12)
-                .help("Back to one page (⌥⌘R)")
-        }
-        .padding(.horizontal, 6)
-        .frame(height: 40)
-        .background(Capsule().fill(.look(Look.card)).shadow(color: .black.opacity(0.25), radius: 14, y: 6))
-        .overlay(Capsule().strokeBorder(.look(Look.hairline)))
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1, height: 18).padding(.horizontal, 4)
-    }
-}
-
-private struct BarIcon: View {
-    let symbol: String
-    let help: String
-    let action: () -> Void
-
-    init(_ symbol: String, help: String, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.help = help
-        self.action = action
-    }
-
-    var body: some View { LookIcon(symbol, help, size: 12, action: action) }
-}
-
-/// A dotted grid, tiled from one small image.
-private struct CanvasGrid: View {
-    private static let tile: NSImage = {
-        NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
-            NSColor.tertiaryLabelColor.withAlphaComponent(0.35).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 9, y: 9, width: 2, height: 2)).fill()
-            return true
-        }
-    }()
-
-    var body: some View {
-        Image(nsImage: Self.tile)
-            .resizable(resizingMode: .tile)
-            .background(Color(nsColor: .windowBackgroundColor))
+                .onEnded { _ in sizeStart = nil; canvas.save(); canvas.fit() })
+            .help("Drag to change its size")
+            .accessibilityHidden(true)
     }
 }
 

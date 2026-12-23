@@ -276,10 +276,10 @@ struct DiffPage: @unchecked Sendable {
 }
 
 enum DiffColors {
-    static let addedRow = NSColor.mode(dark: 0x1B3417, light: 0xE1F9E6)
-    static let removedRow = NSColor.mode(dark: 0x431718, light: 0xFFEBE9)
-    static let addedPart = NSColor.mode(dark: 0x2F6B2A, light: 0xA9EDB8)
-    static let removedPart = NSColor.mode(dark: 0x8A2B2B, light: 0xFFC4BF)
+    static let addedRow = NSColor.mode(dark: 0x122A20, light: 0xE3F3EB)
+    static let removedRow = NSColor.mode(dark: 0x331716, light: 0xFBE7E5)
+    static let addedPart = NSColor.mode(dark: 0x1F5540, light: 0xB4DFCB)
+    static let removedPart = NSColor.mode(dark: 0x6B2A27, light: 0xF3BFBA)
     static let added = NSColor.mode(dark: 0x7EE787, light: 0x116329)
     static let removed = NSColor.mode(dark: 0xFF8A80, light: 0xB3261E)
 }

@@ -24,4 +24,11 @@ import Testing
         #expect(!AdBlocking.covers(AdBlocking.neverOn, "notgoogle.com"))
         #expect(AdBlocking.site(URL(string: "https://www.weather.com/x")) == "weather.com")
     }
+
+    @Test func theShieldTurnsWhatCoversTheSite() {
+        #expect(AdBlocking.toChange(for: "weather.com", allowed: []) == ["weather.com"])
+        #expect(AdBlocking.toChange(for: "weather.com", allowed: ["weather.com", "news.com"]) == ["weather.com"])
+        // Let through as weather.com, blocked again from one of its pages.
+        #expect(AdBlocking.toChange(for: "m.weather.com", allowed: ["weather.com"]) == ["weather.com"])
+    }
 }

@@ -228,13 +228,14 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         window?.titleVisibility = .hidden // Atlast's window: no title, the backdrop runs under the buttons
         guard let w = model.window(windowID) else { return }
         guard let tab = w.activeTab else { // web tabs alone: the page's
-            let page = model.atlast(windowID).title ?? "New Tab"
+            let page = model.atlast(windowID).title ?? "New tab"
             if window?.title != page { window?.title = page }
             return
         }
         let group = tab.groupID.flatMap { w.group($0) }
-        // Terminal.app's layout: folder — program title (verbatim, so Claude Code's ✳ / ◐◓◑◒
-        // animation plays here) — process ◂ command — cols×rows. Group and tab name go in front.
+        // Terminal.app's layout: folder — program title — process ◂ command — cols×rows. Group and tab name go in
+        // front. It shows in the Window menu and Mission Control: Claude Code's spinner is left out, or the
+        // whole window would be laid out again at each of its frames.
         let info = model.titleBars[tab.focusedPaneID]
         let cwd = tab.pane(tab.focusedPaneID)?.cwd
         let folder = cwd.map(TerminalSession.prettyFolder)
@@ -281,7 +282,7 @@ final class WindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let tabs = model.window(windowID)?.tabs ?? [], panes = tabs.flatMap(\.paneIDs)
         let (working, commands) = model.interrupted(by: panes)
-        if closing || (working == 0 && commands.isEmpty && !model.hasUnsaved(panes)) { return true }
+        if closing || (working.isEmpty && commands.isEmpty && !model.hasUnsaved(panes)) { return true }
         Task {
             guard await model.confirmUnsaved(in: tabs, window: sender),
                   await model.confirmClosing(panes, title: "Close this window?", window: sender) else { return }

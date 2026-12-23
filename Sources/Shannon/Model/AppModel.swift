@@ -23,7 +23,7 @@ enum DragPayload: Equatable {
 
 /// Inputs for a Terminal.app-style window title.
 struct TitleBarInfo: Equatable {
-    /// Verbatim OSC 0/2 title, e.g. "◐ Fix drag bug" (animates with Claude's spinner).
+    /// The program's own title (OSC 0/2), without Claude's spinner: "Fix drag bug".
     var programTitle: String?
     var command: String?
     var cols: Int
@@ -54,6 +54,8 @@ final class AppModel {
     var launching = true
     /// The window showing the welcome, the first time Shannon opens (Welcome.swift).
     var welcoming: UUID?
+    /// A new Shannon's one session, until Claude starts in it (`startFirstChat`).
+    @ObservationIgnored var firstChat: UUID?
     /// The chats resumed as Shannon opened, which the opening waits for.
     @ObservationIgnored var resumingAtLaunch: [UUID] = []
     /// The chats out of sight as Shannon opened, waiting their turn to resume behind the ones you see.
@@ -67,7 +69,7 @@ final class AppModel {
     /// The browser in each window, made the first time the window shows.
     @ObservationIgnored var atlastWindows: [UUID: AtlastWindow] = [:]
     /// Where the tabs and the address sit (Settings → Appearance).
-    var browserVibe: BrowserVibe = BrowserVibe(rawValue: UserDefaults.standard.string(forKey: BrowserVibe.key) ?? "") ?? .safariFull {
+    var browserVibe = BrowserVibe.current {
         didSet {
             UserDefaults.standard.set(browserVibe.rawValue, forKey: BrowserVibe.key)
             NotificationCenter.default.post(name: BrowserVibe.changed, object: nil)
@@ -112,6 +114,8 @@ final class AppModel {
     var importing: (candidates: [ImportCandidate], windowID: UUID)?
     /// The window whose search (⌘K) is open.
     var searching: UUID?
+    /// The chat whose AI, model, permissions and memory show over its window.
+    var sessionCard: UUID?
     /// Windows whose floating chat shows Claude's full answer.
     var seamlessAnswerOpen: Set<UUID> = []
     var renamingTabID: UUID?
@@ -133,6 +137,8 @@ final class AppModel {
     /// Until when a pane's Claude is still starting up: loading a resumed session.
     /// Work begun before then isn't an answer (`agentStatusChanged`).
     @ObservationIgnored private var startupUntil: [UUID: Date] = [:]
+    /// When you last looked at a session, since Shannon opened.
+    @ObservationIgnored private(set) var lastSeen: [UUID: Date] = [:]
     /// Panes whose Claude was started with a message (a routine, Design, "Ask Claude"): its first turn,
     /// however quick, is the answer you're waiting for.
     @ObservationIgnored var askedAtStart: Set<UUID> = []
@@ -199,10 +205,6 @@ final class AppModel {
         didSet { UserDefaults.standard.set(resumeOnLaunch, forKey: "resumeOnLaunch") }
     }
 
-    /// Per-window sidebar state; windows never toggled follow the last toggle anywhere.
-    private var sidebarOpen: [UUID: Bool] = [:]
-    private var sidebarDefault = UserDefaults.standard.bool(forKey: "sidebarOpen")
-
     @ObservationIgnored let sessions = SessionRegistry()
     @ObservationIgnored let clipboard = ClipboardHistory()
     @ObservationIgnored let commands = QuickCommands()
@@ -236,12 +238,40 @@ final class AppModel {
 
     // MARK: - Sidebar
 
-    func isSidebarOpen(_ windowID: UUID) -> Bool { sidebarOpen[windowID] ?? sidebarDefault }
+    /// The right panel, open or closed: kept per browser profile, as the left sidebar is.
+    private var panelByProfile = UserDefaults.standard.dictionary(forKey: "rightPanelByProfile") as? [String: Bool] ?? [:]
+    /// What a profile that never touched it starts with: how it was left when all of them shared one.
+    @ObservationIgnored private let panelBefore = UserDefaults.standard.bool(forKey: "sidebarOpen")
+
+    /// In a second window of a profile, for web tabs alone (one dragged out), it starts closed, and opening it
+    /// there is for that window.
+    private var panelOfPages: [UUID: Bool] = [:]
+    private func isAside(_ windowID: UUID) -> Bool {
+        guard window(windowID)?.isEmpty == true else { return false }
+        if panelOfPages[windowID] != nil { return true }
+        let profile = atlast(windowID).homeProfileID
+        return layout.windows.contains { $0.id != windowID && (atlastWindows[$0.id]?.homeProfileID ?? $0.browserProfile) == profile }
+    }
+
+    /// In a small window the panel takes the place of everything else, so it steps aside for whatever you turn to, and
+    /// when the window gets that small. It's back once there's room.
+    private var panelGaveWay: Set<UUID> = []
+    func panelGivesWay(in windowID: UUID) {
+        if stage(windowID).narrow, isSidebarOpen(windowID) { panelGaveWay.insert(windowID) }
+    }
+    func panelHasRoom(in windowID: UUID) { if panelGaveWay.contains(windowID) { panelGaveWay.remove(windowID) } }
+
+    func isSidebarOpen(_ windowID: UUID) -> Bool {
+        if panelGaveWay.contains(windowID) { return false }
+        if isAside(windowID) { return panelOfPages[windowID] ?? false }
+        return panelByProfile[atlast(windowID).homeProfileID] ?? panelBefore
+    }
 
     func setSidebar(_ windowID: UUID, open: Bool) {
-        sidebarOpen[windowID] = open
-        sidebarDefault = open
-        UserDefaults.standard.set(open, forKey: "sidebarOpen")
+        panelHasRoom(in: windowID)
+        if isAside(windowID) { panelOfPages[windowID] = open; return }
+        panelByProfile[atlast(windowID).homeProfileID] = open
+        UserDefaults.standard.set(panelByProfile, forKey: "rightPanelByProfile")
     }
 
     func toggleSidebar(_ windowID: UUID) { setSidebar(windowID, open: !isSidebarOpen(windowID)) }
@@ -288,7 +318,7 @@ final class AppModel {
               held: Bool = false) {
         guard let s = sessions.existing(paneID) else { return }
         if !answering, pressReturn, asksSomething(paneID) {
-            whenAnswered(paneID) { $0.send(text, toPane: paneID, pressReturn: true, focus: focus) }
+            whenAnswered(paneID, orGone: { $0.giveBack(text, to: paneID) }) { $0.send(text, toPane: paneID, pressReturn: true, focus: focus) }
             return
         }
         // ChatGPT, Grok and Gemini lose a message typed while they work (Codex took it and never ran it): it
@@ -316,14 +346,19 @@ final class AppModel {
         }
     }
 
-    /// Another AI can take a message: not working, and not still taking in the last one (it shows it's
-    /// working a moment after Return, and Shannon sees that at its next look).
+    /// Another AI can take a message: its message field is up (typed over a question, the Return would answer
+    /// it), it isn't working, and not still taking in the last one (it shows it's working a moment after Return,
+    /// and Shannon sees that at its next look).
     private func readyForMessage(_ paneID: UUID) -> Bool {
         guard let agent = agents[paneID] else { return true }
+        guard sessions.existing(paneID)?.takesMessage != false else { return false }
         return agent.status != .busy && Date().timeIntervalSince(handedOver[paneID] ?? .distantPast) > Self.handOverTime
     }
 
     static let handOverTime: TimeInterval = 5
+
+    /// A message of yours waits here for the AI to be ready for it.
+    func isHolding(_ paneID: UUID) -> Bool { heldMessages[paneID]?.isEmpty == false || asksSomething(paneID) }
 
     private func hold(_ text: String, toPane paneID: UUID, focus: Bool) {
         heldMessages[paneID, default: []].append((text, focus))
@@ -331,7 +366,11 @@ final class AppModel {
         Task { @MainActor [weak self] in
             while let self, self.sessions.existing(paneID) != nil, let next = self.heldMessages[paneID]?.first {
                 // The AI quit: its shell would take the words as a command.
-                guard self.agents[paneID] != nil else { self.heldMessages[paneID] = nil; return }
+                guard self.agents[paneID] != nil else {
+                    let words = self.heldMessages[paneID]?.map(\.text) ?? []
+                    self.heldMessages[paneID] = nil
+                    return words.reversed().forEach { self.giveBack($0, to: paneID) }
+                }
                 if self.readyForMessage(paneID) {
                     self.heldMessages[paneID]?.removeFirst()
                     self.send(next.text, toPane: paneID, pressReturn: true, focus: next.focus, held: true)
@@ -342,13 +381,15 @@ final class AppModel {
         }
     }
 
-    /// Claude's box with options to pick is open in a pane, read off its screen, so it's true at once.
+    /// Something is open in a pane where its AI's message field should be: options to pick, or anything that has
+    /// been there a moment. Read off its screen, so it's true at once.
     func asksSomething(_ paneID: UUID) -> Bool {
-        guard agents[paneID] != nil, let session = sessions.existing(paneID), !session.showsClaudePrompt else { return false }
-        return session.claudeDialog(waiting: true).flatMap { ClaudeAsk(rows: $0.map { String($0.characters) }) } != nil
+        guard agents[paneID] != nil, let session = sessions.existing(paneID), let open = session.openDialog(waiting: true) else { return false }
+        return open.ask != nil || session.openDialog(waiting: false) != nil
     }
 
-    private func whenAnswered(_ paneID: UUID, _ then: @escaping (AppModel) -> Void) {
+    /// `orGone`: the AI quit instead (to update itself, say).
+    private func whenAnswered(_ paneID: UUID, orGone: ((AppModel) -> Void)? = nil, _ then: @escaping (AppModel) -> Void) {
         Task { @MainActor [weak self] in
             while let self, self.sessions.existing(paneID) != nil, self.agents[paneID] != nil {
                 if !self.asksSomething(paneID) {
@@ -358,6 +399,7 @@ final class AppModel {
                 }
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            if let self { orGone?(self) }
         }
     }
 
@@ -366,7 +408,7 @@ final class AppModel {
     /// files (PDFs, text…) are listed by path for Claude to read. Then the text, then Return.
     func send(_ text: String, attaching files: [URL], toPane paneID: UUID, focus: Bool = true) {
         guard !asksSomething(paneID) else {
-            return whenAnswered(paneID) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
+            return whenAnswered(paneID, orGone: { $0.giveBack(text, files, to: paneID) }) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
         }
         let images = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
         let others = files.filter { !images.contains($0) }
@@ -725,7 +767,7 @@ final class AppModel {
         let others = w.tabs.filter { $0.id != tabID }
         Task {
             guard await confirmUnsaved(in: others, window: nsWindow(wid)),
-                  await confirmClosing(others.flatMap(\.paneIDs), title: "Close the other \(others.count) sessions?", window: nsWindow(wid)) else { return }
+                  await confirmClosing(others.flatMap(\.paneIDs), title: others.count == 1 ? "Close the other session?" : "Close the other \(others.count) sessions?", window: nsWindow(wid)) else { return }
             others.forEach { closeTab($0.id) }
         }
     }
@@ -893,7 +935,7 @@ final class AppModel {
         let members = w.tabs(in: groupID)
         Task {
             guard await confirmUnsaved(in: members, window: nsWindow(wid)),
-                  await confirmClosing(members.flatMap(\.paneIDs), title: "Close these \(members.count) sessions?", window: nsWindow(wid)) else { return }
+                  await confirmClosing(members.flatMap(\.paneIDs), title: members.count == 1 ? "Close this session?" : "Close these \(members.count) sessions?", window: nsWindow(wid)) else { return }
             members.forEach { closeTab($0.id) }
         }
     }
@@ -1065,11 +1107,22 @@ final class AppModel {
         } else if agent == nil, previous != nil, !agentStillRunning {
             // Claude exited while we watched (/exit, ^C): nothing left to resume.
             // A quit or crash never gets here, so the reference survives for the next launch.
-            agentSession = nil
+            agentSession = reopenUpdated(paneID, was: previous?.ai, saved: agentSession) ? agentSession : nil
         }
         if agentSession != pane.agentSession || tmuxSession != pane.tmuxSession {
             update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID) { $0.agentSession = agentSession; $0.tmuxSession = tmuxSession } } }
         }
+    }
+
+    /// ChatGPT quits once it has updated itself, and asks to be started again: Shannon does, in the same
+    /// conversation.
+    private func reopenUpdated(_ paneID: UUID, was ai: AIProvider?, saved: AgentSessionRef?) -> Bool {
+        guard let ai, let session = sessions.existing(paneID), case let rows = session.screenRows(), ai.quitToUpdate(onScreen: rows),
+              let command = saved?.resumeCommand ?? session.lastAICommand else { return false }
+        DebugLog.write("agent \(paneID.uuidString.prefix(4)) updated itself, starting it again")
+        if let why = ai.updateFailure(onScreen: rows) { session.tellNextTime(why) }
+        session.view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+        return true
     }
 
     /// Claude finished a turn, or hit a permission prompt/question, while you could not see it.
@@ -1096,12 +1149,24 @@ final class AppModel {
         // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
         // above the message field, says enough. No banner.
         guard !isInFront(tab.id) else { return }
-        let group = tab.groupID.flatMap { w.group($0)?.name }
+        let place = project(ofTab: tab)?.name ?? tab.groupID.flatMap { w.group($0)?.name }
         // In a split tab, name the pane's own session so you know which one it is.
         let title = tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle
-        notifier?.post(needsInput ? .needsInput : .finished, tabID: tab.id, title: title, group: group,
-                       detail: needsInput ? (agent.waitingFor.map { agent.ai == nil ? "Waiting: \($0)" : $0 } ?? agent.lastPrompt) : agent.lastPrompt,
-                       ai: (agent.ai ?? .claude).name)
+        let ai = (agent.ai ?? .claude).name
+        guard needsInput else {
+            notifier?.post(.finished, tabID: tab.id, headline: "\(ai) is done", title: title, place: place, detail: agent.lastPrompt)
+            return
+        }
+        // The question itself is what you want to read; it comes on its screen a moment after it says it has one.
+        Task { @MainActor [weak self] in
+            for _ in 0..<12 where self?.question(ofPane: paneID) == nil {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard self?.agents[paneID]?.status == .waiting else { return }
+            }
+            guard let self, self.attentionPanes.contains(paneID), !self.isVisibleToUser(pane: paneID) else { return }
+            self.notifier?.post(.needsInput, tabID: tab.id, headline: self.question(ofPane: paneID) ?? "\(ai) needs you", title: title, place: place,
+                                detail: agent.lastPrompt)
+        }
     }
 
     /// How long after a resumed Claude shows up it's still starting up (loading, and slow
@@ -1165,7 +1230,6 @@ final class AppModel {
     var queuedPick: [UUID: QueuedPick] = [:]
     /// Stacked: each window's edge of the card underneath, and the card the pointer is resting on there.
     @ObservationIgnored var stackEdges: [UUID: (rect: CGRect, side: WindowStage.Side)] = [:]
-    @ObservationIgnored var stackHeld: Set<UUID> = []
     @ObservationIgnored var stackResting: [UUID: (side: WindowStage.Side, task: Task<Void, Never>)] = [:]
     /// While Shannon puts last time's windows back, their coming to the front isn't you choosing one.
     @ObservationIgnored var restoringWindows = false
@@ -1257,6 +1321,7 @@ final class AppModel {
     /// The other panes of a split tab keep their color until you go to them.
     func clearIndicators(_ tabID: UUID, allPanes: Bool = false, reason: String = "select") {
         guard let tab = layout.location(ofPane: tabID)?.tab else { return }
+        lastSeen[tab.id] = Date()
         for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] { clearAttention(pane: pane, reason: reason) }
         if activity.contains(tabID) { activity.remove(tabID) }
         if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }

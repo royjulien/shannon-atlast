@@ -1,0 +1,183 @@
+/* The docs, in the home page's look: black, bone white, Jost for titles, the Mac's own font to read. Gray only:
+   each color on this site has a job, and none of them is needed here. */
+@font-face { font-family: Jost; font-weight: 400 700; font-display: swap; src: url(../fonts/jost.woff2) format('woff2') }
+:root {
+    --card: #100F0E; --raise: #1C1A18; --on: #2C2926; --line: #26231F; --edge: #45403B;
+    --text: #F3F1EF; --read: #D3CDC7; --mut: #ADA69F; --faint: #968F88;
+    --top: 64px; --side: 272px; --toc: 216px;
+    color-scheme: dark; accent-color: #F3F1EF;
+    scrollbar-color: #45403B transparent;
+}
+* { box-sizing: border-box }
+html { background: #000; scroll-padding-top: calc(var(--top) + 24px) }
+body { margin: 0; color: var(--read); font: 400 16.5px/1.65 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+::selection { background: #F3F1EF; color: #000 }
+:focus-visible { outline: 2px solid #F3F1EF; outline-offset: 3px; border-radius: 6px }
+main:focus { outline: none }
+a { color: inherit }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer }
+.ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block }
+.skip { position: fixed; left: 16px; top: -60px; z-index: 50; background: #F3F1EF; color: #0B0A09; padding: 10px 16px; border-radius: 9px; font-weight: 600; text-decoration: none }
+.skip:focus { top: 12px }
+
+/* The top row */
+.top { position: sticky; top: 0; z-index: 20; height: var(--top); padding: 0 28px; display: flex; align-items: center; gap: 10px; background: #000; border-bottom: 1px solid var(--line) }
+.logo { display: flex; align-items: center; gap: 12px; text-decoration: none }
+.logo img { display: block; width: 168px; height: auto }
+.ring { display: block; overflow: visible }
+.ring path { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round }
+.logo:is(:hover, :focus-visible) .ring { animation: turn 2.4s linear infinite }
+@keyframes turn { to { rotate: 360deg } }
+.dl { margin: 0 auto 0 6px; padding-left: 16px; border-left: 1px solid var(--edge); line-height: 20px; font: 600 17px/20px Jost, Futura, sans-serif; color: var(--text); text-decoration: none }
+.find { display: flex; align-items: center; gap: 10px; width: 264px; height: 38px; padding: 0 8px 0 12px; border-radius: 10px; background: var(--raise); color: var(--mut); font-size: 15px; transition: background .15s }
+.find:hover { background: var(--on); color: var(--text) }
+.find span { flex: 1; text-align: left }
+.btn { display: inline-flex; align-items: center; height: 38px; padding: 0 15px; border-radius: 10px; font-size: 15px; font-weight: 600; text-decoration: none; background: #F3F1EF; color: #0B0A09; transition: opacity .15s, background .15s }
+.btn:hover { opacity: .88 }
+.btn.quiet { background: none; color: var(--mut); font-weight: 500 }
+.btn.quiet:hover { color: var(--text); opacity: 1 }
+.sq { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--text); flex: none }
+.sq:hover { background: var(--raise) }
+[data-menu] { display: none }
+[data-menu] .ic:last-child, [aria-expanded=true] .ic:first-child { display: none }
+[aria-expanded=true] .ic:last-child { display: block }
+
+/* All pages on the left, the page, what's on it on the right */
+.lay { display: grid; grid-template-columns: var(--side) minmax(0, 700px) var(--toc); justify-content: space-between; gap: 0 56px; max-width: 1400px; margin: 0 auto; padding: 0 28px }
+.side { position: sticky; top: var(--top); height: calc(100dvh - var(--top)); overflow-y: auto; overscroll-behavior: contain; padding: 30px 12px 60px 0; font-size: 15px; line-height: 1.35; scrollbar-width: thin }
+.side details + details { margin-top: 2px }
+.side summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px 9px 12px; border-radius: 9px; font-weight: 600; color: var(--text); cursor: pointer }
+.side summary::-webkit-details-marker { display: none }
+.side summary:hover, .side li a:hover { background: var(--card) }
+.fo { color: var(--faint); transition: rotate .18s cubic-bezier(.2, .8, .2, 1) }
+[open] > summary .fo { rotate: 90deg }
+.side ul { list-style: none; margin: 0 0 14px; padding: 0 }
+.side li a { display: block; padding: 7px 12px; border-radius: 9px; color: var(--mut); text-decoration: none }
+.side li a:hover { color: var(--text) }
+.side li a[aria-current] { background: var(--raise); color: var(--text); font-weight: 500 }
+main { min-width: 0; padding: 52px 0 72px }
+.toc { position: sticky; top: var(--top); align-self: start; max-height: calc(100dvh - var(--top)); overflow-y: auto; padding: 60px 0 40px; font-size: 14px; line-height: 1.4; scrollbar-width: none }
+.toc h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--text) }
+.toc ul { list-style: none; margin: 0 0 28px; padding: 0 }
+.toc li a { display: block; padding: 5px 0; color: var(--faint); text-decoration: none; text-wrap: pretty }
+.toc li.in a { padding-left: 14px }
+.toc li a:hover, .toc li a.on { color: var(--text) }
+.tools { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--faint) }
+.toc nav + .tools { border-top: 1px solid var(--line); padding-top: 22px }
+.tools a { text-decoration: none }
+.tools :is(a, button):hover { color: var(--text) }
+main > .tools { display: none }
+
+/* What people read */
+h1, .front h2, article h2 { font-family: Jost, Futura, sans-serif; font-weight: 600; color: var(--text); text-wrap: balance }
+h1 { margin: 0; font-size: 46px; line-height: 1.04; letter-spacing: -.028em }
+.lead { margin: 16px 0 0; font-size: 20px; line-height: 1.5; color: var(--mut); text-wrap: pretty }
+.note { margin: 26px 0 0; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; font-size: 14.5px; line-height: 1.6; color: var(--mut); text-wrap: pretty }
+article > :is(p, ul, ol) { margin: 18px 0 0; text-wrap: pretty }
+.lead + p, .note + p { margin-top: 30px }
+article h2 { margin: 54px 0 0; font-size: 29px; line-height: 1.15; letter-spacing: -.015em }
+article h3 { margin: 34px 0 0; font-size: 18px; line-height: 1.35; font-weight: 600; color: var(--text) }
+article h2 + :is(p, ul, ol), article h3 + :is(p, ul, ol) { margin-top: 12px }
+article strong { font-weight: 600; color: var(--text) }
+article strong i { font-style: normal; font-weight: 400; color: var(--faint) }
+article p a, article li a, article td a { color: var(--text); text-decoration: underline; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 4px; transition: text-decoration-color .15s }
+article :is(p, li, td) a:hover { text-decoration-color: var(--text) }
+article ul, article ol { padding-left: 24px }
+article li { margin-top: 9px; padding-left: 4px }
+article li::marker { color: var(--faint) }
+article ol > li::marker { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--mut) }
+article li > :is(ul, ol) { margin: 0 }
+article li > p { margin: 0 }
+article li > p + p, article li > .cb, article li > figure { margin-top: 10px }
+.an { position: absolute; width: 24px; margin-left: -24px; text-decoration: none; opacity: 0; transition: opacity .15s }
+.an::before { content: '#'; color: var(--faint); font-weight: 400 }
+:is(h2, h3):hover .an { opacity: 1 }
+.nx { display: inline-block; padding: 1px 8px 2px; border: 1px solid var(--edge); border-radius: 20px; font: 500 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: 0; color: var(--mut); white-space: nowrap; vertical-align: .12em }
+kbd { display: inline-block; min-width: 24px; padding: 1px 7px 2px; border: 1px solid var(--edge); border-radius: 6px; background: var(--raise); font: 500 .85em/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text); text-align: center; white-space: nowrap }
+code { padding: 2px 6px; border-radius: 6px; background: var(--raise); font: .87em/1.5 ui-monospace, 'SF Mono', Menlo, monospace; color: var(--text); overflow-wrap: anywhere }
+.cb { position: relative; margin-top: 18px }
+.cb pre { margin: 0; padding: 16px 78px 16px 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin }
+.cb code { padding: 0; background: none; font-size: 14px; line-height: 1.6; overflow-wrap: normal }
+.cp { position: absolute; top: 10px; right: 10px; height: 30px; padding: 0 11px; border-radius: 8px; background: var(--raise); font-size: 13px; color: var(--mut) }
+.cp:hover { color: var(--text); background: var(--on) }
+.tb { margin-top: 20px; overflow-x: auto; scrollbar-width: thin }
+table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums }
+th, td { padding: 11px 18px 11px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top }
+:is(th, td):last-child { padding-right: 0 }
+th { padding-top: 0; font-weight: 600; font-size: 14px; color: var(--mut) }
+td:first-child { color: var(--text) }
+td:first-child kbd, td:last-child kbd { margin-block: 1px }
+figure { margin: 28px 0 0 }
+figure img, article p img { display: block; max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line) }
+a.big { display: block; width: fit-content; max-width: 100%; border: 0; border-radius: 12px; cursor: zoom-in }
+figcaption { margin-top: 11px; font-size: 14px; line-height: 1.5; color: var(--faint); text-wrap: pretty }
+
+/* The docs' front page: every page, under what it's about */
+.front h2 { font-size: 24px }
+.front ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px }
+.front li { margin: 0; padding: 0; font-size: 14.5px; line-height: 1.45; color: var(--faint) }
+.front li a { display: block; width: fit-content; margin-bottom: 4px; font-size: 16.5px; font-weight: 500 }
+
+/* On to the next one */
+.step { display: flex; justify-content: space-between; gap: 16px; margin-top: 72px; padding-top: 26px; border-top: 1px solid var(--line) }
+.step a { display: flex; align-items: center; gap: 14px; padding: 12px 16px; margin: 0 -16px; border-radius: 12px; font: 600 19px/1.25 Jost, Futura, sans-serif; color: var(--text); text-decoration: none; transition: background .15s }
+.step a:hover { background: var(--card) }
+.step small { display: block; margin-bottom: 3px; font: 400 14px/1.3 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--faint) }
+.step .next { text-align: right }
+footer { margin-top: 56px; font-size: 13px; line-height: 1.6; color: var(--faint); text-wrap: pretty }
+.lost p:not(.lead) { margin-top: 12px; font-size: 18px }
+.lost .lead { margin-bottom: 26px }
+
+/* Search */
+.fd { width: min(680px, calc(100vw - 32px)); max-height: min(620px, calc(100dvh - 120px)); margin: 88px auto auto; padding: 0; border: 1px solid var(--edge); border-radius: 16px; background: var(--card); color: var(--read); overflow: hidden; box-shadow: 0 24px 60px #000 }
+.fd[open] { display: flex; flex-direction: column }
+.fd::backdrop { background: #000000B3 }
+.fd form { display: flex; align-items: center; padding: 8px 8px 8px 20px; border-bottom: 1px solid var(--line) }
+.fd label { flex: 1; display: flex; align-items: center; gap: 13px; color: var(--mut) }
+.fd input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; color: var(--text); caret-color: #F3F1EF; font: 400 18px/1 inherit; font-family: inherit }
+.fd input::placeholder { color: var(--faint); opacity: 1 }
+.fd input::-webkit-search-cancel-button { display: none }
+#found { overflow-y: auto; padding: 8px; overscroll-behavior: contain; scrollbar-width: thin }
+#found:empty { display: none }
+#found a { display: block; padding: 11px 13px; border-radius: 10px; text-decoration: none; font-size: 14.5px; line-height: 1.5; color: var(--mut) }
+#found a[aria-selected=true] { background: var(--raise) }
+#found b { display: block; font-size: 16px; font-weight: 600; color: var(--text) }
+#found b i { font-style: normal; font-weight: 400; color: var(--faint) }
+#found mark { background: none; color: var(--text); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px }
+#found span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.none { margin: 0; padding: 22px }
+.none:empty { display: none }
+
+@media (max-width: 1240px) {
+    .lay { grid-template-columns: var(--side) minmax(0, 700px); justify-content: start }
+    .toc { display: none }
+    main > .tools { display: flex; flex-flow: row wrap; gap: 10px 24px; margin-top: 40px }
+}
+@media (max-width: 900px) {
+    :root { --top: 56px }
+    .top { padding: 0 10px 0 20px }
+    .top > .btn, .find span, .find kbd { display: none }
+    .find { width: 40px; height: 40px; padding: 0; justify-content: center; background: none; color: var(--text) }
+    [data-menu] { display: grid }
+    .lay { display: block; padding: 0 20px }
+    main { max-width: 700px; margin: 0 auto; padding: 36px 0 56px }
+    .side { display: none; position: fixed; inset: var(--top) 0 0; z-index: 15; height: auto; padding: 16px 12px 60px; background: #000; font-size: 17px }
+    .side summary, .side li a { padding-block: 12px }
+    .menu .side { display: block }
+    .menu { overflow: hidden }
+}
+@media (max-width: 560px) {
+    .logo img { width: 132px }
+    .dl { padding-left: 11px; margin-left: 2px }
+    h1 { font-size: 37px }
+    .lead { font-size: 18px }
+    article h2 { font-size: 25px; margin-top: 46px }
+    .front ul { grid-template-columns: minmax(0, 1fr); gap: 14px }
+    table { font-size: 14.5px }
+    th, td { padding-right: 14px; min-width: 104px }
+    .step { flex-direction: column; gap: 6px }
+    .step .next { justify-content: space-between; text-align: left }
+    .fd { margin-top: 12px; max-height: calc(100dvh - 24px) }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+@media print { .top, .side, .toc, .tools, .step, .note, .cp { display: none !important } .lay { display: block } body, article *, h1 { color: #000 !important } html { background: #fff } }

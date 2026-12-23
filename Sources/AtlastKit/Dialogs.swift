@@ -98,17 +98,15 @@ public final class Dialogs {
         if window.isMiniaturized { window.deminiaturize(nil) }
         watchKeys()
         return await withCheckedContinuation { continuation in
-            withAnimation(.snappy(duration: 0.18)) {
-                asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, detail: detail, choices: choices, safe: safe, input: input, quiet: quiet, list: list) {
-                    continuation.resume(returning: ($0, $1))
-                })
-            }
+            asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, detail: detail, choices: choices, safe: safe, input: input, quiet: quiet, list: list) {
+                continuation.resume(returning: ($0, $1))
+            })
         }
     }
 
     func answer(_ ask: Ask, _ choice: Int, text: String = "") {
         guard asks.contains(where: { $0.id == ask.id }) else { return }
-        withAnimation(.snappy(duration: 0.15)) { asks.removeAll { $0.id == ask.id } }
+        asks.removeAll { $0.id == ask.id }
         if asks.isEmpty, let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         ask.done(choice, text)
     }
@@ -173,10 +171,11 @@ public struct DialogLayer: View {
     public var body: some View {
         ZStack {
             if let ask = dialogs.current(in: window) {
-                Color.black.opacity(0.45).contentShape(.rect).onTapGesture {}.accessibilityHidden(true)
+                Color.look(Look.dim).contentShape(.rect).onTapGesture {}.accessibilityHidden(true)
                 DialogCard(ask: ask).id(ask.id).transition(.scale(scale: 0.97).combined(with: .opacity))
             }
         }
+        .animation(.snappy(duration: 0.18), value: dialogs.current(in: window)?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WindowFinder { window = $0; dialogs.host($0) }.allowsHitTesting(false))
         .allowsHitTesting(dialogs.current(in: window) != nil)
@@ -242,7 +241,8 @@ private struct DialogCard: View {
     }
 }
 
-/// What every dialog is drawn in, a question's or a form's: title and ×, what it's about, buttons at the right.
+/// What every dialog is drawn in, a question's or a form's: title and ×, what it's about, buttons at the right. In
+/// a window too short for it, what it's about scrolls, and the title and the buttons stay.
 public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
     let title: String
     let width: CGFloat
@@ -250,6 +250,8 @@ public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
     let content: Content
     let leading: Leading
     let buttons: Buttons
+    /// How tall what it's about is.
+    @State private var tall: CGFloat = 600
 
     public init(_ title: String, width: CGFloat = 520, close: @escaping () -> Void, @ViewBuilder content: () -> Content,
                 @ViewBuilder leading: () -> Leading, @ViewBuilder buttons: () -> Buttons) {
@@ -260,14 +262,21 @@ public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 8) {
-                Text(title).font(Look.dialog).foregroundStyle(.look(Look.text))
+                Text(title).title(Look.dialog).foregroundStyle(.look(Look.text))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 LookIcon("xmark", "Close", size: 13, action: close)
             }
-            content
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: tall)
+            .padding(.top, tall == 0 ? -18 : 0)
             HStack(spacing: 8) {
                 leading
                 Spacer(minLength: 8)
@@ -278,9 +287,8 @@ public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
         .padding(.top, 18)
         .padding(.bottom, 20)
         .frame(width: width)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
+        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 30, y: 14))
         .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 14)
         .padding(20)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

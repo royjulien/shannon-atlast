@@ -28,8 +28,6 @@ final class Session: Identifiable {
     var caller: ClaudeCaller?
     /// You paused this one; the others go on.
     var paused = false
-    /// Its group in the tab strip shows only how many tabs it has.
-    var folded = false
     /// The profile Claude switched to, and those you allowed, for this connection only (see ClaudeProfiles).
     var switchedProfile: String?
     var approvedProfiles: Set<String> = []
@@ -62,8 +60,10 @@ final class Session: Identifiable {
         activeTabID = tab.id
     }
 
-    func record(_ line: String) {
+    /// What Claude does now, in words; and in which tab, unless it isn't about one.
+    func record(_ line: String, inTab: Bool = true) {
         status = line
+        if inTab { activeTab?.claude(did: line) }
         let time = Date.now.formatted(date: .omitted, time: .shortened)
         log.append("\(time)  \(line)")
         if log.count > 200 { log.removeFirst() }
@@ -77,7 +77,7 @@ final class Session: Identifiable {
         guard state != .ended else { return "The session ended." }
         NSApp.requestUserAttention(.informationalRequest)
         state = .needsYou
-        record("Needs you: \(text)")
+        record("Needs you: \(text)", inTab: false)
         return await withCheckedContinuation { continuation in
             question = Question(text: text, detail: detail, choices: choices, profiles: profiles, permission: permission, tab: tab,
                                 continuation: continuation)
@@ -124,7 +124,7 @@ final class Session: Identifiable {
         self.question = nil
         if state == .needsYou { state = .working }
         Autofill.shared.claudeGoesOn(self)
-        record("You answered: \(question.profiles.first { $0.id == reply }?.name ?? reply)")
+        record("You answered: \(question.profiles.first { $0.id == reply }?.name ?? reply)", inTab: false)
         question.continuation.resume(returning: reply)
     }
 

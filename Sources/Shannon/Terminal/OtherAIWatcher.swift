@@ -19,6 +19,9 @@ final class OtherAIWatcher {
     private var usage = ClaudeUsage()
     private var firstPrompt: String?
     private var lastPrompt: String?
+    private var prompts = 0
+    /// What its screen said that its file doesn't, in the mirror already: since your last message.
+    private var told: Set<String> = []
     private var lastLookup = Date.distantPast
     private var notAI: (group: pid_t, at: Date) = (0, .distantPast)
     private var quietSince: Date?
@@ -32,6 +35,16 @@ final class OtherAIWatcher {
     private var resumed: String?
     /// Resumed without an id (`codex resume --last`): its file is found by being written to.
     private var resumedUnnamed = false
+    /// The command line it was started with, to start it again the same way.
+    private(set) var arguments: [String] = []
+    /// Notes from before, going back into the copy as it's read.
+    private var notes = KeptNotes()
+    /// Something to say in its chat about the run before this one: why its update failed.
+    private var fromBefore: (notice: AIScreen.Notice, at: Date, shown: Bool)?
+    /// A resumed session whose file isn't there yet: when every folder was last searched for it.
+    private var lastFullSearch = Date.distantPast
+    /// What Chat shows of it meanwhile: the copy kept from the last time.
+    private var kept: URL?
     /// Sessions watchers were started to resume, by watcher: no other watcher follows their files.
     private static var resuming: [ObjectIdentifier: String] = [:]
     /// The AI process each watcher follows: the session file a process has open is its own, and no one else's.
@@ -52,14 +65,19 @@ final class OtherAIWatcher {
             ai = which
             started = ProcessInspector.startTime(of: found).map { Date(timeIntervalSince1970: $0) } ?? Date()
             cwd = ProcessInspector.cwd(of: found) ?? fallbackCwd
-            let arguments = ProcessInspector.arguments(of: found) ?? []
+            arguments = ProcessInspector.arguments(of: found) ?? []
             resumed = AISessionMatch.resumed(which, arguments: arguments)
             resumedUnnamed = AISessionMatch.resumesUnnamed(which, arguments: arguments)
             Self.resuming[ObjectIdentifier(self)] = resumed
             Self.processes[ObjectIdentifier(self)] = found
             mirror = AIMirror(ai: which)
+            kept = resumed.flatMap { Self.keptMirror(which, id: $0) }
+            if let before = fromBefore, Date().timeIntervalSince(before.at) > 60 { fromBefore = nil }
         }
-        if source == nil || provisional {
+        if let packed = source, PackedFile.isPacked(packed), case let own = packed.deletingPathExtension(),
+           FileManager.default.fileExists(atPath: own.path) {
+            switchTo(own, made: true) // you wrote in it: ChatGPT unpacked it to go on
+        } else if source == nil || provisional {
             // Until it has a file it made itself, it keeps looking: a resumed session's, picked by being
             // written to, gives way to a new one's.
             if Date().timeIntervalSince(lastLookup) > 2 { lastLookup = Date(); attach() }
@@ -69,6 +87,7 @@ final class OtherAIWatcher {
             if let own = Self.ownFile(ai, open: ProcessInspector.openFiles(ofTree: pid), resumed: resumed), own != source { switchTo(own, made: true) }
         }
         if source != nil { read() }
+        if let plan = mirror.plan { PlanWatch.shared.note(which, plan) }
         // Working, as its screen says ("esc to interrupt"), or with a turn its file hasn't closed yet.
         let rows = screen()
         let working = Self.working(rows)
@@ -84,6 +103,14 @@ final class OtherAIWatcher {
         var status: AgentStatus = working || mirror.turnOpen ? .busy : .idle
         var waitingFor: String?
         if let ai, let ask = Self.asking(ai, rows) { status = .waiting; waitingFor = ask }
+        var notices = ai.map { AIScreen.notices(rows, by: $0) } ?? []
+        // In the conversation, once there is one; before that, Chat shows them on their own.
+        let talking = mirrorURL != nil && prompts > 0
+        if talking, !catchingUp {
+            if let before = fromBefore, !before.shown { tell([before.notice]) }
+            fromBefore = nil
+            tell(notices)
+        }
         var snap = AgentSnapshot(status: status, title: firstPrompt.map(Self.title), lastPrompt: lastPrompt, sessionID: mirror.sessionID)
         snap.ai = ai
         snap.resumed = resumed != nil || resumedUnnamed
@@ -91,8 +118,47 @@ final class OtherAIWatcher {
         snap.startedAt = started
         snap.cwd = mirror.cwd ?? cwd
         snap.usage = usage
-        snap.transcriptPath = mirrorURL?.path
+        snap.transcriptPath = (mirrorURL ?? kept)?.path
+        // Looked for everywhere at once: not found in a few seconds, it isn't there.
+        let looking = resumed != nil && source == nil && kept == nil && Date().timeIntervalSince(started) < 8
+        snap.readingBack = looking || (catchingUp && prompts == 0)
+        if !talking {
+            if let before = fromBefore, !snap.readingBack { notices.insert(before.notice, at: 0); fromBefore?.shown = true }
+            snap.notices = notices
+        }
         return snap
+    }
+
+    /// Says something in its chat once it runs again (it quit to update, and that failed).
+    func tellNextTime(_ notice: AIScreen.Notice) { fromBefore = (notice, Date(), false) }
+
+    /// Writes what its app said on the screen (an error, a warning) into the mirror, once for each message of
+    /// yours, and keeps it for the next time the mirror is written.
+    private func tell(_ notices: [AIScreen.Notice]) {
+        let new = notices.filter { !told.contains($0.text) }.map { mirror.notice($0) }
+        guard !new.isEmpty else { return }
+        write(new)
+        // Not beside a file that may be another session's.
+        guard !provisional, let url = mirrorURL.map(Self.notesFile) else { return }
+        if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        defer { try? handle.close() }
+        handle.seekToEndOfFile()
+        handle.write(Data((new.joined(separator: "\n") + "\n").utf8))
+    }
+
+    /// Where a mirror's notes are kept.
+    private static func notesFile(_ mirror: URL) -> URL { mirror.deletingPathExtension().appendingPathExtension("notes") }
+
+    /// The copy of a session kept from the last time it ran here, if any.
+    private static func keptMirror(_ ai: AIProvider, id: String) -> URL? {
+        guard id.count >= 8 else { return nil }
+        let all = (try? FileManager.default.contentsOfDirectory(at: mirrors, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? []
+        func date(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        return all.filter { url in
+            url.pathExtension == "jsonl" && url.lastPathComponent.hasPrefix(ai.rawValue + "-") && url.lastPathComponent.contains(id)
+                && ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > 0
+        }.max { date($0) < date($1) }
     }
 
     /// Session files a watcher follows: two sessions of one AI in one folder each keep to their own file.
@@ -112,7 +178,8 @@ final class OtherAIWatcher {
         provisional = false; resumed = nil; resumedUnnamed = false
         generation += 1; catchingUp = false
         pid = 0; ai = nil; source = nil; sourceDate = nil; offset = 0; partial = Data(); mirrorURL = nil
-        usage = ClaudeUsage(); firstPrompt = nil; lastPrompt = nil; lastLookup = .distantPast
+        usage = ClaudeUsage(); firstPrompt = nil; lastPrompt = nil; prompts = 0; lastLookup = .distantPast
+        arguments = []; told = []; notes = KeptNotes(); kept = nil; lastFullSearch = .distantPast
     }
 
     /// The AI's process in the group: its leader, or a child (Codex and Gemini run under node).
@@ -144,6 +211,8 @@ final class OtherAIWatcher {
         let found: (URL, made: Bool)?
         if let own = Self.ownFile(ai, open: open, resumed: resumed) {
             found = (own, true)
+        } else if ai == .openai, let resumed, let own = codexFile(id: resumed) {
+            found = (own, true)
         } else {
             found = Self.sessionFile(ai, since: started, cwd: cwd, resumed: resumed, rivals: rivals,
                                      followWritten: resumedUnnamed, othersResumed: othersResumed, taken: Self.claimed.union(othersOpen))
@@ -152,25 +221,66 @@ final class OtherAIWatcher {
         switchTo(file, made: made)
     }
 
+    /// The file of a Codex session, by its id: in the folder of the day it began, however long ago. (Only
+    /// today's and yesterday's were looked in, so an older chat came back empty until its first new answer.)
+    private func codexFile(id: String) -> URL? {
+        let codex = Self.home.appending(path: ".codex")
+        let fm = FileManager.default
+        func named(_ files: [URL]) -> URL? {
+            let its = files.filter { $0.lastPathComponent.contains(id) }
+            return its.first { $0.pathExtension == "jsonl" } ?? its.first { $0.lastPathComponent.hasSuffix(".jsonl" + PackedFile.suffix) }
+        }
+        for folder in AISessionMatch.codexFolders(id: id) {
+            let files = (try? fm.contentsOfDirectory(at: codex.appending(path: "sessions/" + folder), includingPropertiesForKeys: nil)) ?? []
+            if let file = named(files) { return file }
+        }
+        // Filed elsewhere, or an id that doesn't say when: everywhere, now and then.
+        guard Date().timeIntervalSince(lastFullSearch) > 30 else { return nil }
+        lastFullSearch = Date()
+        for folder in ["sessions", "archived_sessions"] {
+            let all = fm.enumerator(at: codex.appending(path: folder), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+            if let file = named(all) { return file }
+        }
+        return nil
+    }
+
+    /// Your home folder; a test copy's is a stand-in, so a test never writes in your own AIs' folders.
+    static var home: URL {
+        #if DEBUG
+        if let test = ProcessInfo.processInfo.environment["SHANNON_AI_HOME"] { return URL(fileURLWithPath: test) }
+        #endif
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+
     private func switchTo(_ file: URL, made: Bool) {
         guard let ai else { return }
         if made { Self.waiting[ObjectIdentifier(self)] = nil }
+        if let packed = source, packed.path == file.path + PackedFile.suffix, !catchingUp, offset > 0 {
+            // The same file, unpacked: gone on with from where it was.
+            Self.claimed.remove(packed.path)
+            Self.claimed.insert(file.path)
+            source = file
+            return read()
+        }
         generation += 1; catchingUp = false
         if let source {
             // A file of its own turned up: start over from it.
             Self.claimed.remove(source.path)
-            offset = 0; partial = Data(); usage = ClaudeUsage(); firstPrompt = nil; lastPrompt = nil
+            offset = 0; partial = Data(); usage = ClaudeUsage(); firstPrompt = nil; lastPrompt = nil; prompts = 0; told = []
             mirror = AIMirror(ai: ai)
         }
         source = file
         provisional = !made
         Self.claimed.insert(file.path)
-        let name = file.deletingPathExtension().lastPathComponent
+        let name = (PackedFile.isPacked(file) ? file.deletingPathExtension() : file).deletingPathExtension().lastPathComponent
         let folder = file.deletingLastPathComponent().lastPathComponent
         try? FileManager.default.createDirectory(at: Self.mirrors, withIntermediateDirectories: true)
         let url = Self.mirrors.appending(path: "\(ai.rawValue)-\(folder)-\(name).jsonl")
+        // A new file, not the old one emptied: Chat, which may be showing the old one, sees it was replaced.
+        try? FileManager.default.removeItem(at: url)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         mirrorURL = url
+        notes = KeptNotes((try? String(contentsOf: Self.notesFile(url), encoding: .utf8)) ?? "")
         read()
     }
 
@@ -201,16 +311,11 @@ final class OtherAIWatcher {
     static func sessionFile(_ ai: AIProvider, since start: Date, cwd: String?, resumed: String? = nil, rivals: [Date] = [],
                             followWritten: Bool = false, othersResumed: Set<String> = [], taken: Set<String> = []) -> (URL, made: Bool)? {
         let fm = FileManager.default
-        var home = fm.homeDirectoryForCurrentUser
-        #if DEBUG
-        // A test copy reads a stand-in home, so a test never writes in your own AIs' folders.
-        if let test = ProcessInfo.processInfo.environment["SHANNON_AI_HOME"] { home = URL(fileURLWithPath: test) }
-        #endif
         var candidates: [URL] = []
         switch ai {
         case .openai:
             // ~/.codex/sessions/YYYY/MM/DD/rollout-….jsonl: today's and yesterday's folders.
-            let base = home.appending(path: ".codex/sessions")
+            let base = Self.home.appending(path: ".codex/sessions")
             for day in [Date(), Date().addingTimeInterval(-86_400)] {
                 let c = Calendar.current.dateComponents([.year, .month, .day], from: day)
                 let folder = base.appending(path: String(format: "%04d/%02d/%02d", c.year!, c.month!, c.day!))
@@ -219,7 +324,7 @@ final class OtherAIWatcher {
             }
         case .grok:
             // ~/.grok/sessions/<folder, URL-encoded>/<session id>/updates.jsonl
-            let base = home.appending(path: ".grok/sessions")
+            let base = Self.home.appending(path: ".grok/sessions")
             for group in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? [] {
                 for session in (try? fm.contentsOfDirectory(at: group, includingPropertiesForKeys: nil)) ?? [] {
                     candidates.append(session.appending(path: "updates.jsonl"))
@@ -227,7 +332,7 @@ final class OtherAIWatcher {
             }
         case .google:
             // ~/.gemini/tmp/<project hash>/chats/session-….json
-            let base = home.appending(path: ".gemini/tmp")
+            let base = Self.home.appending(path: ".gemini/tmp")
             for project in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? [] {
                 candidates += ((try? fm.contentsOfDirectory(at: project.appending(path: "chats"), includingPropertiesForKeys: nil)) ?? [])
                     .filter { $0.lastPathComponent.hasPrefix("session-") && ["jsonl", "json"].contains($0.pathExtension) }
@@ -275,23 +380,26 @@ final class OtherAIWatcher {
         // Older Gemini CLIs rewrote one JSON file; it now appends JSONL like the others.
         if ai == .google, source.pathExtension == "json" { readWhole(source); return }
         let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(UInt64.init) ?? 0
-        if size > offset + Self.backgroundRead, let mirrorURL {
+        // A packed one is read once, whole: nothing is added to it.
+        let packed = PackedFile.isPacked(source)
+        if packed, offset > 0 { return }
+        if packed || size > offset + Self.backgroundRead, let mirrorURL {
             // Hours of a session (tens of MB): read in the background, as the app froze for seconds.
             catchingUp = true
             let generation = generation
-            let state = Progress(mirror: mirror, offset: offset, partial: partial, digest: digest)
+            let state = Progress(mirror: mirror, offset: offset, partial: partial, digest: digest, notes: notes)
             Task.detached(priority: .userInitiated) {
                 let done = Self.readOn(state, from: source, into: mirrorURL)
                 await MainActor.run { [weak self] in
                     guard let self, self.generation == generation else { return }
                     self.catchingUp = false
-                    (self.mirror, self.offset, self.partial, self.digest) = (done.mirror, done.offset, done.partial, done.digest)
+                    (self.mirror, self.offset, self.partial, self.digest, self.notes) = (done.mirror, done.offset, done.partial, done.digest, done.notes)
                 }
             }
             return
         }
-        let done = Self.readOn(Progress(mirror: mirror, offset: offset, partial: partial, digest: digest), from: source, into: mirrorURL)
-        (mirror, offset, partial, digest) = (done.mirror, done.offset, done.partial, done.digest)
+        let done = Self.readOn(Progress(mirror: mirror, offset: offset, partial: partial, digest: digest, notes: notes), from: source, into: mirrorURL)
+        (mirror, offset, partial, digest, notes) = (done.mirror, done.offset, done.partial, done.digest, done.notes)
     }
 
     /// More than this new in the file is read in the background.
@@ -304,27 +412,58 @@ final class OtherAIWatcher {
         var offset: UInt64
         var partial: Data
         var digest: Digest
+        /// Notes from before, not back in the mirror yet.
+        var notes: KeptNotes
     }
 
-    /// What the mirror's lines said: the tokens used, your first and last messages.
+    /// What the mirror's lines said: the tokens used, your first and last messages, the notes under the last.
     struct Digest: Sendable {
         var usage = ClaudeUsage()
         var firstPrompt: String?
         var lastPrompt: String?
+        var prompts = 0
+        var told: Set<String> = []
     }
 
     private var digest: Digest {
-        get { Digest(usage: usage, firstPrompt: firstPrompt, lastPrompt: lastPrompt) }
-        set { usage = newValue.usage; firstPrompt = newValue.firstPrompt; lastPrompt = newValue.lastPrompt }
+        get { Digest(usage: usage, firstPrompt: firstPrompt, lastPrompt: lastPrompt, prompts: prompts, told: told) }
+        set { usage = newValue.usage; firstPrompt = newValue.firstPrompt; lastPrompt = newValue.lastPrompt; prompts = newValue.prompts; told = newValue.told }
     }
 
     /// Reads what's new in `source`, writing it out to the mirror in Claude Code's lines.
     nonisolated static func readOn(_ start: Progress, from source: URL, into mirrorURL: URL?) -> Progress {
+        var p = readNew(start, from: source, into: mirrorURL)
+        // Notes from after its last line.
+        append(p.notes.rest(), to: mirrorURL, digest: &p.digest)
+        return p
+    }
+
+    nonisolated private static func readNew(_ start: Progress, from source: URL, into mirrorURL: URL?) -> Progress {
         var p = start
+        if PackedFile.isPacked(source) {
+            var piece = Data()
+            func take() { p = readOn(p, piece, into: mirrorURL); piece = Data() }
+            do {
+                try PackedFile.read(source) { piece.append($0); if piece.count > 8 << 20 { take() } }
+            } catch {
+                DebugLog.write("packed chat \(source.lastPathComponent): \(error)")
+            }
+            take()
+            // Read, even if nothing could be: not again every second.
+            p.offset = max(p.offset, 1)
+            return p
+        }
         guard let handle = try? FileHandle(forReadingFrom: source) else { return p }
         defer { try? handle.close() }
         try? handle.seek(toOffset: p.offset)
-        guard let data = try? handle.readToEnd(), !data.isEmpty else { return p }
+        guard let data = try? handle.readToEnd() else { return p }
+        return readOn(p, data, into: mirrorURL)
+    }
+
+    /// The same for the next piece of it.
+    nonisolated private static func readOn(_ start: Progress, _ data: Data, into mirrorURL: URL?) -> Progress {
+        var p = start
+        guard !data.isEmpty else { return p }
         p.offset += UInt64(data.count)
         let buffer = p.partial + data
         var lines: [String] = []
@@ -335,7 +474,7 @@ final class OtherAIWatcher {
             at = buffer.index(after: newline)
         }
         p.partial = Data(buffer[at...])
-        append(lines, to: mirrorURL, digest: &p.digest)
+        append(p.notes.placed(among: lines), to: mirrorURL, digest: &p.digest)
         return p
     }
 
@@ -352,7 +491,7 @@ final class OtherAIWatcher {
         }
         catchingUp = true
         let generation = generation
-        let state = Progress(mirror: mirror, offset: offset, partial: partial, digest: digest)
+        let state = Progress(mirror: mirror, offset: offset, partial: partial, digest: digest, notes: notes)
         Task.detached(priority: .userInitiated) {
             var p = state
             if let data = try? Data(contentsOf: url) { Self.append(p.mirror.gemini(data), to: mirrorURL, digest: &p.digest) }
@@ -382,6 +521,12 @@ final class OtherAIWatcher {
                let text = (obj["message"] as? [String: Any])?["content"] as? String {
                 if digest.firstPrompt == nil { digest.firstPrompt = text }
                 digest.lastPrompt = text
+                digest.prompts += 1
+                digest.told = []
+            } else if line.utf8.count < 8192, line.contains("\"informational\""),
+                      let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      obj["subtype"] as? String == "informational", let text = obj["content"] as? String {
+                digest.told.insert(text)
             }
         }
     }
