@@ -1,0 +1,8 @@
+node_modules/
+build/gen/
+# The docs, made from ../docs by build/docs.mjs
+public/docs/
+public/404.html
+public/llms.txt
+public/llms-full.txt
+public/sitemap.xml

@@ -1,0 +1,71 @@
+---
+title: Passwords, cards and forms
+description: Shannon keeps your passwords and cards in your Mac's keychain, fills them in for you, and never shows them to your AI.
+---
+
+Sign in once, and Shannon offers to remember it. Next time, you pick your name from a list and show it's you. Your AI has no way to read what's kept.
+
+## Save a password
+
+Sign in to a site the way you always do. If it worked, a card comes up at the top right of the page and asks to keep the password.
+
+| Click | What happens |
+| --- | --- |
+| **Keep it** | It's saved in this [profile](profiles.md). You can fix the user name first |
+| **Never here** | Shannon stops asking on this site |
+| The `×` | Not this time. It asks again next time |
+
+Changed your password on a site? The card offers to **Update** the one you have.
+
+## Fill one in
+
+1. Click the user name or password field. Your accounts for that site show under it.
+2. Pick one. With many, type a few letters, or use the arrow keys and `Return`.
+3. Use Touch ID, or type your Mac password.
+
+If a password comes from Chrome and isn't in Shannon yet, it's in the list too, with "from Chrome" beside it. That works in a profile you [brought over from Chrome](bring-chrome-or-safari.md).
+
+## See, copy or delete one
+
+Go to **Settings › Passwords**. Choose a profile at the top, and search if the list is long.
+
+- Click the eye to see a password (**Show the password**), or the button beside it to copy it (**Copy the password**). Your Mac checks it's you, then doesn't ask again for a minute.
+- Click the bin to delete one.
+- **Never kept for** lists the sites you said never to. **Ask again** takes a site off the list.
+- **From another browser** brings passwords in. See [Bring only passwords](bring-chrome-or-safari.md#bring-only-passwords).
+
+## Pay with a saved card
+
+Click a card field on a payment page. Pick the card, then use Touch ID. Shannon fills in the number, the date and the name. You type the code on the back yourself, because Shannon never keeps it.
+
+Cards come over with Chrome. You can also type one in *(next version)*:
+
+1. Go to **Settings › Cards** and choose the profile.
+2. Click **Add a card**.
+3. Fill in the number, the date it ends and the name on it. You can also give it a name of your own.
+4. Click **Add card**.
+
+To change a card, delete it and add it again. Shannon doesn't offer to save a card while you pay.
+
+## Fill in forms faster
+
+Shannon remembers what you type in forms: your name, your address, an order number. Click a field with the same name, on this site or another, and the last things you typed there show up.
+
+- Click the `×` beside a line to forget it.
+- **Settings › Form entries** has them all. Search them, forget one, or click **Forget all**.
+
+It fills one field at a time, not a whole address at once. It never keeps passwords, card numbers or codes here. It keeps nothing you type in a [private window](private.md).
+
+## What your AI can see
+
+Your AI can't list, read or ask for a saved password or card. In its own tabs, you can fill in a sign-in yourself while it waits for you. If a password is still in the field when it goes on, Shannon empties the field first. More in [Signing in for your AI](../web-for-ai/signing-in.md).
+
+## Good to know
+
+- Everything is in your Mac's keychain, on this Mac only. It doesn't sync to your phone or another Mac.
+- Shannon doesn't make up strong passwords for you.
+- It doesn't make 2-step codes. Copy the code from your code app, or type it. A code that comes by text message is offered by your Mac.
+- You can't type a new password into the list yourself. Sign in on the site and keep it from there.
+- 1Password, Bitwarden and other extensions can't run here. Copy from their app, or bring your passwords over from a file.
+- Shannon can't fill from Apple's Passwords app. When it has nothing for a site, **Open Passwords…** in the list opens that app so you can copy from it.
+- [Passkeys don't work yet](site-permissions.md#use-a-password-when-a-site-wants-a-passkey).

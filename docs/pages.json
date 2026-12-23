@@ -1,0 +1,13 @@
+{
+  "groups": [
+    { "title": "Start here", "pages": ["README", "start/install", "start/first-day", "start/bring-your-things"] },
+    { "title": "The window", "pages": ["window/views", "window/sidebar", "window/projects", "window/sessions", "window/split", "window/search", "window/looks"] },
+    { "title": "Your AIs", "pages": ["ai/which-ai", "ai/chat", "ai/message-field", "ai/run-commands", "ai/model-and-effort", "ai/questions", "ai/usage", "ai/helpers", "ai/terminal", "ai/long-tasks"] },
+    { "title": "The browser", "pages": ["browser/basics", "browser/profiles", "browser/bring-chrome-or-safari", "browser/passwords", "browser/ad-blocker", "browser/private", "browser/sound-and-video", "browser/screens", "browser/inspector", "browser/site-permissions"] },
+    { "title": "Your AI on the web", "pages": ["web-for-ai/how-it-works", "web-for-ai/right-account", "web-for-ai/signing-in", "web-for-ai/tools", "web-for-ai/other-apps"] },
+    { "title": "Your code", "pages": ["code/changes", "code/pull-requests", "code/files"] },
+    { "title": "Library, Design, Scheduled, Plugins", "pages": ["places/library", "places/design", "places/scheduled", "places/plugins"] },
+    { "title": "How to", "pages": ["recipes/two-accounts", "recipes/fix-a-page", "recipes/ship-a-change", "recipes/morning-check", "recipes/switch-at-the-limit"] },
+    { "title": "Look it up", "pages": ["reference/shortcuts", "reference/settings", "reference/privacy", "reference/files-and-variables", "reference/limits", "reference/troubleshooting", "reference/build"] }
+  ]
+}
