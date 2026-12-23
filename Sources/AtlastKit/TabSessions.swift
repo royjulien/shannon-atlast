@@ -107,6 +107,7 @@ extension Browser {
         let batch = stack.remove(at: index)
         keep(stack, for: profile)
         focusedClaudeTabID = nil
+        seen = nil
         var last: BrowserTab?
         // Closing went from the first tab on, so each index was counted after the earlier ones left;
         // putting them back in reverse order restores every place.

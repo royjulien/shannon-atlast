@@ -11,26 +11,23 @@ struct ReviewPage: View {
     let review: Reviewing
     let radius: CGFloat
     @State private var page: DiffPage?
-    @State private var width: CGFloat = 600
 
     var body: some View {
         let font = model.editorFont
         let contents = review.contents(size: font.pointSize)
         VStack(spacing: 0) {
             header
-            Rectangle().fill(.look(Look.hairline)).frame(height: 1)
             ZStack {
                 if let page {
                     if page.files.isEmpty { empty } else {
                         DiffText(page: page, review: review, font: font, close: close)
                     }
-                } else { ProgressView().controlSize(.small) }
+                } else { VoiceRing(mode: .loading).frame(width: 22, height: 22) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(Theme.terminal))
         .clipShape(.rect(cornerRadius: radius, style: .continuous))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: contents) { await load(font) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Changes")
@@ -39,47 +36,40 @@ struct ReviewPage: View {
     private func close() { withAnimation(.snappy(duration: 0.2)) { model.closeReview(in: windowID) } }
 
     private var header: some View {
-        let path = review.whole ?? review.current ?? page?.files.first ?? ""
-        let name = (path as NSString).lastPathComponent, folder = (path as NSString).deletingLastPathComponent
-        let files = review.files
+        let files = review.files, path = review.whole ?? review.current ?? page?.files.first ?? ""
+        // One file that didn't change, whole: its own name is the title.
+        let alone = review.whole.map { !files.contains($0) } == true
         return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name.isEmpty ? "Changes" : name).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.middle)
-                Text(place(folder, path: path, files: files)).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1).truncationMode(.head)
-            }
-            .help(path)
+            LookIcon("chevron.left", "Back", keys: "Esc", action: close).padding(.leading, -6)
+            Text(alone ? (path as NSString).lastPathComponent : "Changes").font(Look.readingStrong).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Text(alone ? (path as NSString).deletingLastPathComponent : about(files)).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1).truncationMode(.head).help(path)
             Spacer(minLength: 8)
             if review.source == .here, files.contains(path), review.file(path)?.binary != true, review.file(path)?.kind != .deleted {
-                LookSwitch([.init(false, "Changes", help: "Only what changed, every file"), .init(true, "Whole file", help: "This file from top to bottom, its changes marked")],
-                           on: review.whole != nil, height: 30) { review.show(path, whole: $0) }
+                LookSwitch([.init(false, "Only changes", help: "What changed, in every file"), .init(true, "Whole file", help: "This file from top to bottom, its changes marked")],
+                           on: review.whole != nil) { review.show(path, whole: $0) }
             }
-            if files.count > 1, review.whole == nil || files.contains(path) {
+            if files.count > 1, !alone {
                 HStack(spacing: 0) {
-                    LookIcon("chevron.up", "File before", size: 12) { review.step(-1) }
-                    LookIcon("chevron.down", "Next file", size: 12) { review.step(1) }
+                    LookIcon("chevron.up", "Previous file", size: 13) { review.step(-1) }
+                    LookIcon("chevron.down", "Next file", size: 13) { review.step(1) }
                 }
             }
             if review.source == .here, !path.isEmpty {
-                Menu { FileActions(path: path, root: review.desk.root, windowID: windowID, model: model) } label: { LookIconLabel(symbol: "ellipsis", size: 13) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("More for this file").accessibilityLabel("More for this file")
+                LookMenu("ellipsis", "More for this file") { FileActions(path: path, root: review.desk.root, windowID: windowID, model: model) }
             }
-            LookIcon("xmark", "Close the changes", keys: "Esc", size: 12, action: close)
         }
         .padding(.leading, 14).padding(.trailing, 8)
-        .frame(height: 48)
-        .background(.look(Look.card))
+        .frame(height: 44)
     }
 
-    private func place(_ folder: String, path: String, files: [String]) -> String {
-        var parts: [String] = []
-        if case .pull(let pr) = review.source { parts.append("#\(pr.number)") }
-        if let at = files.firstIndex(of: path), files.count > 1 { parts.append("\(at + 1) of \(files.count)") }
-        parts.append(folder.isEmpty ? (review.desk.root as NSString).lastPathComponent : folder)
-        return parts.joined(separator: " · ")
+    private func about(_ files: [String]) -> String {
+        let count = "\(files.count) file\(files.count == 1 ? "" : "s")"
+        if case .pull(let pr) = review.source { return "\(count), pull request \(pr.number)" }
+        return count
     }
 
     private var empty: some View {
-        PanelEmpty(symbol: "checkmark.circle", title: "No changes", text: failure ?? "Everything here is as it is on \(review.desk.local?.base ?? "main").")
+        LookEmpty("Nothing changed", failure ?? "Everything here is as it is in \(review.desk.local?.base ?? "main").", symbol: "checkmark")
     }
     private var failure: String? {
         guard case .pull(let pr) = review.source, case .failed(let why) = review.desk.pulled[ProjectDesk.key(pr)] else { return nil }
@@ -94,7 +84,7 @@ struct ReviewPage: View {
             guard let local = review.desk.local else { return }
             let changes = review.desk.changes, files = changes.new + changes.committed, root = review.desk.root
             made = await Task.detached(priority: .userInitiated) {
-                DiffPage.make(Reviewing.diffs(files, whole: whole, opened: opened, from: local.from, root: root), font: font.value, headers: whole == nil, root: root)
+                DiffPage.make(Reviewing.diffs(files, whole: whole, opened: opened, from: local.from, root: root), font: font.value, headers: true, root: root)
             }.value
         case .pull(let pr):
             guard let pulled = review.desk.pulled[ProjectDesk.key(pr)], pulled != .reading else { return }
@@ -403,7 +393,7 @@ final class DiffTextView: NSTextView {
             case .added: DiffColors.addedRow.setFill(); full.fill()
             case .removed: DiffColors.removedRow.setFill(); full.fill()
             case .header: Look.raised.setFill(); full.fill()
-            case .gap: Look.line.setFill(); full.fill()
+            case .gap: Look.raised.setFill(); full.fill()
             case .context, .note, .space: break
             }
             guard first else { return }

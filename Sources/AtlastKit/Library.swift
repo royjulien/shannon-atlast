@@ -19,7 +19,7 @@ struct LibraryView: View {
             HStack(spacing: 10) {
                 LookSwitch([.init(.history, "History", symbol: "clock", help: "History (⌘Y)"),
                             .init(.bookmarks, "Bookmarks", symbol: "star", help: "Bookmarks (⌥⌘B)"),
-                            .init(LibraryList.downloads, "Downloads", symbol: "arrow.down.to.line")], on: list, height: 36) { browser.library = $0 }
+                            .init(LibraryList.downloads, "Downloads", symbol: "arrow.down.to.line")], on: list) { browser.library = $0 }
                 Spacer(minLength: 8)
                 if list == .downloads {
                     Button("Open folder") { OtherApp.open(DownloadCenter.folder) }.buttonStyle(.look)
@@ -40,7 +40,7 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.pill)))
+                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -213,7 +213,7 @@ private struct LibraryRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(height: 46)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.hover)).opacity(hovering ? 1 : 0))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering ? 1 : 0))
         .onHover { hovering = $0 }
     }
 }

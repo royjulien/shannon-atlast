@@ -133,7 +133,7 @@ private struct ModelRow: View {
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 34)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.look(hovering ? Look.hover : Look.card).opacity(hovering ? 1 : 0)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.look(hovering ? Look.on : Look.card).opacity(hovering ? 1 : 0)))
             .contentShape(.rect)
         }
         .buttonStyle(.pointer)

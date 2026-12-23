@@ -217,6 +217,9 @@ final class BrowserTab: Identifiable {
     var canGoForward = false
     /// Short id Claude uses for its own tabs (t1, t2…).
     var claudeRef: String?
+    /// What Claude last did in it, and when: beside its name while Claude goes on in another.
+    private(set) var claudeDid: (line: String, at: Date)?
+    func claude(did line: String) { claudeDid = (line, .now) }
     /// What Claude last saw of this page (snapshot lines) and where, so actions can report only what changed.
     @ObservationIgnored var claudeLines: [String] = []
     @ObservationIgnored var claudeAddress = ""
@@ -539,6 +542,8 @@ final class AppState {
     @ObservationIgnored weak var profileKeeper: (any ProfileKeeper)?
     /// Shannon: a new session with this as its first message.
     @ObservationIgnored var askClaude: ((String, Browser) -> Void)?
+    /// Shannon: the chats to go back to from a new tab.
+    @ObservationIgnored var pickUp: ((Browser) -> [RecentChat])?
     /// Shannon: opens a page a chat's program asked for.
     @ObservationIgnored var openPage: ((URL, ClaudeCaller) -> Bool)?
     /// Opens Settings (set by the windows, from SwiftUI's openSettings).
@@ -574,7 +579,15 @@ final class Browser {
         set { app.sessions = newValue }
     }
     /// A Claude tab the user is looking at in this window, shown in place of their own selected tab.
-    var focusedClaudeTabID: BrowserTab.ID?
+    var focusedClaudeTabID: BrowserTab.ID? {
+        didSet { if focusedClaudeTabID != nil, seeing != nil { seeing = nil } }
+    }
+    /// A chat whose tabs are all on show here at once, in place of a page.
+    private var seeing: Session.ID?
+    var seen: Session.ID? {
+        get { seeing.flatMap { id in claudeGroups.contains { $0.id == id } ? id : nil } }
+        set { if seeing != newValue { seeing = newValue } }
+    }
     /// Claude's pointer on the tab shown here, if that's one of Claude's.
     var pointer: ClaudePointer? { focusedClaudeTabID.flatMap { app.pointers[$0] } }
     /// The Library (history, bookmarks, downloads) over the window, on this list.
@@ -582,6 +595,7 @@ final class Browser {
     /// The "Add profile from Chrome" sheet; set to a Chrome folder name to preselect it.
     var importRequest: ImportRequest?
     var findVisible = false
+    var findStep = FindStep()
     /// The tab held over this window's row, from here or from another window (TabPull).
     var tabDrag: TabDrag?
     /// Where its floating copy is, in the window.
@@ -738,14 +752,16 @@ final class Browser {
 
     /// The selected tab's devices, when it's in device mode and no Claude tab is being watched.
     var canvas: DeviceCanvas? {
-        guard focusedClaudeTab == nil, let tab = currentProfile.selectedTab else { return nil }
+        guard focusedClaudeTab == nil, seen == nil, let tab = currentProfile.selectedTab else { return nil }
         if tab.pendingDevices {
             tab.pendingDevices = false
             openDevices(for: tab, in: currentProfile)
         }
         return tab.canvas
     }
+    /// The page on show; none while a chat's tabs are all on show at once.
     var currentTab: BrowserTab? {
+        guard seen == nil else { return nil }
         let tab = focusedClaudeTab ?? currentProfile.selectedTab
         tab?.activate()
         return tab
@@ -846,6 +862,13 @@ final class Browser {
         onShowPage?()
     }
 
+    /// Shows all of a chat's tabs at once.
+    func see(_ session: Session) {
+        focusedClaudeTabID = nil
+        seen = session.id
+        onShowPage?()
+    }
+
     /// A chat's tabs that are signed in as the profile this window is in.
     func claudeTabs(of session: Session) -> [BrowserTab] {
         let home = currentProfile.home
@@ -897,7 +920,7 @@ final class Browser {
     func takeOver(_ tab: BrowserTab, select: Bool = true) {
         guard let session = session(owning: tab) else { return }
         session.tabs.removeAll { $0.id == tab.id }
-        session.record("You took over \(tab.displayTitle)")
+        session.record("You took over \(tab.displayTitle)", inTab: false)
         tab.claudeRef = nil
         tab.delegate?.session = nil
         Offscreen.release(tab.webView)
@@ -983,7 +1006,7 @@ final class Browser {
         if select, url == nil { newTabID = tab.id }
         if select {
             tab.returnTo = profile.selectedTabID
-            if profile === currentProfile { focusedClaudeTabID = nil } // it shows, even from one of Claude's tabs
+            if profile === currentProfile { focusedClaudeTabID = nil; seen = nil } // it shows, even from one of Claude's tabs
         }
         insert(tab, in: profile, after: anchor, select: select)
         if select, profile === currentProfile { onShowPage?() }
@@ -1024,12 +1047,14 @@ final class Browser {
     }
 
     func closeCurrentTab() {
+        if seen != nil { seen = nil; return }
         if let tab = currentTab { close(tab) } else { NSApp.keyWindow?.performClose(nil) }
     }
 
     func select(_ tab: BrowserTab) {
         onShowPage?()
         focusedClaudeTabID = nil
+        seen = nil
         Autofill.shared.hide()
         // Leaving a tab for another forgets where it would have gone back to.
         if let leaving = currentProfile.selectedTab, leaving.id != tab.id { leaving.returnTo = nil }
@@ -1044,6 +1069,7 @@ final class Browser {
     /// Puts the selected tab in device mode, or takes it out and brings the devices' page back to the tab.
     func toggleDevices() {
         focusedClaudeTabID = nil
+        seen = nil
         let profile = currentProfile
         guard let tab = profile.selectedTab ?? (profile.tabs.isEmpty ? newTab() : nil) else { return }
         if let canvas = tab.canvas {
@@ -1089,6 +1115,7 @@ final class Browser {
     func show(_ profile: Profile, remember: Bool = false) {
         let leaving = currentProfile
         focusedClaudeTabID = nil
+        seen = nil
         if !leaving.isPrivate { beforePrivate = leaving.home.id }
         parked = parked.filter { $0.value !== profile }
         currentProfileID = profile.id
@@ -1129,6 +1156,7 @@ final class Browser {
         app.closedTabs[own.id] = nil
         app.privateProfile = nil
         SiteAccess.shared.endPrivate()
+        DownloadCenter.shared.forgetPrivate()
     }
 
     // MARK: Profiles
@@ -1237,7 +1265,7 @@ final class Browser {
     func zoom(_ step: Double?) {
         if focusedClaudeTab == nil, let canvas {
             switch step {
-            case nil: canvas.zoom = 1
+            case nil: canvas.fit()
             case let step? where step > 0: canvas.zoomIn()
             default: canvas.zoomOut()
             }

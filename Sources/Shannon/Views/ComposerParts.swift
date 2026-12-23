@@ -64,33 +64,42 @@ struct SendButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.up")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(nsColor: .textBackgroundColor))
-                .frame(width: Composer.row, height: Composer.row)
-                .background(Circle().fill(Color(Theme.text)))
+            ComposerButton { Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(.look(Look.mainInk)) }
         }
         .buttonStyle(.pointer)
         .help("Send (⏎)")
+        .accessibilityLabel("Send")
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 }
 
-/// While Claude works: the square that stops it, drawn in moving lines as the O beside the chat's name is.
+/// While Claude works: the button that stops it. Still: what moves is the circle, and a button is a button.
 struct StopButton: View {
     let doing: String
     let stop: () -> Void
 
     var body: some View {
         Button(action: stop) {
-            VoiceSquare()
-                .frame(width: 16, height: 16)
-                .frame(width: Composer.row, height: Composer.row)
-                .contentShape(Circle())
+            ComposerButton { RoundedRectangle(cornerRadius: 2, style: .continuous).fill(.look(Look.mainInk)).frame(width: 10, height: 10) }
         }
         .buttonStyle(.pointer)
         .help("\(doing)\nClick to stop Claude (esc)")
         .accessibilityLabel("Claude is working. Stop")
+    }
+}
+
+/// The round button at the end of the message field.
+private struct ComposerButton<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    var body: some View {
+        content
+            .frame(width: Composer.row, height: Composer.row)
+            .background(Circle().fill(.look(Look.main)))
+            .opacity(hovering ? 0.9 : 1)
+            .contentShape(Circle())
+            .onHover { hovering = $0 }
     }
 }
 

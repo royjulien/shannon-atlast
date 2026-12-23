@@ -100,7 +100,7 @@ struct AttentionRow<Words: View, Buttons: View>: View {
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .frame(minHeight: 40)
-        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.line)))
+        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
     }
 }
 
@@ -192,7 +192,7 @@ struct CommandBox: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.line)))
+        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.raised)))
     }
 
     @ViewBuilder private var others: some View {
@@ -359,7 +359,7 @@ private struct AskBox<Answers: View, Footer: View>: View {
             footerContent
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.line)))
+        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.raised)))
     }
 }
 

@@ -51,17 +51,16 @@ struct ElsewhereLine: View {
                                 .font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize()
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 8)
                     .frame(height: 32)
-                    .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.hover)).opacity(hovering ? 1 : 0))
+                    .lookRow(selected: false, hovering: hovering, onWindow: true)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.pointer)
                 .onHover { hovering = $0 }
                 .help(help(first, more: more))
                 .accessibilityLabel("\(first.title), \(first.asking ? "needs you" : "done") in \(model.atlast(first.windowID).homeProfileName). Go there")
-                .padding(.horizontal, 8)
-                .padding(.bottom, 2)
+                .padding(.bottom, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -70,7 +69,7 @@ struct ElsewhereLine: View {
 
     private func dot(_ news: ElsewhereNews) -> some View {
         VoiceRing(mode: news.asking ? .needsYou : .done).frame(width: 10, height: 10)
-            .padding(1.5).background(Circle().fill(.look(Look.sidebar)))
+            .padding(1.5).background(Circle().fill(.look(Look.chrome)))
     }
 
     private func help(_ news: ElsewhereNews, more: Int) -> String {

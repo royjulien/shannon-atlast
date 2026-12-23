@@ -182,11 +182,6 @@ extension Browser {
 
     func tab(_ id: BrowserTab.ID) -> BrowserTab? { tabLists.lazy.flatMap(\.tabs).first { $0.id == id } }
 
-    /// A row's items, but for one tab: what the others are counted by.
-    func others(than tab: BrowserTab, in row: TabRowPlace.Kind) -> Int {
-        row == .pins ? currentProfile.tabs.count { $0.pinned && $0 !== tab } : topItems(currentProfile).count { $0.id != "t-\(tab.id)" }
-    }
-
     func index(of tab: BrowserTab, in row: TabRowPlace.Kind) -> Int? {
         row == .pins ? currentProfile.tabs.filter(\.pinned).firstIndex { $0 === tab } : topItems(currentProfile).firstIndex { $0.id == "t-\(tab.id)" }
     }

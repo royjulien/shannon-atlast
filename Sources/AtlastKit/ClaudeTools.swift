@@ -145,7 +145,7 @@ enum ClaudeTools {
             case "tab_close":
                 let tab = try find(args, session)
                 browser.close(tab)
-                session.record("Closed \(tab.displayTitle)")
+                session.record("Closed \(tab.displayTitle)", inTab: false)
                 return text("Closed \(tab.claudeRef ?? "")")
             case "navigate":
                 let tab = try find(args, session)
@@ -234,7 +234,7 @@ enum ClaudeTools {
                     throw ToolError(message: "No profile named \(wanted).")
                 }
                 let settled = try await session.switchTo(profile)
-                session.record("Using the \(settled.name) profile")
+                session.record("Using the \(settled.name) profile", inTab: false)
                 return text("New tabs will use the \(settled.name) profile. Tabs already open keep theirs.")
             default:
                 throw ToolError(message: "Unknown tool \(name).")

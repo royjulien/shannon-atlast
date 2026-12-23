@@ -2,71 +2,89 @@ import AppKit
 import SwiftUI
 
 /// How everything in the window looks, the browser's parts and the chat's alike: one set of colors with
-/// one meaning each, six text sizes, three corners, three buttons, and nothing smaller than 28 pt to click.
+/// one meaning each, six text sizes, three corners, four buttons, and nothing smaller than 28 pt to click.
 public enum Look {
-    // MARK: Surfaces
+    // MARK: Surfaces, from the back to the front
 
-    /// The window itself, behind the toolbar.
-    public static let chrome = pair(dark: 0x1C1C1F, light: 0xEDEDF2)
-    public static let sidebar = pair(dark: 0x141416, light: 0xF7F7FA)
-    /// What the chat, the terminal and the Library sit on.
-    public static let card = pair(dark: 0x1E1E20, light: 0xFFFFFF)
-    public static let raised = pair(dark: 0x2C2C2F, light: 0xF0F0F3)
-    /// A line above the message field, a question, a dialog's inner box.
-    public static let line = pair(dark: 0x242427, light: 0xF6F6F8)
-    public static let field = pair(dark: 0x2E2E30, light: 0xFFFFFF)
-    public static let fieldEdge = pair(dark: 0x454548, light: 0xD3D3D9)
-    public static let hairline = pair(dark: 0x38383B, light: 0xE0E0E5)
-    /// The round shapes in the toolbar.
-    public static let pill = overlay(dark: 0.07, light: 0.055)
-    public static let pillOn = pair(dark: 0x48484C, light: 0xFFFFFF)
-    public static let hover = overlay(dark: 0.07, light: 0.05)
-    /// The row you're on.
-    public static let selected = overlay(dark: 0.13, light: 0.09)
+    /// The window itself, with the sidebar on it.
+    public static let chrome = pair(dark: 0x000000, light: 0xEFECE9)
+    /// The chat, the page's bar, the right panel, a menu, a dialog.
+    public static let card = pair(dark: 0x100F0E, light: 0xFFFFFF)
+    /// What sits on a card: your message, a box of rows, the track of a switch.
+    public static let raised = pair(dark: 0x1C1A18, light: 0xF3F0ED)
+    /// Picked: the row you're in, the tab you're on, a plain button.
+    public static let on = pair(dark: 0x2C2926, light: 0xE3DED9)
+    /// Between two rows.
+    public static let hairline = pair(dark: 0x26231F, light: 0xE6E1DC)
+    public static let field = pair(dark: 0x171513, light: 0xFFFFFF)
+    /// Round a field, a menu, two halves kept together.
+    public static let fieldEdge = pair(dark: 0x45403B, light: 0xC4BDB6)
+    /// Chrome-like: the row the address is in, and what's sunk into it.
+    public static let bar = pair(dark: 0x1F1C1A, light: 0xFFFFFF)
+    public static let well = pair(dark: 0x0B0A09, light: 0xEFECE9)
+    /// Stacked: what shows of the half underneath, and under the pointer.
+    public static let edge = pair(dark: 0x2A2623, light: 0xDDD7D1)
+    public static let edgeHover = pair(dark: 0x38332E, light: 0xD2CBC4)
+    /// Over the window while a dialog is up.
+    public static let dim = NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0, alpha: 0.62) : NSColor(srgbRed: 40 / 255, green: 34 / 255, blue: 28 / 255, alpha: 0.35)
+    }
 
     // MARK: Text
 
-    public static let text = pair(dark: 0xF5F5F7, light: 0x1D1D1F)
-    public static let muted = pair(dark: 0xA8A8AD, light: 0x5F5F66)
-    public static let faint = pair(dark: 0x929297, light: 0x707077)
+    public static let text = pair(dark: 0xF3F1EF, light: 0x1A1715)
+    public static let muted = pair(dark: 0xADA69F, light: 0x5C554E)
+    public static let faint = pair(dark: 0x968F88, light: 0x6B645D)
+    /// The button that matters in a place, and its words.
+    public static let main = pair(dark: 0xF3F1EF, light: 0x1A1715)
+    public static let mainInk = pair(dark: 0x0B0A09, light: 0xFFFFFF)
 
     // MARK: One color, one meaning
 
-    /// Claude, and nothing else: working, its tabs, its stop button.
-    public static let claude = pair(dark: 0xE08A6A, light: 0xB5502E)
-    /// Claude asks you something.
-    public static let needsYou = pair(dark: 0xF2B84B, light: 0x9A6400)
-    /// Done while you were away, and what's selected.
-    public static let done = pair(dark: 0x4DA3FF, light: 0x0A6AD6)
+    /// Claude works.
+    public static let claude = pair(dark: 0xF08A5D, light: 0xB5502E)
+    /// Claude waits for you, and the box its question is in.
+    public static let needsYou = pair(dark: 0xF2C14E, light: 0x8A5A00)
+    public static let needsBox = pair(dark: 0x231C0B, light: 0xFFF6DF)
+    /// Done and not read yet; playing.
+    public static let done = pair(dark: 0x5B9FE6, light: 0x0A5FC0)
     /// Runs on its own beside a chat that's free: agents, shells, a workflow Claude started.
     public static let running = pair(dark: 0x4FD1A5, light: 0x0F7D62)
-    /// Can't be undone.
-    public static let danger = pair(dark: 0xFF8A80, light: 0xB3261E)
+    /// Failed, or can't be undone.
+    public static let danger = pair(dark: 0xFF8F86, light: 0xB3261E)
     public static let dangerFill = NSColor(srgbRed: 0xB3 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1)
-    public static let quiet = pair(dark: 0x5E5E63, light: 0xB4B4BA)
+    public static let quiet = pair(dark: 0x6E675F, light: 0x8C857E)
 
     // MARK: Text sizes
 
-    public static let page = Font.system(size: 20, weight: .bold)
-    public static let dialog = Font.system(size: 17, weight: .semibold)
+    /// Titles, in Jost: the first thing on an empty page; a page's own; a dialog's or a card's.
+    public static let hero = title(34)
+    public static let page = title(22)
+    public static let dialog = title(17)
     public static let reading = Font.system(size: 14)
+    public static let readingStrong = Font.system(size: 14, weight: .semibold)
     public static let body = Font.system(size: 13)
     public static let bodyOn = Font.system(size: 13, weight: .medium)
     public static let bodyStrong = Font.system(size: 13, weight: .semibold)
     public static let label = Font.system(size: 12)
     public static let labelStrong = Font.system(size: 12, weight: .semibold)
-    public static let code = Font.system(size: 13, design: .monospaced)
+    public static let code = Font.system(size: 12, design: .monospaced)
+
+    /// The brand's own letters (Resources/Fonts), for titles only.
+    public static func title(_ size: CGFloat) -> Font { .custom("JostRoman-SemiBold", fixedSize: size) }
 
     // MARK: Corners
 
-    /// Buttons and rows; cards and fields; dialogs and the chat.
+    /// Buttons and rows; cards; messages, dialogs and the window.
     public static let small: CGFloat = 8
     public static let medium: CGFloat = 12
     public static let large: CGFloat = 16
+    /// A menu that opens under a button.
+    public static let menu: CGFloat = 14
 
-    /// The smallest thing to click.
+    /// The smallest thing to click, and a button with a word on it.
     public static let target: CGFloat = 28
-    public static let toolbarHeight: CGFloat = 34
+    public static let button: CGFloat = 32
 
     public static func pair(dark: UInt32, light: UInt32) -> NSColor {
         func color(_ hex: UInt32) -> NSColor {
@@ -76,11 +94,6 @@ public enum Look {
         return NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
 
-    static func overlay(dark: CGFloat, light: CGFloat) -> NSColor {
-        NSColor(name: nil) {
-            $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: dark) : NSColor(white: 0, alpha: light)
-        }
-    }
 }
 
 extension ShapeStyle where Self == Color {
@@ -88,34 +101,51 @@ extension ShapeStyle where Self == Color {
     public static func look(_ color: NSColor) -> Color { Color(nsColor: color) }
 }
 
+extension Text {
+    /// A title, its letters a little closer, as the brand sets them.
+    public func title(_ font: Font = Look.page) -> Text { self.font(font).tracking(font == Look.hero ? -0.5 : font == Look.page ? -0.33 : -0.25) }
+}
+
 // MARK: - Buttons
 
-/// The three buttons: the one that matters in a place, everything else, and what can't be undone.
+/// The buttons: the one that matters in a place, everything else, one that stays out of the way, and what can't
+/// be undone.
 public struct LookButtonStyle: ButtonStyle {
-    public enum Kind { case main, plain, danger, quietDanger }
+    public enum Kind { case main, plain, quiet, danger, quietDanger }
     let kind: Kind
     let height: CGFloat
+
+    public init(_ kind: Kind = .plain, height: CGFloat = Look.button) { self.kind = kind; self.height = height }
+
+    public func makeBody(configuration: Configuration) -> some View { LookButtonBody(kind: kind, height: height, configuration: configuration) }
+}
+
+private struct LookButtonBody: View {
+    let kind: LookButtonStyle.Kind
+    let height: CGFloat
+    let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
 
-    public init(_ kind: Kind = .plain, height: CGFloat = 30) { self.kind = kind; self.height = height }
-
-    public func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         configuration.label
-            .font(Look.bodyOn)
+            .font(kind == .main || kind == .danger ? Look.bodyStrong : Look.bodyOn)
             .lineLimit(1)
             .foregroundStyle(foreground)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, height < Look.button ? 10 : 14)
             .frame(height: height)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(fill))
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(fill).brightness(hovering && kind == .plain ? 0.03 : 0))
             .contentShape(RoundedRectangle(cornerRadius: Look.small, style: .continuous))
-            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : hovering && kind == .main ? 0.9 : 1) : 0.45)
+            .onHover { hovering = $0 && enabled }
             .pointerStyle(.link)
     }
 
     private var foreground: Color {
         switch kind {
-        case .main: Color(nsColor: Look.pair(dark: 0x141416, light: 0xFFFFFF))
+        case .main: .look(Look.mainInk)
         case .plain: .look(Look.text)
+        case .quiet: .look(hovering ? Look.text : Look.muted)
         case .danger: .white
         case .quietDanger: .look(Look.danger)
         }
@@ -123,8 +153,9 @@ public struct LookButtonStyle: ButtonStyle {
 
     private var fill: Color {
         switch kind {
-        case .main: Color(nsColor: Look.pair(dark: 0xF5F5F7, light: 0x1D1D1F))
-        case .plain: .look(Look.raised)
+        case .main: .look(Look.main)
+        case .plain: .look(Look.on)
+        case .quiet: hovering ? .look(Look.on) : .clear
         case .danger: .look(Look.dangerFill)
         case .quietDanger: .look(Look.danger).opacity(0.10)
         }
@@ -133,15 +164,32 @@ public struct LookButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == LookButtonStyle {
     public static var look: LookButtonStyle { LookButtonStyle() }
-    public static func look(_ kind: LookButtonStyle.Kind, height: CGFloat = 30) -> LookButtonStyle { LookButtonStyle(kind, height: height) }
+    public static func look(_ kind: LookButtonStyle.Kind, height: CGFloat = Look.button) -> LookButtonStyle { LookButtonStyle(kind, height: height) }
 }
 
-/// An icon to click: at least 28 pt, named for what it does.
+/// Words that do something, among other words: underlined, never blue.
+public struct LookLink: View {
+    let title: String
+    let font: Font
+    let action: () -> Void
+    @State private var hovering = false
+    public init(_ title: String, font: Font = Look.body, action: @escaping () -> Void) { self.title = title; self.font = font; self.action = action }
+    public var body: some View {
+        Button(action: action) {
+            Text(title).font(font).underline().foregroundStyle(.look(hovering ? Look.text : Look.muted)).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { hovering = $0 }
+    }
+}
+
 public extension EnvironmentValues {
     /// How big the sidebar and the tab strips are drawn: ⌘+ and ⌘− with the pointer over them (1 = as designed).
     @Entry var interfaceScale: CGFloat = 1
 }
 
+/// An icon to click: at least 28 pt, named for what it does.
 public struct LookIcon: View {
     let symbol: String
     let name: String
@@ -149,18 +197,20 @@ public struct LookIcon: View {
     let size: CGFloat
     let box: CGFloat
     let tint: NSColor?
+    let lit: Bool
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
+    /// `lit`: what it opens is open.
     public init(_ symbol: String, _ name: String, keys: String? = nil, size: CGFloat = 14, box: CGFloat = Look.target,
-                tint: NSColor? = nil, action: @escaping () -> Void) {
-        self.symbol = symbol; self.name = name; self.keys = keys; self.size = size; self.box = box; self.tint = tint; self.action = action
+                tint: NSColor? = nil, lit: Bool = false, action: @escaping () -> Void) {
+        self.symbol = symbol; self.name = name; self.keys = keys; self.size = size; self.box = box; self.tint = tint; self.lit = lit; self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
-            LookIconLabel(symbol: symbol, size: size, box: box, tint: tint, hovering: hovering && enabled)
+            LookIconLabel(symbol: symbol, size: size, box: box, tint: tint, hovering: hovering && enabled, lit: lit)
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -168,6 +218,7 @@ public struct LookIcon: View {
         .onHover { hovering = $0 }
         .help(keys.map { "\(name) (\($0))" } ?? name)
         .accessibilityLabel(name)
+        .accessibilityAddTraits(lit ? .isSelected : [])
     }
 }
 
@@ -178,24 +229,73 @@ public struct LookIconLabel: View {
     var box: CGFloat
     var tint: NSColor?
     var hovering: Bool
+    var lit: Bool
 
-    public init(symbol: String, size: CGFloat = 14, box: CGFloat = Look.target, tint: NSColor? = nil, hovering: Bool = false) {
-        self.symbol = symbol; self.size = size; self.box = box; self.tint = tint; self.hovering = hovering
+    public init(symbol: String, size: CGFloat = 14, box: CGFloat = Look.target, tint: NSColor? = nil, hovering: Bool = false, lit: Bool = false) {
+        self.symbol = symbol; self.size = size; self.box = box; self.tint = tint; self.hovering = hovering; self.lit = lit
     }
 
     @Environment(\.interfaceScale) private var scale
 
     public var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * scale, weight: .medium))
-            .foregroundStyle(.look(tint ?? (hovering ? Look.text : Look.muted)))
+        LookSymbol(symbol, size: size * scale)
+            .foregroundStyle(.look(tint ?? (hovering || lit ? Look.text : Look.muted)))
             .frame(width: box * scale, height: box * scale)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.hover)).opacity(hovering ? 1 : 0))
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering || lit ? 1 : 0))
             .contentShape(.rect)
     }
 }
 
-/// A few choices side by side, one of them on: the views, Chat or Terminal, the Library's lists.
+/// An icon by its name: the Mac's own, or "sliders", which is ours (Settings).
+public struct LookSymbol: View {
+    let name: String
+    let size: CGFloat
+    public init(_ name: String, size: CGFloat = 14) { self.name = name; self.size = size }
+
+    public var body: some View {
+        if name == "sliders" {
+            Sliders().stroke(style: StrokeStyle(lineWidth: 1.5 * size / 15, lineCap: .round)).frame(width: size * 1.07, height: size * 1.07)
+        } else {
+            Image(systemName: name).font(.system(size: size, weight: .medium))
+        }
+    }
+
+    /// Two lines, each with a knob.
+    private struct Sliders: Shape {
+        func path(in rect: CGRect) -> Path {
+            let u = rect.width / 16
+            return Path { path in
+                func line(_ x: CGFloat, _ end: CGFloat, _ y: CGFloat) { path.move(to: CGPoint(x: x * u, y: y * u)); path.addLine(to: CGPoint(x: end * u, y: y * u)) }
+                line(2.5, 7.5, 5); line(11.5, 13.5, 5); line(2.5, 4.5, 11); line(8.5, 13.5, 11)
+                path.addEllipse(in: CGRect(x: 7.5 * u, y: 3 * u, width: 4 * u, height: 4 * u))
+                path.addEllipse(in: CGRect(x: 4.5 * u, y: 9 * u, width: 4 * u, height: 4 * u))
+            }
+        }
+    }
+}
+
+/// A menu behind an icon: the icon answers to the pointer, as a button's does.
+public struct LookMenu<Items: View>: View {
+    let symbol: String
+    let name: String
+    let size: CGFloat
+    @ViewBuilder let items: Items
+    @State private var hovering = false
+
+    public init(_ symbol: String, _ name: String, size: CGFloat = 14, @ViewBuilder items: () -> Items) {
+        self.symbol = symbol; self.name = name; self.size = size; self.items = items()
+    }
+
+    public var body: some View {
+        Menu { items } label: { LookIconLabel(symbol: symbol, size: size, hovering: hovering) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .onHover { hovering = $0 }
+            .help(name)
+            .accessibilityLabel(name)
+    }
+}
+
+/// A few choices side by side, one of them on: the views, Only changes or Whole file, light or dark.
 public struct LookSwitch<Choice: Hashable>: View {
     public struct Item {
         let id: Choice, title: String, symbol: String?, help: String
@@ -204,57 +304,59 @@ public struct LookSwitch<Choice: Hashable>: View {
         }
     }
     let items: [Item]
-    let on: Choice
-    let height: CGFloat
-    /// Only the icons, where there's no room for the words.
+    let on: Choice?
+    /// What they sit in: a card's own color, on a box of rows.
+    let box: NSColor
+    /// Without the word on the picked one, where there's no room for it.
     let iconsOnly: Bool
     let pick: (Choice) -> Void
+    @State private var over: Choice?
 
-    public init(_ items: [Item], on: Choice, height: CGFloat = Look.toolbarHeight, iconsOnly: Bool = false, pick: @escaping (Choice) -> Void) {
-        self.items = items; self.on = on; self.height = height; self.iconsOnly = iconsOnly; self.pick = pick
+    public init(_ items: [Item], on: Choice?, box: NSColor = Look.raised, iconsOnly: Bool = false, pick: @escaping (Choice) -> Void) {
+        self.items = items; self.on = on; self.box = box; self.iconsOnly = iconsOnly; self.pick = pick
     }
 
     public var body: some View {
         HStack(spacing: 2) {
             ForEach(items, id: \.id) { item in
                 let selected = item.id == on
+                // With icons, only the one you're in says its name.
+                let named = item.symbol == nil || (selected && !iconsOnly)
                 Button { pick(item.id) } label: {
-                    HStack(spacing: 6) {
-                        if let symbol = item.symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)) }
-                        if !iconsOnly || item.symbol == nil { Text(item.title).font(.system(size: 13, weight: selected ? .semibold : .medium)) }
+                    HStack(spacing: 7) {
+                        if let symbol = item.symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) }
+                        if named { Text(item.title).font(.system(size: 13, weight: selected ? .semibold : .medium)) }
                     }
                     .lineLimit(1)
                     .fixedSize()
-                    .foregroundStyle(.look(selected ? Look.text : Look.muted))
-                    .padding(.horizontal, iconsOnly ? 10 : 12)
-                    .frame(height: height - 6)
-                    .background(Capsule().fill(.look(Look.pillOn)).opacity(selected ? 1 : 0)
-                        .shadow(color: .black.opacity(selected ? 0.10 : 0), radius: 1, y: 0.5))
-                    .contentShape(Capsule())
+                    .foregroundStyle(.look(selected || over == item.id ? Look.text : Look.muted))
+                    .padding(.leading, selected && named ? 10 : 8)
+                    .padding(.trailing, selected && named ? 12 : 8)
+                    .frame(minWidth: 32)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(selected ? 1 : 0))
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
+                .onHover { over = $0 ? item.id : over == item.id ? nil : over }
                 .help(item.help)
                 .accessibilityLabel(item.title)
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(3)
-        .background(Capsule().fill(.look(Look.pill)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.look(box)))
     }
 }
 
-/// A shortcut, as a key.
+/// A shortcut, beside what it does.
 public struct LookKey: View {
     let keys: String
     @Environment(\.interfaceScale) private var scale
     public init(_ keys: String) { self.keys = keys }
     public var body: some View {
-        Text(keys).font(.system(size: 12 * scale)).foregroundStyle(.look(Look.muted))
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.look(Look.pill)))
-            .fixedSize()
-            .accessibilityHidden(true)
+        Text(keys).font(.system(size: 12 * scale)).foregroundStyle(.look(Look.faint)).fixedSize().accessibilityHidden(true)
     }
 }
 
@@ -283,14 +385,152 @@ public struct LookField: View {
             if let symbol { Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.look(Look.muted)) }
             if let focus { input.focused(focus) } else { input }
         }
-        .padding(.horizontal, 11)
-        .frame(height: 34)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
         .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
     }
 
     private var input: some View {
-        TextField(prompt, text: $text).textFieldStyle(.plain).font(Look.reading).onSubmit(submit).accessibilityLabel(prompt)
+        TextField(prompt, text: $text).textFieldStyle(.plain).font(Look.body).onSubmit(submit).accessibilityLabel(prompt)
+    }
+}
+
+// MARK: - In what opens under a button (Pops)
+
+/// A row: an icon, words, and its keys.
+public struct LookMenuRow<Icon: View, Trailing: View>: View {
+    let title: String
+    let detail: String?
+    let selected: Bool
+    let height: CGFloat
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let trailing: Trailing
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    public init(_ title: String, detail: String? = nil, selected: Bool = false, height: CGFloat? = nil, @ViewBuilder icon: () -> Icon,
+                @ViewBuilder trailing: () -> Trailing = { EmptyView() }, action: @escaping () -> Void) {
+        self.title = title; self.detail = detail; self.selected = selected; self.height = height ?? (detail == nil ? 40 : 48)
+        self.icon = icon(); self.trailing = trailing(); self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                icon.frame(minWidth: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(selected ? Look.bodyStrong : Look.body).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.tail)
+                    if let detail { Text(detail).font(Look.label).foregroundStyle(.look(Look.faint)).lineLimit(1).truncationMode(.middle) }
+                }
+                Spacer(minLength: 4)
+                trailing
+            }
+            .padding(.horizontal, 12)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(selected || (hovering && enabled) ? 1 : 0))
+            .contentShape(.rect)
+            .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension LookMenuRow where Icon == LookMenuSymbol {
+    public init(_ title: String, detail: String? = nil, symbol: String, selected: Bool = false, @ViewBuilder trailing: () -> Trailing = { EmptyView() },
+                action: @escaping () -> Void) {
+        self.init(title, detail: detail, selected: selected, icon: { LookMenuSymbol(symbol) }, trailing: trailing, action: action)
+    }
+}
+
+public struct LookMenuSymbol: View {
+    let symbol: String
+    public init(_ symbol: String) { self.symbol = symbol }
+    public var body: some View { Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.muted)).frame(width: 22) }
+}
+
+/// Between two groups of rows in one.
+public struct LookRule: View {
+    public init() {}
+    public var body: some View { Rectangle().fill(.look(Look.hairline)).frame(height: 1).padding(6) }
+}
+
+// MARK: - Nothing here yet
+
+/// The one shape of an empty place: a round icon, what's missing, one line, and what to do about it.
+public struct LookEmpty<Icon: View, Action: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let action: Action
+
+    public init(_ title: String, _ detail: String, @ViewBuilder icon: () -> Icon, @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.title = title; self.detail = detail; self.icon = icon(); self.action = action()
+    }
+
+    public var body: some View {
+        VStack(spacing: 10) {
+            icon.padding(.bottom, 8)
+            Text(title).title().foregroundStyle(.look(Look.text))
+            Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).lineSpacing(2).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
+            action.padding(.top, 8)
+        }
+        .multilineTextAlignment(.center)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension LookEmpty where Icon == LookEmptyIcon {
+    public init(_ title: String, _ detail: String, symbol: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.init(title, detail, icon: { LookEmptyIcon(symbol) }, action: action)
+    }
+}
+
+public struct LookEmptyIcon: View {
+    let symbol: String
+    public init(_ symbol: String) { self.symbol = symbol }
+    public var body: some View {
+        Image(systemName: symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(.look(Look.muted))
+            .frame(width: 64, height: 64)
+            .overlay(Circle().strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5))
+            .accessibilityHidden(true)
+    }
+}
+
+/// How far along something is.
+public struct LookBar: View {
+    let fraction: Double
+    let height: CGFloat
+    let track: NSColor
+    public init(_ fraction: Double, height: CGFloat = 4, track: NSColor = Look.on) { self.fraction = fraction; self.height = height; self.track = track }
+    public var body: some View {
+        GeometryReader { g in
+            Capsule().fill(.look(track))
+                .overlay(alignment: .leading) { Capsule().fill(.look(Look.text)).frame(width: max(height, g.size.width * min(1, max(0, fraction)))) }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A box to tick: white with its check when on, as switches are.
+public struct LookCheck: View {
+    let on: Bool
+    /// Some of what it stands for, not all.
+    let some: Bool
+    let fill: Color
+    let ink: Color
+    public init(on: Bool, some: Bool = false, fill: Color = .look(Look.main), ink: Color = .look(Look.mainInk)) { self.on = on; self.some = some; self.fill = fill; self.ink = ink }
+    public var body: some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(on || some ? fill : .clear)
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).opacity(on || some ? 0 : 1))
+            .overlay { Image(systemName: some && !on ? "minus" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(ink).opacity(on || some ? 1 : 0) }
+            .frame(width: 16, height: 16)
     }
 }
 
@@ -298,7 +538,7 @@ extension View {
     /// A card that floats on a page: solid, so it reads over any site.
     func pageCard() -> some View {
         background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
-            .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-            .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+            .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+            .shadow(color: .black.opacity(0.35), radius: 25, y: 12)
     }
 }

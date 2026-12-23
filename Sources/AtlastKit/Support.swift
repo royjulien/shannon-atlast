@@ -287,26 +287,27 @@ struct FindBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Find on page", text: $query)
+        HStack(spacing: 2) {
+            Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.look(Look.muted)).padding(.trailing, 7)
+            TextField("Find on this page", text: $query)
                 .textFieldStyle(.plain)
+                .font(Look.body)
                 .frame(width: 200)
                 .focused($focused)
                 .onChange(of: query) { find(backwards: false, asTyped: true) }
                 .onSubmit { find(backwards: NSEvent.modifierFlags.contains(.shift)) }
-            if !found && !query.isEmpty { Text("Not found").font(Look.label).foregroundStyle(.secondary) }
-            LookIcon("chevron.up", "Previous match", keys: "⇧↩", size: 11) { find(backwards: true) }
-            LookIcon("chevron.down", "Next match", keys: "↩", size: 11) { find(backwards: false) }
-            LookIcon("xmark", "Close", keys: "esc", size: 11) { browser.findVisible = false }
+            if !found && !query.isEmpty { Text("Not found").font(Look.label).foregroundStyle(.look(Look.muted)).padding(.trailing, 6) }
+            LookIcon("chevron.up", "Previous match", keys: "⇧⌘G", size: 12) { find(backwards: true) }
+            LookIcon("chevron.down", "Next match", keys: "⌘G", size: 12) { find(backwards: false) }
+            LookIcon("xmark", "Close", keys: "esc", size: 12) { browser.findVisible = false }
         }
-        .font(Look.body)
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 40)
         .pageCard()
         .background(EscapeKey { browser.findVisible = false })
         .onAppear { focused = true }
+        .onChange(of: browser.findStep) { find(backwards: browser.findStep.backwards) }
     }
 
     private func find(backwards: Bool, asTyped: Bool = false) {

@@ -19,7 +19,7 @@ struct SessionTotals: View {
                 }
                 if let started = agent.startedAt {
                     // Not the conversation's own start, when an older one was picked up again.
-                    row(agent.resumed ? "Picked up" : "Started", ClipRow.age(of: started, now: .now), "")
+                    row(agent.resumed ? "Picked up" : "Started", ClipEntry.age(of: started, now: .now), "")
                 }
             }
         }

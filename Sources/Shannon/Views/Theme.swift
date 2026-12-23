@@ -11,7 +11,7 @@ enum Theme {
     static let terminal = Look.card
     /// A row or box raised from what it sits on: the pane you're in, a message, a step.
     static let raised = Look.raised
-    static let raisedHover = NSColor.mode(dark: 0x262629, light: 0xF6F6F8)
+    static let raisedHover = Look.on
     static let hairline = Look.hairline
 
     static let text = Look.text
@@ -22,8 +22,11 @@ enum Theme {
     /// The dot of a session with nothing going on.
     static let dot = Look.quiet
 
-    /// The cursor, switches and what's selected (Settings → Appearance). Never a status.
-    static var accent: NSColor { .themed(Appearance.shared.accent) }
+    /// The cursor, switches and what's picked (Settings → Appearance). Plain, the text's own color, unless you
+    /// pick another. Never a status.
+    static var accent: NSColor { Appearance.shared.accent == Appearance.plain ? Look.main : .themed(Appearance.shared.accent) }
+    /// What's written on it.
+    static var accentInk: NSColor { Look.mainInk }
     /// Needs you: Claude asks something, or a bell rang.
     static let amber = Look.needsYou
     /// Claude finished while you weren't looking.
@@ -98,17 +101,18 @@ extension NSColor {
 final class Appearance: @unchecked Sendable {
     static let shared = Appearance()
 
-    /// Not orange: that's Claude's.
-    static let defaultAccent: UInt32 = 0x4DA3FF
+    /// The text's own color. Not orange: that's Claude's.
+    static let plain: UInt32 = 0
     static let swatches: [(name: String, hex: UInt32)] = [
-        ("Blue", 0x4DA3FF), ("Green", 0x7EE787), ("Teal", 0x76E3EA), ("Purple", 0xD2A8FF), ("Pink", 0xF778BA),
-        ("Yellow", 0xF2CC60), ("Grey", 0xA8A8AD),
+        ("Plain", plain), ("Blue", 0x5B9FE6), ("Green", 0x5BC48F), ("Teal", 0x4FC3CF), ("Purple", 0xA78BEB), ("Pink", 0xE77FB3), ("Yellow", 0xE6B94A),
     ]
+    /// The colors to pick from before, and the closest of today's. The usual one then was blue: only someone who
+    /// picked another gets a color.
+    private static let before: [UInt32: UInt32] = [0x7EE787: 0x5BC48F, 0x76E3EA: 0x4FC3CF, 0xD2A8FF: 0xA78BEB, 0xF778BA: 0xE77FB3, 0xF2CC60: 0xE6B94A]
 
     var accent: UInt32 = {
-        let saved = UserDefaults.standard.integer(forKey: "accentColor")
-        // An orange picked before orange meant only Claude goes back to the usual one.
-        return Appearance.swatches.first { $0.hex == UInt32(max(0, saved)) }?.hex ?? Appearance.defaultAccent
+        let saved = UInt32(max(0, UserDefaults.standard.integer(forKey: "accentColor")))
+        return Appearance.swatches.first { $0.hex == saved }?.hex ?? before[saved] ?? plain
     }() {
         didSet { UserDefaults.standard.set(Int(accent), forKey: "accentColor") }
     }
@@ -162,9 +166,9 @@ struct FieldStyle: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
             .textFieldStyle(.plain)
-            .font(Look.reading)
-            .padding(.horizontal, 11)
-            .frame(height: 34)
+            .font(Look.body)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
             .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
     }
@@ -193,7 +197,7 @@ extension TerminalProfile {
             background: Theme.terminal,
             text: Theme.text,
             boldText: .mode(dark: 0xFFFFFF, light: 0x000000),
-            selection: .mode(dark: 0x2A4A6E, light: 0xB6D7FB),
+            selection: .mode(dark: 0x45403B, light: 0xDDD0C2),
             cursor: Theme.accent,
             ansi: zip(dark, light).map { NSColor.mode(dark: $0, light: $1) },
             blur: false, optionAsMeta: false)
@@ -204,16 +208,20 @@ extension TerminalProfile {
 struct LookRow: ViewModifier {
     let selected: Bool
     let hovering: Bool
+    var hover = Look.on
 
     func body(content: Content) -> some View {
         content.background {
             RoundedRectangle(cornerRadius: Look.small, style: .continuous)
-                .fill(.look(selected ? Look.selected : Look.hover))
+                .fill(.look(selected ? Look.on : hover))
                 .opacity(selected || hovering ? 1 : 0)
         }
     }
 }
 
 extension View {
-    func lookRow(selected: Bool, hovering: Bool) -> some View { modifier(LookRow(selected: selected, hovering: hovering)) }
+    /// `onWindow`: on the window itself, as in the sidebar, where a row under the pointer is a shade less than one picked.
+    func lookRow(selected: Bool, hovering: Bool, onWindow: Bool = false) -> some View {
+        modifier(LookRow(selected: selected, hovering: hovering, hover: onWindow ? Look.raised : Look.on))
+    }
 }

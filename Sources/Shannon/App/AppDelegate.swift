@@ -302,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func goBackPage(_ sender: Any?) { pageInView?.goBack() }
     @objc func goForwardPage(_ sender: Any?) { pageInView?.goForward() }
     @objc func findOnPage(_ sender: Any?) { pageInView?.find() }
+    @objc func printPage(_ sender: Any?) { pageInView?.printPage() }
     /// ⌥⌘I, ⇧⌘C and ⌥⌘J, as in Chrome: the page's Web Inspector, picking an element, its console.
     @objc func toggleInspector(_ sender: Any?) { pageInView?.inspect(.toggle) }
     @objc func inspectElement(_ sender: Any?) { pageInView?.inspect(.pickElement) }
@@ -585,7 +586,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if model.view(of: wid) == .web, model.pageChat == .hidden { item.title = "Show Chat" }
             return model.stage(wid).allowsToggleChat
         case #selector(reloadPage(_:)), #selector(findOnPage(_:)), #selector(toggleDevices(_:)), #selector(goBackPage(_:)), #selector(goForwardPage(_:)),
-             #selector(toggleInspector(_:)), #selector(inspectElement(_:)), #selector(showConsole(_:)):
+             #selector(toggleInspector(_:)), #selector(inspectElement(_:)), #selector(showConsole(_:)), #selector(printPage(_:)):
             return pageInView != nil
         case #selector(reopenClosedPage(_:)):
             return keyAtlast?.canReopenClosedTab == true
@@ -604,8 +605,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return true
         case #selector(splitRight(_:)), #selector(splitDown(_:)), #selector(splitLeft(_:)), #selector(splitUp(_:)):
             return tab != nil
-        case #selector(selectNextPane(_:)), #selector(selectPreviousPane(_:)), #selector(selectPaneLeft(_:)),
-             #selector(selectPaneRight(_:)), #selector(selectPaneUp(_:)), #selector(selectPaneDown(_:)):
+        case #selector(selectNextPane(_:)), #selector(selectPreviousPane(_:)):
+            return browsingWindow != nil || tab?.isSplit == true // on the page, back and forward
+        case #selector(selectPaneLeft(_:)), #selector(selectPaneRight(_:)), #selector(selectPaneUp(_:)), #selector(selectPaneDown(_:)):
             return tab?.isSplit == true
         case #selector(toggleReader(_:)):
             let pane = tab?.focusedPaneID

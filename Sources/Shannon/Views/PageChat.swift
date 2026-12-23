@@ -485,7 +485,7 @@ struct PageChat: View {
 /// What floats on a page: solid, so it reads on any site.
 struct PageShape: View {
     var body: some View {
-        Capsule().fill(.look(Look.line)).shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        Capsule().fill(.look(Look.raised)).shadow(color: .black.opacity(0.25), radius: 14, y: 6)
     }
 }
 

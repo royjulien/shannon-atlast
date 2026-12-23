@@ -4,7 +4,7 @@ import Observation
 
 // MARK: Model
 
-/// How the canvas is saved between visits.
+/// The screens you picked, saved between visits.
 private struct CanvasRecord: Codable {
     struct Item: Codable {
         var name: String
@@ -12,14 +12,15 @@ private struct CanvasRecord: Codable {
         var browser: BrowserStyle?
         var width: Double
         var height: Double
-        var x: Double
-        var y: Double
     }
     var items: [Item]
-    var zoom: Double
 }
 
-/// One screen on the canvas. Sizes and positions are in CSS pixels; the canvas zoom scales them.
+private extension CanvasRecord.Item {
+    init(_ preset: DevicePreset) { self.init(name: preset.name, kind: preset.kind, browser: nil, width: preset.width, height: preset.height) }
+}
+
+/// One screen. Its size is in CSS pixels; the zoom they all share scales it.
 @MainActor @Observable
 final class Device: Identifiable {
     let id = UUID()
@@ -28,10 +29,6 @@ final class Device: Identifiable {
     var browser: BrowserStyle
     var width: Double
     var height: Double
-    var x: Double
-    var y: Double
-    /// Stacking order on the canvas; the device you last moved is on top.
-    var z = 0.0
     /// The colour at the top of the page, which Safari on iPhone carries into the status bar.
     var tint: CSSColor = .white
     /// Safari on iPhone shrinks its bar while you scroll down.
@@ -46,13 +43,11 @@ final class Device: Identifiable {
         browser = item.browser.flatMap { item.kind.browsers.contains($0) ? $0 : nil } ?? item.kind.defaultBrowser
         width = item.width
         height = item.height
-        x = item.x
-        y = item.y
         self.tab = tab
     }
 
     fileprivate var item: CanvasRecord.Item {
-        CanvasRecord.Item(name: name, kind: kind, browser: browser, width: width, height: height, x: x, y: y)
+        CanvasRecord.Item(name: name, kind: kind, browser: browser, width: width, height: height)
     }
 
     var look: DeviceLook { DeviceLook.of(kind, browser) }
@@ -60,6 +55,8 @@ final class Device: Identifiable {
     var viewport: CGSize { CGSize(width: width, height: max(100, height - look.top - look.bottom)) }
     /// The whole device with its frame, in CSS pixels.
     var outer: CGSize { CGSize(width: width + look.bezel * 2, height: height + look.bezel * 2) }
+    /// What it is, in a word; its own name (iPhone 16) is in its menu.
+    var word: String { kind.isPhone ? "Phone" : kind == .tablet ? "Tablet" : width >= 1800 ? "Big screen" : "Laptop" }
     var host: String {
         guard let host = tab.url?.host() else { return "" }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
@@ -98,25 +95,34 @@ struct CSSColor: Equatable {
     var isDark: Bool { 0.299 * red + 0.587 * green + 0.114 * blue < 0.6 }
 }
 
-/// The current page on up to five screens at once. Whatever you do on one device (scroll, click,
-/// type, follow a link) happens on the others.
+/// The page on other screens: a phone, a tablet, or up to five side by side. Whatever you do on one
+/// (scroll, click, type, follow a link) happens on the others.
 @MainActor @Observable
 final class DeviceCanvas {
+    enum Show: String, CaseIterable { case phone, tablet, all }
+
     static let limit = 5
     static let zoomSteps: [Double] = [0.1, 0.15, 0.2, 0.25, 0.33, 0.4, 0.5, 0.6, 0.75, 0.9, 1, 1.25, 1.5]
     private static let saved = "devices.v1"
+    private static let savedShow = "devices.show"
+    /// Between two screens, and what their names take under them.
+    static let gap: CGFloat = 28
+    static let caption: CGFloat = 32
 
     let profile: Profile
+    /// Those you picked. `shown` are the ones on the page now.
     private(set) var devices: [Device] = []
+    private(set) var show = Show.phone
+    /// How big they're drawn: what fits, until you zoom yourself.
     var zoom: Double = 0.5 {
         didSet { if zoom != oldValue { devices.forEach { $0.tab.webView.pageZoom = zoom } } }
     }
+    @ObservationIgnored private var zoomed = false
+    @ObservationIgnored private var room = CGSize.zero
     /// Mirror scrolling, clicks, typing and navigation across devices.
     var mirror = true
     /// The device you're using; the others follow it.
     private(set) var leaderID: Device.ID?
-    /// Set when the layout is new, so the view zooms to fit it once it knows its size.
-    var needsFit = false
     /// Called when the page on the device you're using changes.
     @ObservationIgnored var onNavigate: (() -> Void)?
     @ObservationIgnored private var handler: SyncHandler?
@@ -132,18 +138,36 @@ final class DeviceCanvas {
         let record = (Atlast.defaults.data(forKey: Self.saved))
             .flatMap { try? JSONDecoder().decode(CanvasRecord.self, from: $0) }
         if let record, !record.items.isEmpty {
-            zoom = record.zoom
             record.items.prefix(Self.limit).forEach { devices.append(makeDevice($0)) }
         } else {
-            needsFit = true
-            let desktop = DevicePreset.all[0], phone = DevicePreset.named("iPhone 16 Pro Max")!, pad = DevicePreset.named("iPad Air 11″")!
-            for (preset, x, y) in [(desktop, 0.0, 0.0), (phone, desktop.width + 160, 0), (pad, 0, desktop.height + 220)] {
-                devices.append(makeDevice(.init(name: preset.name, kind: preset.kind, browser: nil, width: preset.width,
-                                                height: preset.height, x: x, y: y)))
-            }
+            for preset in [DevicePreset.all[0], .standard(.tablet), .standard(.phone)] { devices.append(makeDevice(.init(preset))) }
         }
-        leaderID = devices.first?.id
-        if let url { load(url) }
+        currentURL = url
+        show(Atlast.defaults.string(forKey: Self.savedShow).flatMap(Show.init) ?? .phone)
+    }
+
+    /// The screens on the page now: the phone, the tablet, or all of them, the widest kind first.
+    var shown: [Device] {
+        switch show {
+        case .phone: devices.first { $0.kind.isPhone }.map { [$0] } ?? []
+        case .tablet: devices.first { $0.kind == .tablet }.map { [$0] } ?? []
+        case .all: DevicePreset.Kind.allCases.flatMap { kind in devices.filter { $0.kind == kind } }
+        }
+    }
+
+    /// Another look: one phone, one tablet, or everything. A phone or a tablet you had taken away comes back.
+    func show(_ next: Show) {
+        if next == .phone, !devices.contains(where: { $0.kind.isPhone }) { devices.append(makeDevice(.init(.standard(.phone)))) }
+        if next == .tablet, !devices.contains(where: { $0.kind == .tablet }) { devices.append(makeDevice(.init(.standard(.tablet)))) }
+        let page = leader?.tab.url ?? currentURL
+        currentURL = page
+        lastLoad = .now
+        show = next
+        Atlast.defaults.set(next.rawValue, forKey: Self.savedShow)
+        if !shown.contains(where: { $0.id == leaderID }) { leaderID = shown.first?.id }
+        // Those that weren't on show go where you are now.
+        if let page { for device in shown where device.tab.url != page { device.tab.webView.load(URLRequest(url: page)) } }
+        fit()
     }
 
     var leader: Device? { devices.first { $0.id == leaderID } ?? devices.first }
@@ -165,7 +189,6 @@ final class DeviceCanvas {
         webView.pageZoom = zoom
         let device = Device(item, tab: BrowserTab(webView: webView))
         webView.customUserAgent = device.kind.userAgent(device.browser)
-        device.z = Double(devices.count)
         let delegate = DeviceDelegate()
         device.delegate = delegate
         webView.navigationDelegate = delegate
@@ -176,7 +199,6 @@ final class DeviceCanvas {
                 self.urlChanged(device)
             }
         }
-        if let currentURL { webView.load(URLRequest(url: currentURL)) }
         return device
     }
 
@@ -185,34 +207,30 @@ final class DeviceCanvas {
     func load(_ url: URL) {
         currentURL = url
         lastLoad = .now
-        devices.forEach { $0.tab.webView.load(URLRequest(url: url)) }
+        shown.forEach { $0.tab.webView.load(URLRequest(url: url)) }
     }
 
-    func goBack() { lastLoad = .now; devices.forEach { $0.tab.webView.goBack() } }
-    func goForward() { lastLoad = .now; devices.forEach { $0.tab.webView.goForward() } }
-    func reload() { lastLoad = .now; devices.forEach { $0.tab.webView.reload() } }
-    func hardReload() { lastLoad = .now; devices.forEach { $0.tab.webView.reloadFromOrigin() } }
-    func stop() { devices.forEach { $0.tab.webView.stopLoading() } }
+    func goBack() { lastLoad = .now; shown.forEach { $0.tab.webView.goBack() } }
+    func goForward() { lastLoad = .now; shown.forEach { $0.tab.webView.goForward() } }
+    func reload() { lastLoad = .now; shown.forEach { $0.tab.webView.reload() } }
+    func hardReload() { lastLoad = .now; shown.forEach { $0.tab.webView.reloadFromOrigin() } }
+    func stop() { shown.forEach { $0.tab.webView.stopLoading() } }
 
     // MARK: Devices
 
     func add(_ preset: DevicePreset) {
         guard devices.count < Self.limit else { return }
-        // To the right of whatever is on the top row.
-        let top = devices.filter { $0.y < 200 }
-        let x = (top.map { $0.x + $0.outer.width }.max() ?? -160) + 160
-        currentURL = leader?.tab.url ?? currentURL
-        let device = makeDevice(.init(name: preset.name, kind: preset.kind, browser: nil, width: preset.width, height: preset.height, x: x, y: 0))
-        device.z = (devices.map(\.z).max() ?? 0) + 1
-        devices.append(device)
+        devices.append(makeDevice(.init(preset)))
         save()
+        show(.all)
     }
 
     func remove(_ device: Device) {
         teardown(device)
         devices.removeAll { $0.id == device.id }
-        if leaderID == device.id { leaderID = devices.first?.id }
+        if leaderID == device.id { leaderID = shown.first?.id }
         save()
+        fit()
     }
 
     func apply(_ preset: DevicePreset, to device: Device) {
@@ -223,6 +241,7 @@ final class DeviceCanvas {
         if !preset.kind.browsers.contains(device.browser) { device.browser = preset.kind.defaultBrowser }
         updateAgent(device)
         save()
+        fit()
     }
 
     func apply(_ browser: BrowserStyle, to device: Device) {
@@ -242,35 +261,38 @@ final class DeviceCanvas {
     func rotate(_ device: Device) {
         (device.width, device.height) = (device.height, device.width)
         save()
+        fit()
     }
 
-    /// Raises a device without reordering the list, which would detach and reattach its page.
-    func bringToFront(_ device: Device) {
-        let top = devices.map(\.z).max() ?? 0
-        if device.z < top { device.z = top + 1 }
+    func resize(_ device: Device, to size: CGSize) {
+        let width = min(3840, max(240, size.width.rounded())), height = min(3840, max(320, size.height.rounded()))
+        if width != device.width { device.width = width }
+        if height != device.height { device.height = height }
     }
 
-    func zoomIn() { zoom = Self.zoomSteps.first { $0 > zoom + 0.001 } ?? zoom; save() }
-    func zoomOut() { zoom = Self.zoomSteps.last { $0 < zoom - 0.001 } ?? zoom; save() }
+    func zoomIn() { zoomed = true; zoom = Self.zoomSteps.first { $0 > zoom + 0.001 } ?? zoom }
+    func zoomOut() { zoomed = true; zoom = Self.zoomSteps.last { $0 < zoom - 0.001 } ?? zoom }
+    func zoom(to value: Double) { zoomed = true; zoom = min(1.5, max(0.1, value)) }
 
-    /// Zooms so every device fits in a view of this size, and moves them back to the top left.
-    func fit(in size: CGSize) {
-        guard !devices.isEmpty, size.width > 0 else { return }
-        let minX = devices.map(\.x).min()!, minY = devices.map(\.y).min()!
-        for device in devices { device.x -= minX; device.y -= minY }
-        let width = devices.map { $0.x + $0.outer.width }.max()!
-        let height = devices.map { $0.y + $0.outer.height }.max()!
-        let rows = Set(devices.map { Int($0.y / 200) }).count
-        let across = (size.width - DeviceCanvasView.pad * 2) / width
-        let down = (size.height - DeviceCanvasView.pad * 2 - DeviceCanvasView.barRoom - Double(rows) * DeviceCanvasView.header) / height
+    /// As big as they fit, never bigger than life.
+    func fit() {
+        zoomed = false
+        let shown = shown
+        guard !shown.isEmpty, room.width > 0, room.height > 0 else { return }
+        let width = shown.reduce(0) { $0 + $1.outer.width }, height = shown.map(\.outer.height).max()!
+        let across = (room.width - Self.gap * Double(shown.count + 1)) / width
+        let down = (room.height - 8 - (show == .all ? Self.caption : 0)) / height
         zoom = max(0.1, min(1, across, down))
-        needsFit = false
-        save()
+    }
+
+    /// The room there is for them has changed.
+    func fit(in size: CGSize) {
+        room = size
+        if !zoomed { fit() }
     }
 
     func save() {
-        let record = CanvasRecord(items: devices.map(\.item), zoom: zoom)
-        Atlast.defaults.set(try? JSONEncoder().encode(record), forKey: Self.saved)
+        Atlast.defaults.set(try? JSONEncoder().encode(CanvasRecord(items: devices.map(\.item))), forKey: Self.saved)
     }
 
     func close() {
@@ -299,12 +321,12 @@ final class DeviceCanvas {
         }
         if type == "lead" {
             lastInput = .now
-            if leaderID != device.id { leaderID = device.id }
+            if leaderID != device.id, shown.contains(where: { $0.id == device.id }) { leaderID = device.id }
             return
         }
-        guard mirror, device.id == leaderID, devices.count > 1 else { return }
+        guard mirror, device.id == leaderID, shown.count > 1 else { return }
         if type != "scroll" { lastInput = .now }
-        for other in devices where other.id != device.id {
+        for other in shown where other.id != device.id {
             other.tab.webView.callAsyncJavaScript("window.__atlastSync && window.__atlastSync.apply(m)",
                                                   arguments: ["m": message], in: nil, in: .defaultClient,
                                                   completionHandler: nil)
@@ -318,7 +340,7 @@ final class DeviceCanvas {
         currentURL = url
         onNavigate?()
         guard mirror, Date.now.timeIntervalSince(lastInput) < 10, Date.now.timeIntervalSince(lastLoad) > 2 else { return }
-        for other in devices where other.id != device.id && other.tab.webView.url != url {
+        for other in shown where other.id != device.id && other.tab.webView.url != url {
             other.tab.webView.load(URLRequest(url: url))
         }
     }

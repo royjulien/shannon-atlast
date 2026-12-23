@@ -29,6 +29,17 @@ struct ClipEntry: Identifiable {
     var appURL: URL?
     /// Decoded once for `.image`, so rows don't re-decode on every render.
     var thumbnail: NSImage?
+
+    /// "now" under a minute, then "5 min ago", "3 hr ago", then the date.
+    static func age(of date: Date, now: Date) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        switch minutes {
+        case ..<1: return "now"
+        case ..<60: return "\(minutes) min ago"
+        case ..<(24 * 60): return "\(minutes / 60) hr ago"
+        default: return date.formatted(date: .abbreviated, time: .shortened)
+        }
+    }
 }
 
 /// Clipboard history for the sidebar. macOS posts no notification when the

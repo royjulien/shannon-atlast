@@ -41,6 +41,7 @@ SHIM="${ATLAST_SHIM_BINARY:-$(dirname "$BIN")/atlast-mcp}"
 # Licences of the open-source parts, shipped with the app.
 cp Resources/THIRD_PARTY_NOTICES.txt "$APP/Contents/Resources/"
 cp Resources/open-in-atlast "$APP/Contents/Resources/"   # pages opened from the shells
+cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"    # Jost, for titles (Look.title)
 # Sparkle, the updater (Updater.swift), from next to the binary: SwiftPM puts the framework there.
 SPARKLE="${SPARKLE_FRAMEWORK:-$(dirname "$BIN")/Sparkle.framework}"
 mkdir -p "$APP/Contents/Frameworks"
@@ -71,6 +72,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHumanReadableCopyright</key><string>© 2026 Julien Roy. MIT License.</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>ATSApplicationFontsPath</key><string>Fonts</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     ${FEED_KEYS}
     <key>NSHighResolutionCapable</key><true/>

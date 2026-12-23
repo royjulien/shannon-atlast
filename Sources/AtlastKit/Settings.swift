@@ -61,7 +61,7 @@ private enum Unlock {
 /// General: Shannon as the browser for the rest of the Mac.
 private struct BrowserGroup: View {
     @AppStorage("downloads.folder") private var folder = ""
-    @AppStorage(ProfileSwitcher.ownWindowsKey) private var ownWindows = false
+    @AppStorage(Profile.ownWindowsKey) private var ownWindows = false
     @AppStorage(LoadingAhead.key, store: Atlast.defaults) private var loadAhead = true
     private var ads: AdBlocking { .shared }
     @State private var isDefault = false

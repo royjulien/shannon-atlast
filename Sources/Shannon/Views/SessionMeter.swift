@@ -118,7 +118,7 @@ struct SessionDetails: View {
         }
         .padding(16)
         .frame(width: 320)
-        .background(.look(Look.line)) // a shade off the chat it opens over
+        .background(.look(Look.raised)) // a shade off the chat it opens over
     }
 
     private var permissionMode: String? {
@@ -133,7 +133,7 @@ struct SessionDetails: View {
         VStack(spacing: 6) {
             line(title, value)
             GeometryReader { geo in
-                Capsule().fill(.look(Look.pill))
+                Capsule().fill(.look(Look.raised))
                     .overlay(alignment: .leading) {
                         Capsule().fill(.look(percent >= 90 ? Look.danger : percent >= 75 ? Look.needsYou : Look.muted))
                             .frame(width: max(5, geo.size.width * min(1, percent / 100)))
@@ -310,7 +310,7 @@ struct Choices: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 26)
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(.look(on ? Look.selected : Look.hover))
+                            .fill(.look(on ? Look.on : Look.on))
                             .opacity(on ? 1 : hovered == option.id ? 1 : 0)
                             .shadow(color: .black.opacity(on ? 0.12 : 0), radius: 1, y: 0.5))
                         .contentShape(.rect)
@@ -321,6 +321,6 @@ struct Choices: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.look(Look.pill)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.look(Look.raised)))
     }
 }

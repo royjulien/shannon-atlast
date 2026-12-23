@@ -47,6 +47,11 @@ public enum AtlastHost {
         AppState.shared.askClaude = { text, browser in ask(text, AtlastWindow(existing: browser)) }
     }
 
+    /// Shannon: the chats a new tab offers to go back to, in the window that asks.
+    public static func onPickUp(_ list: @escaping (AtlastWindow) -> [RecentChat]) {
+        AppState.shared.pickUp = { list(AtlastWindow(existing: $0)) }
+    }
+
     /// Shannon: opens a page a program in one of its chats asked for. False: it couldn't.
     public static func onOpenPage(_ open: @escaping (URL, ClaudeCaller) -> Bool) { AppState.shared.openPage = open }
 
@@ -234,31 +239,49 @@ public final class AtlastWindow {
 
     // MARK: Views
 
-    /// The profile this window is in, with a menu of the others.
-    public func profilePill(short: Bool = false) -> some View { ProfileSwitcher(short: short).environment(browser) }
-    /// Back, forward, the address and the rest of what acts on the page.
-    public func pageTools(_ room: ToolbarRoom) -> some View { PageTools(room: room).environment(browser) }
-    public var tabStrip: some View { TabStrip().environment(browser) }
-    /// Chrome's way: the tabs along the top of the window.
-    public var chromeTabStrip: some View { ChromeTabStrip().environment(browser) }
+    /// The row of tabs, and Claude's after them.
+    public func tabs(_ look: TabLook) -> some View { TabStrip(look: look).environment(browser) }
+    /// Back, forward, reload, the address and what belongs by it.
+    public func addressBar(_ look: TabLook) -> some View { AddressBar(look: look).environment(browser) }
+    /// While you're in private browsing: that you are, by the views.
+    public var privateLabel: some View { PrivateLabel().environment(browser) }
+    /// The browser folded away, while no page shows: how many tabs it has (a click shows them), Claude's, what's
+    /// playing, and a file coming in. `tabs`: whether they aren't on show anyway.
+    public func folded(tabs: Bool, open: @escaping () -> Void) -> some View { FoldedBrowser(tabs: tabs, open: open).environment(browser) }
+    /// What sits on the page over the message field: that it's one of Claude's tabs, or a chat opened it.
+    public var pagePill: some View { PagePill().environment(browser) }
+    public var showsPagePill: Bool { PagePill.shows(in: browser) }
     /// Whether a point (from the window's top left) is on a row of tabs that can be dragged: the window
     /// must hold still for that drag, even where the row sits in its title bar.
     public func tabRowContains(_ point: CGPoint) -> Bool {
         browser.tabRows.values.contains { $0.frame.insetBy(dx: -2, dy: -2).contains(point) }
     }
-    /// The page, its corners this round, and carried on `reach` points to the left of its frame, under the
-    /// sidebar (Safari full browser).
-    public func page(radius: CGFloat = 0, reach: CGFloat = 0) -> some View { AtlastPage(browser: browser, radius: radius, reach: reach) }
+    /// The page, each of its corners this round, and carried on past its frame by `reach`, under the sidebar and the
+    /// right panel (Safari-like). `foot`: how much of its bottom something floats over.
+    public func page(corners: RectangleCornerRadii = .init(), reach: EdgeInsets = .init(), foot: CGFloat = 0) -> some View {
+        AtlastPage(browser: browser, corners: corners, reach: reach, foot: foot)
+    }
     /// What opens over the window whatever it shows: the Library, and the forms for profiles, groups and
     /// bringing profiles over from Chrome.
     public var layers: some View { BrowserLayers().environment(browser) }
-    public static var chromeFrame: Color { ChromeColors.frame }
-    public static var chromeToolbarColor: Color { ChromeColors.toolbar }
 
     // MARK: What Shannon's menus and chat need
 
-    /// Whether the page shown is one of Claude's tabs.
-    public var showingClaudeTab: Bool { browser.focusedClaudeTabID != nil }
+    /// Whether the page shown is one of Claude's tabs, or all of a chat's.
+    public var showingClaudeTab: Bool { browser.focusedClaudeTabID != nil || browser.seen != nil }
+    /// All of a chat's tabs are on show: their number, and what that chat does.
+    public var wall: (count: Int, ring: VoiceRing.Mode)? {
+        browser.seen.flatMap { id in browser.sessions.first { $0.id == id } }.map { (browser.claudeTabs(of: $0).count, $0.ring) }
+    }
+    /// The chat Claude's tab you watch belongs to: what it does there.
+    public var watchedRing: VoiceRing.Mode? { browser.focusedClaudeTab.flatMap(browser.session(owning:))?.ring }
+    /// How many tabs a chat's Claude has here, and showing them all.
+    public func claudeTabs(chat: UUID) -> Int { browser.sessions.first { $0.chat?.id == chat }.map { browser.claudeTabs(of: $0).count } ?? 0 }
+    public func seeClaudeTabs(chat: UUID) { if let session = browser.sessions.first(where: { $0.chat?.id == chat }) { browser.see(session) } }
+    /// The site of the page on show.
+    @ViewBuilder public func siteIcon(_ size: CGFloat = 16) -> some View {
+        Favicon(url: address, title: title ?? "").scaleEffect(size / 16).frame(width: size, height: size).environment(\.interfaceScale, 1)
+    }
     /// The address of the page shown, if any.
     public var address: URL? { browser.navTab?.address }
     public var title: String? { browser.navTab?.displayTitle }
@@ -314,6 +337,7 @@ public final class AtlastWindow {
     public func goBack() { browser.goBack() }
     public func goForward() { browser.goForward() }
     public func find() { browser.findVisible = true }
+    public func printPage() { browser.printPage() }
     public func zoom(_ step: Double?) { browser.zoom(step) }
     public func selectTab(number: Int) { browser.selectTab(number: number) }
     public func selectAdjacentTab(_ offset: Int) { browser.selectAdjacentTab(offset) }
@@ -353,7 +377,7 @@ public final class AtlastWindow {
 
     /// The web tab shown now, and its address: they change together when you pick another tab.
     public var shownTab: (id: UUID, address: URL?)? {
-        guard browser.focusedClaudeTab == nil, let tab = browser.currentProfile.selectedTab else { return nil }
+        guard browser.focusedClaudeTab == nil, browser.seen == nil, let tab = browser.currentProfile.selectedTab else { return nil }
         return (tab.id, tab.address)
     }
 
@@ -375,6 +399,7 @@ public final class AtlastWindow {
         browser.onShowPage = nil
         defer { browser.onShowPage = keep }
         if browser.focusedClaudeTabID != nil { browser.focusedClaudeTabID = nil }
+        browser.seen = nil
         let profile = browser.currentProfile
         if let tab = profile.tabs.first(where: { Self.samePage($0.address, url) }) {
             if profile.selectedTabID != tab.id { browser.select(tab) }
@@ -396,7 +421,7 @@ public final class AtlastWindow {
         }
     }
     /// Back to your own tab from one of Claude's.
-    public func stopWatchingClaude() { browser.focusedClaudeTabID = nil }
+    public func stopWatchingClaude() { browser.focusedClaudeTabID = nil; browser.seen = nil }
     public var canReopenClosedTab: Bool { browser.canReopenClosedTab }
 
     /// This window's tabs, for search: yours, then Claude's in this profile.
@@ -437,8 +462,8 @@ public final class AtlastWindow {
         guard tabs.indices.contains(index), let window = browser.window else { return nil }
         let kind: TabRowPlace.Kind = tabs[index].pinned ? .pins : .tabs
         guard let row = browser.tabRows[kind], let slot = browser.index(of: tabs[index], in: kind) else { return nil }
-        let at = row.origin(slot)
-        return CGPoint(x: window.frame.minX + at.x + row.size.width * 0.4, y: window.frame.maxY - at.y - row.size.height / 2)
+        let id = "t-\(tabs[index].id)", at = row.origin(slot, of: id), size = row.size(of: id)
+        return CGPoint(x: window.frame.minX + at.x + min(size.width * 0.4, 30), y: window.frame.maxY - at.y - size.height / 2)
     }
     /// "Move Tab to New Window".
     public func debugMoveToNewWindow(_ n: Int) { if browser.currentProfile.tabs.indices.contains(n) { browser.moveToNewWindow(browser.currentProfile.tabs[n]) } }
@@ -602,17 +627,46 @@ public struct PageIcon: View {
     public var body: some View { Favicon(url: URL(string: page.address), title: page.title) }
 }
 
+/// The browser while no page shows.
+struct FoldedBrowser: View {
+    let tabs: Bool
+    let open: () -> Void
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if tabs {
+                let count = browser.currentProfile.tabs.count
+                Button(action: open) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "globe").font(.system(size: 14, weight: .medium))
+                        Text(count == 0 ? "Open the web" : "\(count) web tab\(count == 1 ? "" : "s")")
+                    }
+                }
+                .buttonStyle(LookButtonStyle(.quiet))
+                .help("Show them beside the chat")
+                ClaudeGroups()
+            }
+            MediaButton()
+            DownloadsButton(onlyWhenBusy: true)
+        }
+        .fixedSize()
+    }
+}
+
 /// The page itself, and tab dragging.
 struct AtlastPage: View {
     let browser: Browser
-    var radius: CGFloat = 16
-    var reach: CGFloat = 0
+    var corners = RectangleCornerRadii()
+    var reach = EdgeInsets()
+    var foot: CGFloat = 0
 
     var body: some View {
         BrowserPage()
             .environment(browser)
-            .environment(\.atlastPageRadius, radius)
+            .environment(\.atlastPageCorners, corners)
             .environment(\.atlastPageReach, reach)
+            .environment(\.atlastPageFoot, foot)
     }
 }
 
@@ -624,7 +678,7 @@ struct BrowserLayers: View {
         let open = browser.library != nil || browser.profileEditor != nil || browser.groupEditor != nil || browser.importRequest != nil
         ZStack {
             if open {
-                Color.black.opacity(0.45).contentShape(.rect).onTapGesture { close() }
+                Color.look(Look.dim).contentShape(.rect).onTapGesture { close() }
                     .accessibilityHidden(true)
                     .background(EscapeKey { close() })
                 Group {

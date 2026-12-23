@@ -16,9 +16,9 @@ extension WindowStage.Place {
     var symbol: String {
         switch self {
         case .library: "books.vertical"
-        case .design: "paintpalette"
+        case .design: "pencil"
         case .scheduled: "clock"
-        case .plugins: "puzzlepiece.extension"
+        case .plugins: "powerplug"
         }
     }
 
@@ -189,7 +189,7 @@ struct PlaceRow<Trailing: View>: View {
             HStack(spacing: 12) {
                 Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(.look(tint))
                     .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.pill)))
+                    .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.raised)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.tail)
@@ -207,7 +207,7 @@ struct PlaceRow<Trailing: View>: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(minHeight: 52)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.hover)).opacity(hovering ? 1 : 0))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering ? 1 : 0))
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .onTapGesture(perform: action)
@@ -258,7 +258,7 @@ struct LibraryPage: View {
                     PlaceSearch(prompt: "Search your library", text: $query)
                     if kinds.count > 1 {
                         LookSwitch([.init(Optional<MadeThing.Kind>.none, "All")] + kinds.map { .init(Optional($0), MadeList.plural($0)) },
-                                   on: kind, height: 34) { kind = $0 }
+                                   on: kind) { kind = $0 }
                             .fixedSize()
                     }
                 }
@@ -550,7 +550,7 @@ private struct RoutineRow: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 26)
-                .background(Capsule().fill(.look(Look.pill)))
+                .background(Capsule().fill(.look(Look.raised)))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)

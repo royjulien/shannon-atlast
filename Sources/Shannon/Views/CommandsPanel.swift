@@ -15,9 +15,9 @@ struct CommandsPanel: View {
     var body: some View {
         if commands.items.isEmpty, !adding {
             VStack(spacing: 0) {
-                PanelEmpty(symbol: "bolt", title: "No commands yet", text: "Save what you often type, like npm run dev, and run it with a click.")
-                Button { adding = true } label: { Label("Add a command", systemImage: "plus") }
-                    .buttonStyle(.look(.plain, height: 34)).padding(.bottom, 24)
+                LookEmpty("No commands yet", "Keep something you often type, and it’s one click from here.", symbol: "bolt") {
+                    Button("Add a command") { adding = true }.buttonStyle(.look(.main))
+                }
             }
         } else {
             ScrollView {
@@ -137,7 +137,7 @@ private struct CommandForm: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.line)))
+        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
         .onAppear { name = command.name ?? ""; text = command.text; runs = command.pressReturn; focused = true }
         .onExitCommand(perform: cancel)
     }

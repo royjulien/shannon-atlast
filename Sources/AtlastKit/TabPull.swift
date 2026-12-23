@@ -180,10 +180,10 @@ final class TabPull {
         carried?.alphaValue = 0 // it's about to join the other window
         let kind: TabRowPlace.Kind = tab.pinned ? .pins : .tabs
         guard let row = browser.tabRows[kind], let strip = browser.tabStrip, let at = browser.windowPoint(point) else { return }
-        let left = min(max(at.x - hold.width * row.size.width, strip.minX), max(strip.minX, strip.maxX - row.size.width))
-        let to = row.index(at: left + row.size.width / 2, others: browser.others(than: tab, in: kind))
-        let drag = TabDrag(tab: tab.id, row: kind, to: to)
-        browser.tabPicture = CGRect(origin: CGPoint(x: left, y: row.frame.minY), size: row.size)
+        let id = "t-\(tab.id)", size = row.size(of: id)
+        let left = min(max(at.x - hold.width * size.width, strip.minX), max(strip.minX, strip.maxX - size.width))
+        let drag = TabDrag(tab: tab.id, row: kind, to: row.index(at: left + size.width / 2, of: id))
+        browser.tabPicture = CGRect(origin: CGPoint(x: left, y: row.frame.minY), size: size)
         if browser.tabDrag != drag { browser.tabDrag = drag }
     }
 
@@ -261,7 +261,7 @@ final class TabPull {
             if carried == nil {
                 let screen = Self.screen(at: point), strip = browser.tabStrip?.minX ?? 0
                 // The tab is the new window's first: that's where the pointer holds it.
-                let width = browser.tabRows[tab.pinned ? .pins : .tabs]?.size.width ?? 0
+                let width = browser.tabRows[tab.pinned ? .pins : .tabs]?.size(of: "t-\(tab.id)").width ?? 0
                 browser.openWindow(for: tab, from: home,
                                    frame: TabBand.window(at: point, grab: CGPoint(x: strip + 10 + hold.width * width, y: grab.y), from: carriedFrom.size, screen: screen))
             } else if let carried {
@@ -285,7 +285,8 @@ final class TabPull {
             carried.setFrame(carriedFrom, display: true)
         } else if browser.currentProfile === home, let local = browser.windowPoint(pointer), let row = browser.tabRows[tab.pinned ? .pins : .tabs] {
             if over == nil { // from where it's held back into its row
-                browser.tabPicture = CGRect(origin: CGPoint(x: local.x - hold.width * row.size.width, y: local.y - hold.height), size: row.size)
+                let size = row.size(of: "t-\(tab.id)")
+                browser.tabPicture = CGRect(origin: CGPoint(x: local.x - hold.width * size.width, y: local.y - hold.height), size: size)
             }
             land(in: browser, .cancelled)
         }
@@ -311,7 +312,7 @@ final class TabPull {
     private func land(in browser: Browser, _ phase: TabDrag.Phase) {
         let kind: TabRowPlace.Kind = tab.pinned ? .pins : .tabs
         guard let row = browser.tabRows[kind], let index = browser.index(of: tab, in: kind) else { browser.tabDrag = nil; return }
-        browser.tabPicture = CGRect(origin: row.origin(index), size: row.size)
+        browser.tabPicture = CGRect(origin: row.origin(index, of: "t-\(tab.id)"), size: row.size(of: "t-\(tab.id)"))
         let landing = TabDrag(tab: tab.id, row: kind, to: nil, phase: phase)
         browser.tabDrag = landing
         // On a timer, not when the animation says it's done, which it doesn't always: a tab left hidden would be lost.
@@ -419,15 +420,14 @@ private struct TabPicture: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 9) {
                 Favicon(url: content.url, title: content.title)
-                Text(content.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(content.title).font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .frame(height: TabPicturePanel.bar)
-            .background(ChromeColors.toolbar)
-            Rectangle().fill(ChromeColors.hairline).frame(height: 1)
+            .background(.look(Look.raised))
             ZStack {
                 Rectangle().fill(.look(Look.card))
                 if let page = content.page {
@@ -438,8 +438,8 @@ private struct TabPicture: View {
             }
         }
         .frame(width: TabPicturePanel.card.width, height: TabPicturePanel.card.height)
-        .clipShape(.rect(cornerRadius: 10, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ChromeColors.hairline) }
+        .clipShape(.rect(cornerRadius: Look.medium, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Look.medium, style: .continuous).strokeBorder(.look(Look.fieldEdge)) }
         .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
     }
 }

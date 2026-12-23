@@ -1292,7 +1292,7 @@ private struct DialogBox: View {
                 .padding(.bottom, 12)
             }
         }
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.line)))
+        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.raised)))
         .overlay(alignment: .topLeading) { LookDot(asks ? Look.needsYou : Look.muted).padding(.leading, 14).padding(.top, 16) }
     }
 }
@@ -1488,7 +1488,7 @@ private struct TurnView: View, Equatable {
                             .font(Theme.reader(12))
                             .foregroundStyle(ReaderStyle.tool)
                             .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.look(Look.hover)))
+                            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.look(Look.on)))
                         }
                     }
                 }

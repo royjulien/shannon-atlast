@@ -138,24 +138,12 @@ extension Browser {
 /// The tab's speaker: there while it plays sound; click to mute or unmute the tab.
 struct TabSoundButton: View {
     let tab: BrowserTab
-    var size: CGFloat = 11
-
     var body: some View {
-        Button { tab.toggleMuted() } label: {
-            Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: size))
-                .frame(width: size + 9, height: size + 9)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help(tab.muted ? "Unmute this tab" : "Mute this tab")
-        .accessibilityLabel(tab.muted ? "Unmute tab" : "Mute tab")
-        .transition(.opacity)
+        LookIcon(tab.muted ? "speaker.slash" : "speaker.wave.2", tab.muted ? "Unmute this tab" : "Mute this tab", size: 12) { tab.toggleMuted() }
     }
 }
 
-// MARK: - In the toolbar
+// MARK: - By the address
 
 /// Shown while any tab has something playing or paused: what's playing, with play or pause, mute, and the
 /// way back to its tab.
@@ -167,50 +155,38 @@ struct MediaButton: View {
         let tabs = browser.mediaTabs
         if !tabs.isEmpty {
             let playing = tabs.contains { $0.media == .playing }
-            LookIcon(playing ? "play.square.stack.fill" : "play.square.stack", playing ? "What's playing" : "Paused media",
-                     tint: playing ? Look.done : nil) { open.toggle() }
-                .popover(isPresented: $open, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(tabs) { tab in
-                            MediaRow(tab: tab) { open = false; browser.goTo(tab) }
-                        }
-                    }
-                    .padding(8)
-                    .frame(width: 320)
-                    .environment(browser)
-                }
+            LookIcon(playing ? "play.square.stack.fill" : "play.square.stack", playing ? "What’s playing" : "Paused", size: 15,
+                     tint: playing ? Look.done : nil, lit: open) { open.toggle() }
+                .pops($open, width: 300, align: .trailing) { MediaList { open = false } }
         }
+    }
+}
+
+private struct MediaList: View {
+    let close: () -> Void
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        ForEach(browser.mediaTabs) { tab in MediaRow(tab: tab) { close(); browser.goTo(tab) } }
+        // The last one stopped, or its tab closed: nothing left to show.
+        if browser.mediaTabs.isEmpty { Text("Nothing is playing").font(Look.body).foregroundStyle(.look(Look.muted)).padding(12).onAppear(perform: close) }
     }
 }
 
 private struct MediaRow: View {
     let tab: BrowserTab
     let show: () -> Void
-    @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Favicon(url: tab.address, title: tab.displayTitle).frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tab.displayTitle).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(tab.address?.host() ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            LookIcon(tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", tab.muted ? "Unmute" : "Mute", size: 12) {
-                tab.toggleMuted()
-            }
-            LookIcon(tab.media == .playing ? "pause.fill" : "play.fill", tab.media == .playing ? "Pause" : "Play", size: 13) {
-                tab.media == .playing ? tab.pauseMedia() : tab.playMedia()
-            }
+        let playing = tab.media == .playing
+        HStack(spacing: 2) {
+            LookMenuRow(tab.displayTitle, detail: playing ? tab.site : "Paused", height: 48) {
+                Favicon(url: tab.address, title: tab.displayTitle).scaleEffect(26.0 / 16).frame(width: 26, height: 26)
+            } action: { show() }
+                .help("Go to this tab")
+            LookIcon(tab.muted ? "speaker.slash" : "speaker.wave.2", tab.muted ? "Unmute" : "Mute", size: 13) { tab.toggleMuted() }
+            LookIcon(playing ? "pause.fill" : "play.fill", playing ? "Pause" : "Play", size: 13) { playing ? tab.pauseMedia() : tab.playMedia() }
+                .padding(.trailing, 6)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(hovering ? 0.06 : 0)))
-        .contentShape(.rect)
-        .onHover { hovering = $0 }
-        .onTapGesture(perform: show)
-        .help("Go to this tab")
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Go to tab", show)
     }
 }

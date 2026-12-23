@@ -232,14 +232,10 @@ final class AppModel {
 
     // MARK: - Sidebar
 
-    /// The right panel, open or closed, and the tab it's on: kept per browser profile, as the left sidebar is.
+    /// The right panel, open or closed: kept per browser profile, as the left sidebar is.
     private var panelByProfile = UserDefaults.standard.dictionary(forKey: "rightPanelByProfile") as? [String: Bool] ?? [:]
-    private var panelTabByProfile = UserDefaults.standard.dictionary(forKey: "rightPanelTabByProfile") as? [String: String] ?? [:]
     /// What a profile that never touched it starts with: how it was left when all of them shared one.
-    @ObservationIgnored private let panelBefore = (
-        open: UserDefaults.standard.bool(forKey: "sidebarOpen"),
-        tab: UserDefaults.standard.bool(forKey: "sidebarPane.pullRequestsShown")
-            ? UserDefaults.standard.string(forKey: "sidebarPane").flatMap(SidebarPane.init(rawValue:)) ?? .pullRequests : .pullRequests)
+    @ObservationIgnored private let panelBefore = UserDefaults.standard.bool(forKey: "sidebarOpen")
 
     /// In a second window of a profile, for web tabs alone (one dragged out), it starts closed, and opening it
     /// there is for that window.
@@ -253,7 +249,7 @@ final class AppModel {
 
     func isSidebarOpen(_ windowID: UUID) -> Bool {
         if isAside(windowID) { return panelOfPages[windowID] ?? false }
-        return panelByProfile[atlast(windowID).homeProfileID] ?? panelBefore.open
+        return panelByProfile[atlast(windowID).homeProfileID] ?? panelBefore
     }
 
     func setSidebar(_ windowID: UUID, open: Bool) {
@@ -263,15 +259,6 @@ final class AppModel {
     }
 
     func toggleSidebar(_ windowID: UUID) { setSidebar(windowID, open: !isSidebarOpen(windowID)) }
-
-    func panelTab(_ windowID: UUID) -> SidebarPane {
-        panelTabByProfile[atlast(windowID).homeProfileID].flatMap(SidebarPane.init(rawValue:)) ?? panelBefore.tab
-    }
-
-    func setPanelTab(_ windowID: UUID, _ tab: SidebarPane) {
-        panelTabByProfile[atlast(windowID).homeProfileID] = tab.rawValue
-        UserDefaults.standard.set(panelTabByProfile, forKey: "rightPanelTabByProfile")
-    }
 
     /// The left sidebar folded to its rail, kept per browser profile: folding it in one
     /// profile's window leaves the others as they were.
@@ -1215,7 +1202,6 @@ final class AppModel {
     var queuedPick: [UUID: QueuedPick] = [:]
     /// Stacked: each window's edge of the card underneath, and the card the pointer is resting on there.
     @ObservationIgnored var stackEdges: [UUID: (rect: CGRect, side: WindowStage.Side)] = [:]
-    @ObservationIgnored var stackHeld: Set<UUID> = []
     @ObservationIgnored var stackResting: [UUID: (side: WindowStage.Side, task: Task<Void, Never>)] = [:]
     /// While Shannon puts last time's windows back, their coming to the front isn't you choosing one.
     @ObservationIgnored var restoringWindows = false

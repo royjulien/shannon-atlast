@@ -8,7 +8,6 @@ import AtlastKit
 /// block) and sessions, the pinned ones first. Click the name to fold it; drop a session or a group
 /// anywhere on it to move it here.
 struct ProjectCard: View {
-    static let inset: CGFloat = 10
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let project: Project
@@ -25,7 +24,7 @@ struct ProjectCard: View {
         VStack(alignment: .leading, spacing: 0) {
             header(open: open)
             if open {
-                VStack(spacing: 2) {
+                VStack(spacing: 0) {
                     ForEach(Self.blocks(items)) { block in
                         if let group = block.group {
                             VStack(spacing: 1) {
@@ -43,13 +42,11 @@ struct ProjectCard: View {
                     let runs = model.listedRuns(inProject: project.id, in: windowID)
                     if !runs.isEmpty { ScheduledRuns(windowID: windowID, project: project.id, runs: runs, model: model) }
                 }
-                // Set in from the project's name, so its sessions, groups and runs read as its own.
-                .padding(.leading, ProjectCard.inset * scale)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
-            .fill(hinted ? Color(Theme.blue).opacity(0.12) : .clear).padding(.top, 8))
+            .fill(.look(Look.on)).opacity(hinted ? 1 : 0).padding(.top, 8))
         .contentShape(Rectangle())
         .onDrop(of: [.shannonTab, .shannonGroup],
                 delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(project.id) })
@@ -64,12 +61,12 @@ struct ProjectCard: View {
             HStack(spacing: 6) {
                 Text(project.name)
                     .font(.system(size: 12 * scale, weight: .semibold))
-                    .foregroundStyle(.look(Look.muted))
+                    .foregroundStyle(.look(Look.faint))
                     .lineLimit(1)
                 if status > .idle { StatusDot(status: status, active: false, tint: Color(Theme.blue)) }
                 if !alwaysOpen {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9 * scale, weight: .semibold))
+                        .font(.system(size: 11 * scale, weight: .medium))
                         .foregroundStyle(.look(Look.faint))
                         .rotationEffect(.degrees(open ? 0 : -90))
                         .opacity(hovering || !open ? 1 : 0)
@@ -85,7 +82,7 @@ struct ProjectCard: View {
             .accessibilityAddTraits(alwaysOpen ? .isHeader : [.isHeader, .isButton])
             .accessibilityAction { toggle() }
             if hovering {
-                SidebarButton(symbol: "slider.horizontal.3", help: "Edit \(project.name)") { model.editingProject = (project.id, windowID) }
+                LookMenu("ellipsis", "More for \(project.name)") { ProjectMenu(windowID: windowID, project: project, model: model) }
             }
             SidebarButton(symbol: "plus", help: "New session in \(project.name)") {
                 model.newSession(inProject: project.id, windowID: windowID)
@@ -98,11 +95,10 @@ struct ProjectCard: View {
                 Button("New Terminal") { model.newTab(inProject: project.id, windowID: windowID) }
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 2)
+        .padding(.leading, 8)
         .frame(height: 28 * scale)
         // In the rail's popover the popover's own margin is the space above.
-        .padding(.top, alwaysOpen ? 0 : compact ? 6 : 10)
+        .padding(.top, alwaysOpen ? 0 : compact ? 8 : 14)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .help(Folder.short(project.folder) + (alwaysOpen ? "" : "\nDrag to reorder"))
@@ -191,20 +187,19 @@ struct LooseTabs: View {
 
     var body: some View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
-        VStack(spacing: 2) {
-            // Named, and set in as a project's are: under the last project they'd read as its own.
+        VStack(spacing: 0) {
+            // Named, as a project's are: under the last project they'd read as its own.
             if !items.isEmpty { SidebarHeading(title: "Other sessions", compact: compact) }
             StripRows(windowID: windowID, items: items, model: model)
-                .padding(.leading, ProjectCard.inset * scale)
             if model.currentDrag != nil, items.isEmpty {
                 Text("Drop here to take it out of its project")
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(Color(hinted ? Theme.blue : Theme.textFaint))
+                    .foregroundStyle(.look(hinted ? Look.text : Look.faint))
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(hinted ? Color(Theme.blue).opacity(0.12) : .clear))
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hinted ? 1 : 0))
         .contentShape(Rectangle())
         .onDrop(of: [.shannonTab, .shannonGroup],
                 delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(nil) })
@@ -217,7 +212,8 @@ struct ProjectRail: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let model: AppModel
-    var holdsWindowButtons = false
+    /// On a card of its own, over a page.
+    var floats = false
     let open: () -> Void
     @State private var shown: UUID?
     @State private var showLoose = false
@@ -279,7 +275,7 @@ struct ProjectRail: View {
         return window.convertToScreen(local).contains(NSEvent.mouseLocation)
     }
 
-    static let width: CGFloat = 60
+    static let width: CGFloat = 56
 
     /// "Overstock Sheets" is OS, "Shannon" is Sh, "OSC" is OS: two letters tell projects apart better than one.
     static func initials(_ name: String) -> String {
@@ -294,18 +290,9 @@ struct ProjectRail: View {
         let projects = model.projects(in: windowID)
         let others = TabSidebar.itemsInNoProject(window, projects: projects)
         let active = window?.activeTab
-        VStack(spacing: 4) {
-            LookIcon("sidebar.left", "Show sidebar", size: 15, box: 36, action: open)
-            LookIcon("plus", "New session", keys: "⇧⌘N", size: 15, box: 36) { model.newSession(in: windowID) }
-            LookIcon("magnifyingglass", "Search", keys: "⌘K", size: 15, box: 36) { model.searching = windowID }
-            ForEach(WindowStage.Place.allCases, id: \.self) { place in
-                let on = model.place(of: windowID) == place
-                LookIcon(place.symbol, place.title, size: 15, box: 36, tint: on ? Look.text : nil) {
-                    withAnimation(.snappy(duration: 0.18)) { model.go(to: place, in: windowID) }
-                }
-                .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.selected)).opacity(on ? 1 : 0))
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
+        VStack(spacing: 6) {
+            LookIcon("plus", "New session", keys: "⇧⌘N", box: 36) { model.newSession(in: windowID) }
+            LookIcon("magnifyingglass", "Search", keys: "⌘K", box: 36) { model.searching = windowID }
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 6) {
                     ForEach(projects) { project in
@@ -317,45 +304,42 @@ struct ProjectRail: View {
                         looseTile(others, active: active.map { tab in others.contains { if case .tab(let t) = $0 { t.id == tab.id } else { false } } } ?? false)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity)
             }
             ElsewhereTile(windowID: windowID, model: model)
-            SettingsButton(windowID: windowID, model: model).padding(.bottom, 8)
+            SettingsButton(windowID: windowID, model: model).padding(.bottom, 12)
         }
-        .padding(.top, holdsWindowButtons ? 40 : 8)
+        .padding(.top, floats ? 8 : 4)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(alignment: .top) { if holdsWindowButtons { TitleBarArea().frame(height: 40) } }
         .onChange(of: active?.id) { _, _ in shown = nil; showLoose = false }
         // A project picked up to move: its list gets out of the way.
         .onChange(of: model.projectDrag) { _, dragging in if dragging != nil { shown = nil; showLoose = false } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { railFrame = $0 }
     }
 
-    /// The O the sessions' rows show, for the most urgent of them; none when nothing is going on.
-    private func dot(_ tabs: [TerminalTab]) -> VoiceRing.Mode? {
+    /// The O the sessions' rows show, for the most urgent of them.
+    private func ring(_ tabs: [TerminalTab]) -> VoiceRing.Mode? {
         switch tabs.map({ model.status(ofTab: $0) }).max() ?? .none {
         case .needsYou: .needsYou
         case .working: .working
-        case .finished: .done
+        case .finished, .activity: .done
         case .background: .background
-        default: nil
+        default: tabs.isEmpty ? nil : .quiet
         }
     }
 
-    private func label(_ text: String, active: Bool, dot: VoiceRing.Mode?, hinted: Bool, tint: Color? = nil) -> some View {
-        Text(text)
+    private func label(_ text: String, active: Bool, ring: VoiceRing.Mode?, hinted: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.medium, style: .continuous)
+        return Text(text)
             .font(.system(size: 13 * scale, weight: .semibold))
             .foregroundStyle(.look(Look.text))
-            .frame(width: 36 * scale, height: 36 * scale)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
-                .fill(hinted ? Color(Theme.blue).opacity(0.25) : tint.map { $0.opacity(active ? 0.45 : 0.25) } ?? .look(active ? Look.selected : Look.hover))
-                .opacity(active || hinted || tint != nil ? 1 : 0.6))
-            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
-                .strokeBorder(.look(Look.text).opacity(active && tint != nil ? 0.5 : 0), lineWidth: 1.5))
+            .frame(width: 38 * scale, height: 38 * scale)
+            .background(shape.fill(.look(hinted ? Look.on : Look.raised)))
+            .overlay(shape.strokeBorder(.look(Look.text), lineWidth: 1.5).opacity(active || hinted ? 1 : 0))
             .overlay(alignment: .topLeading) {
-                if let dot { RailRing(mode: dot).offset(x: -4 * scale, y: -4 * scale) }
+                if let ring { RailRing(mode: ring, floats: floats).offset(x: -4 * scale, y: -4 * scale) }
             }
             .contentShape(Rectangle())
     }
@@ -366,8 +350,7 @@ struct ProjectRail: View {
         // Not a Button: a button keeps the mouse to itself while it's down, so the tile could never be
         // dragged to a new place. A tap does what the button did.
         let toggle = { shown = shown == project.id ? nil : project.id }
-        return label(Self.initials(project.name), active: active || shown == project.id, dot: dot(tabs), hinted: hinted,
-                     tint: model.color(of: project).color)
+        return label(Self.initials(project.name), active: active, ring: ring(tabs), hinted: hinted)
         .handCursor()
         .onTapGesture(perform: toggle)
         .accessibilityElement(children: .ignore)
@@ -388,7 +371,7 @@ struct ProjectRail: View {
             .frame(maxHeight: 560)
             .background(PopoverWithoutFade())
             .fixedSize(horizontal: false, vertical: true)
-            .background(.look(Look.sidebar))
+            .background(.look(Look.card))
         }
         .onDrop(of: [.shannonTab, .shannonGroup],
                 delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(project.id) })
@@ -399,7 +382,7 @@ struct ProjectRail: View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
         let tabs = items.compactMap { if case .tab(let tab) = $0 { tab } else { nil } }
         return Button { showLoose.toggle() } label: {
-            label("\(tabs.count)", active: active || showLoose, dot: dot(tabs), hinted: hinted)
+            label("\(tabs.count)", active: active, ring: ring(tabs), hinted: hinted)
         }
         .buttonStyle(.pointer)
         .onHover { rest(on: "loose", $0) }
@@ -413,7 +396,7 @@ struct ProjectRail: View {
             .frame(maxHeight: 520)
             .background(PopoverWithoutFade())
             .fixedSize(horizontal: false, vertical: true)
-            .background(.look(Look.sidebar))
+            .background(.look(Look.card))
         }
         .onDrop(of: [.shannonTab, .shannonGroup],
                 delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(nil) })
@@ -537,25 +520,26 @@ struct ScheduledRuns: View {
     var body: some View {
         let open = model.isScheduledOpen(project)
         let status = runs.map { model.status(ofTab: $0) }.max() ?? .none
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.2)) { model.toggleScheduledOpen(project) } } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     Image(systemName: "clock")
-                        .font(.system(size: 11 * scale, weight: .medium))
+                        .font(.system(size: 12 * scale, weight: .medium))
                         .foregroundStyle(.look(Look.faint))
                         .frame(width: 14 * scale)
-                    Text("Scheduled").font(.system(size: 12 * scale)).foregroundStyle(.look(Look.muted))
+                    Text("Scheduled").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted))
                     Text("\(runs.count)").font(.system(size: 12 * scale)).foregroundStyle(.look(Look.faint))
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9 * scale, weight: .semibold))
+                        .font(.system(size: 11 * scale, weight: .medium))
                         .foregroundStyle(.look(Look.faint))
                         .rotationEffect(.degrees(open ? 0 : -90))
                         .opacity(hovering || !open ? 1 : 0)
                     Spacer(minLength: 4)
                     if !open, status > .idle { StatusDot(status: status, active: false, tint: Color(Theme.blue)) }
                 }
-                .padding(.horizontal, 10)
-                .frame(height: (compact ? 24 : 28) * scale)
+                .padding(.horizontal, 8)
+                .frame(height: (compact ? 26 : 32) * scale)
+                .lookRow(selected: false, hovering: hovering, onWindow: true)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -570,10 +554,10 @@ struct ScheduledRuns: View {
                 StripRows(windowID: windowID, items: runs.map { .tab($0) }, model: model)
             }
         }
-        // In a box of its own, as a group is: the runs belong to Scheduled, not to the sessions above.
-        .padding(.horizontal, compact ? 2 : 3)
-        .padding(.bottom, open ? (compact ? 2 : 4) : 0)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.pill)))
+        // Open, a line down its side: the runs belong to Scheduled, not to the sessions above.
+        .overlay(alignment: .leading) {
+            if open { Rectangle().fill(.look(Look.hairline)).frame(width: 1).padding(.top, (compact ? 26 : 32) * scale).padding(.leading, 1) }
+        }
         .padding(.top, 2)
     }
 }
@@ -583,12 +567,13 @@ struct ScheduledRuns: View {
 struct RailRing: View {
     @Environment(\.interfaceScale) private var scale
     let mode: VoiceRing.Mode
+    var floats = false
 
     var body: some View {
         VoiceRing(mode: mode)
             .frame(width: StatusDot.side * scale, height: StatusDot.side * scale)
             .padding(2 * scale)
-            .background(Circle().fill(.look(Look.sidebar)))
+            .background(Circle().fill(.look(floats ? Look.card : Look.chrome)))
             .allowsHitTesting(false)
     }
 }

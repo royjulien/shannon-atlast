@@ -33,6 +33,31 @@ public struct ClaudeAsk: Equatable, Sendable {
     public func isSame(as other: ClaudeAsk) -> Bool {
         title == other.title && subject == other.subject && options.map(\.label) == other.options.map(\.label)
     }
+    /// What it asks, in plain words: what the command is for when that's said ("Put the winter sale live?"),
+    /// else what it wants to do ("Edit total.ts?").
+    public var question: String {
+        guard isPermission else { return title }
+        if let purpose { return purpose + "?" }
+        guard let subject, let wants = title.range(of: " wants to ") else { return title }
+        // A command nobody explained: its own first word says little, so it's shown under the question instead.
+        if runs { return title[..<wants.lowerBound] + " wants to run a command" }
+        let verb = title[wants.upperBound...]
+        return "\(verb.prefix(1).uppercased())\(verb.dropFirst()) \((subject as NSString).lastPathComponent)?"
+    }
+    /// What the yes says: the question again when it's short, so the button repeats it.
+    public var yes: String {
+        if let purpose, purpose.count <= 26 { return purpose }
+        guard purpose == nil, !runs, let wants = title.range(of: " wants to "), subject != nil else { return "Yes, do it" }
+        let verb = title[wants.upperBound...]
+        return verb.count > 12 ? "Yes, do it" : "\(verb.prefix(1).uppercased())\(verb.dropFirst()) it"
+    }
+    /// The reason, when it reads as one: a line, without the period.
+    private var purpose: String? {
+        guard let reason, !reason.contains("\n"), reason.count <= 90 else { return nil }
+        let words = reason.trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
+        return words.isEmpty ? nil : words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     /// Simple enough to show as the app's own question: a command to allow, or one answer to pick. A diff, a
     /// list to tick or a panel shows as Claude draws it.
     public var isSimple: Bool {

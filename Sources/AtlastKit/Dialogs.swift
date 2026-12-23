@@ -173,7 +173,7 @@ public struct DialogLayer: View {
     public var body: some View {
         ZStack {
             if let ask = dialogs.current(in: window) {
-                Color.black.opacity(0.45).contentShape(.rect).onTapGesture {}.accessibilityHidden(true)
+                Color.look(Look.dim).contentShape(.rect).onTapGesture {}.accessibilityHidden(true)
                 DialogCard(ask: ask).id(ask.id).transition(.scale(scale: 0.97).combined(with: .opacity))
             }
         }

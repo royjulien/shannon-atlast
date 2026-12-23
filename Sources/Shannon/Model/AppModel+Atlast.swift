@@ -190,17 +190,9 @@ extension AppModel {
     /// A pass on the way to the sidebar doesn't.
     func pointer(at point: CGPoint?, in windowID: UUID) {
         guard let edge = stackEdges[windowID], view(of: windowID) == .stack, let point, edge.rect.contains(point) else {
-            stackHeld.remove(windowID)
             return rest(nil, in: windowID)
         }
-        if !stackHeld.contains(windowID) { rest(edge.side, in: windowID) }
-    }
-
-    /// Stacked: a card is being resized. Letting go over the other one (the edge stops before the pointer does)
-    /// doesn't bring it up: the pointer has to leave it and come back.
-    func holdCards(in windowID: UUID) {
-        stackHeld.insert(windowID)
-        rest(nil, in: windowID)
+        rest(edge.side, in: windowID)
     }
 
     private func rest(_ side: WindowStage.Side?, in windowID: UUID) {

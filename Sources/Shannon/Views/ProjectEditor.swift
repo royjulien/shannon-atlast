@@ -73,8 +73,8 @@ struct ProjectDialog: View {
                                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
                             }
                             .padding(.leading, project.browserProfile == nil ? 12 : 7).padding(.trailing, 12)
-                            .frame(height: Look.toolbarHeight)
-                            .background(Capsule().fill(.look(Look.pill)))
+                            .frame(height: Look.button)
+                            .background(Capsule().fill(.look(Look.raised)))
                             .contentShape(Capsule())
                         }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -161,8 +161,8 @@ struct ProjectDialog: View {
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
                 }
                 .padding(.leading, 8).padding(.trailing, 12)
-                .frame(height: Look.toolbarHeight)
-                .background(Capsule().fill(.look(Look.pill)))
+                .frame(height: Look.button)
+                .background(Capsule().fill(.look(Look.raised)))
                 .contentShape(Capsule())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -247,8 +247,8 @@ struct ProjectDialog: View {
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.look(Look.muted))
                     }
                     .padding(.leading, 8).padding(.trailing, 12)
-                    .frame(height: Look.toolbarHeight)
-                    .background(Capsule().fill(.look(Look.pill)))
+                    .frame(height: Look.button)
+                    .background(Capsule().fill(.look(Look.raised)))
                     .contentShape(Capsule())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

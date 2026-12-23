@@ -1,4 +1,5 @@
 import Foundation
+import AtlastKit
 import ShannonCore
 
 /// An AI's dialogs (a permission, /model, an update to install) are drawn in its terminal. Chat
@@ -111,6 +112,17 @@ extension AppModel {
     func ask(in paneID: UUID) -> ClaudeAsk? {
         guard agents[paneID]?.status == .waiting else { return nil }
         return sessions.existing(paneID)?.openDialog(waiting: true)?.ask
+    }
+
+    /// What a session waits for you to answer, in a line; nil while its question isn't on its screen yet.
+    func question(in tab: TerminalTab) -> String? {
+        for pane in tab.paneIDs {
+            if let asked = AtlastHost.questions.first(where: { $0.chat == pane }) { return asked.text }
+            if let ask = ask(in: pane) { return ask.question }
+            if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
+            if agents[pane] == nil, attentionPanes.contains(pane) { return "Rang for you" }
+        }
+        return nil
     }
 
     private func showTerminal(for paneID: UUID) {

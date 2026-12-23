@@ -242,7 +242,7 @@ struct StatusDot: View {
     /// What it started still runs: an answer you haven't seen stays blue, and turns as the green O does.
     var background = false
     /// Big enough for the three lines to read.
-    static let side: CGFloat = 12
+    static let side: CGFloat = 14
 
     var body: some View {
         if background && (status == .finished || status == .activity) {

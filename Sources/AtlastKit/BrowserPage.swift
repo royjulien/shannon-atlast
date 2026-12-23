@@ -1,51 +1,45 @@
 import SwiftUI
 import WebKit
 
-/// The page itself, with what floats on it: Claude's pointer, find, passwords and downloads. What Claude
-/// needs from you is never here: that's the line above the message field.
+/// The page itself, with what floats on it: Claude's pointer, find, passwords. What Claude needs from you is never
+/// here: that's the line above the message field.
 struct BrowserPage: View {
     @Environment(Browser.self) private var browser
-    /// The page's corners: rounded on a card (Safari vibe), square when it meets the toolbar (Chrome vibe).
-    @Environment(\.atlastPageRadius) private var radius
-    /// How far the page runs on to the left, under Shannon's sidebar (Safari full browser).
+    /// Each of the page's corners: rounded where the card it's on ends.
+    @Environment(\.atlastPageCorners) private var corners
+    /// How far the page runs on past its frame, under Shannon's sidebar and right panel (Safari-like).
     @Environment(\.atlastPageReach) private var reach
-
-    var body: some View { content }
 
     /// Under the sidebar the card shows, so there it takes the website's own background color.
     private var cardColor: Color {
-        guard reach > 0, browser.focusedClaudeTab != nil || browser.canvas == nil, let tab = browser.currentTab, tab.address != nil, tab.failure == nil else {
-            return Color(nsColor: Look.card)
-        }
+        guard reach.leading > 0 || reach.trailing > 0, browser.canvas == nil, let tab = browser.currentTab, tab.address != nil, tab.failure == nil else { return .look(Look.card) }
         return Color(nsColor: tab.shownPageColor)
     }
 
-    private var content: some View {
+    var body: some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: corners, style: .continuous)
         ZStack {
-            // A plain shadowed card behind the page; the web view itself is never masked or shadowed by
-            // SwiftUI, so scrolling stays on WebKit's fast path.
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(cardColor)
-                .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
-                .padding(.leading, -reach)
-            if browser.focusedClaudeTab == nil, let canvas = browser.canvas {
+            // A plain card behind the page; the web view itself is never masked or shadowed by SwiftUI, so
+            // scrolling stays on WebKit's fast path.
+            shape.fill(cardColor).padding(.leading, -reach.leading).padding(.trailing, -reach.trailing)
+            if let id = browser.seen, let session = browser.sessions.first(where: { $0.id == id }) {
+                ClaudeWall(session: session).id(id).clipShape(shape)
+            } else if let canvas = browser.canvas {
                 DeviceCanvasView(canvas: canvas)
                     .id(ObjectIdentifier(canvas))
-                    .clipShape(.rect(cornerRadius: radius, style: .continuous))
+                    .clipShape(shape)
             } else if let tab = browser.currentTab {
-                WebViewHost(webView: tab.webView, radius: radius)
+                WebViewHost(webView: tab.webView, corners: corners)
                 if let failure = tab.failure, !tab.isLoading {
-                    FailedPage(failure: failure) { browser.reload() }.clipShape(.rect(cornerRadius: radius, style: .continuous))
+                    FailedPage(failure: failure) { browser.reload() }.clipShape(shape)
                 } else if tab.address == nil && !tab.isLoading {
-                    StartPage().id(tab.id).clipShape(.rect(cornerRadius: radius, style: .continuous))
+                    StartPage().id(tab.id).clipShape(shape)
                 }
             } else {
-                StartPage().clipShape(.rect(cornerRadius: radius, style: .continuous))
+                StartPage().clipShape(shape)
             }
             if let pointer = browser.pointer, pointer.tabID == browser.focusedClaudeTabID {
-                ClaudePointerOverlay(pointer: pointer)
-                    .clipShape(.rect(cornerRadius: radius, style: .continuous))
-                    .transition(.opacity)
+                ClaudePointerOverlay(pointer: pointer).clipShape(shape).transition(.opacity)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -57,9 +51,6 @@ struct BrowserPage: View {
             }
             .padding(12)
         }
-        .overlay(alignment: .bottomTrailing) {
-            DownloadToasts().padding(20)
-        }
         .animation(.easeInOut(duration: 0.25), value: browser.pointer == nil)
     }
 }
@@ -68,21 +59,34 @@ struct BrowserPage: View {
 /// Tabs that leave the screen are detached, or parked if Claude is using them.
 struct WebViewHost: NSViewRepresentable {
     let webView: WKWebView
-    var radius: CGFloat = 16
+    var corners = RectangleCornerRadii()
 
     func makeNSView(context: Context) -> NSView {
         let container = WebContainer()
         container.wantsLayer = true
-        container.layer?.cornerRadius = radius
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
+        round(container)
         attach(to: container)
         return container
     }
 
     func updateNSView(_ container: NSView, context: Context) {
-        if container.layer?.cornerRadius != radius { container.layer?.cornerRadius = radius }
+        round(container)
         attach(to: container)
+    }
+
+    /// Core Animation has one radius for all the corners it rounds, and says which: a card's are all the same.
+    private func round(_ container: NSView) {
+        guard let layer = container.layer else { return }
+        let radius = max(corners.topLeading, corners.topTrailing, corners.bottomLeading, corners.bottomTrailing)
+        var which: CACornerMask = []
+        if corners.topLeading > 0 { which.insert(.layerMinXMaxYCorner) }
+        if corners.topTrailing > 0 { which.insert(.layerMaxXMaxYCorner) }
+        if corners.bottomLeading > 0 { which.insert(.layerMinXMinYCorner) }
+        if corners.bottomTrailing > 0 { which.insert(.layerMaxXMinYCorner) }
+        if layer.cornerRadius != radius { layer.cornerRadius = radius }
+        if layer.maskedCorners != which { layer.maskedCorners = which }
     }
 
     /// Going (another layout of the window shows the page now): the page goes to whoever shows it next, which
@@ -96,13 +100,14 @@ struct WebViewHost: NSViewRepresentable {
 
     private func attach(to container: NSView) {
         (container as? WebContainer)?.wants = webView
-        guard webView.superview !== container else { return }
+        guard webView.superview !== container, !webView.fillsScreen else { return }
         let window = container.window
         var typing = false
         // The page's Web Inspector, docked beside it, comes along (WebContainer.place).
         let docked = WebInspector.dockedView(of: webView)
         for view in container.subviews where view !== docked {
             if let other = view as? WKWebView, !WebInspector.isInspectorView(other) {
+                if other.fillsScreen { continue } // its video has the screen: it's put away once that's over
                 // Leaving a page you were typing in: it gets the keyboard back when you come back to it.
                 let had = Self.holdsKeyboard(other, in: window)
                 Self.hadKeyboard.setObject(had as NSNumber, forKey: other)
@@ -167,7 +172,10 @@ class WebContainer: NSView {
         }
     }
 
-    func take(_ webView: WKWebView) { place(webView) }
+    func take(_ webView: WKWebView) {
+        guard !webView.fillsScreen else { return }
+        place(webView)
+    }
 
     /// Puts the page here, filling it; with its Web Inspector beside it when it's docked, as wide as it was.
     func place(_ webView: WKWebView) {
@@ -206,6 +214,29 @@ class WebContainer: NSView {
 
     override func keyDown(with event: NSEvent) {}
     override func keyUp(with event: NSEvent) {}
+
+    /// ⌘F, ⌘G and ⇧⌘G with the keyboard in the page: the Edit menu's, as in any other window.
+    @objc func performFindPanelAction(_ sender: Any?) {
+        guard let browser = AppState.shared.openBrowsers.first(where: { $0.window === window }) else { return }
+        switch NSFindPanelAction(rawValue: UInt((sender as? NSMenuItem)?.tag ?? 1)) {
+        case .next where browser.findVisible: browser.findStep.toggle(backwards: false)
+        case .previous where browser.findVisible: browser.findStep.toggle(backwards: true)
+        default: browser.findVisible = true
+        }
+    }
+}
+
+extension WKWebView {
+    /// A video or a part of the page has the whole screen: WebKit has the page in a window of its own, and taking it
+    /// out of there breaks its player.
+    var fillsScreen: Bool { fullscreenState != .notInFullscreen }
+}
+
+/// Asked for the next match, or the one before, from the menu.
+struct FindStep: Equatable {
+    private(set) var count = 0
+    private(set) var backwards = false
+    mutating func toggle(backwards: Bool) { count += 1; self.backwards = backwards }
 }
 
 /// Behaves like a title bar: drag to move the window; double-click does what the Mac is set to do
@@ -234,10 +265,12 @@ struct TitleBarArea: NSViewRepresentable {
 }
 
 extension EnvironmentValues {
-    /// How round the page's corners are.
-    @Entry var atlastPageRadius: CGFloat = 16
-    /// How far the page runs on to the left of its own frame, under a sidebar.
-    @Entry var atlastPageReach: CGFloat = 0
+    /// How round each of the page's corners is.
+    @Entry var atlastPageCorners = RectangleCornerRadii()
+    /// How far the page runs on past its own frame, under a sidebar and a panel.
+    @Entry var atlastPageReach = EdgeInsets()
+    /// Something floats over the bottom of the page (the message field): what ends there leaves room for it.
+    @Entry var atlastPageFoot: CGFloat = 0
 }
 
 /// In place of a page that didn't open.
@@ -246,15 +279,9 @@ private struct FailedPage: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "wifi.exclamationmark").font(.system(size: 26)).foregroundStyle(.look(Look.muted)).accessibilityHidden(true)
-            Text("\(failure.url.host() ?? "This page") didn’t open").font(Look.dialog).foregroundStyle(.look(Look.text))
-            Text(failure.reason).font(Look.body).foregroundStyle(.look(Look.muted)).multilineTextAlignment(.center)
-            Button("Try again", action: retry).buttonStyle(.look(.main)).padding(.top, 4)
+        LookEmpty("\(failure.url.host() ?? "This page") didn’t open", failure.reason, symbol: "wifi.exclamationmark") {
+            Button("Try again", action: retry).buttonStyle(.look(.main))
         }
-        .frame(maxWidth: 420)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.look(Look.card))
     }
 }

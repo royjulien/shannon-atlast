@@ -53,15 +53,13 @@ struct ClaudePointerOverlay: View {
     }
 
     private var spark: some View {
-        ZStack {
-            ClaudeSpark().stroke(.white, style: StrokeStyle(lineWidth: 3, lineJoin: .round))
-            ClaudeSpark().fill(Color.claude)
-        }
-        .frame(width: 22, height: 22)
-        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-        .shadow(color: .claude.opacity(0.5), radius: 8)
-        .rotationEffect(.degrees(reduceMotion ? 0 : Double(pointer.serial) * 40))
-        .scaleEffect(pointer.pressed ? 0.72 : 1)
+        PointerShape().fill(Color.claude)
+            .stroke(.white, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+            .frame(width: 20, height: 20)
+            // Its tip is where Claude clicks.
+            .offset(x: 7, y: 8)
+            .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+            .scaleEffect(pointer.pressed ? 0.8 : 1)
     }
 
     private var caption: some View {
@@ -72,6 +70,17 @@ struct ClaudePointerOverlay: View {
             .frame(height: 26)
             .foregroundStyle(.look(Look.text))
             .background(Capsule().fill(.look(Look.card)))
-            .overlay(Capsule().strokeBorder(Color.claude.opacity(0.6), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Color.claude, lineWidth: 1))
+    }
+}
+
+/// Claude's pointer: an arrow, as yours is, in Claude's color.
+private struct PointerShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let scale = rect.width / 24
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * scale, y: rect.minY + y * scale) }
+        var p = Path()
+        p.move(to: at(4, 3)); p.addLine(to: at(11, 21)); p.addLine(to: at(13.8, 13.8)); p.addLine(to: at(21, 11)); p.closeSubpath()
+        return p
     }
 }

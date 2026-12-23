@@ -10,7 +10,7 @@ struct SettingsButton: View {
     private var panel: SettingsPanel { .shared }
 
     var body: some View {
-        LookIcon("gearshape", "Settings") { panel.toggle(windowID: windowID, model: model) }
+        LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { panel.toggle(windowID: windowID, model: model) }
             .onAppear {
                 // Back after macOS had Shannon reopen in the middle of it: the welcome goes on where it was.
                 if !Welcome.resumed, UserDefaults.standard.object(forKey: Welcome.resumeKey) != nil {
@@ -188,7 +188,7 @@ struct SettingsView: View {
             .padding(12)
             .padding(.top, 8)
             .frame(width: 176)
-            .background(.look(Look.sidebar))
+            .background(.look(Look.chrome))
             page
                 .buttonStyle(.look(.plain, height: 28))
                 .id(current) // each page starts at its top

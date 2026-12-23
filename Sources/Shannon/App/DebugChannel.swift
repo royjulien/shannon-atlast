@@ -493,7 +493,7 @@ final class DebugChannel {
             model.openProfileWindow()?.show(profile: a1)
         case "profiles?":
             // profiles? <path>: each window's profile, as its browser has it, and its two sidebars.
-            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-")) left \(model.isRail($0.id) ? "folded" : "open") right \(model.isSidebarOpen($0.id) ? "open" : "closed") on \(model.panelTab($0.id).rawValue)" }
+            try? model.layout.windows.map { "\($0.tabs.count) tabs: \(model.atlast($0.id).homeProfileID) (saved \($0.browserProfile ?? "-")) left \(model.isRail($0.id) ? "folded" : "open") right \(model.isSidebarOpen($0.id) ? "open" : "closed")" }
                 .joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
         case "vibe":
             model.browserVibe = BrowserVibe(rawValue: a1) ?? .safari
@@ -533,10 +533,6 @@ final class DebugChannel {
         case "sidebar":
             // sidebar [window]: opens or closes the right panel, in the nth window or the one with the keyboard.
             if let w = Int(a1).flatMap({ model.layout.windows.indices.contains($0) ? model.layout.windows[$0].id : nil }) ?? keyWindowID { model.toggleSidebar(w) }
-        case "sidebarPane":
-            // sidebarPane <tab> [window]: shows one of the right panel's tabs (pullRequests, clipboard, commands), as a click on it does.
-            if let w = Int(a2).flatMap({ model.layout.windows.indices.contains($0) ? model.layout.windows[$0].id : nil }) ?? keyWindowID,
-               let tab = SidebarPane(rawValue: a1) { model.setPanelTab(w, tab) }
         case "panel":
             // panel <what> [argument]: the right panel's project, as its buttons do it. dump <path>: where it stands.
             guard let w = keyWindowID, let desk = model.projectDesk(in: w) else { return DebugLog.write("panel: no project") }
@@ -568,7 +564,7 @@ final class DebugChannel {
                 let l = desk.local, m = desk.mine
                 let lines = ["github \(desk.github)", "branch \(l?.branch ?? "-") base \(l?.base ?? "-") ahead \(l?.ahead ?? 0) unpushed \(l?.unpushed ?? 0) unfinished \(l?.unfinished ?? "-")",
                              "mine \(m.map { "#\($0.number) \($0.state) “\($0.title)” \($0.mergeState ?? "-")" } ?? "-")", "open \(desk.open.map(\.number))",
-                             "working \(desk.working ?? "-")", "problem \(desk.problem.map { "\($0.title) | \($0.text) | newer \($0.getsNewer) ask \($0.ask != nil)" } ?? "-")",
+                             "working \(desk.working ?? "-") steps \(desk.steps) at \(desk.stepAt) \(desk.stepSays ?? "")", "problem \(desk.problem.map { "\($0.title) | \($0.text) | newer \($0.getsNewer) ask \($0.ask != nil)" } ?? "-")",
                              "title \(desk.title ?? "-")", "body \(desk.body ?? "-")", "review \(model.review(in: w).map { "\($0.current ?? "-") whole \($0.whole ?? "-") of \($0.files.count)" } ?? "-")"]
                     + (l?.files ?? []).map { "\($0.uncommitted ? (desk.isTicked($0) ? "[x]" : "[ ]") : "   ") \($0.kind) \($0.path) +\($0.added) -\($0.removed)\($0.binary ? " binary" : "")" }
                 func pages(in view: NSView) -> [DiffTextView] { (view as? DiffTextView).map { [$0] } ?? view.subviews.flatMap(pages) }
@@ -655,7 +651,7 @@ final class DebugChannel {
             let card = ModelCard(models: models.map { .init(id: $0.id, name: $0.name, detail: $0.detail) }, model: first?.id,
                                  efforts: (first?.efforts ?? []).map { .init(id: $0.id, name: $0.name) }, effort: first?.defaultEffort,
                                  ready: true, note: nil, pickModel: { _ in }, pickEffort: { _ in })
-            let host = NSHostingView(rootView: card.padding(16).frame(width: 320).background(.look(Look.line)))
+            let host = NSHostingView(rootView: card.padding(16).frame(width: 320).background(.look(Look.raised)))
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             holder.isReleasedWhenClosed = false
@@ -844,26 +840,6 @@ final class DebugChannel {
         case "activate":
             NSApp.activate()
             NSApp.windows.first { $0 is TerminalWindow }?.makeKeyAndOrderFront(nil)
-        case "snapshotSidebar":
-            // Renders the panel on its own, e.g. to check rows at a fixed size.
-            guard let w = keyWindowID else { return }
-            // ImageRenderer draws ScrollViews as placeholders, so rows go in a plain stack.
-            let entries = model.clipboard.entries
-            let panel = entries.isEmpty ? AnyView(SidebarView(windowID: w, model: model)) : AnyView(
-                VStack(spacing: 6) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                        ClipRow(entry: e, isConfirmed: a2 == "confirm" && i == 1, isFlashing: i == 0,
-                                copy: {}, paste: {}, delete: {})
-                    }
-                    Spacer()
-                }.padding(10))
-            let r = ImageRenderer(content: panel
-                .frame(width: 280, height: 520).background(.background).environment(\.colorScheme, .dark))
-            r.scale = 2
-            if let img = r.nsImage, let tiff = img.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: a1))
-            }
         case "newWindow":
             model.newWindow()
         case "shutWindow":

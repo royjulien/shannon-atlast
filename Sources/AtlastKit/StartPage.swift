@@ -1,35 +1,57 @@
 import SwiftUI
 
-/// A new tab: a field that takes a website, a search or a task for Claude, your own sites in this
-/// profile, and what you closed last.
+/// A new tab: a field that takes a website, a search or a job for Claude, your own sites in this profile, the chats
+/// you were in, and what you closed last. A private one says what it forgets, and keeps nothing to show.
 struct StartPage: View {
     @Environment(Browser.self) private var browser
     @State private var text = ""
     @State private var width: CGFloat = 600
 
     var body: some View {
-        let profile = browser.currentProfile
-        let sites = browser.ownSites(of: profile).prefix(max(2, Int((min(width, 560) + 10) / 94)))
-        let closed = browser.closedRecently(in: profile)
+        let profile = browser.currentProfile, secret = profile.isPrivate
         ScrollView {
-            VStack(spacing: 34) {
-                field
-                if !sites.isEmpty {
-                    HStack(alignment: .top, spacing: 10) { ForEach(sites) { SiteTile(site: $0) } }
-                }
-                if !closed.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Closed recently").font(Look.labelStrong).foregroundStyle(.look(Look.muted)).padding(.leading, 10).padding(.bottom, 4)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(closed) { item in ClosedRow(item: item) }
+            VStack(spacing: 0) {
+                if secret {
+                    VoiceRing(mode: .secret).frame(width: 72, height: 72).padding(.bottom, 28)
+                    Text("This window forgets").title(Look.hero).foregroundStyle(.look(Look.text))
+                    Text("No history, no saved tabs, no saved passwords. Close the last tab and its cookies and sign-ins are gone.")
+                        .font(Look.reading).foregroundStyle(.look(Look.muted)).lineSpacing(3).multilineTextAlignment(.center)
+                        .frame(maxWidth: 420).padding(.top, 14).padding(.bottom, 32)
+                    field(secret: true)
+                } else {
+                    Text("Where to?").title(Look.hero).foregroundStyle(.look(Look.text)).padding(.bottom, 32)
+                    field(secret: false)
+                    let sites = browser.ownSites(of: profile).prefix(max(3, Int(width / 104)))
+                    if !sites.isEmpty {
+                        HStack(alignment: .top, spacing: 0) { ForEach(sites) { SiteTile(site: $0).frame(maxWidth: .infinity) } }.padding(.top, 34)
+                    }
+                    let recent = browser.app.pickUp?(browser) ?? []
+                    if !recent.isEmpty {
+                        heading("Pick up where you left off")
+                        ForEach(recent) { chat in
+                            LookMenuRow(chat.title, height: 42) { VoiceRing(mode: chat.ring, turning: chat.turning).frame(width: 14, height: 14) } trailing: { EmptyView() } action: { chat.open() }
+                                .overlay(alignment: .leading) { ProjectName(title: chat.title, project: chat.project) }
+                                .focusable(false)
+                        }
+                    }
+                    let closed = browser.closedRecently(in: profile)
+                    if !closed.isEmpty {
+                        heading("Closed recently")
+                        ForEach(closed) { item in
+                            LookMenuRow(item.title, height: 42) { Favicon(url: URL(string: item.url), title: item.title) } trailing: {
+                                Text(LibraryView.host(item.url)).font(Look.body).foregroundStyle(.look(Look.faint)).lineLimit(1)
+                            } action: { browser.reopen(item) }
+                                .focusable(false)
+                                .help("Reopen \(item.url)")
+                        }
                     }
                 }
             }
-            .frame(maxWidth: 560)
+            .frame(maxWidth: 600)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.horizontal, 24)
-            .padding(.top, 64)
-            .padding(.bottom, 140) // the floating chat's
+            .padding(.top, 88)
+            .padding(.bottom, 150) // the message field's
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
@@ -37,53 +59,46 @@ struct StartPage: View {
         .background(.look(Look.card))
     }
 
+    private func heading(_ title: String) -> some View {
+        Text(title).font(Look.labelStrong).foregroundStyle(.look(Look.faint)).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 12).padding(.top, 32).padding(.bottom, 8)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var field: some View {
-        VStack(spacing: 6) {
+    private func field(secret: Bool) -> some View {
+        let prompt = secret ? "A website or a search" : "A website, a search, or a job for Claude"
+        return VStack(spacing: 6) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(.look(Look.muted))
+                Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.text))
                 AddressField(
                     text: $text, focusTick: 0, fullURL: { text },
                     complete: { browser.history.completion(for: $0, profile: browser.currentProfile.home.id) },
                     onPreview: { browser.preview($0) },
                     onCommit: { text = $0; go() }, onEditingChanged: { _ in }, alignment: .left,
-                    placeholder: "Website, search, or a task for Claude", size: 14,
+                    placeholder: prompt, size: 14,
                     startsFocused: browser.currentTab.map { $0.id == browser.newTabID } ?? false,
                     onShiftCommit: { text = $0; ask() }
                 )
                     .frame(height: 20)
                     .onAppear { browser.newTabID = nil }
-                    .accessibilityLabel("Website, search, or a task for Claude")
+                    .accessibilityLabel(prompt)
             }
             .padding(.horizontal, 16)
-            .frame(height: 46)
-            .background(Capsule().fill(.look(Look.field)))
-            .overlay(Capsule().strokeBorder(.look(Look.fieldEdge)))
+            .frame(height: 48)
+            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.field)))
+            .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
             if !typed.isEmpty {
                 VStack(spacing: 0) {
-                    choice("globe", Atlast.isAddress(typed) ? "Go to \(typed)" : "Search the web for “\(typed)”", keys: "↩", action: go)
-                    if browser.app.askClaude != nil { choice(nil, "Ask Claude “\(typed)”", keys: "⇧↩", action: ask) }
+                    LookMenuRow(Atlast.isAddress(typed) ? "Go to \(typed)" : "Search the web for “\(typed)”", symbol: "globe") { LookKey("↩") } action: { go() }
+                    if browser.app.askClaude != nil { LookMenuRow("Ask Claude “\(typed)”", symbol: "bubble.left") { LookKey("⇧↩") } action: { ask() } }
                 }
-                .padding(4)
-                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
+                .focusable(false)
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).fill(.look(Look.raised)))
             }
         }
-    }
-
-    private func choice(_ symbol: String?, _ title: String, keys: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.look(Look.muted)).frame(width: 16) }
-                else { ClaudeSpark().fill(Color.claude).frame(width: 13, height: 13).frame(width: 16) }
-                Text(title).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
-                Spacer(minLength: 8)
-                LookKey(keys)
-            }
-            .padding(.horizontal, 10).frame(height: 34).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
     }
 
     private func go() {
@@ -99,6 +114,36 @@ struct StartPage: View {
     }
 }
 
+/// A chat you were in, for a new tab to offer.
+public struct RecentChat: Identifiable {
+    public let id: UUID
+    let title: String
+    let project: String?
+    let ring: VoiceRing.Mode
+    let turning: Bool
+    let open: () -> Void
+    public init(id: UUID, title: String, project: String?, ring: VoiceRing.Mode, turning: Bool, open: @escaping () -> Void) {
+        self.id = id; self.title = title; self.project = project; self.ring = ring; self.turning = turning; self.open = open
+    }
+}
+
+/// Just after a chat's title in its row, the project it's in.
+private struct ProjectName: View {
+    let title: String
+    let project: String?
+    var body: some View {
+        if let project {
+            HStack(spacing: 12) {
+                Text(title).font(Look.body).lineLimit(1).hidden()
+                Text(project).font(Look.body).foregroundStyle(.look(Look.faint)).lineLimit(1).layoutPriority(1)
+            }
+            .padding(.leading, 46).padding(.trailing, 12)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 private struct SiteTile: View {
     let site: OwnSite
     @Environment(Browser.self) private var browser
@@ -106,14 +151,14 @@ private struct SiteTile: View {
 
     var body: some View {
         Button { browser.go(site.address) } label: {
-            VStack(spacing: 7) {
+            VStack(spacing: 8) {
                 Favicon(url: URL(string: site.address), title: site.name)
                     .scaleEffect(26.0 / 16)
                     .frame(width: 52, height: 52)
-                    .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(hovering ? Look.pillOn : Look.raised)))
+                    .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(hovering ? Look.on : Look.raised)))
                 Text(site.name).font(Look.label).foregroundStyle(.look(Look.text)).lineLimit(1)
             }
-            .frame(width: 84)
+            .frame(width: 88)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -122,31 +167,6 @@ private struct SiteTile: View {
         .focusable(false)
         .onHover { hovering = $0 }
         .help(site.address)
-    }
-}
-
-private struct ClosedRow: View {
-    let item: ClosedPage
-    @Environment(Browser.self) private var browser
-    @State private var hovering = false
-
-    var body: some View {
-        Button { browser.reopen(item) } label: {
-            HStack(spacing: 12) {
-                Favicon(url: URL(string: item.url), title: item.title)
-                Text(item.title).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
-                Spacer(minLength: 8)
-                Text(LibraryView.host(item.url)).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.hover)).opacity(hovering ? 1 : 0))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .onHover { hovering = $0 }
-        .help("Reopen \(item.url)")
     }
 }
 

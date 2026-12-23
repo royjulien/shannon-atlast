@@ -236,41 +236,44 @@ struct GroupMenu: View {
     }
 }
 
-/// A group's label in the top bar; click to fold or unfold its tabs.
+/// A group's label in the row; click to fold or unfold its tabs.
 struct GroupLabel: View {
     let group: TabGroup
     let count: Int
-    let width: CGFloat
+    let height: CGFloat
     @Environment(Browser.self) private var browser
 
+    private static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+
+    /// As wide as its name, up to a point; folded, with how many tabs are in it.
+    static func width(_ group: TabGroup, _ count: Int) -> CGFloat {
+        let name = (group.title(count: count) as NSString).size(withAttributes: [.font: font]).width
+        return min(name.rounded(.up), 130) + 18 + (group.collapsed && !group.name.isEmpty ? 26 : 0) + 4
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
-            if width >= 56 {
-                Text(group.title(count: count))
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-            }
-            if group.collapsed {
-                Text("\(count)")
-                    .font(.system(size: 12, weight: .bold).monospacedDigit())
-                    .padding(.horizontal, 5)
-                    .frame(height: 16)
+        HStack(spacing: 6) {
+            Text(group.title(count: count)).font(Look.labelStrong).lineLimit(1)
+            if group.collapsed, !group.name.isEmpty {
+                Text("\(count)").font(Look.labelStrong.monospacedDigit()).frame(minWidth: 20, minHeight: 16)
                     .background(Capsule().fill(group.ink.opacity(0.2)))
             }
         }
         .foregroundStyle(group.ink)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 9)
         .frame(maxWidth: .infinity)
         .frame(height: 24)
-        .background(Capsule().fill(group.tint))
-        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(group.tint))
+        .padding(.horizontal, 2)
+        .frame(height: height)
         .contentShape(.rect)
         .onTapGesture { browser.toggleCollapsed(group.id) }
         .contextMenu { GroupMenu(group: group) }
         .help(group.collapsed ? "Show this group's \(count) tabs" : "Fold this group")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Group \(group.title(count: count))")
+        .accessibilityLabel("Group \(group.title(count: count))" + (group.collapsed ? ", folded" : ""))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { browser.toggleCollapsed(group.id) }
     }
 }
 
