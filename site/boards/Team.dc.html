@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Many AIs in one window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400..700&amp;display=swap">
+<style>
+body{margin:0;background:#000}
+.t-all{--ground:#000;--card:#100F0E;--raise:#1C1A18;--on:#2C2926;--line:#26231F;--edge:#45403B;--text:#F3F1EF;--muted:#ADA69F;--faint:#968F88;--main:#F3F1EF;--mainink:#0B0A09;--field:#171513;--work:#F08A5D;--v1:#D1684E;--v2:#F08A5D;--v3:#E0475B;--need:#F2C14E;--needbg:#231C0B;--y1:#F2C14E;--y2:#F7D98A;--y3:#E8A33D;--done:#5B9FE6;--b1:#5B9FE6;--b2:#8EC0F5;--b3:#3F7BD9;--side:#4FD1A5;--g1:#4FD1A5;--g2:#8FE8CB;--g3:#2FB08A;--quiet:#6E675F;--bad:#FF8F86;--badfill:#B3362B;--add:#122A20;--add2:#1F5540;--del:#331716;--del2:#6B2A27;--accent:#F3F1EF;--accentink:#0B0A09;--shadow:0 18px 50px rgba(0,0,0,.6)}
+.o{overflow:visible;fill:none;stroke-linecap:round;flex:none;display:block}.o g,.o path,.o circle{transform-origin:0 0}
+.sp0{animation:oSp 3.4s linear infinite}.sp1{animation:oSp 5.2s linear infinite}.sp2{animation:oSp 7.4s linear infinite}.spt{animation:oSp 5s linear infinite}.spw{transform:rotate(60deg);animation:oSw 2.3s ease-in-out infinite alternate}@keyframes oSw{from{transform:rotate(58deg)}to{transform:rotate(122deg)}}.sp3{animation:oSp 6s linear infinite}.still,.still path{animation:none!important}
+.wb0{animation:oWb 1.05s ease-in-out infinite alternate}.wb1{animation:oWb 1.4s ease-in-out -.5s infinite alternate}.wb2{animation:oWb 1.75s ease-in-out -.9s infinite alternate}
+.o-side.o .sp0{animation-duration:12s}.o-side .sp1{animation-duration:12s}.o-side .sp2{animation-duration:12s}.o-needs .sp0,.o-needs .sp1,.o-needs .sp2{animation-duration:14s}
+.rip{opacity:.35;animation:oRip 3s ease-out infinite}
+@keyframes oSp{to{transform:rotate(360deg)}}@keyframes oWb{from{transform:scale(1.07,.93)}to{transform:scale(.93,1.07)}}@keyframes oRip{0%{transform:scale(1);opacity:.8}70%,100%{transform:scale(1.5);opacity:0}}
+.t-all{container:tm/inline-size;color:var(--text);font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+:where(.t-all) *{box-sizing:border-box}:where(.t-all) p{margin:0}:where(.t-all) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+.t-all :focus-visible{outline:2px solid #F3F1EF;outline-offset:2px}
+.t-ctl{display:flex;align-items:center;gap:10px;margin-bottom:18px;font-size:15px}.t-ctl>.lab{color:var(--muted)}
+.t-seg{display:flex;gap:2px;padding:3px;border-radius:11px;background:var(--raise);flex:none}.t-seg button{height:36px;padding:0 14px;border-radius:9px;display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:500;white-space:nowrap}.t-seg button:hover{color:var(--text)}.t-seg button.on{background:var(--on);color:var(--text);font-weight:600}.t-seg button:active{background:var(--on)}
+.t-ic{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.t-stk{position:relative;padding-top:84px}
+.t-back{position:absolute!important;height:60px;border-radius:14px 14px 0 0;background:var(--card);box-shadow:0 0 0 1px rgba(255,255,255,.13);display:flex!important;align-items:flex-start;color:var(--muted);transition:transform .2s,color .2s}.t-back:hover{transform:translateY(-6px);color:var(--text)}.t-back.b1{left:26px;right:26px;top:42px}.t-back.b2{left:52px;right:52px;top:0}
+.t-bar{height:42px;width:100%;display:flex;align-items:center;gap:10px;padding:0 14px 0 18px;flex:none}.t-li{display:flex;gap:8px;margin-right:8px;flex:none}.t-li i{width:12px;height:12px;border-radius:50%;background:#45403B}.t-win .t-li i:nth-child(1){background:#FF5F57}.t-win .t-li i:nth-child(2){background:#FEBC2E}.t-win .t-li i:nth-child(3){background:#28C840}
+.t-pf{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:600 11px/1 Jost,sans-serif;color:#fff;flex:none}
+.t-win{position:relative;background:#000;border-radius:14px;box-shadow:0 0 0 1px rgba(255,255,255,.15),0 -20px 50px rgba(0,0,0,.6);height:700px;display:flex;flex-direction:column;overflow:hidden}
+.t-ar{position:relative;flex:1;min-height:0;margin:0 5px 5px}
+.t-p{position:absolute;padding:4px;transition:left .5s cubic-bezier(.3,.8,.3,1),top .5s cubic-bezier(.3,.8,.3,1),width .5s cubic-bezier(.3,.8,.3,1),height .5s cubic-bezier(.3,.8,.3,1)}.t-p.go{transition:none}
+.t-c{height:100%;border-radius:11px;background:var(--card);overflow:hidden;display:flex;flex-direction:column;position:relative;container:tp/size}
+.t-h{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 13px;border-bottom:1px solid var(--line);cursor:default}.t-c.on .t-h{border-bottom-color:var(--text)}.t-c.ask .t-h{border-bottom-color:var(--need)}
+.t-h .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.t-gr{flex:1;min-width:0}
+.t-aib{width:16px;height:16px;border-radius:5px;display:inline-grid;place-items:center;font:600 10px/1 Jost,sans-serif;color:#fff;flex:none}
+.t-ib{width:26px;height:26px;border-radius:7px;display:grid!important;place-items:center;color:var(--muted)!important;flex:none}.t-ib:hover,.t-ib.on{background:var(--on)!important;color:var(--text)!important}
+.t-sc{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse}.t-in{margin-bottom:auto;padding:12px 15px 14px;display:flex;flex-direction:column;gap:9px;font-size:13.5px;line-height:1.5}
+.t-me{align-self:flex-end;max-width:88%;background:var(--raise);border-radius:13px;padding:7px 12px}.t-st{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12.5px;min-width:0}.t-st b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t-st .n{margin-left:auto;font-variant-numeric:tabular-nums;flex:none}
+.t-now{display:flex;align-items:center;gap:9px}.t-now .n{color:var(--faint);font-variant-numeric:tabular-nums}
+.t-tm{background:#000;box-shadow:inset 0 0 0 1px var(--line);border-radius:0 0 11px 11px}.t-tm .t-in{font:400 12px/1.65 ui-monospace,"SF Mono",Menlo,monospace;gap:0;padding:12px 14px 14px}.t-tm .t-in p{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.65em}.t-tm .a{color:var(--muted)}.t-tm .g{color:#8FE8CB}.t-tm .y{color:var(--need)}
+.t-ft{flex:none;margin:0 10px 10px;height:38px;border-radius:12px;background:var(--field);box-shadow:inset 0 0 0 1px var(--edge);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--faint);white-space:nowrap;overflow:hidden}.t-ft .m{margin-left:auto;color:var(--muted)}
+@container tp (max-height:228px){.t-ft{display:none}}@container tp (max-width:250px){.t-ft .m,.t-hide{display:none!important}}
+.t-q{background:var(--needbg);border-radius:12px;padding:11px 12px;display:flex;flex-direction:column;gap:9px}.t-q .r{display:flex;gap:7px}.t-bt{height:30px;padding:0 12px!important;border-radius:8px;background:var(--on)!important;font-weight:500!important}.t-bt.go{background:#F3F1EF!important;color:#0B0A09!important;font-weight:600!important}
+.t-mn{position:absolute;top:38px;right:6px;z-index:5;width:214px;padding:5px;border-radius:12px;background:var(--card);box-shadow:0 18px 50px rgba(0,0,0,.6),0 0 0 1px var(--edge)}.t-mn button{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 9px;border-radius:7px}.t-mn button:hover{background:var(--on)}.t-mn .k{margin-left:auto;color:var(--faint);font-size:12px}
+.t-dv{position:absolute;z-index:4;touch-action:none}.t-dv.v{width:10px;margin-left:-5px;cursor:col-resize}.t-dv.h{height:10px;margin-top:-5px;cursor:row-resize}.t-dv:hover::after,.t-dv:active::after{content:"";position:absolute;background:var(--edge);border-radius:2px}.t-dv.v:hover::after,.t-dv.v:active::after{left:3.500px;top:14px;bottom:14px;width:3px}.t-dv.h:hover::after,.t-dv.h:active::after{top:3.500px;left:14px;right:14px;height:3px}
+@keyframes t-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}@keyframes t-fr{from{opacity:.4;transform:translateY(-26px) scale(.975)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){.t-n{animation:t-in .28s ease-out}.t-fa{animation:t-fr .38s cubic-bezier(.2,.8,.3,1)}.t-fb{animation:t-fr .38s cubic-bezier(.2,.8,.3,1.001)}}
+@media (prefers-reduced-motion:reduce){.t-p,.t-back{transition:none}}
+@container tm (max-width:860px){.t-ctl{flex-wrap:wrap}.t-ctl>.t-gr{display:none}}
+@container tm (max-width:560px){.t-ctl .t-seg{flex:1 1 100%}.t-ctl .t-seg button{flex:1;justify-content:center;padding:0 8px}.t-ctl>.lab{display:none}.t-win{height:680px}.t-back.b1{left:14px;right:14px}.t-back.b2{left:28px;right:28px}.t-dv{display:none}}
+</style>
+</helmet>
+<div class="t-all" ref="{{rootRef}}" onPointerDown="{{touch}}">
+<div class="t-ctl"><span class="lab">Split it</span><div class="t-seg" role="group" aria-label="Split the chat you’re in"><sc-for list="{{dirs}}" as="d" hint-placeholder-count="4"><button type="button" onClick="{{d.go}}" aria-label="{{d.label}}"><svg class="t-ic" aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><g transform="rotate({{d.r}} 8 8)"><path d="M2.500 8h10.500M9.300 4.300 13 8l-3.700 3.700"></path></g></svg>{{d.name}}</button></sc-for></div><span class="lab t-gr">{{note}}</span><div class="t-seg" role="group" aria-label="What each chat shows"><button type="button" class="{{chC}}" aria-pressed="{{chOn}}" onClick="{{toChat}}">Chat</button><button type="button" class="{{tmC}}" aria-pressed="{{tmOn}}" onClick="{{toTerm}}">What’s underneath</button></div></div>
+<div class="t-stk"><sc-for list="{{backs}}" as="b" hint-placeholder-count="2"><button type="button" class="t-back {{b.cls}}" onClick="{{b.go}}" aria-label="{{b.label}}"><span class="t-bar"><span class="t-li" aria-hidden="true"><i></i><i></i><i></i></span><span class="t-pf" style="background: {{b.c}}">{{b.l}}</span><span style="font-weight: 600">{{b.name}}</span><span class="t-gr"></span><sc-if value="{{b.oW}}" hint-placeholder-val="{{ true }}"><svg class="o o-work" role="img" aria-label="Working" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><g class="spt"><path stroke-width="8" style="stroke:var(--work)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/><g class="spw"><path stroke-width="6.500" style="stroke:var(--v1)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/></g></g></g></svg></sc-if><sc-if value="{{b.oA}}" hint-placeholder-val="{{ false }}"><svg class="o o-needs" role="img" aria-label="Needs you" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="35" stroke-width="10" style="stroke:var(--need)"/><circle r="13" style="fill:var(--need);stroke:none"/><circle class="rip" r="35" stroke-width="7" style="stroke:var(--need)"/></g></svg></sc-if><sc-if value="{{b.oD}}" hint-placeholder-val="{{ false }}"><svg class="o o-done" role="img" aria-label="Done" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="33" stroke-width="17" style="stroke:var(--done)"/></g></svg></sc-if><span>{{b.say}}</span></span></button></sc-for>
+<div class="t-win {{frc}}"><div class="t-bar"><span class="t-li" aria-hidden="true"><i></i><i></i><i></i></span><span class="t-pf" style="background: {{me.c}}">{{me.l}}</span><span style="font-weight: 600">{{me.name}}</span><span class="t-gr"></span><sc-if value="{{me.oW}}" hint-placeholder-val="{{ true }}"><svg class="o o-work" role="img" aria-label="Working" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><g class="spt"><path stroke-width="8" style="stroke:var(--work)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/><g class="spw"><path stroke-width="6.500" style="stroke:var(--v1)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/></g></g></g></svg></sc-if><sc-if value="{{me.oA}}" hint-placeholder-val="{{ false }}"><svg class="o o-needs" role="img" aria-label="Needs you" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="35" stroke-width="10" style="stroke:var(--need)"/><circle r="13" style="fill:var(--need);stroke:none"/><circle class="rip" r="35" stroke-width="7" style="stroke:var(--need)"/></g></svg></sc-if><sc-if value="{{me.oD}}" hint-placeholder-val="{{ false }}"><svg class="o o-done" role="img" aria-label="Done" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="33" stroke-width="17" style="stroke:var(--done)"/></g></svg></sc-if><span style="color: var(--muted)">{{me.say}}</span></div>
+<div class="t-ar" ref="{{areaRef}}">
+<sc-for list="{{panes}}" as="p" hint-placeholder-count="4"><div class="t-p {{p.go}}" style="left: {{p.x}}; top: {{p.y}}; width: {{p.w}}; height: {{p.h}}"><section class="t-c {{p.cls}}" aria-label="{{p.name}}" onClick="{{p.sel}}">
+<div class="t-h"><sc-if value="{{p.oWork}}" hint-placeholder-val="{{ true }}"><svg class="o o-work" role="img" aria-label="Working" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><g class="spt"><path stroke-width="8" style="stroke:var(--work)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/><g class="spw"><path stroke-width="6.500" style="stroke:var(--v1)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/></g></g></g></svg></sc-if><sc-if value="{{p.oNeeds}}" hint-placeholder-val="{{ false }}"><svg class="o o-needs" role="img" aria-label="Needs you" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="35" stroke-width="10" style="stroke:var(--need)"/><circle r="13" style="fill:var(--need);stroke:none"/><circle class="rip" r="35" stroke-width="7" style="stroke:var(--need)"/></g></svg></sc-if><sc-if value="{{p.oDone}}" hint-placeholder-val="{{ false }}"><svg class="o o-done" role="img" aria-label="Done" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="33" stroke-width="17" style="stroke:var(--done)"/></g></svg></sc-if><sc-if value="{{p.oQuiet}}" hint-placeholder-val="{{ false }}"><svg class="o o-quiet" aria-hidden="true" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><circle r="35" stroke-width="8" style="stroke:var(--quiet)"/></g></svg></sc-if><span class="nm">{{p.name}}</span><span class="t-aib" style="background: {{p.c}}" title="{{p.ai}}">{{p.l}}</span><span class="t-gr"></span><button type="button" class="t-ib {{p.tmc}}" aria-label="{{p.tml}}" title="{{p.tml}}" onClick="{{p.flip}}"><svg class="t-ic" aria-hidden="true" viewBox="0 0 16 16" width="15" height="15"><rect x="2" y="3" width="12" height="10" rx="1.800"></rect><path d="M4.800 6.200 6.800 8l-2 1.800M8.300 10h2.700"></path></svg></button><button type="button" class="t-ib" aria-label="Split or close this chat" title="Split or close" aria-expanded="{{p.menu}}" onClick="{{p.more}}"><svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><circle cx="3.500" cy="8" r="1.200"></circle><circle cx="8" cy="8" r="1.200"></circle><circle cx="12.500" cy="8" r="1.200"></circle></svg></button></div>
+<sc-if value="{{p.menu}}" hint-placeholder-val="{{ false }}"><div class="t-mn"><sc-for list="{{p.opts}}" as="o" hint-placeholder-count="4"><button type="button" onClick="{{o.go}}">{{o.name}}<span class="k">{{o.k}}</span></button></sc-for></div></sc-if>
+<sc-if value="{{p.chat}}" hint-placeholder-val="{{ true }}"><div class="t-sc"><div class="t-in"><p class="t-me">{{p.ask}}</p><sc-for list="{{p.lines}}" as="l" hint-placeholder-count="3"><div class="t-n"><sc-if value="{{l.say}}" hint-placeholder-val="{{ true }}"><p>{{l.t}}</p></sc-if><sc-if value="{{l.step}}" hint-placeholder-val="{{ false }}"><div class="t-st"><span>{{l.v}}</span><b>{{l.t}}</b><span class="n">{{l.n}}</span></div></sc-if><sc-if value="{{l.q}}" hint-placeholder-val="{{ false }}"><div class="t-q"><span>{{l.t}}</span><span class="r"><button type="button" class="t-bt go" onClick="{{p.yes}}">Go ahead</button><button type="button" class="t-bt" onClick="{{p.no}}">Not now</button></span></div></sc-if></div></sc-for><sc-if value="{{p.oWork}}" hint-placeholder-val="{{ true }}"><div class="t-now"><svg class="o o-work" role="img" aria-label="Working" viewBox="0 0 100 100" width="14" height="14"><g transform="translate(50 50)"><g class="spt"><path stroke-width="8" style="stroke:var(--work)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/><g class="spw"><path stroke-width="6.500" style="stroke:var(--v1)" d="M35.4 0.0C36.7 6.0 37.6 14.3 35.3 20.4C32.9 26.5 27.1 33.6 21.2 36.7C15.3 39.7 6.3 39.9 0.0 38.6C-6.3 37.3 -12.1 32.6 -16.6 28.8C-21.2 25.0 -24.3 20.6 -27.4 15.8C-30.5 11.0 -34.1 6.0 -35.4 0.0C-36.7 -6.0 -37.6 -14.3 -35.3 -20.4C-32.9 -26.5 -27.1 -33.6 -21.2 -36.7C-15.3 -39.7 -6.3 -39.9 -0.0 -38.6C6.3 -37.3 12.1 -32.6 16.6 -28.8C21.2 -25.0 24.3 -20.6 27.4 -15.8C30.5 -11.0 34.1 -6.0 35.4 0.0Z"/></g></g></g></svg><span>{{p.now}}</span><span class="n">{{p.clock}}</span></div></sc-if></div></div>
+<div class="t-ft"><span>{{p.hint}}</span><span class="m">{{p.mod}}</span></div></sc-if>
+<sc-if value="{{p.term}}" hint-placeholder-val="{{ false }}"><div class="t-sc t-tm"><div class="t-in"><sc-for list="{{p.tl}}" as="l" hint-placeholder-count="5"><p class="{{l.c}}">{{l.t}}</p></sc-for></div></div></sc-if>
+</section></div></sc-for>
+<sc-for list="{{divs}}" as="d" hint-placeholder-count="1"><div class="t-dv {{d.k}}" style="left: {{d.x}}; top: {{d.y}}; width: {{d.w}}; height: {{d.h}}" onPointerDown="{{d.grab}}"></div></sc-for>
+</div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"auto":{"editor":"boolean","default":true},"touch":{"editor":null},"$preview":{"width":1360,"height":840}}'>
+const AI = { claude: ['Claude', 'C', '#B5502E', 'Opus 5.6'], openai: ['ChatGPT', 'O', '#0E7D62', 'GPT-6.3 Astra'], grok: ['Grok', 'X', '#4A4641', 'Grok 4.7'], google: ['Gemini', 'G', '#2F63C9', 'Gemini'], none: ['A terminal', '›', '#5C554E', ''] };
+// Every chat: who runs it, what you asked, and what it does. s says, r reads, w writes, c changes, x runs, q asks you
+const A = {
+  gift: ['claude', 'A page for gift cards', 'add a page where people can buy a gift card', 'Writing the email', [['s', 'I’ll make the page first, then the form, then the email.'], ['r', 'shop.html', 212], ['w', 'gift-cards.html', 84], ['c', 'menu.html', '+2 −1'], ['s', 'The page is up, and it’s in the menu. Now the form.'], ['w', 'gift-form.ts', 61], ['x', 'npm test', '12 pass'], ['s', 'People can pick $25, $50 or $100.'], ['w', 'gift-email.html', 48]]],
+  check: ['openai', 'Check the gift cards', 'read what claude just made and look for mistakes', 'Reading the form again', [['r', 'gift-cards.html', 84], ['r', 'gift-form.ts', 61], ['s', 'Found one: a card for $0 goes through.'], ['c', 'gift-form.ts', '+3 −1'], ['x', 'npm test', '13 pass'], ['s', 'Fixed, with a test so it stays fixed.'], ['r', 'gift-email.html', 48]]],
+  cart: ['claude', 'Tests for the cart', 'write tests for the cart, the odd cases too', 'Trying an empty cart', [['r', 'cart.ts', 140], ['w', 'cart.test.ts', 96], ['x', 'npm test cart', '9 pass, 1 fails'], ['s', 'The total goes under zero with two codes. I’ll fix that.'], ['c', 'cart.ts', '+2 −2'], ['x', 'npm test cart', '10 pass']]],
+  slow: ['grok', 'Why is the shop slow?', 'the home page takes forever, find out why', 'Making smaller photos', [['x', 'npm run speed', '4.1 seconds'], ['r', 'home.html', 188], ['s', 'It’s the photos. One of them is 8 MB.'], ['q', 'Can I make 48 photos smaller? I’ll keep the big ones.'], ['x', 'npm run photos', '48 done'], ['x', 'npm run speed', '0.9 seconds'], ['s', 'Down from 4.1 seconds to 0.9.']]],
+  dev: ['none', 'npm run dev', '', '', [['l', '$ npm run dev'], ['l', 'Ready at localhost:3000', 'g'], ['l', 'GET /gift-cards 200 in 14 ms'], ['l', 'changed gift-form.ts, reloaded'], ['l', 'GET /cart 200 in 11 ms'], ['l', 'changed cart.ts, reloaded'], ['l', 'GET /gift-cards 200 in 9 ms'], ['l', 'changed menu.html, reloaded'], ['l', 'GET / 200 in 12 ms']]],
+  guide: ['google', 'The guide in Spanish', 'put the guide in spanish, keep the pictures', 'Page 7 of 12', [['r', 'guide.md', 420], ['s', 'Twelve pages. I’ll go one by one.'], ['w', 'guia.md', 118], ['s', 'Pages 1 to 6 are done.'], ['c', 'guia.md', '+97 −0']]],
+  old: ['openai', 'Clean up old files', 'find files nobody uses any more', 'Looking for who uses them', [['x', 'git ls-files', '312 files'], ['s', '14 of them have no page using them.'], ['r', 'old-banner.html', 52], ['r', 'summer.css', 130], ['s', 'I’ll list them first. Nothing goes until you say so.']]],
+  ship: ['claude', 'Write what’s new', 'write what changed this week, short', 'Making it shorter', [['x', 'git log', '23 changes'], ['s', 'Three things matter to customers. I’ll lead with gift cards.'], ['w', 'whats-new.md', 18], ['s', 'It takes 20 seconds to read.']]],
+  help: ['openai', 'Answer the help mail', 'write answers to the 9 help mails, don’t send', 'Mail 5 of 9', [['s', 'Four of them ask about the same thing: where’s my parcel?'], ['w', 'answers.md', 34], ['s', 'All in your words. They wait for your yes.']]],
+  menu: ['claude', 'The winter menu', 'make a page for the winter menu, with prices', 'Lining up the prices', [['r', 'menu-photo.jpg', 1], ['s', 'I read 14 dishes off your photo.'], ['w', 'winter.html', 92], ['s', 'Soup and pie are at the top.'], ['c', 'winter.html', '+12 −4']]],
+  book: ['openai', 'Table bookings', 'let people book a table on the site', 'Testing a full evening', [['r', 'contact.html', 64], ['w', 'book.ts', 88], ['x', 'npm test', '7 pass'], ['s', 'It stops taking names when the room is full.']]],
+  hours: ['grok', 'Holiday hours', 'put our holiday hours everywhere', 'Page 3 of 5', [['x', 'grep hours', '5 pages'], ['c', 'footer.html', '+4 −2'], ['c', 'contact.html', '+3 −1'], ['s', 'Closed on the 25th and the 1st. The rest is as usual.']]],
+  trip: ['claude', 'Plan for Lisbon', 'make a small site for our trip to lisbon', 'Drawing the map', [['s', 'One page per day, with a map on each.'], ['w', 'day-1.html', 70], ['w', 'day-2.html', 66], ['s', 'Leo gets his tram ride on day two.']]],
+  photo: ['openai', 'Family photos', 'sort the lake photos by year', 'Looking at 2024', [['x', 'ls photos', '1,204 photos'], ['s', 'Six summers. I’ll make a folder for each.'], ['x', 'npm run sort', '611 done']]],
+};
+const W = [
+  { name: 'Shop', l: 'W', c: '#3E6FD0', more: ['old', 'ship', 'help'] },
+  { name: 'Harbor Café', l: 'H', c: '#B4552D', more: ['help', 'ship', 'old', 'dev'] },
+  { name: 'Home', l: 'P', c: '#8A4FA8', more: ['help', 'guide', 'dev', 'old'] },
+];
+const leaf = (id) => ({ id });
+const cut = (n, id, axis, ratio, add, before) => n.id ? (n.id === id ? { axis, ratio, a: before ? leaf(add) : n, b: before ? n : leaf(add) } : n) : { ...n, a: cut(n.a, id, axis, ratio, add, before), b: cut(n.b, id, axis, ratio, add, before) };
+const drop = (n, id) => { if (n.id) return n.id === id ? null : n; const a = drop(n.a, id), b = drop(n.b, id); return a && b ? { ...n, a, b } : a || b; };
+const ids = (n) => (n.id ? [n.id] : [...ids(n.a), ...ids(n.b)]);
+const setR = (n, path, r) => (path.length ? { ...n, [path[0]]: setR(n[path[0]], path.slice(1), r) } : { ...n, ratio: r });
+const place = (n, x, y, w, h, path, out) => {
+  if (n.id) { out.p[n.id] = [x, y, w, h]; return out; }
+  const v = n.axis === 'x', s = (v ? w : h) * n.ratio;
+  out.d.push({ v, path, x: v ? x + s : x, y: v ? y : y + s, len: v ? h : w, at: v ? x : y, size: v ? w : h });
+  place(n.a, x, y, v ? s : w, v ? h : s, [...path, 'a'], out);
+  return place(n.b, v ? x + s : x, v ? y : y + s, v ? w - s : w, v ? h : h - s, [...path, 'b'], out);
+};
+// How the first window fills up by itself: which chat splits, which way, where the line goes, who comes in
+const WIDE = [['gift', 'x', 0.38, 'check'], ['check', 'x', 0.5, 'slow'], ['gift', 'y', 0.58, 'cart'], ['check', 'y', 0.6, 'dev'], ['slow', 'y', 0.56, 'guide']];
+const TALL = [['gift', 'y', 0.5, 'check'], ['gift', 'y', 0.52, 'slow'], ['check', 'y', 0.55, 'dev']];
+const T0 = () => [leaf('gift'), cut(cut(leaf('menu'), 'menu', 'x', 0.5, 'book'), 'book', 'y', 0.55, 'hours'), cut(leaf('trip'), 'trip', 'x', 0.55, 'photo')];
+const DIR = { Left: ['x', true, 180], Up: ['y', true, -90], Down: ['y', false, 90], Right: ['x', false, 0] };
+const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const calm = props.auto === false;
+    this.n = {}; this.due = {}; this.t = 0; this.at = 0; this.done = calm; this.fill = 0;
+    let tree = T0();
+    if (calm) { TALL.forEach((s) => { tree[0] = cut(tree[0], ...s); }); Object.keys(A).forEach((k, i) => { this.n[k] = 2 + (i % 3); }); }
+    this.state = { win: 0, trees: tree, on: ['gift', 'menu', 'trip'], tm: calm ? { check: 1 } : {}, said: {}, menu: '', note: '', tick: 0, fr: 0, drag: false };
+    this.rootRef = (el) => { this.root = el; }; this.areaRef = (el) => { this.area = el; };
+    this.touch = () => { this.mine = true; if (this.props.touch) this.props.touch(); };
+  }
+  componentDidMount() { if (this.props.auto !== false) this.timer = setInterval(() => this.go(), 100); }
+  componentWillUnmount() { clearInterval(this.timer); this.let && this.let(); }
+  small() { return !!this.root && this.root.offsetWidth <= 560; }
+  seen(low) { if (!this.area) return false; const r = this.area.getBoundingClientRect(), h = window.innerHeight || 900; return r.top < h * low && r.bottom > h * 0.12; }
+  go() {
+    if (!this.seen(0.9)) return;
+    this.t += 100;
+    // The window splits by itself the first time you see it, until you take over
+    if (!this.done && this.seen(0.74)) {
+      const plan = this.small() ? TALL : WIDE; this.at += 100;
+      if (this.mine) this.done = true;
+      else if (this.at >= (this.fill ? 950 : 1300)) { this.at = 0; const s = plan[this.fill++]; if (s) this.setState((q) => ({ trees: q.trees.map((t, i) => (i ? t : cut(t, ...s))), on: [s[3], q.on[1], q.on[2]] })); else { this.done = true; this.later = 26; } }
+    }
+    if (this.later && !--this.later && !this.mine) this.setState((q) => ({ tm: { ...q.tm, check: 1 } }));
+    // Each chat goes at its own pace
+    let ch = false;
+    W.forEach((w, wi) => ids(this.state.trees[wi]).forEach((k) => {
+      const L = A[k][4], n = this.n[k] || 0; if (this.due[k] === undefined) this.due[k] = this.t + 500 + (k.length * 170) % 900;
+      if (this.t < this.due[k]) return;
+      const cur = L[n - 1], held = cur && cur[0] === 'q' && !this.state.said[k];
+      if (held) return;
+      this.n[k] = n >= L.length + 3 ? (k === 'dev' ? 2 : 0) : n + 1; ch = ch || wi === this.state.win;
+      this.due[k] = this.t + 1100 + ((k.charCodeAt(0) * 37 + n * 613) % 1500);
+      if (this.n[k] === 0 && this.state.said[k]) this.setState((q) => ({ said: { ...q.said, [k]: 0 } }));
+    }));
+    if (ch || this.t % 1000 === 0) this.setState((q) => ({ tick: q.tick + 1 }));
+  }
+  split(id, name) {
+    this.done = true; const w = this.state.win, tree = this.state.trees[w], have = ids(tree), d = DIR[name];
+    const next = [...(w ? [] : ['check', 'slow', 'cart', 'dev', 'guide']), ...W[w].more].find((k) => !have.includes(k));
+    if (!next) { this.setState({ menu: '', note: 'That’s all we made up for this page. Yours can go on.' }); return; }
+    // A chat too small to share its room leaves it to the biggest one
+    const box = this.area.getBoundingClientRect(), at = place(tree, 0, 0, 1, 1, [], { p: {}, d: [] }).p;
+    const room = (k) => { const w2 = at[k][2] * box.width * (d[0] === 'x' ? 0.5 : 1), h2 = at[k][3] * box.height * (d[0] === 'y' ? 0.5 : 1); return w2 >= (this.small() ? 150 : 230) && h2 >= 130; };
+    if (!room(id)) id = have.filter(room).sort((a, b) => at[b][2] * at[b][3] - at[a][2] * at[a][3])[0];
+    if (!id) { this.setState({ menu: '', note: 'No room left that way. Try another, or another window.' }); return; }
+    this.setState((q) => ({ trees: q.trees.map((t, i) => (i === w ? cut(t, id, d[0], 0.5, next, d[1]) : t)), on: q.on.map((o, i) => (i === w ? next : o)), menu: '', note: AI[A[next][0]][0] + (A[next][0] === 'none' ? ' opened.' : ' joined.') }));
+  }
+  shut(id) { this.done = true; this.setState((q) => { const t = drop(q.trees[q.win], id); return t ? { trees: q.trees.map((x, i) => (i === q.win ? t : x)), on: q.on.map((o, i) => (i === q.win && o === id ? ids(t)[0] : o)), menu: '', note: '' } : { menu: '' }; }); }
+  grab(d, e) {
+    e.preventDefault(); this.done = true; const box = this.area.getBoundingClientRect(), w = this.state.win;
+    const move = (m) => { const p = d.v ? (m.clientX - box.left) / box.width : (m.clientY - box.top) / box.height, r = Math.max(0.2, Math.min(0.8, (p - d.at) / d.size)); this.setState((q) => ({ drag: true, trees: q.trees.map((t, i) => (i === w ? setR(t, d.path, r) : t)) })); };
+    this.let = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', this.let); this.let = null; this.setState({ drag: false }); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', this.let);
+  }
+  // The same work, as the maker's own program writes it
+  term(k, n) {
+    const a = A[k], ai = a[0], L = a[4].slice(0, n), out = [], add = (t, c) => out.push({ t, c: c || '' });
+    if (ai === 'none') { L.forEach((l) => add(l[1], l[2] || 'a')); return out; }
+    const M = { claude: '⏺ ', openai: '• ', grok: '◆ ', google: '✦ ' }[ai], P = { claude: '> ', openai: '› ', grok: '❯ ', google: '> ' }[ai];
+    add({ claude: 'Claude Code', openai: 'OpenAI Codex', grok: 'Grok Build', google: 'Gemini CLI' }[ai], 'a'); add(''); add(P + a[2]); add('');
+    const sub = ai === 'claude' ? '  ⎿  ' : '  └ ';
+    L.forEach((l) => {
+      if (l[0] === 's') { add(M + l[1]); return; }
+      if (l[0] === 'q') { add(M + l[1], 'y'); add('  ❯ 1. Yes   2. No', 'y'); return; }
+      if (ai === 'claude') { add(M + { r: 'Read', w: 'Write', c: 'Update', x: 'Bash' }[l[0]] + '(' + l[1] + ')'); add(sub + (l[0] === 'r' ? 'Read ' + l[2] + ' lines' : l[0] === 'w' ? 'Wrote ' + l[2] + ' lines' : l[2]), 'a'); }
+      else if (ai === 'openai') { add(M + { r: 'Explored', w: 'Added ' + l[1] + ' (+' + l[2] + ' −0)', c: 'Edited ' + l[1] + ' (' + l[2] + ')', x: 'Ran ' + l[1] }[l[0]]); if (l[0] === 'r') add(sub + 'Read ' + l[1], 'a'); if (l[0] === 'x') add(sub + l[2], 'a'); }
+      else { add('✓ ' + { r: 'Read ', w: 'Write ', c: 'Edit ', x: 'Run ' }[l[0]] + l[1], 'g'); if (l[0] !== 'r') add('  ' + (l[0] === 'w' ? '+' + l[2] : l[2]), 'a'); }
+    });
+    if (n <= a[4].length && !(L.length && L[L.length - 1][0] === 'q' && !this.state.said[k])) add({ claude: '✻ Working… (', openai: '• Working (', grok: 'Working (', google: '⠏ Working (' }[ai] + this.secs(k) + 's, esc to stop)', 'a');
+    return out;
+  }
+  secs(k) { return 12 + Math.floor(this.t / 1000) + k.length * 7; }
+  renderVals() {
+    const S = this.state, wi = S.win, tree = S.trees[wi], lay = place(tree, 0, 0, 1, 1, [], { p: {}, d: [] }), on = S.on[wi], pc = (v) => (v * 100).toFixed(3) + '%', all = ids(tree);
+    const mood = (k) => { const n = this.n[k] || 0, l = A[k][4][n - 1]; return A[k][0] === 'none' ? '' : n > A[k][4].length ? 'done' : l && l[0] === 'q' && !S.said[k] ? 'ask' : 'work'; };
+    const face = (i) => { const m = ids(S.trees[i]).map(mood), c = (x) => m.filter((y) => y === x).length; return { oW: c('work') > 0 && !c('ask'), oA: c('ask') > 0, oD: !c('work') && !c('ask'), name: W[i].name, l: W[i].l, c: W[i].c, say: [c('work') && c('work') + ' at work', c('ask') && c('ask') + ' needs you', c('done') && c('done') + ' done'].filter(Boolean).join(', ') }; };
+    const order = Object.keys(A);
+    const flat = all.length && all.every((k) => A[k][0] === 'none' || S.tm[k]);
+    const noneTm = all.every((k) => !S.tm[k]);
+    const show = (v) => () => { this.done = true; this.setState({ tm: v ? Object.fromEntries(order.map((k) => [k, 1])) : {}, menu: '' }); };
+    return {
+      rootRef: this.rootRef, areaRef: this.areaRef, touch: this.touch, note: S.note, me: face(wi), frc: S.fr ? (S.fr % 2 ? 't-fa' : 't-fb') : '',
+      backs: [1, 2].map((d) => (wi + d) % 3).map((i, z) => ({ ...face(i), cls: 'b' + (z + 1), label: 'Go to the ' + W[i].name + ' window', go: () => { this.done = true; this.setState((q) => ({ win: i, menu: '', note: '', fr: q.fr + 1 })); } })).reverse(),
+      dirs: Object.keys(DIR).map((name) => ({ name, r: DIR[name][2], label: 'Split ' + name.toLowerCase(), go: () => this.split(on, name) })),
+      chOn: noneTm, tmOn: flat, chC: noneTm ? 'on' : '', tmC: flat ? 'on' : '', toChat: show(0), toTerm: show(1),
+      panes: order.filter((k) => lay.p[k]).map((k) => {
+        const a = A[k], ai = AI[a[0]], r = lay.p[k], n = Math.min(this.n[k] || 0, a[4].length), over = (this.n[k] || 0) > a[4].length, last = a[4][n - 1], ask = !!last && last[0] === 'q' && !S.said[k] && !over, none = a[0] === 'none', term = none || !!S.tm[k];
+        return { x: pc(r[0]), y: pc(r[1]), w: pc(r[2]), h: pc(r[3]), go: S.drag ? 'go' : '', name: a[1], ai: ai[0], l: ai[1], c: ai[2], mod: ai[3], hint: 'Reply to ' + ai[0], ask: a[2], now: a[3], clock: mmss(this.secs(k)),
+          cls: (on === k && all.length > 1 ? 'on' : '') + (ask ? ' ask' : ''), oWork: !ask && !over && !none, oNeeds: ask, oDone: over && !none, oQuiet: none,
+          chat: !term, term, tl: term ? this.term(k, n) : [], tmc: term ? 'on' : '', tml: none ? 'This is a terminal' : term ? 'Back to the chat' : 'Show ' + { claude: 'Claude Code', openai: 'Codex', grok: 'Grok Build', google: 'Gemini CLI' }[a[0]],
+          lines: a[4].slice(0, n).filter((l, i) => l[0] !== 'q' || (ask && i === n - 1)).map((l) => ({ t: l[1], say: l[0] === 's', q: l[0] === 'q', step: 'rwcx'.includes(l[0]), v: { r: 'Read', w: 'Wrote', c: 'Changed', x: 'Ran' }[l[0]] || '', n: l[0] === 'r' ? '' : l[0] === 'w' ? '+' + l[2] : l[2] })),
+          sel: () => { if (S.on[wi] !== k) this.setState((q) => ({ on: q.on.map((o, i) => (i === wi ? k : o)) })); },
+          flip: (e) => { e.stopPropagation(); this.done = true; if (!none) this.setState((q) => ({ tm: { ...q.tm, [k]: q.tm[k] ? 0 : 1 } })); },
+          yes: () => { this.setState((q) => ({ said: { ...q.said, [k]: 1 } })); this.due[k] = this.t + 400; }, no: () => { this.n[k] = a[4].length + 1; this.due[k] = this.t + 5000; this.setState((q) => ({ said: { ...q.said, [k]: 1 } })); },
+          menu: S.menu === k, more: (e) => { e.stopPropagation(); this.setState((q) => ({ menu: q.menu === k ? '' : k })); },
+          opts: [['Split right', '⌘D', 'Right'], ['Split down', '⇧⌘D', 'Down'], ['Split left', '', 'Left'], ['Split up', '', 'Up'], ['Close', '⌘W', '']].map((o) => ({ name: o[0], k: o[1], go: (e) => { e.stopPropagation(); if (o[2]) this.split(k, o[2]); else this.shut(k); } })),
+        };
+      }),
+      divs: lay.d.map((d) => ({ k: d.v ? 'v' : 'h', x: pc(d.x), y: pc(d.y), w: d.v ? '10px' : pc(d.len), h: d.v ? pc(d.len) : '10px', grab: (e) => this.grab(d, e) })),
+    };
+  }
+}
+</script>
+</body>
+</html>
