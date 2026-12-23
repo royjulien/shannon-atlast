@@ -549,6 +549,24 @@ public final class AtlastWindow {
         if tabs.indices.contains(n) { browser.select(tabs[n]) }
     }
 
+    /// The offer to keep a card: `keep` (with a date, when it asks for one), `never`, `dismiss`, or what's offered and saved.
+    public func debugCards(_ what: String, _ more: String) {
+        let saver = CardSaver.shared, offer = saver.offers(in: browser).first
+        switch what {
+        case "keep":
+            if !more.isEmpty { offer?.typedEnds = more }
+            offer.map(saver.keep)
+        case "never": offer.map(saver.never)
+        case "dismiss": offer.map(saver.dismiss)
+        case "forget": CardSaver.setNever([], profile: browser.currentProfile.home.id); try? CardVault.save([], profile: browser.currentProfile.home.id)
+        default:
+            let profile = browser.currentProfile.home.id
+            let offers = saver.offers(in: browser).map { "offer \($0.known == nil ? "new" : "update") \($0.title) \($0.ends.map { "\($0.month)/\($0.year)" } ?? "asks the date") name=\($0.name) on \($0.host) for \($0.profileName)" }
+            let saved = CardVault.load(profile: profile).map { "saved •••• \($0.number.suffix(4)) \($0.month)/\($0.year) \($0.name)" }
+            try? (["offers \(offers.count), saved \(saved.count), never \(CardSaver.never(profile: profile))"] + offers + saved).joined(separator: "\n").write(toFile: what, atomically: true, encoding: .utf8)
+        }
+    }
+
     /// Where the keyboard is: the shown page (and the element in it), the address bar, or elsewhere.
     /// What the menu under a field offers now (debug: `autofillMenu`): its rows, and whether it's up.
     public func debugAutofill(to path: String) {

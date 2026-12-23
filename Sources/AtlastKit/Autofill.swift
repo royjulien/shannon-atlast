@@ -157,7 +157,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
               let webView = message.webView else { return }
         // A Claude tab: only while Claude is waiting for you there, and only sign-ins.
         if let session = Self.session(of: webView) {
-            guard session.state == .needsYou, type != "cards-here", type != "entries", body["kind"] as? String != "card" else { return }
+            guard session.state == .needsYou, !["cards-here", "card", "sent", "entries"].contains(type), body["kind"] as? String != "card" else { return }
         }
         switch type {
         case "cards-here":
@@ -176,6 +176,12 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 PasswordSaver.shared.captured(body, frame: message.frameInfo, in: webView, profile: profile)
             }
         case "username": PasswordSaver.shared.username(body["username"] as? String ?? "", frame: message.frameInfo)
+        // Paying: what's in the card fields, and that something was sent (see CardSaver). Only from secure pages.
+        case "card":
+            guard message.frameInfo.securityOrigin.protocol == "https" || Atlast.isTestCopy, Self.profile(of: webView) != nil,
+                  let fields = body["card"] as? [String: Any] else { return }
+            CardSaver.shared.typed(fields, in: webView)
+        case "sent": if let profile = Self.profile(of: webView) { CardSaver.shared.sent(webView, profile: profile) }
         // A form was sent: what was typed in it, to offer again (see FormEntries).
         case "entries":
             guard let profile = Self.profile(of: webView), let fields = body["fields"] as? [[String]] else { return }
@@ -325,6 +331,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     /// The page moved on, or another tab is showing: the menu goes.
     func navigated(_ webView: WKWebView) {
         cardFrames[ObjectIdentifier(webView)] = nil
+        CardSaver.shared.left(webView)
         if field?.webView === webView || field?.webView == nil { hide() }
     }
 
@@ -484,12 +491,19 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         const m = ac.match(/cc-(number|name|given-name|family-name|exp-month|exp-year|exp|csc|type)/);
         if (m) return m[1];
         const h = hint(el);
-        if (/card.?num|cardnum|ccnum|cc-?number/.test(h)) return 'number';
+        if (/card.?num|cardnum|ccnum|cc-?number|n[uú]m\\w*.{0,12}(carte|tarjeta|cart[aã]o)|kartennummer/.test(h)) return 'number';
         if (/name.?on.?card|card.?holder|cc-?name/.test(h)) return 'name';
         if (/exp\\w*.?month|cc-?exp-?m|card.?month/.test(h)) return 'exp-month';
         if (/exp\\w*.?year|cc-?exp-?y|card.?year/.test(h)) return 'exp-year';
         if (/expir|exp.?date|cc-?exp|mm ?\\/ ?yy/.test(h)) return 'exp';
         if (/cvc|cvv|csc|security.?code/.test(h)) return 'csc';
+        // Nothing in the field says so: the words beside it.
+        const l = [...(el.labels || [])].map(label => label.textContent).join(' ').toLowerCase().slice(0, 80);
+        if (!l) return null;
+        if (/card num|n[uú]m\\w*.{0,12}(carte|tarjeta|cart[aã]o)|kartennummer/.test(l)) return 'number';
+        if (/name on (the |your )?card|cardholder/.test(l)) return 'name';
+        if (/mm ?\\/ ?(yy|aa|jj)/.test(l)) return 'exp';
+        if (/\\b(cvc|cvv|csc)|security code/.test(l)) return 'csc';
         return null;
       };
       // What's typed in a field is kept under its name, as Chrome does: not passwords, cards, or codes.
@@ -565,6 +579,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       // Busy pages (feeds, mail) change all the time: each field is looked at once it shows, not on every change,
       // and fields that can't hold a card number aren't measured at all.
       let told = false;
+      // A frame with only the code on the back has nothing to fill in, but it's part of paying.
+      let paying = false;
       const looked = new WeakSet();
       const never = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file', 'image', 'reset', 'range', 'color', 'password'];
       const look = () => {
@@ -572,8 +588,10 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         for (const el of document.getElementsByTagName('input')) {
           if (looked.has(el) || never.includes(el.type) || !usable(el)) continue;
           looked.add(el);
-          if (kind(el) === 'card') { told = true; post({ type: 'cards-here' }); return; }
+          if (cardKind(el)) paying = true;
+          if (kind(el) === 'card') { told = true; post({ type: 'cards-here' }); break; }
         }
+        if (paying) tellCard();
       };
       addEventListener('DOMContentLoaded', () => {
         look();
@@ -581,6 +599,33 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         new MutationObserver(() => { if (!told && !timer) timer = setTimeout(() => { timer = null; look(); }, 500); })
           .observe(document.documentElement, { childList: true, subtree: true });
       });
+
+      // Paying: what's in the card fields as you leave them, for Shannon to offer to keep the card once it's sent. Of the
+      // code on the back, only whether it's there.
+      let cardTold = '';
+      const tellCard = () => {
+        if (!paying) look();
+        if (!paying) return;
+        const card = {};
+        for (const el of document.querySelectorAll('input, select')) {
+          if (el.disabled || !shown_(el)) continue;
+          const k = cardKind(el);
+          if (!k || k === 'type') continue;
+          if (k === 'csc') { card.coded = card.coded || el.value.trim() !== ''; continue; }
+          const picked = el instanceof HTMLSelectElement ? el.selectedOptions[0] : null;
+          // "08 - August" says more than its value, which can be a count from 0.
+          const value = picked ? (picked.value && /\\d|\\p{L}{3}/u.test(picked.text) ? picked.text : picked.value) : el.value;
+          if (value.trim()) card[k] = value.trim();
+        }
+        const now = JSON.stringify(card);
+        if (now === cardTold) return;
+        cardTold = now;
+        post({ type: 'card', card });
+      };
+      const ofCard = el => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) && cardKind(el) !== null;
+      for (const type of ['focusout', 'change']) document.addEventListener(type, e => { if (ofCard(e.target)) tellCard(); }, true);
+      addEventListener('blur', () => { if (paying) tellCard(); });
+      const sent = () => { if (paying) tellCard(); post({ type: 'sent' }); };
 
       // Signing in: when a form with a password is sent, say what was typed, then whether the form went
       // away (a sign-in that doesn't load a new page). Atlast offers to save it once it worked.
@@ -624,13 +669,14 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         entriesSent = key; entriesAt = Date.now();
         post({ type: 'entries', fields });
       };
-      document.addEventListener('submit', e => { collect(e.target); keep(e.target); }, true);
+      document.addEventListener('submit', e => { collect(e.target); keep(e.target); sent(); }, true);
       document.addEventListener('click', e => {
         const button = e.target.closest && e.target.closest('button, input[type=submit], input[type=button], [role=button]');
         if (button) { collect(button); keep(button); }
+        if (button || (e.target.closest && e.target.closest('a, input[type=image]'))) sent();
       }, true);
       document.addEventListener('keydown', e => {
-        if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { collect(e.target); keep(e.target); }
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { collect(e.target); keep(e.target); sent(); }
       }, true);
       if (window === window.top) {
         addEventListener('load', () => setTimeout(() => post({ type: 'page', password: visiblePassword() }), 800));

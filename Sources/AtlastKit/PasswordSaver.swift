@@ -163,7 +163,7 @@ final class PasswordSaver {
 
     /// The window the sign-in happened in: the one showing the page, else one in the page's profile.
     /// (Every window can reach every profile's tabs, so "has the tab" would pick the first window.)
-    private static func browser(showing webView: WKWebView) -> Browser? {
+    static func browser(showing webView: WKWebView) -> Browser? {
         let browsers = AppState.shared.openBrowsers
         if let window = PopupWindow.opener(of: webView) ?? webView.window, let shown = browsers.first(where: { $0.window === window }) {
             return shown
@@ -223,17 +223,22 @@ struct SavePasswordCard: View {
                      detail: "It goes in your Mac’s keychain\(offer.profileName.isEmpty ? "" : ", with \(offer.profileName)"). Claude never sees it.",
                      close: ("Not now", { saver.dismiss(offer) })) {
             VStack(spacing: 8) {
-                if offer.update { line("Username", offer.username) }
+                if offer.update { QuestionLine(name: "Username", value: offer.username) }
                 else { LookField("Username", text: $offer.username, height: 32) }
-                line("Password", String(repeating: "•", count: min(offer.password.count, 16)))
+                QuestionLine(name: "Password", value: String(repeating: "•", count: min(offer.password.count, 16)))
             }
         } buttons: {
             if !offer.update { Button("Never here") { saver.never(offer) }.buttonStyle(.look(.quiet)).help("Never ask on \(offer.host)") }
             Button(offer.update ? "Update" : "Keep it") { saver.save(offer) }.buttonStyle(.look(.main))
         }
     }
+}
 
-    private func line(_ name: String, _ value: String) -> some View {
+/// What a page's question is about, one thing a line.
+struct QuestionLine: View {
+    let name: String, value: String
+
+    var body: some View {
         HStack(spacing: 12) {
             Text(name).foregroundStyle(.look(Look.muted))
             Spacer(minLength: 0)
@@ -245,17 +250,22 @@ struct SavePasswordCard: View {
     }
 }
 
-struct SavePasswordCards: View {
+/// The offers to keep what you typed on a page: a password, a card.
+struct KeepQuestions: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        let offers = PasswordSaver.shared.offers(in: browser)
+        let offers = PasswordSaver.shared.offers(in: browser), cards = CardSaver.shared.offers(in: browser)
         VStack(alignment: .trailing, spacing: 8) {
             ForEach(offers) { offer in
                 SavePasswordCard(offer: offer)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+            ForEach(cards) { offer in
+                KeepCardQuestion(offer: offer)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
-        .animation(.spring(duration: 0.35), value: offers.map(\.id))
+        .animation(.spring(duration: 0.35), value: offers.map(\.id) + cards.map(\.id))
     }
 }
