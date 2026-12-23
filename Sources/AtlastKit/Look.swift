@@ -581,9 +581,8 @@ public struct LookCheck: View {
 extension View {
     /// A card that floats on a page: solid, so it reads over any site.
     func pageCard() -> some View {
-        background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
+        background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12))
             .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
-            .shadow(color: .black.opacity(0.35), radius: 25, y: 12)
     }
 }
 

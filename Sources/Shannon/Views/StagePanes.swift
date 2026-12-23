@@ -296,8 +296,7 @@ private struct Seam: View {
             if let note {
                 Text(note).font(Look.bodyOn).foregroundStyle(.look(Look.mainInk))
                     .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.look(Look.main)))
-                    .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.look(Look.main)).shadow(color: .black.opacity(0.35), radius: 20, y: 10))
                     .fixedSize()
                     .padding(.top, 44)
                     .allowsHitTesting(false)

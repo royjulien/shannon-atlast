@@ -106,9 +106,8 @@ struct SessionCard: View {
             }
             .padding(18)
             .frame(width: 380)
-            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
+            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12))
             .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-            .shadow(color: .black.opacity(0.35), radius: 25, y: 12)
             .contentShape(.rect)
             .padding(24)
             .accessibilityElement(children: .contain)

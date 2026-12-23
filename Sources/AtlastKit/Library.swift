@@ -56,9 +56,8 @@ struct LibraryView: View {
             .scrollIndicators(.automatic)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
+        .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 30, y: 14))
         .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 14)
         .onAppear { searching = true }
         .onChange(of: list) { query = ""; searching = true }
         .accessibilityElement(children: .contain)

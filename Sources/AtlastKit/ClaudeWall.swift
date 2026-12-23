@@ -214,9 +214,8 @@ public struct SayPill<Words: View, Buttons: View>: View {
         .padding(.leading, 14)
         .padding(.trailing, 4)
         .frame(height: 36)
-        .background(Capsule().fill(.look(Look.card)))
+        .background(Capsule().fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12))
         .overlay(Capsule().strokeBorder(.look(Look.fieldEdge)))
-        .shadow(color: .black.opacity(0.35), radius: 25, y: 12)
         .accessibilityElement(children: .contain)
     }
 }

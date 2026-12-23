@@ -74,10 +74,9 @@ struct SearchPalette: View {
                 }
             }
             .frame(maxWidth: 640)
-            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
             .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
             .clipShape(.rect(cornerRadius: Look.large, style: .continuous))
-            .shadow(color: .black.opacity(0.35), radius: 30, y: 14)
+            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 30, y: 14))
             .padding(.horizontal, 24)
             .padding(.top, top)
             .padding(.bottom, 24)

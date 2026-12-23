@@ -175,10 +175,9 @@ private struct PopCard: View {
         VStack(alignment: .leading, spacing: 0) { pop.content() }
             .padding(6)
             .frame(width: pop.width, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).fill(.look(Look.card)))
+            .background(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12))
             .overlay(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
             .contentShape(.rect)
-            .shadow(color: .black.opacity(0.35), radius: 25, y: 12)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Pops.shared.cards[pop.window] = $0 }
             .background(EscapeKey { Pops.shared.close(in: NSApp.windows.first { ObjectIdentifier($0) == pop.window }) })
             .accessibilityElement(children: .contain)

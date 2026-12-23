@@ -15,9 +15,8 @@ struct ClaudeAccountCard: View {
                 content(card)
                     .padding(18)
                     .frame(width: 400, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)))
+                    .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 24, y: 10))
                     .overlay(RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.hairline)))
-                    .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }

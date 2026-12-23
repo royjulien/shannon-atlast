@@ -253,7 +253,6 @@ struct WindowContentView: View {
             .overlay(alignment: .trailing) {
                 if panel != .none {
                     SidebarPanel(windowID: windowID, model: model, radius: chrome ? 0 : Look.medium, whole: panel == .whole, floats: panel == .over || room.under)
-                        .shadow(color: .black.opacity(panel == .over || room.under ? 0.28 : 0), radius: 17, y: 10)
                         .padding(.top, room.under ? 4 : 0)
                         .padding(room.under ? [.trailing, .bottom] : [], Self.gap)
                         .transition(.move(edge: .trailing).combined(with: .opacity))

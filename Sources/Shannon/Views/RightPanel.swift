@@ -27,10 +27,10 @@ struct SidebarPanel: View {
         ProjectPanel(windowID: windowID, model: model, back: whole ? { withAnimation(.snappy(duration: 0.25)) { model.setSidebar(windowID, open: false) } } : nil)
             .frame(width: whole ? nil : Self.width(width))
             .frame(maxWidth: whole ? .infinity : nil)
-            .background(shape.fill(.look(Look.card)))
             .overlay { if floats { shape.strokeBorder(.look(Look.hairline)).allowsHitTesting(false) } }
             .overlay(alignment: .leading) { if radius == 0 { Rectangle().fill(.look(Look.hairline)).frame(width: 1) } }
             .clipShape(shape)
+            .background(shape.fill(.look(Look.card)).shadow(color: .black.opacity(floats ? 0.28 : 0), radius: 17, y: 10))
             .overlay(alignment: .leading) {
                 if !whole {
                     EdgeResizer(drag: resize, ended: { dragStart = nil }, toggle: { model.setSidebar(windowID, open: false) })
