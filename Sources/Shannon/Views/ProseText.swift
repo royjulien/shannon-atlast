@@ -202,13 +202,21 @@ struct ProseText: NSViewRepresentable {
                    let file = fileLink(link.isFileURL ? link.path : link.relativeString.removingPercentEncoding ?? link.relativeString, folder, spaces: true) {
                     attrs[.link] = file
                 } else {
-                    attrs[.link] = link
+                    // "[usage](claude.ai/settings)" means the web page too.
+                    attrs[.link] = link.scheme == nil ? WebAddress.url(whole: link.relativeString) ?? link : link
                 }
-            } else if intent.contains(.code), let file = fileLink(piece, folder) {
+            } else if intent.contains(.code), !piece.contains("://"), let file = fileLink(piece, folder) {
                 attrs[.link] = file // `Sources/App.swift:12`
             }
             if attrs[.link] != nil { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-            out.append(NSAttributedString(string: piece, attributes: attrs))
+            let drawn = NSMutableAttributedString(string: piece, attributes: attrs)
+            // A web address written out, plain or as code (`http://127.0.0.1:8741/`), opens like any link.
+            if attrs[.link] == nil {
+                for found in WebAddress.find(in: piece) {
+                    drawn.addAttributes([.link: found.url, .underlineStyle: NSUnderlineStyle.single.rawValue], range: found.range)
+                }
+            }
+            out.append(drawn)
             // A file that opens elsewhere (a web page in the browser) but is text also gets "edit", to
             // change it in the editor below.
             if let file = attrs[.link] as? URL, file.scheme == fileScheme, let folder {

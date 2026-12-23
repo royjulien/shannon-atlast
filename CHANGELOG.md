@@ -38,6 +38,7 @@ Fixed:
 - ChatGPT starts again by itself, in the same conversation, once it has updated, and says why if it couldn't.
 - Your first message in a new chat shows as soon as you send it, and a message waiting for its turn stays in sight however long the AI works.
 - The button back to the latest message could show while you were already there.
+- Web addresses in Chat open in a tab however they're written: as code, in a sentence, a table or a code block, in your own messages and what commands print, with or without https:// (`localhost:3000`, claude.ai/settings).
 
 ## 0.1.1
 

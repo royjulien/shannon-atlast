@@ -311,7 +311,7 @@ struct MessageBubble: View {
                 // Your own message: its code is what you sent, not something to run.
                 MarkdownView(text: text).environment(\.readerActions, ReaderActions())
             } else {
-                Text(text)
+                Text(AttributedString.linking(text))
                     .font(Theme.reader(14))
                     .lineSpacing(ReaderStyle.lineSpacing * ReaderZoom.shared.scale)
                     .foregroundStyle(.look(Look.text))
@@ -378,7 +378,7 @@ private struct RunReportView: View {
                     if let label = report.outputLabel, label != "Its output:" {
                         Text(label).font(Theme.reader(12)).foregroundStyle(.look(Look.faint)).padding(.bottom, 3)
                     }
-                    Text(shown.joined(separator: "\n")).foregroundStyle(.look(Look.muted))
+                    Text(AttributedString.linking(shown.joined(separator: "\n"), inFull: true)).foregroundStyle(.look(Look.muted))
                     if hidden > 0 { Text("…").foregroundStyle(.look(Look.faint)) }
                 }
             }
@@ -459,7 +459,7 @@ struct NoteRow: View {
                 .font(Theme.reader(12, .medium))
                 .foregroundStyle(.look(isError ? Look.danger : Look.muted))
             // Its columns line up only in the terminal's own letters.
-            Text(text)
+            Text(AttributedString.linking(text))
                 .font(text.contains("\n") ? Theme.readerCode(12) : Theme.reader(13))
                 .foregroundStyle(.look(isError ? Look.text : Look.muted))
                 .textSelection(.enabled)
@@ -569,7 +569,7 @@ private struct ToolRow: View {
             }
             if !call.diff.isEmpty { DiffView(lines: call.diff, more: call.diffMore, path: call.path ?? call.summary) }
             if let result = call.result, call.diff.isEmpty || call.isError {
-                Text(result).font(Theme.readerCode(12)).foregroundStyle(.look(call.isError ? Look.danger : Look.muted))
+                Text(AttributedString.linking(result, inFull: true)).font(Theme.readerCode(12)).foregroundStyle(.look(call.isError ? Look.danger : Look.muted))
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 16) {

@@ -67,7 +67,7 @@ struct ShellPopover: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(output.lines.enumerated()), id: \.offset) { _, line in
-                            Text(line.isEmpty ? " " : line).font(Look.code).foregroundStyle(.look(Look.text)).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(AttributedString.linking(line.isEmpty ? " " : line, inFull: true)).font(Look.code).foregroundStyle(.look(Look.text)).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         Color.clear.frame(height: 1).id(Self.bottom)
                     }
