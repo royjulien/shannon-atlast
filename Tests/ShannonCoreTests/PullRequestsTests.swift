@@ -41,5 +41,31 @@ import Testing
         #expect(PullRequest.repo(fromRemote: "ssh://git@github.com/o/r") == "o/r")
         #expect(PullRequest.repo(fromRemote: "https://gitlab.com/o/r.git") == nil)
         #expect(PullRequest.repo(fromRemote: "https://github.com/o") == nil)
+        #expect(PullRequest.repo(fromRemote: "https://ana@github.com/o/r.git") == "o/r")
+        #expect(PullRequest.repo(fromRemote: "git@github.com-work:o/r.git") == "o/r", "a second account in ~/.ssh/config")
+        #expect(PullRequest.repo(fromRemote: "ssh://git@ssh.github.com:443/o/r.git") == "o/r")
+        #expect(PullRequest.repo(fromRemote: "https://github.com.evil.io/o/r") == nil)
+        #expect(PullRequest.repo(fromRemote: "/Users/ana/repos/r") == nil)
+        #expect(PullRequest.repo(fromRemote: "") == nil)
+    }
+
+    @Test func readsWhatsNeededToChangeOne() {
+        let json = #"{"number":7,"title":"T","url":"https://github.com/o/r/pull/7","state":"OPEN","isDraft":false,"headRefName":"b","baseRefName":"main","headRefOid":"abc","body":"One\r\nTwo","mergeStateStatus":"CLEAN"}"#
+        let pr = PullRequest.parse(one: Data(json.utf8))
+        #expect(pr?.body == "One\nTwo" && pr?.base == "main" && pr?.head == "abc" && pr?.canMerge == true)
+        let blocked = PullRequest.parse(one: Data(json.replacingOccurrences(of: "CLEAN", with: "BLOCKED").utf8))
+        #expect(blocked?.canMerge == false)
+    }
+
+    @Test func readsHowARepositoryMerges() {
+        func read(_ usual: String, squash: Bool, merge: Bool, rebase: Bool) -> PullRequest.Repository? {
+            PullRequest.Repository.parse(Data("""
+            {"defaultBranchRef":{"name":"trunk"},"squashMergeAllowed":\(squash),"mergeCommitAllowed":\(merge),"rebaseMergeAllowed":\(rebase),"viewerDefaultMergeMethod":"\(usual)","viewerPermission":"READ"}
+            """.utf8))
+        }
+        #expect(read("SQUASH", squash: true, merge: true, rebase: true)?.method == .squash)
+        #expect(read("MERGE", squash: true, merge: false, rebase: false)?.method == .squash, "only what the repository allows")
+        #expect(read("REBASE", squash: false, merge: false, rebase: true) == .init(defaultBranch: "trunk", method: .rebase, canPush: false))
+        #expect(PullRequest.Repository.parse(Data("nope".utf8)) == nil)
     }
 }

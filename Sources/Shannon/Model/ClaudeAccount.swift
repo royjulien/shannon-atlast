@@ -41,7 +41,7 @@ final class ClaudeAccount {
         #if DEBUG
         if let fake = ProcessInfo.processInfo.environment["SHANNON_CLAUDE"] { return fake }
         #endif
-        return OutcomeStore.claudePath
+        return QuickClaude.path
     }
 
     var card: Card? {

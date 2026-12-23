@@ -7,7 +7,7 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
 
     public var id: Int { number }
     public let number: Int
-    public let title: String
+    public var title: String
     public let url: URL
     public let state: State
     public let author: String
@@ -17,6 +17,10 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     public let updatedAt: Date?
     /// GitHub's merge state (CLEAN, BLOCKED, BEHIND, DIRTY, UNSTABLE…), when asked for.
     public let mergeState: String?
+    /// Its description, the branch it goes into and its last commit, when asked for.
+    public var body = ""
+    public var base = ""
+    public var head = ""
 
     /// What the checks on its last commit came to.
     public struct Checks: Equatable, Sendable {
@@ -35,7 +39,7 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
 
     /// The fields asked of `gh`, for these to be filled.
     public static let listFields = "number,title,url,state,isDraft,author,headRefName,reviewDecision,statusCheckRollup,updatedAt"
-    public static let viewFields = listFields + ",mergeStateStatus"
+    public static let viewFields = listFields + ",mergeStateStatus,body,baseRefName,headRefOid"
 
     /// One pull request from `gh pr view --json`; nil if it isn't one.
     public static func parse(one data: Data) -> PullRequest? {
@@ -63,8 +67,13 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
         let merge = (o["mergeStateStatus"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return PullRequest(number: number, title: title, url: url, state: state, author: author,
                            branch: o["headRefName"] as? String ?? "", review: review,
-                           checks: checks(o["statusCheckRollup"] as? [[String: Any]] ?? []), updatedAt: updated, mergeState: merge)
+                           checks: checks(o["statusCheckRollup"] as? [[String: Any]] ?? []), updatedAt: updated, mergeState: merge,
+                           body: (o["body"] as? String ?? "").replacingOccurrences(of: "\r\n", with: "\n"),
+                           base: o["baseRefName"] as? String ?? "", head: o["headRefOid"] as? String ?? "")
     }
+
+    /// Whether GitHub would merge it now: nothing required is missing, and it doesn't conflict.
+    public var canMerge: Bool { state == .open && ["CLEAN", "UNSTABLE", "HAS_HOOKS"].contains(mergeState ?? "") }
 
     /// Check runs (Actions and apps) and commit statuses, counted the way GitHub's own dot does: skipped and
     /// neutral ones pass, cancelled and timed out ones fail.
@@ -100,17 +109,45 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
         return checks
     }
 
-    /// "owner/repo" from a remote's URL: https://github.com/o/r(.git), git@github.com:o/r(.git), ssh://git@github.com/o/r.
-    /// Nil for a remote that isn't on github.com.
-    public static func repo(fromRemote remote: String) -> String? {
-        var s = remote.trimmingCharacters(in: .whitespacesAndNewlines)
-        for prefix in ["https://github.com/", "http://github.com/", "git@github.com:", "ssh://git@github.com/", "git://github.com/"] where s.hasPrefix(prefix) {
-            s.removeFirst(prefix.count)
-            if s.hasSuffix(".git") { s.removeLast(4) }
-            if s.hasSuffix("/") { s.removeLast() }
-            let parts = s.split(separator: "/")
-            return parts.count == 2 ? parts.joined(separator: "/") : nil
+    /// How a repository takes pull requests in, from `gh repo view --json`.
+    public struct Repository: Equatable, Sendable {
+        public enum Method: String, Sendable { case squash, merge, rebase }
+        public var defaultBranch: String?
+        /// The way its button on GitHub merges.
+        public var method: Method
+        /// You may push to it.
+        public var canPush: Bool
+
+        public static let fields = "defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,viewerDefaultMergeMethod,viewerPermission"
+
+        public static func parse(_ data: Data) -> Repository? {
+            guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            let allowed: [Method] = [("squashMergeAllowed", Method.squash), ("mergeCommitAllowed", .merge), ("rebaseMergeAllowed", .rebase)]
+                .filter { o[$0.0] as? Bool == true }.map(\.1)
+            let usual = (o["viewerDefaultMergeMethod"] as? String).flatMap { Method(rawValue: $0.lowercased()) }
+            let branch = (o["defaultBranchRef"] as? [String: Any])?["name"] as? String
+            return Repository(defaultBranch: branch?.isEmpty == false ? branch : nil,
+                              method: usual.flatMap { allowed.isEmpty || allowed.contains($0) ? $0 : nil } ?? allowed.first ?? .merge,
+                              canPush: ["ADMIN", "MAINTAIN", "WRITE"].contains(o["viewerPermission"] as? String ?? "WRITE"))
         }
-        return nil
+    }
+
+    /// "owner/repo" from a remote's URL: https://github.com/o/r(.git), git@github.com:o/r(.git), ssh://git@github.com/o/r,
+    /// and a second account's name for the same place in ~/.ssh/config, git@github.com-work:o/r. Nil for a remote
+    /// that isn't on github.com.
+    public static func repo(fromRemote remote: String) -> String? {
+        var s = Substring(remote.trimmingCharacters(in: .whitespacesAndNewlines))
+        let web = s.range(of: "://")
+        if let web { s = s[web.upperBound...] }
+        guard let end = s.firstIndex(where: { $0 == "/" || (web == nil && $0 == ":") }) else { return nil }
+        var host = s[..<end].split(separator: "@").last ?? ""
+        if web != nil, let port = host.firstIndex(of: ":") { host = host[..<port] }
+        host = Substring(host.lowercased())
+        guard ["github.com", "www.github.com", "ssh.github.com"].contains(host) || (web == nil && host.hasPrefix("github.com-")) else { return nil }
+        var path = s[s.index(after: end)...]
+        if path.hasSuffix("/") { path.removeLast() }
+        if path.hasSuffix(".git") { path.removeLast(4) }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count == 2 && parts.allSatisfy { !$0.isEmpty } ? parts.joined(separator: "/") : nil
     }
 }

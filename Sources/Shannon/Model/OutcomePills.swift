@@ -41,11 +41,11 @@ final class OutcomeStore {
     func request(_ key: String, prompt: String, answer: String) {
         if let path = key.split(separator: "#").first.map(String.init), lastKey[path] != key { lastKey[path] = key }
         guard states[key] == nil else { return }
-        guard let claude = Self.claudePath else { states[key] = .failed; return }
+        guard QuickClaude.path != nil else { states[key] = .failed; return }
         states[key] = .working
         let input = Self.instructions(prompt: prompt, answer: answer)
         Task.detached(priority: .utility) {
-            let pills = Self.run(claude: claude, input: input)
+            let pills = Self.run(input)
             await MainActor.run {
                 OutcomeStore.shared.states[key] = pills.map { .done($0) } ?? .failed
             }
@@ -74,8 +74,23 @@ final class OutcomeStore {
         """
     }
 
+    nonisolated private static func run(_ instructions: String) -> [OutcomePill]? {
+        guard let list = QuickClaude.ask(instructions, schema: schema)?["pills"] as? [[String: Any]] else { return nil }
+        let pills = list.compactMap { item -> OutcomePill? in
+            guard let label = (item["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+            let detail = (item["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = (item["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return OutcomePill(label: label, detail: detail?.isEmpty == false ? detail : nil, url: url?.isEmpty == false ? url : nil)
+        }
+        return Array(pills.prefix(3))
+    }
+}
+
+/// One short question to Haiku through your own `claude`, on its own: no tools, no session kept, none of your
+/// settings. Off the main thread.
+enum QuickClaude {
     /// The `claude` command line tool, where its installers put it.
-    nonisolated static let claudePath: String? = {
+    static let path: String? = {
         #if DEBUG
         // A test copy told of a stand-in never starts the real one.
         if let fake = ProcessInfo.processInfo.environment["SHANNON_CLAUDE"] { return fake }
@@ -86,31 +101,32 @@ final class OutcomeStore {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }()
 
-    nonisolated private static func run(claude: String, input: String) -> [OutcomePill]? {
+    /// The answer, in the shape `schema` asks for; `input` is what it's about, given on standard input.
+    static func ask(_ question: String, schema: String, input: String? = nil) -> [String: Any]? {
+        guard let path else { return nil }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: claude)
+        process.executableURL = URL(fileURLWithPath: path)
         process.arguments = ["-p", "--model", "haiku", "--no-session-persistence", "--tools", "",
                              "--strict-mcp-config", "--setting-sources", "", "--output-format", "json",
-                             "--json-schema", schema, input]
+                             "--json-schema", schema, question]
         process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        let out = Pipe()
+        let out = Pipe(), inlet = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
+        process.standardInput = input == nil ? FileHandle.nullDevice : inlet
         do { try process.run() } catch { return nil }
+        if let input {
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = fcntl(inlet.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+                try? inlet.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+                try? inlet.fileHandleForWriting.close()
+            }
+        }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (root["is_error"] as? Bool) != true,
-              let structured = root["structured_output"] as? [String: Any],
-              let list = structured["pills"] as? [[String: Any]] else { return nil }
-        let pills = list.compactMap { item -> OutcomePill? in
-            guard let label = (item["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
-            let detail = (item["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let url = (item["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return OutcomePill(label: label, detail: detail?.isEmpty == false ? detail : nil, url: url?.isEmpty == false ? url : nil)
-        }
-        return Array(pills.prefix(3))
+              (root["is_error"] as? Bool) != true else { return nil }
+        return root["structured_output"] as? [String: Any]
     }
 }

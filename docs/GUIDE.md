@@ -221,8 +221,8 @@ mod's tools is logged. A flow is still there after a restart.
 ### The right panel: pull requests, clipboard and commands
 
 `⌃⌘S`, or the button at the right end of the toolbar, opens a panel on the right, with three
-tabs. **Pull requests** shows the one of the branch you're on, with its checks and reviews, and the
-repository's open ones; it needs GitHub's `gh`, signed in. **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
+tabs. **PRs** is the project the chat works in: what changed, its files, and its pull requests
+([below](#from-your-changes-to-a-pull-request)). **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
 finds them too). **Clipboard** is a history. Every copy lands there and flashes as it
 arrives: text (including `pbcopy` from a shell, a script or Claude Code), images
 (screenshots, *Copy Image*) and files copied in Finder, shown with a Quick Look preview. If the
@@ -242,6 +242,35 @@ The history holds the last 50 copies (images up to 200 MB in total), in memory o
 and is gone when you quit. The temporary PNGs are removed at the next launch.
 Copies that password managers mark as concealed or transient (the
 [nspasteboard.org](http://nspasteboard.org) markers, which 1Password uses) are never recorded.
+
+### From your changes to a pull request
+
+The right panel's **PRs** tab follows the project of the chat on screen. Reading what changed works in any
+git project; pull requests need it to be on GitHub, and GitHub's own tool, `gh`, signed in (the panel helps with both).
+
+1. **Name it.** Shannon suggests the chat's name. Change it, add a description, or press **Write It for Me**:
+   Claude reads the changes and writes both, for you to edit.
+2. **Look at what goes in.** Under **Changes**, every file has a box to tick. One that usually holds
+   passwords or keys (`.env`, `*.pem`, …), or is over GitHub's 100 MB, is left out unless you tick it. Click a file to
+   see its changes beside the chat, with the lines that differ marked; **Whole file** shows it from top to bottom.
+3. **Create Pull Request.** On the main branch, Shannon first makes a new one, named after your title: nothing is
+   committed to the main branch. Then it commits, pushes and opens the pull request. If a step fails, the panel says why in
+   words, everything done so far stays, and the button goes on from there. The project's own commit hooks run, and are
+   never skipped. Nothing is ever force-pushed.
+
+Once it's open, the card shows its checks and reviews. Click its name to change the name or description.
+What you or Claude change next shows as **Push 2 Changes**, to the same pull request. **Ready for Review** ends a
+draft, **Merge…** asks first and merges the way the repository does, and after a merge **Go Back to main** brings the project
+there. When a check fails, a review asks for changes or it conflicts with its base, one button asks the chat's AI to fix it.
+
+**Files** lists all of the project's files, the changed ones marked, with a search. **Open PRs** lists the repository's
+others: click one to read its description and what it changes.
+
+In the changes, `⌘F` finds, the arrows at the top go from file to file, and `Esc` or `⌘W` closes them. Very long files and ones
+written by a program (lock files) wait for a click.
+
+Pull requests go from a branch of the repository itself into its main branch. For a fork, another base branch or
+line comments, use GitHub's page: the arrow on the card opens it beside the chat.
 
 ### The title bar
 
@@ -321,7 +350,8 @@ Claude, and `tmux list-clients` to map a tty to a tmux session.
 **No analytics, no account with us, and no server of ours.** What goes over the network is what you'd
 expect: the pages you and Claude open, their icons, and Claude Code talking to Anthropic as it does in any
 terminal, the check for a new version and pull requests on GitHub,
-plus a short Haiku request of Shannon's own to sum up a finished turn, on your Claude plan. Passwords and cards you save or import are in your Mac's keychain; filling one takes Touch ID or
+plus two short Haiku requests of Shannon's own, on your Claude plan: one to sum up a finished turn, and one to write a pull
+request's name and description, only when you press **Write It for Me**. Passwords and cards you save or import are in your Mac's keychain; filling one takes Touch ID or
 your Mac password, and Claude has no tool that reads the saved ones. Notifications are local. The clipboard
 history is kept in memory. An image is written to a temporary file only when you paste
 it into a tab. What it reads,
