@@ -146,7 +146,7 @@ final class DebugChannel {
         let a2 = args.count > 2 ? args[2] : ""
         switch cmd {
         case "snapshot":
-            snapshot(to: a1)
+            snapshot(to: a1, window: Int(a2) ?? 0)
         case "capture":
             capture(to: a1, window: Int(a2) ?? 0)
         case "click", "move":
@@ -1247,12 +1247,12 @@ final class DebugChannel {
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
-    /// The first window as it's drawn, its panels over it, without the screen: works while the display sleeps, when
+    /// A window (the first, or the nth) as it's drawn, its panels over it, without the screen: works while the display sleeps, when
     /// the window server has no picture to give (`capture`). What each web page and conversation shows goes in as a
     /// picture where it is, so what's over and around it still is.
-    private func snapshot(to path: String) {
+    private func snapshot(to path: String, window index: Int) {
         Task { @MainActor in
-            guard let main = NSApp.windows.first(where: { $0 is TerminalWindow && $0.isVisible }), let frame = main.contentView?.superview else { return }
+            guard let main = NSApp.windows.filter({ $0 is TerminalWindow && $0.isVisible }).dropFirst(index).first, let frame = main.contentView?.superview else { return }
             func family(_ w: NSWindow) -> [NSWindow] { [w] + (w.childWindows ?? []).filter { $0.isVisible }.flatMap(family) }
             let scale = main.backingScaleFactor, size = frame.bounds.size
             guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
