@@ -51,7 +51,7 @@ Useful context if you are assessing risk.
   name of the frontmost app at the time of a copy. It's kept in memory (last 50
   entries). Files copied in Finder are read only to draw a Quick Look thumbnail. Copies with the nspasteboard.org concealed or
   transient markers are skipped.
-- While the right panel's PRs tab or the changes page is open: the names of the project's files, and the text of those that
+- While the right panel or the changes page is open: the names of the project's files, and the text of those that
   changed or that you click. It's shown to you and kept nowhere.
 
 **It writes:**
@@ -90,20 +90,20 @@ Useful context if you are assessing risk.
   `install` or `uninstall` for the plugin you turn on or off, add or remove there. An install the marketplace
   wants you to approve is typed into a new tab instead, where Claude Code asks you.
 - Your login shell (`$SHELL`) in each tab.
-- While the right panel's PRs tab is open, to show the project: `git` (`status`, `diff`, `log`, `ls-files` and
+- While the right panel is open, to show the project: `git` (`status`, `diff`, `log`, `ls-files` and
   the like, told to take no lock) every few seconds, and GitHub's `gh pr list`, `gh pr view` and
   `gh repo view` every minute and after each turn (`gh auth status` when those fail, `gh pr diff` for a pull request you open
   there). None of them changes anything.
-- When you press that tab's buttons, and only then, in the project's folder:
-  - **Create Pull Request** and **Push**: `git fetch`, `git switch -c`, `git update-index`, `git commit`, `git push`
+- When you press that panel's buttons, and only then, in the project's folder:
+  - **Create pull request** and **Add to pull request**: `git fetch`, `git switch -c`, `git update-index`, `git commit`, `git push`
     (never with force, and never to the branch pull requests go into) and `gh pr create`. The project's git hooks run, as they
     would in a terminal, with your login shell's `PATH`, which Shannon asks that shell for once. If git doesn't know who you
     are, the commit has your GitHub name and GitHub's no-reply address (`gh api user`). When git has no
     sign-in of its own for github.com, it uses `gh`'s.
-  - **Get Them and Push**: `git fetch` and `git merge`, undone if they conflict.
-  - A new name or description: `gh api` on that pull request. **Merge…** (after asking) and **Ready for Review**:
+  - **Get them and send mine**: `git fetch` and `git merge`, undone if they conflict.
+  - A new name or description: `gh api` on that pull request. **Merge** (after asking) and **Say it’s ready**:
     `gh pr merge` and `gh pr ready`.
-  - **Go Back to main**: `git fetch`, `git switch`, `git merge --ff-only`, and `git reset --keep` when your own copy of
+  - **Go back to main**: `git fetch`, `git switch`, `git merge --ff-only`, and `git reset --keep` when your own copy of
     the main branch holds only commits that were in the merged pull request.
   - New files whose names usually hold passwords or keys (`.env`, `*.pem`, `id_ed25519`, `credentials.json`, …) aren't committed unless
     you tick them. It goes by the name alone: a key inside another file isn't noticed.

@@ -277,7 +277,7 @@ struct ProjectRail: View {
 
     static let width: CGFloat = 56
 
-    /// "Overstock Sheets" is OS, "Shannon" is Sh, "OSC" is OS: two letters tell projects apart better than one.
+    /// "Winter Sale" is WS, "Shannon" is Sh, "OSC" is OS: two letters tell projects apart better than one.
     static func initials(_ name: String) -> String {
         let words = name.split { !$0.isLetter && !$0.isNumber }
         if words.count >= 2 { return words.prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined() }

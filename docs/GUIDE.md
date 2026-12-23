@@ -4,13 +4,18 @@ Everything the app does, with its shortcuts, settings and limits. New here? Star
 
 ## The four views and what goes with them
 
-- **Four views**, at the start of the toolbar: **Chat**, **Side by side**, **Stacked** and **Web**. In Stacked the
-  chat and the page are two cards, the one you use nearly full width; rest the pointer on the edge of the other and it
-  comes up. Drag the edge of the top card to resize it.
-  `⌘\` goes to the next one. The toolbar only shows what acts on what you can see.
-- **The chat on a page.** In Web the message field floats on the page, sits below it, or
-  stays away (`⌘J`). Whatever Claude needs comes up right above it: a question, a permission,
-  what it's doing, or that it's done. With the chat away, that line still shows.
+- **Four views**, at the start of the window's top row: **Chat**, **Side by side**, **Stacked** and **Web**. In
+  Stacked the chat and the page are two cards, one over the other; rest the pointer on the edge of the one underneath
+  and it comes up. `⌘\` goes back to the view you were in before. Drag the line between the chat and the page to give
+  one more room.
+- **Every button sits with what it belongs to.** Your chats are on the left. A chat's own buttons are in its header.
+  The tabs, the address, the page's buttons, downloads and what's playing are the browser's. The right panel is the
+  project: its files, its changes and its pull requests.
+- **The chat on a page.** In Web the message field floats on the page, sits below it, or stays away (`⌘J`). Whatever
+  Claude needs comes up right above it: a question, a permission, what it's doing, or that it's done. With the chat
+  away, that line still shows. *Settings → Appearance → Chat on a page* has the three.
+- **Kept together.** Side by side, the link between the chat and the page keeps the two together: open one, the other
+  comes too, and the page reloads when Claude finishes.
 - **Claude's own tabs.** Claude drives the browser in tabs of its own, a group per session,
   in the profile its project is signed in as. Watch one, take it over, or ignore it. Several
   Claudes can work at once, in one profile or in several.
@@ -20,6 +25,9 @@ Everything the app does, with its shortcuts, settings and limits. New here? Star
   it ends, and goes on with chats it interrupted; nobody types `/login`.
 - **Three browser styles** (Settings → Appearance): *Cards*, *Safari-like*, the page running on
   under the sidebar, and *Chrome-like*, with the web tabs on top.
+- **What's playing.** A tab that plays sound puts a button beside the address: pause it, mute it or go to it from any
+  tab. Space, a click and the Mac's play key always work on a video: when a site's own player stops answering, the
+  browser plays or pauses the video itself.
 
 Sessions **name themselves**, show whether Claude is working or waiting, and **notify you**
 when one you can't see needs an answer.
@@ -76,15 +84,15 @@ sessions next to each other. A new pane starts in the folder of the pane you spl
 
 | Action | How |
 | --- | --- |
-| Split a pane right / down | the icons in its header bar, or `⌘D` / `⌘⇧D` for the focused one |
-| Split a pane left / up | right-click its header, or **Pane → Split Pane Left / Up** |
+| Split a pane right / down | the dots in its header, or `⌘D` / `⌘⇧D` for the focused one |
+| Split a pane left / up | the dots in its header, or **Pane → Split Pane Left / Up** |
 | Close a pane | the `×` in its header, `⌘W` for the focused one, or `exit` in it |
 | Move between panes | click one, or its segment in the tab; `⌘⌥←` `⌘⌥→` `⌘⌥↑` `⌘⌥↓`, or `⌘]` / `⌘[` |
 | Resize | drag the line between two panes |
 
-Every pane has its session's header: its status dot and name, **Show steps** (Claude's work
-along with its answers), **Chat** or **Terminal**, a button to split it, and the rest behind
-the dots. The pane you're in has a line in your accent color under its header. Each pane runs its own shell and is followed
+Every pane has its session's header: its circle, its name and its project, a button for the terminal under the chat
+(or back to the chat), and the rest behind the dots: **Show Steps** (Claude's work along with its answers), splitting,
+renaming, pinning. In a split, the pane you're in has a line under its header. Each pane runs its own shell and is followed
 on its own: a Claude in any pane names, marks and notifies like a Claude tab does, and
 the tab shows the most urgent one (needs you, then working). The tab's name, the window
 title and the sidebar follow the focused pane. Splits, sizes and each pane's folder and
@@ -112,9 +120,9 @@ A session that waits for you moves to **Needs you**, at the top, until you answe
 stays at the top of its project. Drag sessions to reorder or regroup them, onto another project
 to move them, or onto the desktop for a new window; drag a project by its name to move it.
 
-The button at the top folds the sidebar to a tile per project, with a dot when a session in it
-needs you (amber), is done (blue), is working (orange) or left something running (green). Under 1000 points wide the window
-folds it by itself. **View → Sessions on the Left** off puts the sessions along the top instead.
+The button at the top folds the sidebar to a tile per project, with a circle when a session in it
+needs you (yellow), is done (blue), is working (orange) or left something running (green). In a narrow window it's
+folded by itself, and the button opens it over the page. **View → Sessions on the Left** off puts the sessions along the top instead.
 
 ### Sessions
 
@@ -122,13 +130,13 @@ When a session runs Claude Code and you haven't renamed it, it takes Claude's
 name: your `/rename`, otherwise Claude's own AI title, otherwise "Claude · folder".
 Rename it yourself and your name wins.
 
-A dot in front of the name says what the session is doing:
+A circle in front of the name says what the session is doing:
 
-| Dot | Meaning |
+| Circle | Meaning |
 | --- | --- |
-| amber | Needs you: Claude asks something or waits for a permission, or a bell rang |
-| blue, name in bold | Done while you weren't looking at it |
-| orange | Claude is working |
+| yellow | Needs you: Claude asks something or waits for a permission, or a bell rang |
+| blue, name in bold | Done while you weren't looking at it. Gone once you've seen it |
+| orange, moving | Claude is working |
 | green, turning slowly | The chat is free, but agents, shells or a workflow Claude started still run beside it |
 | grey | Nothing going on |
 
@@ -174,8 +182,7 @@ works the Mac sleeps as usual. Settings › General › Keep this Mac awake has
 Always (for scheduled tasks at night) and Never. Closing the lid, or an empty
 battery, still puts the Mac to sleep.
 
-**Files from the conversation.** In Chat, click a file's name (under "Files
-changed", on a Read or Edit step, or a path Claude writes in its answer, like
+**Files from the conversation.** In Chat, click a file's name (on a Read or Edit step, or a path Claude writes in its answer, like
 `Sources/App.swift:12`, or just a name like `synonyms.json` for a file somewhere under
 Claude's folder) to open it in a pane below Claude:
 
@@ -194,7 +201,7 @@ you switch tabs and come back.
 
 ### Library, Design, Scheduled and Plugins
 
-Under New session and Search, the sidebar has four places of its own. Each covers the window until you
+At the foot of the sidebar are four places of their own (also in the View menu). Each covers the window until you
 pick a session or a page again (or press ⌘W); the chat and the page stay as they were underneath.
 
 | Place | What it does |
@@ -217,71 +224,58 @@ bar, and savvy-flow's workers report their steps:
 
 - **Terminal:** the mod draws its own bar above Claude Code's prompt, and `/agents-info`
   opens its agents panel.
-- **Chat** hides Claude Code's screen, so Shannon draws the same bar above the
-  message field: the flow's title, accepted tasks out of planned (tasks handed to a
-  worker but not yet accepted are fainter), the phase, the percent, and the crew size,
-  which shows or folds the agents strip. `×` hides the bar until the next flow.
-- **The agents strip** under the pane, in both views: a worker that reports its steps
-  shows "step 2/5 · note" and a thin bar along its card. Tasks planned but not started
-  have dashed cards with their tier and the tasks they wait for.
+- **Chat** hides Claude Code's screen, so the card that lists Claude's agents shows the same: the
+  flow's title, a bar of accepted tasks out of planned, the phase and the percent. `×` hides the
+  plan until the next flow.
+- **Each worker** that reports its steps says which one it's at ("step 2/5"). Tasks planned but not
+  started are listed with what they wait for.
 
 Shannon reads all of this from the transcript, where every call Claude makes to the
 mod's tools is logged. A flow is still there after a restart.
 
-### The right panel: pull requests, clipboard and commands
+### Your commands and what you copied
 
-`⌃⌘S`, or the button at the right end of the toolbar, opens a panel on the right, with three
-tabs. **PRs** is the project the chat works in: what changed, its files, and its pull requests
-([below](#from-your-changes-to-a-pull-request)). Whether it's open, and on which tab, is kept per profile, as
-the left sidebar is. **Commands** keeps what you often type; a click runs it in the session you're in (`⌘K`
-finds them too). **Clipboard** is a history. Every copy lands there and flashes as it
-arrives: text (including `pbcopy` from a shell, a script or Claude Code), images
-(screenshots, *Copy Image*) and files copied in Finder, shown with a Quick Look preview. If the
-panel is closed, its button bounces and shows a dot instead.
+The **+** in the message field adds a file or a picture, something you copied before, or one of your **commands**: what
+you often type, sent with a click (`⌘K` finds them too). Make them in *Settings → Commands*.
 
-- **Click** an entry to put it back on the clipboard.
-- **Right-click** an entry to paste it into the current tab or delete it. Files paste
-  as quoted paths. An image is saved as a PNG in a temporary folder and its path is
-  pasted, which Claude Code attaches as an image.
-- To paste an image straight into Claude Code, click the entry, then press `⌃V` in Claude.
-- Copying something that's already in the list moves it back to the top.
+Every copy is remembered: text (including `pbcopy` from a shell, a script or Claude Code), images (screenshots, *Copy
+Image*) and files copied in Finder, each with where it came from: the tab you were in if the copy happened in Shannon,
+otherwise the app you were using. Right-click one to copy it again or to forget it.
 
-Each entry shows where it came from. That's the tab you were in if the copy happened
-in Shannon, otherwise the app you were using.
-
-The history holds the last 50 copies (images up to 200 MB in total), in memory only,
-and is gone when you quit. The temporary PNGs are removed at the next launch.
-Copies that password managers mark as concealed or transient (the
-[nspasteboard.org](http://nspasteboard.org) markers, which 1Password uses) are never recorded.
+The last 50 copies are kept (images up to 200 MB in total), in memory only, and are gone when you quit. Images you add
+to a message are saved as temporary PNGs, removed at the next launch. Copies that password managers mark as concealed or
+transient (the [nspasteboard.org](http://nspasteboard.org) markers, which 1Password uses) are never recorded.
 
 ### From your changes to a pull request
 
-The right panel's **PRs** tab follows the project of the chat on screen. Reading what changed works in any
-git project; pull requests need it to be on GitHub, and GitHub's own tool, `gh`, signed in (the panel helps with both).
+`⌃⌘S`, or the button at the right end of the window's top row, opens the right panel: the project of the chat on
+screen, with its branch, what changed in it and all its files. Whether it's open is kept per profile, as the left sidebar
+is. Reading what changed works in any git project; pull requests need it to be on GitHub, and GitHub's own tool, `gh`,
+signed in (the panel helps with both).
 
-1. **Name it.** Shannon suggests the chat's name. Change it, add a description, or press **Write It for Me**:
+1. **Name these changes.** Shannon suggests the chat's name. Change it, add a description, or press **Write it for me**:
    Claude reads the changes and writes both, for you to edit.
-2. **Look at what goes in.** Under **Changes**, every file has a box to tick. One that usually holds
+2. **Look at what goes in.** Every changed file has a box to tick. One that usually holds
    passwords or keys (`.env`, `*.pem`, …), or is over GitHub's 100 MB, is left out unless you tick it. Click a file to
    see its changes beside the chat, with the lines that differ marked; **Whole file** shows it from top to bottom.
-3. **Create Pull Request.** On the main branch, Shannon first makes a new one, named after your title: nothing is
+3. **Create pull request.** On the main branch, Shannon first makes a new one, named after your title: nothing is
    committed to the main branch. Then it commits, pushes and opens the pull request. If a step fails, the panel says why in
    words, everything done so far stays, and the button goes on from there. The project's own commit hooks run, and are
    never skipped. Nothing is ever force-pushed.
 
-Once it's open, the card shows its checks and reviews. Click its name to change the name or description.
-What you or Claude change next shows as **Push 2 Changes**, to the same pull request. **Ready for Review** ends a
-draft, **Merge…** asks first and merges the way the repository does, and after a merge **Go Back to main** brings the project
-there. When a check fails, a review asks for changes or it conflicts with its base, one button asks the chat's AI to fix it.
+Once it's open, the panel shows its checks and reviews; its menu changes the name or the description, or copies its link.
+What you or Claude change next goes in with **Add to pull request**. **Say it's ready** ends a
+draft, **Merge** asks first and merges the way the repository does, and after a merge **Go back to main** brings the project
+there. When a check fails, someone asks for changes or it clashes with its base, one button asks the chat's AI to fix it.
 
-**Files** lists all of the project's files, the changed ones marked, with a search. **Open PRs** lists the repository's
-others: click one to read its description and what it changes.
+**All files** lists all of the project's files, the changed ones marked, with a search. **Waiting for a look** lists the
+repository's other pull requests: click one to read its description and what it changes.
 
 In the changes, `⌘F` finds, the arrows at the top go from file to file, and `Esc` or `⌘W` closes them. Very long files and ones
 written by a program (lock files) wait for a click.
 
 Pull requests go from a branch of the repository itself into its main branch. For a fork, another base branch or
-line comments, use GitHub's page: the arrow on the card opens it beside the chat.
+line comments, use GitHub's page: **Open on GitHub** opens it beside the chat.
 
 ### The title bar
 
@@ -309,10 +303,10 @@ over stops it mid-turn.
 
 ### Look and feel
 
-Shannon uses its own **Smart** theme, dark by default: opaque dark grey, near-white text
-in SF Mono, a block cursor in your accent color, and a bright 16-color palette so Claude Code's grey and
-dim text stays readable. *Settings → Appearance* has light mode, the accent color, the text
-size and the browser style.
+Shannon is black and white, light or dark as your Mac is. Color is kept for what a session is doing: orange works, yellow
+needs you, blue is done, green runs beside the chat. Terminals have text in SF Mono, a block cursor and a bright 16-color
+palette, so Claude Code's grey and dim text stays readable. *Settings → Appearance* has light or dark, the text size, the
+color of switches and the browser style.
 
 To use your **Terminal.app default profile** instead (its font, colors, ANSI palette,
 opacity and blur, and "Use Option as Meta key"):
