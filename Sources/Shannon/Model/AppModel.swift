@@ -767,7 +767,7 @@ final class AppModel {
         let others = w.tabs.filter { $0.id != tabID }
         Task {
             guard await confirmUnsaved(in: others, window: nsWindow(wid)),
-                  await confirmClosing(others.flatMap(\.paneIDs), title: "Close the other \(others.count) sessions?", window: nsWindow(wid)) else { return }
+                  await confirmClosing(others.flatMap(\.paneIDs), title: others.count == 1 ? "Close the other session?" : "Close the other \(others.count) sessions?", window: nsWindow(wid)) else { return }
             others.forEach { closeTab($0.id) }
         }
     }
@@ -935,7 +935,7 @@ final class AppModel {
         let members = w.tabs(in: groupID)
         Task {
             guard await confirmUnsaved(in: members, window: nsWindow(wid)),
-                  await confirmClosing(members.flatMap(\.paneIDs), title: "Close these \(members.count) sessions?", window: nsWindow(wid)) else { return }
+                  await confirmClosing(members.flatMap(\.paneIDs), title: members.count == 1 ? "Close this session?" : "Close these \(members.count) sessions?", window: nsWindow(wid)) else { return }
             members.forEach { closeTab($0.id) }
         }
     }

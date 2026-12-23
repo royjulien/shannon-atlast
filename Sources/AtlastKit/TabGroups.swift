@@ -269,7 +269,7 @@ struct GroupLabel: View {
         .contentShape(.rect)
         .onTapGesture { browser.toggleCollapsed(group.id) }
         .contextMenu { GroupMenu(group: group) }
-        .help(group.collapsed ? "Show this group's \(count) tabs" : "Fold this group")
+        .help(group.collapsed ? "Show this group's \(count == 1 ? "tab" : "\(count) tabs")" : "Fold this group")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Group \(group.title(count: count))" + (group.collapsed ? ", folded" : ""))
         .accessibilityAddTraits(.isButton)

@@ -548,7 +548,7 @@ struct ScheduledRuns: View {
             .contextMenu {
                 Button("Manage Routines…") { model.go(to: .scheduled, in: windowID) }
             }
-            .accessibilityLabel("Scheduled, \(runs.count) runs")
+            .accessibilityLabel("Scheduled, \(runs.count) \(runs.count == 1 ? "run" : "runs")")
             .accessibilityValue(open ? "Open" : "Folded")
             if open {
                 StripRows(windowID: windowID, items: runs.map { .tab($0) }, model: model)
