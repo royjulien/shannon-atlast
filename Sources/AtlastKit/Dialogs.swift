@@ -241,7 +241,8 @@ private struct DialogCard: View {
     }
 }
 
-/// What every dialog is drawn in, a question's or a form's: title and ×, what it's about, buttons at the right.
+/// What every dialog is drawn in, a question's or a form's: title and ×, what it's about, buttons at the right. In
+/// a window too short for it, what it's about scrolls, and the title and the buttons stay.
 public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
     let title: String
     let width: CGFloat
@@ -249,6 +250,8 @@ public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
     let content: Content
     let leading: Leading
     let buttons: Buttons
+    /// How tall what it's about is.
+    @State private var tall: CGFloat = 600
 
     public init(_ title: String, width: CGFloat = 520, close: @escaping () -> Void, @ViewBuilder content: () -> Content,
                 @ViewBuilder leading: () -> Leading, @ViewBuilder buttons: () -> Buttons) {
@@ -266,7 +269,14 @@ public struct DialogFrame<Content: View, Leading: View, Buttons: View>: View {
                 Spacer(minLength: 8)
                 LookIcon("xmark", "Close", size: 13, action: close)
             }
-            content
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: tall)
+            .padding(.top, tall == 0 ? -18 : 0)
             HStack(spacing: 8) {
                 leading
                 Spacer(minLength: 8)

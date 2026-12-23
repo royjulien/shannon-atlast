@@ -47,7 +47,7 @@ struct CommandsPanel: View {
                         Button { editing = nil; adding = true } label: { Label("Add a command", systemImage: "plus") }.buttonStyle(.look)
                     }
                 }
-                .padding(.horizontal, 28)
+                .settingsMargins()
                 .padding(.bottom, 32)
             }
         }

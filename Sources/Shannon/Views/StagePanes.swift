@@ -10,6 +10,8 @@ struct StagePanes: View {
     let model: AppModel
     @Binding var share: Double
     let vibe: BrowserVibe
+    /// Too narrow for the tabs and the address in one row.
+    let tight: Bool
     /// The page has the window to itself.
     let alone: Bool
     /// How far a page on its own runs on, under the sidebar and the panel.
@@ -135,9 +137,10 @@ struct StagePanes: View {
         CGRect(x: pageOnTop ? stage.minX : stage.maxX - edge, y: stage.minY, width: edge, height: stage.height)
     }
 
-    /// What the page's card has over it: the address (Cards), or the tabs (Safari-like).
+    /// What the page's card has over it: the address (Cards; stacked it's in the window's top row, with room), or the
+    /// tabs (Safari-like).
     private func bar(_ view: WindowStage.View) -> PageCard.Bar? {
-        switch vibe { case .chrome: nil; case .safariFull: .tabs; case .safari: view == .stack ? nil : .address }
+        switch vibe { case .chrome: nil; case .safariFull: .tabs; case .safari: view == .stack && !tight ? nil : .address }
     }
 
     /// Chrome-like: no gaps, a line at a card's left instead.

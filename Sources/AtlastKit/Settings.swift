@@ -177,7 +177,7 @@ private struct PasswordsPane: View {
                         }
                         importLine
                     }
-                    .padding(.horizontal, 28)
+                    .settingsMargins()
                     .padding(.bottom, 32)
                 }
             } else {
@@ -361,7 +361,7 @@ private struct CardsPane: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 28)
+                    .settingsMargins()
                     .padding(.bottom, 32)
                 }
             }
@@ -556,7 +556,7 @@ private struct EntriesPane: View {
                         }
                         .padding(.top, 4)
                     }
-                    .padding(.horizontal, 28)
+                    .settingsMargins()
                     .padding(.bottom, 32)
                 }
             }

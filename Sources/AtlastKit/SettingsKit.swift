@@ -5,6 +5,8 @@ import SwiftUI
 public extension EnvironmentValues {
     /// Closes Settings, from the × beside a page's title.
     @Entry var closeSettings: (() -> Void)? = nil
+    /// Space at the sides of a page of Settings: less of it in a small window.
+    @Entry var settingsMargin: CGFloat = 28
 }
 
 /// A titled box of rows, a hairline between them.
@@ -55,6 +57,16 @@ public extension View {
     func settingsBox() -> some View { background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised))) }
 }
 
+public extension View {
+    /// The space at the sides of a page of Settings.
+    func settingsMargins() -> some View { modifier(SettingsMargins()) }
+}
+
+private struct SettingsMargins: ViewModifier {
+    @Environment(\.settingsMargin) private var margin
+    func body(content: Content) -> some View { content.padding(.horizontal, margin) }
+}
+
 /// A long list in a box: passwords, cards, what you typed in forms. Only what's on screen is made.
 public struct SettingsRows<Item: Hashable, Row: View>: View {
     let items: [Item]
@@ -85,13 +97,50 @@ public struct SettingsLine<Control: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 14) {
+        WordsAndControl {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(Look.body).foregroundStyle(.look(Look.text))
+                Text(title).font(Look.body).foregroundStyle(.look(Look.text)).fixedSize(horizontal: false, vertical: true)
                 if let detail { SettingsNote(detail) }
             }
-            Spacer(minLength: 8)
-            control
+            HStack(spacing: 14) { control }
+        }
+    }
+}
+
+/// The words on the left and their control on the right, or under them where the words would be left with
+/// a sliver: a small window's Settings.
+struct WordsAndControl: Layout {
+    var gap: CGFloat = 22
+    var leastWords: CGFloat = 170
+
+    private func beside(_ width: CGFloat?, _ words: LayoutSubview, _ control: CGSize) -> Bool {
+        guard let width, control.width > 0 else { return true }
+        return width - control.width - gap >= min(leastWords, words.sizeThatFits(.unspecified).width)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return subviews.first?.sizeThatFits(proposal) ?? .zero }
+        let control = subviews[1].sizeThatFits(.unspecified)
+        let room = control.width > 0 ? control.width + gap : 0
+        if beside(proposal.width, subviews[0], control) {
+            let words = subviews[0].sizeThatFits(.init(width: proposal.width.map { max(0, $0 - room) }, height: nil))
+            return CGSize(width: proposal.width ?? words.width + room, height: max(words.height, control.height))
+        }
+        let words = subviews[0].sizeThatFits(.init(width: proposal.width, height: nil))
+        let under = subviews[1].sizeThatFits(.init(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? words.width, height: words.height + 8 + under.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size)); return }
+        let control = subviews[1].sizeThatFits(.unspecified)
+        let room = control.width > 0 ? control.width + gap : 0
+        if beside(bounds.width, subviews[0], control) {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .init(width: max(0, bounds.width - room), height: nil))
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .init(control))
+        } else {
+            subviews[0].place(at: bounds.origin, proposal: .init(width: bounds.width, height: nil))
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: .init(width: bounds.width, height: nil))
         }
     }
 }
@@ -113,6 +162,7 @@ public struct SettingsPage<Accessory: View, Content: View>: View {
     let intro: String?
     let accessory: Accessory
     let content: Content
+    @Environment(\.settingsMargin) private var margin
 
     public init(_ title: String, _ intro: String? = nil, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
         self.title = title; self.intro = intro; self.accessory = accessory(); self.content = content()
@@ -126,7 +176,7 @@ public struct SettingsPage<Accessory: View, Content: View>: View {
                     if let intro { Text(intro).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true).padding(.top, -8).padding(.bottom, -4) }
                     content
                 }
-                .padding(.horizontal, 28)
+                .padding(.horizontal, margin)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -142,6 +192,7 @@ public struct SettingsTitle<Accessory: View>: View {
     let title: String
     let accessory: Accessory
     @Environment(\.closeSettings) private var close
+    @Environment(\.settingsMargin) private var margin
     public init(_ title: String, @ViewBuilder accessory: () -> Accessory) { self.title = title; self.accessory = accessory() }
 
     public var body: some View {
@@ -152,8 +203,8 @@ public struct SettingsTitle<Accessory: View>: View {
             if let close { LookIcon("xmark", "Close Settings", keys: "esc", size: 13, action: close) }
         }
         .frame(height: 32)
-        .padding(.leading, 28)
-        .padding(.trailing, 20)
+        .padding(.leading, margin)
+        .padding(.trailing, margin - 8)
         .padding(.top, 20)
         .padding(.bottom, 18)
     }

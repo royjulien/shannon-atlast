@@ -23,6 +23,8 @@ struct WindowContentView: View {
 
     private var narrow: Bool { size.width < WindowStage.roomForTwo }
     private var folded: Bool { model.isRail(windowID) || narrow }
+    /// Stacked in cards, the tabs and the address share the top row; not in a window this small.
+    private var tight: Bool { size.width < 740 }
     private var vibe: BrowserVibe { model.browserVibe }
     private var chrome: Bool { vibe == .chrome }
     /// Between two cards; Chrome-like, a line on a card's own edge does.
@@ -157,7 +159,7 @@ struct WindowContentView: View {
             if page, vibe == .safari, stage.view != .both {
                 atlast.tabs(.cards).zoomable("tabs", model, upTo: 1.15).frame(maxWidth: .infinity)
             }
-            if page, vibe == .safariFull || stage.view == .stack {
+            if page, vibe == .safariFull || (stage.view == .stack && !tight) {
                 atlast.addressBar(vibe == .safariFull ? .safari : .cards).frame(minWidth: 260, maxWidth: .infinity)
             }
             if !page || tabsOverPage { Spacer(minLength: 0) }
@@ -208,7 +210,8 @@ struct WindowContentView: View {
 
     private func views(_ stage: WindowStage, box: NSColor) -> some View {
         HStack(spacing: 4) {
-            ViewSwitch(stage: stage, box: box, iconsOnly: size.width < 700) { view in
+            // Stacked in cards, the tabs and the address share the row with it.
+            ViewSwitch(stage: stage, box: box, iconsOnly: size.width < (vibe == .safari && stage.view == .stack ? 900 : 700)) { view in
                 withAnimation(.snappy(duration: 0.2)) { model.pick(view, in: windowID) }
             }
             // The chat you put away on pages: back with a click.
@@ -243,7 +246,7 @@ struct WindowContentView: View {
         let panel = room.panel, beside = panel == .beside
         // Edge to edge, the page runs on under the sidebar and the panel, which float on it.
         let edge: CGFloat = room.under ? 0 : gap, taken = room.panelWidth + (room.under ? Self.gap : gap)
-        return StagePanes(windowID: windowID, model: model, share: $chatShare, vibe: vibe, alone: model.view(of: windowID) == .web,
+        return StagePanes(windowID: windowID, model: model, share: $chatShare, vibe: vibe, tight: tight, alone: model.view(of: windowID) == .web,
                           reach: room.under ? EdgeInsets(top: 0, leading: model.tabsOnLeft ? room.start : 0, bottom: 0, trailing: beside ? taken : 0) : .init(),
                           underPanel: panel == .over ? room.panelWidth : 0)
             .padding(.trailing, beside ? taken : 0)

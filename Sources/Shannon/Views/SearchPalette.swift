@@ -13,9 +13,20 @@ struct SearchPalette: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        GeometryReader { geo in palette(in: geo.size.height).frame(width: geo.size.width, height: geo.size.height, alignment: .top) }
+            .ignoresSafeArea()
+            .onAppear { focused = true }
+            .onChange(of: query) { selection = 0 }
+            .transition(.opacity)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+    }
+
+    private func palette(in height: CGFloat) -> some View {
         let sections = results
         let flat = sections.flatMap(\.items)
-        ZStack(alignment: .top) {
+        let top = min(96, height * 0.11)
+        return ZStack(alignment: .top) {
             Color.look(Look.dim).contentShape(.rect).onTapGesture { close() }.accessibilityHidden(true)
                 .background(EscapeKey { close() })
             VStack(spacing: 0) {
@@ -57,7 +68,7 @@ struct SearchPalette: View {
                         }
                         .padding(8)
                     }
-                    .frame(maxHeight: 520)
+                    .frame(maxHeight: min(520, max(height - top - 24 - 57, 80)))
                     .fixedSize(horizontal: false, vertical: true)
                     .onChange(of: selection) { _, i in if flat.indices.contains(i) { proxy.scrollTo(flat[i].id) } }
                 }
@@ -68,15 +79,9 @@ struct SearchPalette: View {
             .clipShape(.rect(cornerRadius: Look.large, style: .continuous))
             .shadow(color: .black.opacity(0.35), radius: 30, y: 14)
             .padding(.horizontal, 24)
-            .padding(.top, 96)
+            .padding(.top, top)
             .padding(.bottom, 24)
         }
-        .ignoresSafeArea()
-        .onAppear { focused = true }
-        .onChange(of: query) { selection = 0 }
-        .transition(.opacity)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
     }
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -78,7 +78,7 @@ final class SettingsPanel {
         p.hasShadow = true
         p.hidesOnDeactivate = false
         p.onCancel = { [weak self] in self?.close() }
-        p.contentView = NSHostingView(rootView: SettingsView(windowID: windowID, model: model)
+        p.contentView = NSHostingView(rootView: SettingsView(windowID: windowID, model: model, narrow: size.width < 720)
             .frame(width: size.width, height: size.height)
             .environment(\.closeSettings) { [weak self] in self?.close() }
             .clipShape(RoundedRectangle(cornerRadius: Look.large, style: .continuous))
@@ -142,6 +142,8 @@ final class KeyPanel: NSPanel {
 struct SettingsView: View {
     let windowID: UUID
     let model: AppModel
+    /// In a small window: a slimmer list and less space at the sides.
+    var narrow = false
     @AppStorage("settingsTab") private var tab = "general"
 
     struct Page: Identifiable { let id, title, symbol: String }
@@ -188,11 +190,12 @@ struct SettingsView: View {
                 .padding(.vertical, 14)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(width: 208)
+            .frame(width: narrow ? 146 : 208)
             .background(.look(Look.chrome))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Settings pages")
             page
+                .frame(minWidth: 0)
                 .buttonStyle(.look)
                 .id(current) // each page starts at its top
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -201,6 +204,7 @@ struct SettingsView: View {
         .foregroundStyle(.look(Look.text))
         .tint(Color(Theme.accent))
         .focusEffectDisabled()
+        .environment(\.settingsMargin, narrow ? 18 : 28)
         .overlay { DialogLayer() }
     }
 
