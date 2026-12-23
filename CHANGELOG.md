@@ -13,6 +13,7 @@ Fixed:
 - A ChatGPT chat begun more than a day ago came back empty in Chat until its next answer. It opens with its messages, also one ChatGPT packed away after a week, and a chat with none to show says why.
 - A message written while ChatGPT, Grok or Gemini asks something waits until you've answered. It used to be typed into the question, where it could pick an answer.
 - ChatGPT starts again by itself, in the same conversation, once it has updated, and says why if it couldn't.
+- Your first message in a new chat shows as soon as you send it, and a message waiting for its turn stays in sight however long the AI works.
 - The button back to the latest message could show while you were already there.
 
 ## 0.1.1
