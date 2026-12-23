@@ -1313,7 +1313,8 @@ private struct TurnView: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            let showsWork = !turn.work.isEmpty && (live || !focus)
+            // A line saying an agent finished isn't a step to unfold.
+            let showsWork = (live || !focus) && turn.work.contains { switch $0 { case .notice: false; default: true } }
             if showsWork { work }
             // With the steps open each edit shows its own diff, as in the terminal.
             let changes = FileChange.group(turn.steps)

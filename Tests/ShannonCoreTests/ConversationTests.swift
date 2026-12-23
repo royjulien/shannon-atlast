@@ -100,6 +100,91 @@ struct ConversationTests {
         #expect(u.prompts == 1)
     }
 
+    /// One of the lines Claude Code writes when an agent ends: its report, addressed to Claude.
+    private func report(_ id: String, queued: Bool, name: String = "general-purpose") -> String {
+        let text = #"<agent-message from=\"\#(id)\">\n[Subagent hand-back] The text below is the final report of a subagent.\n  All **done**, see <summary>x</summary>.\n</agent-message>"#
+        let origin = #""origin":{"kind":"peer","from":"\#(id)","senderTaskId":"\#(id)","handback":true,"name":"\#(name)"}"#
+        return queued
+            ? #"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","isMeta":true,\#(origin),"prompt":"\#(text)"}}"#
+            : #"{"type":"user","isMeta":true,\#(origin),"message":{"role":"user","content":"Another Claude session sent a message:\n\#(text)"}}"#
+    }
+
+    private func finished(_ id: String, _ what: String, queued: Bool) -> String {
+        let text = #"<task-notification>\n<task-id>\#(id)</task-id>\n<status>completed</status>\n<summary>Agent \"\#(what)\" finished</summary>\n</task-notification>"#
+        return queued ? #"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"\#(text)"}}"#
+            : #"{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"\#(text)"}}"#
+    }
+
+    private func conversation(_ lines: [String]) -> Conversation {
+        var c = Conversation()
+        lines.forEach { c.ingest(line: $0) }
+        return c
+    }
+
+    private let asked = #"{"type":"user","message":{"role":"user","content":"compare the prices"}}"#
+    private func says(_ text: String) -> String { #"{"type":"assistant","message":{"content":[{"type":"text","text":"\#(text)"}]}}"# }
+    private func starts(_ id: String, _ what: String) -> [String] {
+        [#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-\#(id)","name":"Agent","input":{"description":"\#(what)","prompt":"go"}}]}}"#,
+         #"{"type":"user","toolUseResult":{"status":"async_launched","agentId":"\#(id)"},"message":{"content":[{"type":"tool_result","tool_use_id":"call-\#(id)","content":"Launched"}]}}"#]
+    }
+
+    @Test("agents that end while Claude works leave your message, and its answer") func reportsWhileWorking() {
+        let c = conversation([asked, says("I'll start two agents.")] + starts("a1", "Read shop A") + starts("a2", "Read shop B")
+            + [says("Waiting for both."), report("a1", queued: true), finished("a1", "Read shop A", queued: true), says("One is back.")]
+            + starts("a3", "Check it") + [finished("a2", "Read shop B", queued: true), says("Shop B is cheaper.")])
+        #expect(c.turns.count == 1)
+        #expect(c.turns[0].kind == .prompt("compare the prices"))
+        #expect(c.turns[0].answer == ["Shop B is cheaper."])
+        #expect(c.turns[0].messages.isEmpty)
+        // Each is told once among the steps.
+        #expect(c.turns[0].steps.filter { if case .notice = $0 { true } else { false } }
+            == [.notice(#"Agent "Read shop A" finished"#), .notice(#"Agent "Read shop B" finished"#)])
+    }
+
+    @Test("agents that end once Claude has answered wake it, with a line each and the answer before kept") func reportsAfterTheAnswer() {
+        let start = [asked] + starts("a1", "Read shop A") + starts("a2", "Read shop B") + [says("I'm on it.")]
+        for lines in [[report("a1", queued: false), finished("a1", "Read shop A", queued: true), report("a2", queued: true), finished("a2", "Read shop B", queued: true)],
+                      [finished("a1", "Read shop A", queued: false), finished("a2", "Read shop B", queued: false), report("a1", queued: false), report("a2", queued: false)]] {
+            let c = conversation(start + lines + [says("Shop B is cheaper.")])
+            #expect(c.turns.map(\.kind) == [.prompt("compare the prices"), .notice(#"Agent "Read shop A" finished"#), .notice(#"Agent "Read shop B" finished"#)])
+            #expect(c.turns[0].answer == ["I'm on it."])
+            #expect(c.turns[2].answer == ["Shop B is cheaper."])
+        }
+    }
+
+    @Test("a report without Claude Code's own line says which agent it was, if that's known") func reportAlone() {
+        #expect(conversation([asked] + starts("a1", "Read shop A") + [says("On it."), report("a1", queued: false)]).turns.last?.kind == .notice(#"Agent "Read shop A" finished"#))
+        #expect(conversation([asked, says("On it."), report("a9", queued: false)]).turns.last?.kind == .notice("An agent finished"))
+        // Woken again later, the same agent is told again.
+        let c = conversation([asked, says("On it."), finished("a1", "Look", queued: false), says("More."), finished("a1", "Look", queued: false)])
+        #expect(c.turns.count == 3)
+    }
+
+    @Test("a message from another chat is a line; yours stay whole") func otherChats() {
+        let text = #"<cross-session-message from=\"uds:/tmp/1.sock\" from-name=\"Marketing\">\nIs it done?\n</cross-session-message>"#
+        let origin = #""origin":{"kind":"peer","from":"uds:/tmp/1.sock","name":"Marketing","body":"Is it done?"}"#
+        var c = conversation([asked, says("Yes."), #"{"type":"user","isMeta":true,\#(origin),"message":{"role":"user","content":"\#(text)"}}"#])
+        #expect(c.turns.last?.kind == .notice("Message from “Marketing”"))
+        // As older versions wrote them, without saying who from.
+        c = conversation([asked, says("Yes.")] + starts("a1", "x") + [#"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"\#(text)"}}"#])
+        #expect(c.turns.last?.steps.last == .notice("Message from “Marketing”"))
+        c = conversation([asked] + starts("a1", "x") + [#"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"<agent-message from=\"a\"> shows in my chat"}}"#])
+        #expect(c.turns.last?.messages == [#"<agent-message from="a"> shows in my chat"#])
+    }
+
+    @Test("reading from the middle of a turn, an agent's line isn't where a turn starts") func startingMidTurn() {
+        #expect(conversation([finished("a1", "Look", queued: true), says("Done.")]).turns.map(\.kind) == [.notice(Conversation.earlier)])
+    }
+
+    @Test("Claude counts as working from when a report wakes it") func reportWakes() {
+        var u = ClaudeUsage()
+        u.ingest(line: #"{"type":"assistant","timestamp":"2026-12-23T10:00:00.000Z","message":{"id":"m1","model":"claude-opus-5-6","stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"text","text":"On it."}]}}"#)
+        #expect(u.turnEnded)
+        u.ingest(line: report("a1", queued: false).replacingOccurrences(of: #""type":"user","#, with: #""type":"user","timestamp":"2026-12-23T10:05:00.000Z","#))
+        #expect(!u.turnEnded)
+        #expect(u.prompts == 0)
+    }
+
     @Test func findsChoicesWithClaudesPicks() {
         let md = """
         **Three choices before I build:**
