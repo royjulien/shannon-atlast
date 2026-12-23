@@ -88,6 +88,10 @@ public struct Conversation: Equatable, Sendable {
         public let name: String
         /// What goes in the parentheses: a command, a path, a pattern.
         public var summary: String
+        /// What Claude says a command is for ("Run the tests").
+        public var about: String?
+        /// The file it reads or changes, whole.
+        public var path: String?
         /// First lines of the result; nil while it runs.
         public var result: String?
         public var isError = false
@@ -137,6 +141,8 @@ public struct Conversation: Equatable, Sendable {
     public init() {}
 
     static let diffLimit = 400
+    /// What a turn you stopped ends with.
+    static let stopped = "You stopped it"
     /// The turn holding steps that came before any prompt.
     static let earlier = "Earlier"
     static let resultLines = 6
@@ -236,7 +242,7 @@ public struct Conversation: Equatable, Sendable {
         let images = blocks.filter { $0["type"] as? String == "image" }.count
         let t = Self.unwrapPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
         if t.contains("<task-notification>") { notifications(t, time: time); return }
-        if t.hasPrefix("[Request interrupted") { append(.notice("Interrupted"), time: time); return }
+        if t.hasPrefix("[Request interrupted") { append(.notice(Self.stopped), time: time); return }
         if command(t, time: time) { return }
         // Hook messages, reminders: not something you typed.
         guard !t.hasPrefix("<") else { return }
@@ -345,6 +351,8 @@ public struct Conversation: Equatable, Sendable {
     static func toolCall(id: String, name: String, input: [String: Any]) -> ToolCall {
         var call = ToolCall(id: id, name: name, summary: SubagentActivity.summary(name, input))
         call.background = input["run_in_background"] as? Bool == true
+        if ToolKind(name) == .shell { call.about = input["description"] as? String }
+        call.path = input["file_path"] as? String ?? input["notebook_path"] as? String
         func lines(_ s: Any?) -> [String] {
             guard let s = s as? String, !s.isEmpty else { return [] }
             return s.components(separatedBy: "\n")
@@ -433,31 +441,9 @@ public struct Conversation: Equatable, Sendable {
     }
 }
 
-extension Conversation.Turn {
-    /// "31 commands · 6 edits · 4 reads · 2 agents", for the folded work line.
-    public var workSummary: String {
-        var commands = 0, edits = 0, reads = 0, web = 0, agents = 0, other = 0
-        for step in work {
-            guard case .tool(let call) = step else { continue }
-            switch ToolKind(call.name) {
-            case .shell: commands += 1
-            case .edit: edits += 1
-            case .read: reads += 1
-            case .web: web += 1
-            case .agent: agents += 1
-            case .question, .other: other += 1
-            }
-        }
-        func n(_ count: Int, _ one: String, _ many: String) -> String? { count == 0 ? nil : "\(count) \(count == 1 ? one : many)" }
-        return [n(commands, "command", "commands"), n(edits, "edit", "edits"), n(reads, "read", "reads"),
-                n(web, "web lookup", "web lookups"), n(agents, "agent", "agents"), n(other, "other step", "other steps")]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
-/// What a tool does, for its color and the work summary.
+/// What a tool does, for the words its steps are told in (`StepWords`).
 public enum ToolKind: Sendable {
-    case shell, edit, read, web, agent, question, other
+    case shell, edit, read, web, agent, question, browser, other
 
     public init(_ name: String) {
         switch name {
@@ -467,7 +453,7 @@ public enum ToolKind: Sendable {
         case "WebFetch", "WebSearch": self = .web
         case "Agent", "Task", "SendMessage", "Workflow": self = .agent
         case "AskUserQuestion": self = .question
-        default: self = .other
+        default: self = name.hasPrefix("mcp__atlast__") ? .browser : .other
         }
     }
 }

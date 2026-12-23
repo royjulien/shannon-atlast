@@ -36,6 +36,7 @@ struct WindowContentView: View {
             // Under the browser's own sheets: importing from Chrome opens one over it.
             .overlay { if model.welcoming == windowID { Welcome(windowID: windowID, model: model).transition(.opacity) } }
             .overlay { atlast.layers }
+            .overlay { if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID { SessionCard(paneID: pane, model: model) } }
             .overlay { if model.searching == windowID { SearchPalette(windowID: windowID, model: model) } }
             .overlay { if model.editingProject?.windowID == windowID, let id = model.editingProject?.id { ProjectDialog(projectID: id, model: model) } }
             .overlay { if let e = RoutineBook.shared.editing, e.windowID == windowID { RoutineDialog(routine: e.routine, model: model).id(e.routine.id) } }
@@ -362,7 +363,7 @@ struct ClearOfInspector<Content: View>: View {
 }
 
 /// A page, and the chat where you want it when the page has the window to itself: floating on it, below it,
-/// or away (⌘J, Settings, or the message field's own menu). Below, the edge between them pulls the whole
+/// or away (⌘J, Settings, or a right-click on the message field). Below, the edge between them pulls the whole
 /// conversation up.
 struct PageWithChat<Page: View>: View {
     let windowID: UUID
@@ -437,28 +438,6 @@ struct PageWithChat<Page: View>: View {
 
     private func toggle() {
         withAnimation(.snappy(duration: 0.2)) { model.pageChatHeight = model.pageChatHeight > 0 ? 0 : min(380, room / 2) }
-    }
-}
-
-/// Where the chat goes on web pages, from the message field itself.
-struct PageChatMenu: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        Menu {
-            Picker("Chat on web pages", selection: $model.pageChat.animation(.snappy(duration: 0.2))) {
-                ForEach(AppModel.PageChat.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            LookIconLabel(symbol: model.pageChat.symbol, size: 13, box: Composer.row)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Where the chat goes on web pages (⌘J hides it)")
-        .accessibilityLabel("Where the chat goes")
     }
 }
 

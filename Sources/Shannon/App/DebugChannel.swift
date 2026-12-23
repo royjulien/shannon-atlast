@@ -2,6 +2,8 @@
 import AppKit
 import SwiftUI
 import UserNotifications
+import WebKit
+import SwiftTerm
 import ShannonCore
 import AtlastKit
 
@@ -642,28 +644,6 @@ final class DebugChannel {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
                 holder.close()
             }
-        case "cardSnapshot":
-            // cardSnapshot <ai> <path> [list]: draws the model and effort card with that AI's models.
-            guard let ai = AIProvider(rawValue: a1) else { return }
-            let models = ai == .claude ? ModelChoice.options(including: nil).map { AIModel(id: $0.id, name: $0.name, detail: nil, efforts: ModelChoice.efforts(of: $0).map { AIEffort(id: $0.level, name: $0.name) }, defaultEffort: "high") }
-                : (AIAccounts.shared.models[ai] ?? [])
-            let first = models.first { $0.detail == "Default" } ?? models.first
-            let card = ModelCard(models: models.map { .init(id: $0.id, name: $0.name, detail: $0.detail) }, model: first?.id,
-                                 efforts: (first?.efforts ?? []).map { .init(id: $0.id, name: $0.name) }, effort: first?.defaultEffort,
-                                 ready: true, note: nil, pickModel: { _ in }, pickEffort: { _ in })
-            let host = NSHostingView(rootView: card.padding(16).frame(width: 320).background(.look(Look.raised)))
-            host.frame = NSRect(origin: .zero, size: host.fittingSize)
-            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            holder.isReleasedWhenClosed = false
-            holder.contentView = host
-            host.layoutSubtreeIfNeeded()
-            try? "\(models.count) models; first \(first?.name ?? "-") efforts \(first?.efforts.map(\.id) ?? []) default \(first?.defaultEffort ?? "-")".write(toFile: a2 + ".txt", atomically: true, encoding: .utf8)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-                host.cacheDisplay(in: host.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
-                holder.close()
-            }
         case "hover":
             // hover <x> <y>: the pointer over a point of the first window (from its top left), as its tracking sees it.
             if let window = debugWindow as? TerminalWindow, let x = Double(a1), let y = Double(a2) {
@@ -704,21 +684,9 @@ final class DebugChannel {
         case "pickEffort":
             // pickEffort <level>: as if picked on the active chat's effort slider.
             if let pane = activeTab?.focusedPaneID { model.pick(model: nil, effort: a1, ai: model.ai(ofPane: pane) ?? .claude, inPane: pane) }
-        case "modelSnapshot":
-            // modelSnapshot <path>: draws the model and effort popover of the active chat to a PNG.
-            guard let pane = activeTab?.focusedPaneID else { return }
-            let host = NSHostingView(rootView: SessionDetails(paneID: pane, model: model, info: nil, branch: nil) {}.fixedSize())
-            host.frame = NSRect(origin: .zero, size: host.fittingSize)
-            let holder = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            holder.isReleasedWhenClosed = false
-            holder.contentView = host
-            host.layoutSubtreeIfNeeded()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-                host.cacheDisplay(in: host.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a1))
-                holder.close()
-            }
+        case "session":
+            // session [close]: the active chat's "This session".
+            model.sessionCard = a1 == "close" ? nil : activeTab?.focusedPaneID
         case "openSettings":
             // openSettings <path>: toggles the Settings panel, draws it to a PNG, its frame and the window's to <path>.txt.
             guard let w = keyWindowID ?? model.layout.windows.first?.id else { return }
@@ -1230,52 +1198,57 @@ final class DebugChannel {
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
+    /// The first window as it's drawn, its panels over it, without the screen: works while the display sleeps, when
+    /// the window server has no picture to give (`capture`). What each web page and conversation shows goes in as a
+    /// picture where it is, so what's over and around it still is.
     private func snapshot(to path: String) {
-        let windows = NSApp.windows.compactMap { $0 as? TerminalWindow }.filter(\.isVisible)
-        for (i, window) in windows.enumerated() {
-            guard let view = window.contentView?.superview ?? window.contentView else { continue }
-            view.wantsLayer = true
-            guard let layer = view.layer else { continue }
-            let scale = window.backingScaleFactor
-            let size = view.bounds.size
-            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
-                                             pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
-                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        Task { @MainActor in
+            guard let main = NSApp.windows.first(where: { $0 is TerminalWindow && $0.isVisible }), let frame = main.contentView?.superview else { return }
+            func family(_ w: NSWindow) -> [NSWindow] { [w] + (w.childWindows ?? []).filter { $0.isVisible }.flatMap(family) }
+            let scale = main.backingScaleFactor, size = frame.bounds.size
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                  let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { continue }
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return }
             ctx.scaleBy(x: scale, y: scale)
-            // Layer rendering drops SwiftTerm's background; paint it underneath.
-            ctx.setFillColor(model.sessions.profile.background.withAlphaComponent(1).cgColor)
-            ctx.fill(CGRect(origin: .zero, size: size))
-            if !layer.isGeometryFlipped, view.isFlipped {
-                ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
+            for window in family(main) + (main.attachedSheet.map { [$0] } ?? []) {
+                guard let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { continue }
+                var pictures: [CALayer] = []
+                func put(_ image: CGImage, over v: NSView) {
+                    guard let host = v.layer else { return }
+                    let l = CALayer()
+                    l.contents = image
+                    l.frame = host.bounds
+                    l.zPosition = 1000
+                    host.addSublayer(l)
+                    pictures.append(l)
+                }
+                func shown(_ v: NSView) -> Bool { !v.isHiddenOrHasHiddenAncestor && v.bounds.width > 1 && v.bounds.height > 1 }
+                func find(_ v: NSView, _ match: (NSView) -> Bool) -> [NSView] { match(v) ? [v] : v.subviews.flatMap { find($0, match) } }
+                for case let web as WKWebView in find(view, { $0 is WKWebView }) where shown(web) {
+                    let config = WKSnapshotConfiguration()
+                    config.afterScreenUpdates = false
+                    if let image = try? await web.takeSnapshot(configuration: config), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) { put(cg, over: web) }
+                }
+                for v in find(view, { String(describing: type(of: $0)).contains("ReaderView") }) where shown(v) {
+                    guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                    v.cacheDisplay(in: v.bounds, to: r)
+                    if let cg = r.cgImage { put(cg, over: v) }
+                }
+                for case let term as TerminalView in find(view, { $0 is TerminalView }) where shown(term) {
+                    guard let r = term.bitmapImageRepForCachingDisplay(in: term.bounds) else { continue }
+                    term.cacheDisplay(in: term.bounds, to: r)
+                    if let cg = r.cgImage { put(cg, over: term) }
+                }
+                CATransaction.flush()
+                ctx.saveGState()
+                ctx.translateBy(x: window.frame.minX - main.frame.minX, y: window.frame.minY - main.frame.minY)
+                if view.isFlipped, !layer.isGeometryFlipped { ctx.translateBy(x: 0, y: view.bounds.height); ctx.scaleBy(x: 1, y: -1) }
+                (layer.presentation() ?? layer).render(in: ctx)
+                ctx.restoreGState()
+                pictures.forEach { $0.removeFromSuperlayer() }
             }
-            layer.render(in: ctx)
-            // Layer rendering loses the terminals' content; draw each pane on top from cacheDisplay.
-            // In Seamless the page covers them all.
-            let browsing = !model.stage(window.windowID).showsChat
-            let tab = browsing ? nil : model.window(window.windowID)?.activeTab
-            for paneID in tab?.paneIDs ?? [] {
-                guard let term = model.sessions.existing(paneID)?.view, term.window === window, !term.isHidden,
-                      let trep = term.bitmapImageRepForCachingDisplay(in: term.bounds) else { continue }
-                term.cacheDisplay(in: term.bounds, to: trep)
-                let dst = term.convert(term.bounds, to: view)
-                let bg = model.sessions.profile.background.withAlphaComponent(1)
-                ctx.setFillColor(bg.cgColor)
-                ctx.fill(dst)
-                if let cg = trep.cgImage { ctx.draw(cg, in: dst) }
-            }
-            // Readers (SwiftUI over a hidden terminal) don't come through layer rendering either.
-            func readers(in v: NSView) -> [NSView] {
-                String(describing: type(of: v)).contains("ReaderView") ? [v] : v.subviews.flatMap(readers)
-            }
-            for reader in browsing ? [] : readers(in: view) {
-                guard let rrep = reader.bitmapImageRepForCachingDisplay(in: reader.bounds) else { continue }
-                reader.cacheDisplay(in: reader.bounds, to: rrep)
-                if let cg = rrep.cgImage { ctx.draw(cg, in: reader.convert(reader.bounds, to: view)) }
-            }
-            let out = windows.count == 1 ? path : path.replacingOccurrences(of: ".png", with: "-\(i).png")
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         }
     }
 }

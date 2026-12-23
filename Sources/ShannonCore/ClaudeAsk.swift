@@ -44,6 +44,8 @@ public struct ClaudeAsk: Equatable, Sendable {
         let verb = title[wants.upperBound...]
         return "\(verb.prefix(1).uppercased())\(verb.dropFirst()) \((subject as NSString).lastPathComponent)?"
     }
+    /// What it means, under the question, when that isn't the question itself.
+    public var meaning: String? { purpose == nil ? reason : nil }
     /// What the yes says: the question again when it's short, so the button repeats it.
     public var yes: String {
         if let purpose, purpose.count <= 26 { return purpose }

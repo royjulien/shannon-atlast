@@ -168,15 +168,24 @@ final class ClipboardHistory {
         case .files(let urls):
             // Trailing space, like Terminal.app after a file drop, so paths don't run together.
             return urls.map { Self.shellQuoted($0.path) }.joined(separator: " ") + " "
+        case .image:
+            return files(of: entry).first.map { Self.shellQuoted($0.path) + " " }
+        }
+    }
+
+    /// The files an entry stands for, to send with a message; a picture is saved as one first.
+    func files(of entry: ClipEntry) -> [URL] {
+        switch entry.content {
+        case .text: return []
+        case .files(let urls): return urls
         case .image(let data, _, _):
-            guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else { return nil }
+            guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else { return [] }
             let fm = FileManager.default
             try? fm.createDirectory(at: Self.spoolDirectory, withIntermediateDirectories: true)
             let stamp = entry.date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
                 .replacingOccurrences(of: ":", with: ".")
             let url = Self.spoolDirectory.appendingPathComponent("Clip \(stamp).png")
-            guard (try? png.write(to: url)) != nil else { return nil }
-            return Self.shellQuoted(url.path) + " "
+            return (try? png.write(to: url)) == nil ? [] : [url]
         }
     }
 

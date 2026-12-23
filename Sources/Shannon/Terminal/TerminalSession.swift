@@ -1,6 +1,7 @@
 import AppKit
 import SwiftTerm
 import SwiftUI
+import SystemConfiguration
 import ShannonCore
 
 /// SwiftTerm view with hooks for bell, output activity and appearance changes.
@@ -446,24 +447,6 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return nil
     }
 
-    /// The line Claude Code leaves when a turn ends ("✻ Baked for 43s · done 7:37 PM"),
-    /// without its mark and clock: "Baked for 43s".
-    func claudeDoneLine() -> String? {
-        let t = view.getTerminal()
-        let marks: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "∗"]
-        for row in stride(from: t.rows - 1, through: max(0, t.rows - 30), by: -1) {
-            guard let line = t.getLine(row: row)?.translateToString(trimRight: true) else { continue }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard let first = trimmed.first, marks.contains(first), trimmed.contains(" for ") else { continue }
-            let body = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
-            let text = body.components(separatedBy: " · ").first ?? body
-            let words = text.split(separator: " ")
-            guard words.count >= 3, words.count <= 6, words[1] == "for" else { continue }
-            return text
-        }
-        return nil
-    }
-
     /// What an AI shows in place of its message field, for Chat to show too.
     struct OpenDialog: Equatable {
         let ai: AIProvider
@@ -616,7 +599,13 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return base
     }
 
-    private static let localHostNames = [ProcessInfo.processInfo.hostName, Host.current().localizedName ?? ""]
+    /// This Mac's names, as it knows them itself: `ProcessInfo.hostName` asks the network, and held the whole app
+    /// until it answered.
+    private static let localHostNames: [String] = {
+        var name = [CChar](repeating: 0, count: 256)
+        gethostname(&name, name.count - 1)
+        return [String(cString: name), SCDynamicStoreCopyLocalHostName(nil) as String?, SCDynamicStoreCopyComputerName(nil, nil) as String?].compactMap { $0 }
+    }()
 
     private func poll() {
         guard isRunning else { return }

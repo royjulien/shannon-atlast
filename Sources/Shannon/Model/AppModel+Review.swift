@@ -30,6 +30,38 @@ extension AppModel {
         withAnimation(.snappy(duration: 0.2)) { reviews[windowID, default: [:]][desk.root] = review }
     }
 
+    /// From a chat: what it changed in a file, beside it. False when the project's own changes don't have it (sent
+    /// since, or the file isn't in a project): the chat shows its lines itself.
+    func showChange(_ path: String, from pane: UUID) async -> Bool {
+        guard let windowID = layout.location(ofPane: pane)?.windowID, let folder = agents[pane]?.cwd else { return false }
+        let desks = PullRequestDesk.shared
+        desks.refresh(folder, now: true)
+        for turn in 0..<30 {
+            if turn > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            switch desks.place(of: folder) {
+            case .nothing: return false
+            case .looking: continue
+            case .project(let desk):
+                guard !desk.plain, let file = Self.path((path as NSString).expandingTildeInPath, in: desk.root) else { return false }
+                let changes = desk.changes
+                if (changes.new + changes.committed).contains(where: { $0.path == file }) {
+                    showReview(file, in: windowID, desk: desk)
+                    return true
+                }
+                // Read a moment ago, before Claude's last edit: once more.
+                if desk.local != nil, turn > 9 { return false }
+            }
+        }
+        return false
+    }
+
+    /// A file's place in a project, whichever way both are written ("/tmp" is "/private/tmp").
+    private static func path(_ file: String, in root: String) -> String? {
+        for (file, root) in [(file, root), (URL(fileURLWithPath: file).resolvingSymlinksInPath().path, URL(fileURLWithPath: root).resolvingSymlinksInPath().path)]
+        where file.hasPrefix(root + "/") { return String(file.dropFirst(root.count + 1)) }
+        return nil
+    }
+
     /// Narrower, code can't be read.
     static let leastReview: CGFloat = 320
 

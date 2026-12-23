@@ -29,7 +29,7 @@ struct ConversationTests {
         guard case .tool(let bash) = turn.steps[1], case .tool(let edit) = turn.steps[2] else { Issue.record("no tools"); return }
         #expect(bash.result == "2239 passed")
         #expect(edit.removed == 2 && edit.added == 1)
-        #expect(turn.workSummary == "1 command · 1 edit")
+        #expect(turn.workSummary == "Ran the tests, changed 1 file")
     }
 
     @Test func whatClaudeWroteBeforeAskingStays() {

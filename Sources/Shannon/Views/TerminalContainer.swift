@@ -27,7 +27,8 @@ struct TerminalContainer: NSViewRepresentable {
             pane.filePath.map { (pane.id, model.fileEditor(pane.id, path: $0) as NSView) }
         })
         let agentCounts = Dictionary(uniqueKeysWithValues: tab.panes.map {
-            ($0.id, model.showAgentStrip ? AgentStrip.count(of: model.agents[$0.id]) : 0)
+            // In the chat they show at the end of the conversation (AgentsCard).
+            ($0.id, model.showAgentStrip && !model.isReading($0.id) ? Helper.all(of: model.agents[$0.id]).count : 0)
         })
         container.show(ContainerView.Content(tabID: tabID, tree: tab.paneTree, focused: tab.focusedPaneID, views: views,
                                              agentCounts: agentCounts, collapsedStrips: model.collapsedAgentStrips,

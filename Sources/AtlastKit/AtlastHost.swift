@@ -278,6 +278,8 @@ public final class AtlastWindow {
     /// How many tabs a chat's Claude has here, and showing them all.
     public func claudeTabs(chat: UUID) -> Int { browser.sessions.first { $0.chat?.id == chat }.map { browser.claudeTabs(of: $0).count } ?? 0 }
     public func seeClaudeTabs(chat: UUID) { if let session = browser.sessions.first(where: { $0.chat?.id == chat }) { browser.see(session) } }
+    /// In a chat: the tabs its Claude uses, and seeing them all. Nothing without one.
+    public func claudeTabsCard(chat: UUID, scale: CGFloat) -> some View { ClaudeTabsCard(chat: chat, scale: scale).environment(browser) }
     /// The site of the page on show.
     @ViewBuilder public func siteIcon(_ size: CGFloat = 16) -> some View {
         Favicon(url: address, title: title ?? "").scaleEffect(size / 16).frame(width: size, height: size).environment(\.interfaceScale, 1)

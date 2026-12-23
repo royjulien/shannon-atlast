@@ -112,6 +112,8 @@ final class AppModel {
     var importing: (candidates: [ImportCandidate], windowID: UUID)?
     /// The window whose search (⌘K) is open.
     var searching: UUID?
+    /// The chat whose AI, model, permissions and memory show over its window.
+    var sessionCard: UUID?
     /// Windows whose floating chat shows Claude's full answer.
     var seamlessAnswerOpen: Set<UUID> = []
     var renamingTabID: UUID?

@@ -125,6 +125,38 @@ final class ClaudePictures {
     }
 }
 
+/// In a chat whose Claude uses the browser: how many tabs, and all of them at once. Your page stays where it is.
+struct ClaudeTabsCard: View {
+    @Environment(Browser.self) private var browser
+    let chat: UUID
+    let scale: CGFloat
+    @State private var hovering = false
+
+    var body: some View {
+        if let session = browser.sessions.first(where: { $0.chat?.id == chat }), case let tabs = browser.claudeTabs(of: session), !tabs.isEmpty {
+            let shown = browser.seen == session.id
+            Button { if shown { browser.seen = nil } else { browser.see(session) } } label: {
+                HStack(spacing: 10) {
+                    HStack(spacing: 3) { ForEach(tabs.prefix(3)) { Favicon(url: $0.address, title: $0.displayTitle) } }.environment(\.interfaceScale, scale)
+                    Text((session.isDone ? "Used " : "Using ") + (tabs.count == 1 ? "1 tab" : "\(tabs.count) tabs"))
+                        .font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.look(Look.text))
+                    Spacer(minLength: 8)
+                    Text(shown ? "Back to your page" : tabs.count == 1 ? "See it" : "See them all").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted))
+                    Image(systemName: "chevron.right").font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(.look(Look.text))
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 44 * scale)
+                .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(hovering ? Look.on : Look.raised)))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .onHover { hovering = $0 }
+        }
+    }
+}
+
 // MARK: - On the page
 
 /// What sits on the page over the message field: which of Claude's tabs you watch, with taking it over and going back
