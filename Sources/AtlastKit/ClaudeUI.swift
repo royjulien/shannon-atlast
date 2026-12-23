@@ -25,12 +25,17 @@ extension Session {
 /// or close them.
 struct ClaudeGroups: View {
     var height: CGFloat = 32
+    var room = Room.full
     @Environment(Browser.self) private var browser
+
+    /// What a group shows when several chats share the row: first the buttons go (its list has them too), then all
+    /// but one site.
+    enum Room: CaseIterable { case full, noButtons, oneSite }
 
     var body: some View {
         let groups = browser.claudeGroups
         HStack(spacing: 6) {
-            ForEach(groups) { ClaudeGroup(session: $0, height: height) }
+            ForEach(groups) { ClaudeGroup(session: $0, height: height, room: room) }
         }
         .animation(.snappy(duration: 0.2), value: groups.map { "\($0.id)\($0.tabs.count)\($0.isDone)" })
         .fixedSize()
@@ -40,6 +45,7 @@ struct ClaudeGroups: View {
 private struct ClaudeGroup: View {
     let session: Session
     let height: CGFloat
+    let room: ClaudeGroups.Room
     @Environment(Browser.self) private var browser
     @State private var overGroup = false
     @State private var overList = false
@@ -48,24 +54,24 @@ private struct ClaudeGroup: View {
 
     var body: some View {
         let tabs = browser.claudeTabs(of: session)
-        let done = session.isDone
+        let done = session.isDone, buttons = done && room == .full
         let watching = browser.seen == session.id || tabs.contains { $0.id == browser.focusedClaudeTabID }
         HStack(spacing: 4) {
             Button { listed = false; browser.see(session) } label: {
                 HStack(spacing: 9) {
                     VoiceRing(mode: session.ring).frame(width: 14, height: 14)
-                    HStack(spacing: 3) { ForEach(Self.sites(tabs)) { Favicon(url: $0.address, title: $0.displayTitle) } }
+                    HStack(spacing: 3) { ForEach(Self.sites(tabs, most: room == .oneSite ? 1 : 3)) { Favicon(url: $0.address, title: $0.displayTitle) } }
                     Text("\(tabs.count)").font(Look.bodyStrong.monospacedDigit()).foregroundStyle(.look(Look.text))
                 }
                 .padding(.leading, 10)
-                .padding(.trailing, done ? 6 : 12)
+                .padding(.trailing, buttons ? 6 : 12)
                 .frame(height: height)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .accessibilityLabel("Claude’s \(tabs.count) tab\(tabs.count == 1 ? "" : "s"), \(session.title)")
-            if done {
+            if buttons {
                 Button("Keep") { browser.keepTabs(of: session) }.buttonStyle(GroupButton()).help("Make them your own tabs")
                 Button("Close") { browser.closeClaudeTabs(of: session) }.buttonStyle(GroupButton()).help("Close the tabs of “\(session.title)”")
                     .padding(.trailing, 4)
@@ -82,9 +88,9 @@ private struct ClaudeGroup: View {
     }
 
     /// The first of each site, three at most.
-    private static func sites(_ tabs: [BrowserTab]) -> [BrowserTab] {
+    private static func sites(_ tabs: [BrowserTab], most: Int) -> [BrowserTab] {
         var seen = Set<String>()
-        return Array(tabs.filter { seen.insert($0.address?.host() ?? $0.displayTitle).inserted }.prefix(3))
+        return Array(tabs.filter { seen.insert($0.address?.host() ?? $0.displayTitle).inserted }.prefix(most))
     }
 
     /// The list opens a moment after the pointer arrives, and goes a moment after it leaves both.
@@ -130,10 +136,18 @@ private struct ClaudeTabList: View {
             .frame(maxHeight: 396)
             .fixedSize(horizontal: false, vertical: true)
             Button { done(); browser.see(session) } label: {
-                Text(tabs.count == 1 ? "See it" : "See all \(tabs.count) at once").frame(maxWidth: .infinity)
+                Text(tabs.count == 1 ? "See it" : tabs.count == 2 ? "See both at once" : "See all \(tabs.count) at once").frame(maxWidth: .infinity)
             }
             .buttonStyle(.look)
             .padding(.horizontal, 2).padding(.top, 6).padding(.bottom, 2)
+            if session.isDone {
+                HStack(spacing: 6) {
+                    Button { done(); browser.keepTabs(of: session) } label: { Text("Keep them").frame(maxWidth: .infinity) }.help("Make them your own tabs")
+                    Button { done(); browser.closeClaudeTabs(of: session) } label: { Text("Close them").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(.look)
+                .padding(.horizontal, 2).padding(.top, 4).padding(.bottom, 2)
+            }
         }
         .contentShape(.rect)
     }
@@ -148,7 +162,7 @@ private struct ClaudeTabRow: View {
 
     var body: some View {
         let doing = session.doing(in: tab)
-        LookMenuRow(tab.displayTitle, detail: doing ?? tab.claudeDid?.line ?? tab.site, selected: browser.focusedClaudeTabID == tab.id, height: 44) {
+        LookMenuRow(tab.displayTitle, detail: doing ?? tab.site, selected: browser.focusedClaudeTabID == tab.id, height: 44) {
             Favicon(url: tab.address, title: tab.displayTitle)
                 .opacity(tab.isLoading ? 0.3 : 1)
                 .overlay { if tab.isLoading { ProgressView().controlSize(.mini) } }

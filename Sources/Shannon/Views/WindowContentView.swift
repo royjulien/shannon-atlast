@@ -96,13 +96,16 @@ struct WindowContentView: View {
         var under: Bool
     }
 
+    /// A private page on show: nothing of your projects beside it. In a chat alone, the window is as ever.
+    private var secret: Bool { model.stage(windowID).showsPage && model.atlast(windowID).isPrivate }
+
     private var room: Room {
         let stage = model.stage(windowID), under = vibe == .safariFull && stage.view == .web && stage.place == nil
         let start = model.tabsOnLeft ? (folded ? ProjectRail.width : sidebarWidth) + gap : gap
         let whole = size.width - start - gap
         let wanted = SidebarPanel.width(panelWidth)
-        let least: CGFloat = switch stage.view { case .chat: 420; case .both: StagePanes.leastChat + StagePanes.seam + StagePanes.leastPage; case .stack, .web: 480 }
-        let open = model.isSidebarOpen(windowID) && stage.place == nil && !model.atlast(windowID).isPrivate
+        let least: CGFloat = switch stage.view { case .chat: 420; case .both: StagePanes.leastChat + StagePanes.seam(vibe) + StagePanes.leastPage; case .stack, .web: 480 }
+        let open = model.isSidebarOpen(windowID) && stage.place == nil && !secret
         let panel: PanelPlace = !open ? .none : narrow ? .whole : whole - wanted - gap >= least ? .beside : .over
         return Room(start: start, width: whole - (panel == .beside ? wanted + gap : 0), panel: panel, panelWidth: wanted, under: under)
     }
@@ -158,7 +161,7 @@ struct WindowContentView: View {
                 atlast.addressBar(vibe == .safariFull ? .safari : .cards).frame(minWidth: 260, maxWidth: .infinity)
             }
             if !page || tabsOverPage { Spacer(minLength: 0) }
-            if !page, !atlast.isPrivate { atlast.folded(tabs: true) { openWeb() } }
+            if !page { atlast.folded(tabs: true) { openWeb() } }
             panelButton(room, inset: 4)
         }
         .padding(.trailing, 10)
@@ -166,7 +169,7 @@ struct WindowContentView: View {
         // Beside a chat, the tabs are over their page: from its left edge to its right one.
         .overlay(alignment: .topLeading) {
             if tabsOverPage {
-                let start = room.start + StagePanes.chatWidth(in: room.width, share: chatShare) + StagePanes.seam
+                let seam = StagePanes.seam(vibe), start = room.start + StagePanes.chatWidth(in: room.width, share: chatShare, seam: seam) + seam
                 atlast.tabs(.cards).zoomable("tabs", model, upTo: 1.15)
                     .padding(.leading, start)
                     .padding(.trailing, max(size.width - room.start - room.width, 58))
@@ -174,7 +177,7 @@ struct WindowContentView: View {
             }
         }
         .background(TitleBarArea())
-        .overlay(alignment: .bottom) { if atlast.isPrivate { PrivateLine() } }
+        .overlay(alignment: .bottom) { if page, atlast.isPrivate { PrivateLine() } }
         .animation(.snappy(duration: 0.25), value: room.panel)
     }
 
@@ -187,14 +190,14 @@ struct WindowContentView: View {
         return HStack(spacing: Self.gap) {
             if model.tabsOnLeft { foldButton }
             views(stage, box: Look.well)
-            if atlast.isPrivate { atlast.privateLabel }
+            if stage.place == nil, atlast.isPrivate { atlast.privateLabel }
             if stage.place == nil { atlast.addressBar(.chrome) } else { Spacer(minLength: 0); atlast.folded(tabs: false) {} }
             panelButton(room, inset: 9)
         }
         .padding(.horizontal, 9)
         .frame(height: Self.chromeRow)
         .background(.look(Look.bar))
-        .overlay(alignment: .bottom) { if atlast.isPrivate { PrivateLine() } }
+        .overlay(alignment: .bottom) { if stage.place == nil, atlast.isPrivate { PrivateLine() } }
     }
 
     private var foldButton: some View {
@@ -219,7 +222,7 @@ struct WindowContentView: View {
     @ViewBuilder private func panelButton(_ room: Room, inset: CGFloat) -> some View {
         let stage = model.stage(windowID), open = room.panel != .none
         HStack(spacing: 8) {
-            if stage.place == nil, !model.atlast(windowID).isPrivate {
+            if stage.place == nil, !secret {
                 if !open || room.panel == .whole { Rectangle().fill(.look(Look.fieldEdge)).frame(width: 1, height: 16).padding(.leading, 2) }
                 let project = model.panelProject(in: windowID)
                 LookIcon("sidebar.right", open ? "Close the project’s files" : "Files and changes" + (project.map { " in \($0)" } ?? ""), keys: "⌃⌘S", size: 15, lit: open) {
@@ -439,7 +442,7 @@ struct PageWithChat<Page: View>: View {
     /// The page has the window to itself; beside the chat there's nothing to add to it.
     let alone: Bool
     let corners: RectangleCornerRadii
-    /// How far the page runs on under the sidebar and the panel: what floats on it stays clear of them.
+    /// How far the page's card runs on past its frame, under the sidebar and the panel (Safari-like).
     let reach: EdgeInsets
     @ViewBuilder let page: (RectangleCornerRadii) -> Page
     @State private var dragStart: Double?
@@ -451,7 +454,7 @@ struct PageWithChat<Page: View>: View {
         let atlast = model.atlast(windowID)
         let pane = model.seamlessPane(windowID)
         let open = model.pageChatHeight > 0 && pane != nil
-        let below = alone && model.pageChat == .below && !atlast.isPrivate
+        let below = alone && model.pageChat == .below
         VStack(spacing: 0) {
             // Always the same view, whatever the chat does, so the page never reloads.
             page(below ? .init(topLeading: corners.topLeading, topTrailing: corners.topTrailing) : corners).overlay(alignment: .bottom) {
@@ -459,14 +462,12 @@ struct PageWithChat<Page: View>: View {
                     VStack(spacing: 8) {
                         // Watching Claude at work: what it does, and the way back to your page.
                         if atlast.showsPagePill { atlast.pagePill.padding(.bottom, alone && model.pageChat == .floating ? 0 : 16) }
-                        // A private window knows no chat.
-                        if alone, model.pageChat == .floating, !atlast.isPrivate { PageChat(windowID: windowID, model: model) }
-                        if alone, model.pageChat == .hidden, !atlast.isPrivate {
+                        if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
+                        if alone, model.pageChat == .hidden {
                             AttentionLine(windowID: windowID, model: model, place: .alone).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 16)
                         }
                     }
                 }
-                .padding(.leading, reach.leading).padding(.trailing, reach.trailing)
             }
             if below {
                 // One view whichever it holds, so the edge keeps the drag that swaps them.
@@ -481,10 +482,12 @@ struct PageWithChat<Page: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.leading, reach.leading).padding(.trailing, reach.trailing)
-                .background(Color(Theme.terminal))
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corners.bottomLeading, bottomTrailingRadius: corners.bottomTrailing, style: .continuous))
-                .overlay(alignment: .top) { Rectangle().fill(Color(Theme.hairline)).frame(height: 1) }
+                .background {
+                    UnevenRoundedRectangle(bottomLeadingRadius: corners.bottomLeading, bottomTrailingRadius: corners.bottomTrailing, style: .continuous)
+                        .fill(Color(Theme.terminal))
+                        .overlay(alignment: .top) { Rectangle().fill(Color(Theme.hairline)).frame(height: 1) }
+                        .padding(.leading, -reach.leading).padding(.trailing, -reach.trailing)
+                }
                 .overlay(alignment: .top) {
                     EdgeResizer(axis: .vertical, drag: resize, ended: { dragStart = nil }, toggle: toggle,
                                 help: "Drag up for the conversation, down for just the message field")

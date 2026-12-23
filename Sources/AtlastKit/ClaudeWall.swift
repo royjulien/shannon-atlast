@@ -37,7 +37,7 @@ struct ClaudeWall: View {
         let title = done ? "Claude is done with \(count == 1 ? "this tab" : "these \(these)")" : session.paused ? "Claude has stopped in \(these)" : "Claude is using \(these)"
         return VStack(alignment: .leading, spacing: 2) {
             Text(title).title().foregroundStyle(.look(Look.text)).lineLimit(1)
-            Text("For “\(session.title)”. Click one to watch it.").font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
+            Text("For “\(session.title)”. Click one to \(done ? "open" : "watch") it.").font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
         }
     }
 
@@ -61,7 +61,7 @@ private struct ClaudeTile: View {
 
     var body: some View {
         let doing = session.doing(in: tab)
-        let line = session.isDone ? "Done" : doing ?? tab.claudeDid?.line ?? tab.site
+        let line = session.isDone ? "Done" : doing ?? tab.site
         Button { browser.focusClaudeTab(tab) } label: {
             VStack(alignment: .leading, spacing: 10) {
                 Color.look(Look.raised)
@@ -106,6 +106,8 @@ final class ClaudePictures {
     func follow(_ tabs: @escaping () -> [BrowserTab]) async {
         while !Task.isCancelled {
             for tab in tabs() where !Task.isCancelled && tab.address != nil {
+                // A resting page stays as it is.
+                if tab.webView.superview == nil, images[tab.id] != nil { continue }
                 if let image = await Self.picture(of: tab) { images[tab.id] = image }
                 try? await Task.sleep(for: .milliseconds(120))
             }

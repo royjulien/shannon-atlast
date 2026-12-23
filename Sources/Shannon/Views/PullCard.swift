@@ -402,12 +402,12 @@ private struct Cautions: View {
     let chat: PanelChat
     var body: some View {
         if let file = local.committedSecrets.first {
-            line("\(file.name) may hold a password, and is saved on this branch: it would go to GitHub too.")
+            line("\(file.name) may hold a password, and is saved on this branch: it would go to GitHub too.", Look.needsYou)
         }
-        if chat.isWorking { line("\(chat.name) is still working here. What’s there so far is sent.") }
+        if chat.isWorking { line("\(chat.name) is still working here. What’s there so far is sent.", Look.muted) }
     }
-    private func line(_ text: String) -> some View {
-        Text(text).font(Look.label).foregroundStyle(.look(Look.needsYou)).fixedSize(horizontal: false, vertical: true)
+    private func line(_ text: String, _ color: NSColor) -> some View {
+        Text(text).font(Look.label).foregroundStyle(.look(color)).fixedSize(horizontal: false, vertical: true)
     }
 }
 

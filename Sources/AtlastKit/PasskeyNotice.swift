@@ -17,6 +17,7 @@ final class PasskeyNotice: NSObject, WKScriptMessageHandler {
     }
 
     func dismiss(_ page: WKWebView) { askedOn[ObjectIdentifier(page)] = nil }
+    func debugAsk(_ page: WKWebView) { askedOn[ObjectIdentifier(page)] = page.url?.host() }
 
     nonisolated func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {

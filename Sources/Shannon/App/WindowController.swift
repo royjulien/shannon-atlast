@@ -228,7 +228,7 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         window?.titleVisibility = .hidden // Atlast's window: no title, the backdrop runs under the buttons
         guard let w = model.window(windowID) else { return }
         guard let tab = w.activeTab else { // web tabs alone: the page's
-            let page = model.atlast(windowID).title ?? "New Tab"
+            let page = model.atlast(windowID).title ?? "New tab"
             if window?.title != page { window?.title = page }
             return
         }

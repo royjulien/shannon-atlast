@@ -34,9 +34,10 @@ struct LibraryView: View {
             if list != .downloads {
                 HStack(spacing: 9) {
                     Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(.look(Look.muted))
-                    TextField(list == .history ? "Search history" : "Search bookmarks", text: $query)
-                        .textFieldStyle(.plain).font(Look.reading).focused($searching)
-                        .accessibilityLabel(list == .history ? "Search history" : "Search bookmarks")
+                    TextField("", text: $query)
+                        .textFieldStyle(.plain).focused($searching)
+                        .lookPrompt(list == .history ? "Search history" : "Search bookmarks", query)
+                        .font(Look.reading)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 38)

@@ -386,7 +386,7 @@ final class BrowserTab: Identifiable {
         if let leader = canvas?.leader, !leader.tab.title.isEmpty { return leader.tab.title }
         if !title.isEmpty { return title }
         if !pendingTitle.isEmpty { return pendingTitle }
-        return address?.host() ?? "New Tab"
+        return address?.host() ?? "New tab"
     }
 }
 
@@ -1099,7 +1099,7 @@ final class Browser {
     /// ⌘1–⌘8 pick that tab; ⌘9 always picks the last one, as in other browsers.
     func selectTab(number: Int) {
         let tabs = currentProfile.tabs
-        guard !tabs.isEmpty else { return }
+        guard !tabs.isEmpty, number > 0 else { return }
         select(number == 9 ? tabs[tabs.count - 1] : tabs[min(number, tabs.count) - 1])
     }
 

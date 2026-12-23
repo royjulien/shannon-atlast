@@ -452,6 +452,9 @@ final class DebugChannel {
         case "siteAccess":
             // siteAccess allow|deny: answers the shown page's microphone or camera card.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSiteAccess(a1 == "allow") }
+        case "pageAsks":
+            // pageAsks microphone|camera|passkey: that card, as if the shown page had asked.
+            if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugAsk(a1) }
         case "atlastSelect":
             // atlastSelect <index>: goes to that tab.
             if let w = keyWindowID ?? model.layout.windows.first?.id { model.atlast(w).debugSelect(Int(a1) ?? 0) }
@@ -661,9 +664,24 @@ final class DebugChannel {
                 holder.close()
             }
         case "hover":
-            // hover <x> <y>: the pointer over a point of the first window (from its top left), as its tracking sees it.
+            // hover <x> <y> [seconds]: the pointer over a point of the first window (from its top left), as its tracking
+            // sees it. For that long, since where yours really is wins again at the next update.
             if let window = debugWindow as? TerminalWindow, let x = Double(a1), let y = Double(a2) {
-                window.holdStill(at: NSPoint(x: x, y: window.frame.height - y))
+                let place = NSPoint(x: x, y: window.frame.height - y)
+                window.holdStill(at: place)
+                // As AppKit tells them: every view that follows the pointer there.
+                func tell(_ view: NSView) {
+                    for area in view.trackingAreas where area.options.contains(.mouseMoved) || area.options.contains(.mouseEnteredAndExited) {
+                        guard let owner = area.owner as? NSResponder,
+                              let event = NSEvent.mouseEvent(with: .mouseMoved, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { continue }
+                        owner.mouseMoved(with: event)
+                    }
+                    view.subviews.forEach(tell)
+                }
+                window.contentView.map(tell)
+                let until = Date.now.addingTimeInterval(args.count > 3 ? Double(args[3]) ?? 0 : 0)
+                Task { while Date.now < until { try? await Task.sleep(for: .milliseconds(15)); window.contentView.map(tell) } }
             }
         case "dragRegion?":
             // dragRegion? <path>: where the Mac itself moves the first window on a press, as AppKit last told it.
@@ -992,6 +1010,21 @@ final class DebugChannel {
         case "resize":
             if let w = Double(a1), let h = Double(a2), let win = NSApp.orderedWindows.first(where: { $0 is TerminalWindow }) {
                 win.setContentSize(NSSize(width: w, height: h))
+            }
+        case "sheet":
+            // sheet chrome|terminal|group|none: a dialog, with made-up tabs from Terminal, to look at.
+            guard let w = model.layout.windows.first?.id else { return }
+            switch a1 {
+            case "chrome": model.atlast(w).importFromChrome()
+            case "group": model.editingGroupID = model.window(w)?.activeTab?.groupID
+            case "terminal":
+                let ref = AgentSessionRef(sessionID: UUID().uuidString, title: "Discount codes in the cart", arguments: ["claude"])
+                model.importing = ([
+                    ImportCandidate(tty: "/dev/ttys901", terminalWindowID: 1, terminalTabIndex: 0, cwd: "/Users/ana/shop", customTitle: nil, kind: .claude(ref: ref, pid: 1, busy: true)),
+                    ImportCandidate(tty: "/dev/ttys902", terminalWindowID: 1, terminalTabIndex: 1, cwd: "/Users/ana/shop", customTitle: "Tests", kind: .shell(runningCommand: "npm")),
+                    ImportCandidate(tty: "/dev/ttys903", terminalWindowID: 2, terminalTabIndex: 0, cwd: "/Users/ana/books", customTitle: nil, kind: .tmux(session: "server")),
+                ], w)
+            default: model.importing = nil; model.editingGroupID = nil
             }
         case "projectEdit":
             // Opens project N's editor (0 = the first in the sidebar), as its sliders button does.

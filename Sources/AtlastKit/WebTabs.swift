@@ -34,7 +34,7 @@ struct TabStrip: View {
         let pin = TabWidths.Want(least: look.pin, most: look.pin)
         let pinRow = TabRowLayout(ids: pinIDs, wants: pins.map { _ in pin }, visitor: pin, gap: 2, shift: browser.shift(in: .pins, pinIDs), in: .infinity)
         GeometryReader { geo in
-            let claudeRoom = hasClaude ? min(claudeWidth, geo.size.width * 0.5) : 0
+            let claudeRoom = hasClaude ? claudeWidth : 0
             let pinsWidth = pinRow.width > 0 ? pinRow.width + 4 : 0
             let room = geo.size.width - (profile.isPrivate ? 0 : Self.aside) - pinsWidth - Self.aside - (hasClaude ? claudeRoom + 8 : 0)
                 - (look == .chrome ? 12 : 0)
@@ -87,20 +87,27 @@ struct TabStrip: View {
                 LookIcon("plus", "New tab", keys: "⌘T") { browser.newTab() }
                     .padding(.leading, look == .chrome ? 6 : 4).padding(.bottom, look == .chrome ? 3 : 0)
                 Spacer(minLength: 0)
-                if hasClaude {
-                    ScrollView(.horizontal) {
-                        ClaudeGroups(height: look == .chrome ? 30 : 32).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { claudeWidth = $0 }
-                    }
-                    .scrollIndicators(.never)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(width: claudeRoom, height: look == .chrome ? 30 : 32)
-                    .padding(.leading, 8).padding(.bottom, look == .chrome ? 2 : 0)
-                }
+                if hasClaude { Color.clear.frame(width: claudeRoom + 8, height: 1) }
             }
             .frame(maxHeight: .infinity, alignment: look == .chrome ? .bottom : .center)
+            .overlay(alignment: look == .chrome ? .bottomTrailing : .trailing) {
+                if hasClaude { claude(within: geo.size.width * 0.5) }
+            }
         }
         .tabStripPlace()
         .background(TitleBarArea())
+    }
+
+    /// Claude's groups, as full as half the row lets them be.
+    private func claude(within half: CGFloat) -> some View {
+        let height: CGFloat = look == .chrome ? 30 : 32
+        return ViewThatFits(in: .horizontal) {
+            ForEach(ClaudeGroups.Room.allCases, id: \.self) { ClaudeGroups(height: height, room: $0) }
+            ScrollView(.horizontal) { ClaudeGroups(height: height, room: .oneSite) }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { claudeWidth = $0 }
+        .frame(width: half, height: height, alignment: .trailing)
+        .padding(.bottom, look == .chrome ? 2 : 0)
     }
 
     private func want(_ item: TopItem) -> TabWidths.Want {

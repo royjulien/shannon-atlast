@@ -532,6 +532,13 @@ public final class AtlastWindow {
         if let page = browser.currentTab?.webView { SiteAccess.shared.answer(yes, on: page) }
     }
 
+    /// Puts a card on the shown page as if it had asked: for the microphone (which macOS asks about first), or a passkey.
+    public func debugAsk(_ what: String) {
+        guard let page = browser.currentTab?.webView, let url = page.url else { return }
+        if what == "passkey" { return PasskeyNotice.shared.debugAsk(page) }
+        SiteAccess.shared.request(what == "camera" ? .camera : .microphone, site: SiteAccess.site(url), on: page, profile: browser.currentProfile.home.id) { _ in }
+    }
+
     /// Goes to the nth tab, as a click on it does.
     public func debugSelect(_ index: Int) {
         let tabs = browser.currentProfile.tabs
@@ -640,11 +647,11 @@ struct FoldedBrowser: View {
     var body: some View {
         HStack(spacing: 6) {
             if tabs {
-                let count = browser.currentProfile.tabs.count
+                let count = browser.currentProfile.tabs.count, secret = browser.currentProfile.isPrivate
                 Button(action: open) {
                     HStack(spacing: 8) {
-                        Image(systemName: "globe").font(.system(size: 14, weight: .medium))
-                        Text(count == 0 ? "Open the web" : "\(count) web tab\(count == 1 ? "" : "s")")
+                        if secret { VoiceRing(mode: .secret).frame(width: 14, height: 14) } else { Image(systemName: "globe").font(.system(size: 14, weight: .medium)) }
+                        Text(count == 0 ? "Open the web" : "\(count) \(secret ? "private" : "web") tab\(count == 1 ? "" : "s")")
                     }
                 }
                 .buttonStyle(LookButtonStyle(.quiet))

@@ -133,7 +133,7 @@ private struct TrafficLights: View {
 /// A page's title for a tab: the page's own, or its address.
 @MainActor private func tabTitle(_ device: Device) -> String {
     let title = device.tab.title
-    return title.isEmpty ? (device.host.isEmpty ? "New Tab" : device.host) : title
+    return title.isEmpty ? (device.host.isEmpty ? "New tab" : device.host) : title
 }
 
 // MARK: Status bars

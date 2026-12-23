@@ -426,9 +426,10 @@ extension AppModel: ProfileKeeper {
         windows?.focusWindow(for: windowID)
     }
 
+    /// Its agents count: after it answered, they go on in its tabs. A server it left running doesn't.
     func isWorking(_ caller: ClaudeCaller) -> Bool? {
         guard let pane = sessions.pane(ofProcess: caller.pid), let agent = agents[pane] else { return nil }
-        return agent.status != .idle
+        return agent.status != .idle || (agent.usage?.runningAgents ?? 0) + (agent.usage?.running(.workflow) ?? 0) > 0
     }
 
     func setBrowserProfile(_ profile: String?, project id: UUID) {

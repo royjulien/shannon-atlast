@@ -368,8 +368,8 @@ struct SidebarTabRow: View {
                     return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
                 })
         .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
-        .help(([subtitle] + [model.currentDirectory(of: tab).map(Folder.short)]).compactMap { $0 }
-            .joined(separator: "\n"))
+        .help(([subtitle] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
+            .compactMap { $0 }.joined(separator: "\n"))
     }
 
     private var nameField: some View {
@@ -386,14 +386,8 @@ struct SidebarTabRow: View {
             }
     }
 
-    /// Small, after the name: kept with a page, another AI, pinned, split.
+    /// Small, after the name: another AI, pinned, split.
     @ViewBuilder private var marks: some View {
-        if tab.linkedPage != nil {
-            Image(systemName: "link")
-                .font(.system(size: 11 * scale, weight: .medium))
-                .foregroundStyle(.look(Look.faint))
-                .help("Kept with a page: picking one brings up the other")
-        }
         if let ai = model.ai(ofTab: tab), ai != .claude {
             AIBadge(ai: ai, size: 14).help("Runs \(ai.name)")
         }

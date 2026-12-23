@@ -46,7 +46,7 @@ struct PaneHeader: View {
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, !linked ? 8 : model.browserVibe == .chrome ? 36 : 20)
+        .padding(.trailing, !linked ? 8 : model.browserVibe == .chrome ? 44 : 20)
         .frame(height: Self.height)
         .background(Color(Theme.terminal))
         .overlay(alignment: .bottom) {

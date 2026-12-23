@@ -24,12 +24,13 @@ struct StagePanes: View {
     static let usualShare = 0.0
     static let leastChat: CGFloat = 340
     static let leastPage: CGFloat = 400
-    /// Between the chat and the page.
-    static let seam: CGFloat = 8
+    /// Between the chat and the page: a gap, or in the Chrome-like style, all in one piece, only a line.
+    static func seam(_ vibe: BrowserVibe) -> CGFloat { vibe == .chrome ? 0 : 8 }
+    private var seam: CGFloat { Self.seam(vibe) }
     /// Stacked: what shows of the card underneath.
     static let edge: CGFloat = 40
 
-    static func chatWidth(in total: CGFloat, share: Double) -> CGFloat {
+    static func chatWidth(in total: CGFloat, share: Double, seam: CGFloat) -> CGFloat {
         let wanted = share == usualShare ? min(max(leastChat, total * 0.37), 520) : (total - seam) * share
         return min(max(leastChat, wanted), max(leastChat, total - seam - leastPage)).rounded()
     }
@@ -51,12 +52,12 @@ struct StagePanes: View {
             // The changes go where the page is, or beside a chat on its own; where there's no room for two, over all,
             // next to the panel they're picked in.
             let reviewRoom = underPanel > 0 ? max(total - underPanel, min(total, AppModel.leastReview)) : total
-            let reviewBeside = review != nil && view == .chat && underPanel == 0 && total >= Self.leastChat + Self.seam + Self.leastPage
-            let both = Self.chatWidth(in: total, share: share)
+            let reviewBeside = review != nil && view == .chat && underPanel == 0 && total >= Self.leastChat + seam + Self.leastPage
+            let both = Self.chatWidth(in: total, share: share, seam: seam)
             // Stacked, neither card moves: the one you use comes on top, the other stays put under it, so what you point
             // at stays under the pointer, and nothing rewraps or reloads.
             let chatWidth = view == .both || reviewBeside ? both : view == .chat ? total : stacked ? total - Self.edge : min(lastChat ?? total, total)
-            let pageX = view == .both ? both + Self.seam : stacked ? Self.edge : 0
+            let pageX = view == .both ? both + seam : stacked ? Self.edge : 0
             ZStack(alignment: .topLeading) {
                 ChatCard(windowID: windowID, model: model, corners: .init(topLeading: radius, bottomLeading: radius, bottomTrailing: square, topTrailing: square))
                     .overlay(alignment: .leading) { chromeLine(view != .web) }
@@ -71,7 +72,7 @@ struct StagePanes: View {
                     PageCard(windowID: windowID, model: model, bar: bar(view), alone: alone,
                              corners: alone && vibe == .safariFull ? .init() : .init(topLeading: square, bottomLeading: square, bottomTrailing: radius, topTrailing: radius),
                              reach: reach, beside: view == .both, chrome: vibe == .chrome)
-                        .overlay(alignment: .leading) { chromeLine(view != .both) }
+                        .overlay(alignment: .leading) { chromeLine(true) }
                         .frame(width: max(total - pageX, 1))
                         .modifier(StackCard(on: stacked, top: pageOnTop, radius: radius, strip: .trailing))
                         .accessibilityHidden(stacked && !pageOnTop)
@@ -80,7 +81,7 @@ struct StagePanes: View {
                 }
                 if let review {
                     let beside = reviewBeside || (view == .both && underPanel == 0)
-                    let x = stacked ? Self.edge : beside ? both + Self.seam : 0
+                    let x = stacked ? Self.edge : beside ? both + seam : 0
                     ReviewPage(windowID: windowID, model: model, review: review, radius: radius)
                         .id(ObjectIdentifier(review))
                         .frame(width: max(reviewRoom - x, 1))
@@ -98,14 +99,14 @@ struct StagePanes: View {
                 }
                 if view == .both || reviewBeside {
                     Seam(windowID: windowID, model: model, kept: kept, offered: review == nil, atEdge: vibe == .chrome)
-                        .frame(width: Self.seam, height: geo.size.height)
+                        .frame(width: seam, height: geo.size.height)
                         .offset(x: both)
                         .zIndex(4)
                     EdgeResizer(drag: { drag($0, from: both, total: total) }, ended: { dragStart = nil },
                                 toggle: { withAnimation(.snappy(duration: 0.2)) { share = Self.usualShare } },
                                 help: "Drag to give one side more room, all the way to show only the other. Double-click for the usual split")
                         .padding(.top, 44) // the link's, over it
-                        .offset(x: both + (Self.seam - EdgeResizer.grab) / 2)
+                        .offset(x: both + (seam - EdgeResizer.grab) / 2)
                         .zIndex(3)
                 }
             }
@@ -148,7 +149,7 @@ struct StagePanes: View {
     private func drag(_ dx: CGFloat, from current: CGFloat, total: CGFloat) {
         let start = dragStart ?? current
         dragStart = start
-        let wanted = start + dx, room = total - Self.seam
+        let wanted = start + dx, room = total - seam
         func set() { share = Double(min(max(Self.leastChat, wanted), max(Self.leastChat, room - Self.leastPage)) / max(room, 1)) }
         if model.review(in: windowID) != nil {
             // Dragged away, the changes close; the chat beside them stays.

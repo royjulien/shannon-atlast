@@ -289,11 +289,12 @@ struct FindBar: View {
     var body: some View {
         HStack(spacing: 2) {
             Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.look(Look.muted)).padding(.trailing, 7)
-            TextField("Find on this page", text: $query)
+            TextField("", text: $query)
                 .textFieldStyle(.plain)
+                .focused($focused)
+                .lookPrompt("Find on this page", query)
                 .font(Look.body)
                 .frame(width: 200)
-                .focused($focused)
                 .onChange(of: query) { find(backwards: false, asTyped: true) }
                 .onSubmit { find(backwards: NSEvent.modifierFlags.contains(.shift)) }
             if !found && !query.isEmpty { Text("Not found").font(Look.label).foregroundStyle(.look(Look.muted)).padding(.trailing, 6) }
@@ -354,7 +355,11 @@ struct AddressField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: size)
-        field.placeholderString = placeholder
+        let place = NSMutableParagraphStyle()
+        place.alignment = alignment
+        place.lineBreakMode = .byTruncatingTail
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
+            .font: NSFont.systemFont(ofSize: size), .foregroundColor: Look.faint, .paragraphStyle: place])
         field.alignment = alignment
         field.cell?.isScrollable = true
         field.cell?.wraps = false

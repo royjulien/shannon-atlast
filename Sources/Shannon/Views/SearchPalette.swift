@@ -21,8 +21,10 @@ struct SearchPalette: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.text))
-                    TextField("Find a session, a tab, a site or a command", text: $query)
-                        .textFieldStyle(.plain).font(Look.reading).focused($focused)
+                    TextField("", text: $query)
+                        .textFieldStyle(.plain).focused($focused)
+                        .lookPrompt("Find a session, a tab, a site or a command", query)
+                        .font(Look.reading)
                         .onSubmit { run(flat, at: selection) }
                         .onKeyPress(.downArrow) { move(1, flat.count) }
                         .onKeyPress(.upArrow) { move(-1, flat.count) }
@@ -107,7 +109,7 @@ struct SearchPalette: View {
         let all = windows.flatMap(\.tabs)
         // What needs you first.
         let asking = all.filter { model.status(ofTab: $0) == .needsYou }, rest = all.filter { model.status(ofTab: $0) != .needsYou }
-        let sessions = (asking + rest).filter { (!text.isEmpty || $0.id != model.window(windowID)?.activeTabID) && matches($0.displayTitle, model.project(ofTab: $0)?.name ?? "") }.prefix(text.isEmpty ? 5 : 8).map { tab in
+        let sessions = (asking + rest).filter { matches($0.displayTitle, model.project(ofTab: $0)?.name ?? "") }.prefix(text.isEmpty ? 5 : 8).map { tab in
             PaletteItem(id: "s-\(tab.id)", icon: .status(model.status(ofTab: tab)), title: tab.displayTitle, detail: model.project(ofTab: tab)?.name) {
                 if let home = model.windowID(containingTab: tab.id), home != windowID { model.windows?.focusWindow(for: home) }
                 model.open(tab.id)

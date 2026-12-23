@@ -374,18 +374,32 @@ public struct LookWords: View {
     let prompt: String
     @Binding var text: String
     let lines: ClosedRange<Int>
+    @FocusState private var typing: Bool
     public init(_ prompt: String, text: Binding<String>, lines: ClosedRange<Int> = 1...4) { self.prompt = prompt; _text = text; self.lines = lines }
 
     public var body: some View {
-        TextField("", text: $text, axis: .vertical)
+        // While you type in it, its own prompt: it goes at the first key of an accent, before there's any text.
+        TextField(typing ? prompt : "", text: $text, axis: .vertical)
             .textFieldStyle(.plain)
+            .focused($typing)
             .foregroundStyle(.look(Look.text))
             .lineLimit(lines)
             .multilineTextAlignment(.leading)
             .overlay(alignment: .topLeading) {
-                if text.isEmpty { Text(prompt).foregroundStyle(.look(Look.faint)).multilineTextAlignment(.leading).allowsHitTesting(false).accessibilityHidden(true) }
+                if text.isEmpty, !typing { Text(prompt).foregroundStyle(.look(Look.faint)).multilineTextAlignment(.leading).allowsHitTesting(false).accessibilityHidden(true) }
             }
             .accessibilityLabel(prompt)
+    }
+}
+
+extension View {
+    /// What a one-line field says while it's empty. SwiftUI gives a field's own prompt a color of its own, whatever it's
+    /// told: too close to what's typed.
+    public func lookPrompt(_ words: String, _ typed: String) -> some View {
+        overlay(alignment: .leading) {
+            if typed.isEmpty { Text(words).foregroundStyle(.look(Look.faint)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .accessibilityLabel(words)
     }
 }
 
@@ -417,8 +431,8 @@ public struct LookField: View {
     }
 
     private var input: some View {
-        Group { if secret { SecureField(prompt, text: $text) } else { TextField(prompt, text: $text) } }
-            .textFieldStyle(.plain).font(Look.body).onSubmit(submit).accessibilityLabel(prompt)
+        Group { if secret { SecureField("", text: $text) } else { TextField("", text: $text) } }
+            .textFieldStyle(.plain).onSubmit(submit).lookPrompt(prompt, text).font(Look.body)
     }
 }
 

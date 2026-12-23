@@ -93,7 +93,10 @@ public struct ChangedFile: Equatable, Hashable, Sendable, Identifiable {
                                           uncommitted: true, untracked: untracked, movedFrom: from)
             }
         }
-        return files.values.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        // Those that may hold a password come last: they're the ones that stay here.
+        return files.values.sorted {
+            $0.mayHoldSecrets != $1.mayHoldSecrets ? $1.mayHoldSecrets : $0.path.localizedStandardCompare($1.path) == .orderedAscending
+        }
     }
 
     // MARK: What not to send without asking
