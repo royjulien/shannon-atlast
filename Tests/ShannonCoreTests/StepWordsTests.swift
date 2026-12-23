@@ -86,6 +86,16 @@ struct StepWordsTests {
         #expect(turn([.tool(waiting)]).nothingDoneYet && !turn([.tool(edit), .tool(waiting)]).nothingDoneYet && !turn([.text("Done.")]).nothingDoneYet)
     }
 
+    @Test func whatItSaidBeforeAsking() {
+        var done = call("Bash", "npm test")
+        done.result = "ok"
+        let push = call("Bash", "git push"), other = call("Bash", "npm publish"), ask = call("AskUserQuestion", "")
+        #expect(turn([.text("Let me look."), .tool(done), .text("It’s ready."), .tool(push)]).saidLast == ["It’s ready."])
+        #expect(turn([.text("Both now."), .tool(push), .tool(other)]).saidLast == ["Both now."])
+        #expect(turn([.text("Let me look."), .tool(done), .tool(push)]).saidLast == [], "said about something else")
+        #expect(turn([.text("Which?"), .tool(ask)]).saidLast == [] && turn([.text("Done.")]).saidLast == [])
+    }
+
     @Test func whatItDoesNow() {
         var done = call("Bash", "ls")
         done.result = "a"

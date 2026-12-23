@@ -54,6 +54,19 @@ public struct Conversation: Equatable, Sendable {
                 return asked.text.isEmpty && asked.answers.isEmpty ? nil : asked
             }
         }
+        /// What it wrote right before the steps it waits on now: with a yes to give, that says what it's about.
+        public var saidLast: [String] {
+            var at = steps.count - 1, waits = false
+            while at >= 0, case .tool(let call) = steps[at], call.result == nil {
+                if ["AskUserQuestion", "ExitPlanMode"].contains(call.name) { return [] } // `asked` has it
+                at -= 1
+                waits = true
+            }
+            guard waits else { return [] }
+            var said: [String] = []
+            while at >= 0, case .text(let t) = steps[at] { said.insert(t, at: 0); at -= 1 }
+            return said
+        }
         public var answer: [String] {
             steps[answerStart...].compactMap { if case .text(let t) = $0 { t } else { nil } }
         }

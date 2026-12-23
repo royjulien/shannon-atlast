@@ -678,7 +678,7 @@ struct ReaderView: View {
         return TurnView(turn: turn, notices: notices, live: live,
                         focus: focus, workOpen: !focus != openWork.contains(turn.id), openTools: openTools,
                         toggleWork: { toggle(&openWork, turn.id) }, toggleTool: { toggle(&openTools, $0) },
-                        showsPrompt: showsPrompt, isLast: turn.id == turns.last?.id)
+                        showsPrompt: showsPrompt, isLast: turn.id == turns.last?.id, asks: turn.id == turns.last?.id && agent?.status == .waiting)
             .equatable()
     }
 

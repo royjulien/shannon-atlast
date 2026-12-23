@@ -22,6 +22,8 @@ struct TurnView: View, Equatable {
     var showsPrompt = true
     /// Nothing came after it yet.
     var isLast = false
+    /// It waits for your yes.
+    var asks = false
     /// The zoom it was drawn at: a change redraws it (it's otherwise skipped when equal).
     var zoom = ReaderZoom.shared.scale
     /// How many of its last steps are drawn: a turn of hundreds (a long ChatGPT run) drew them all
@@ -30,14 +32,14 @@ struct TurnView: View, Equatable {
     static let stepPage = 100
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.turn == b.turn && a.notices == b.notices && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast
+        a.turn == b.turn && a.notices == b.notices && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast && a.asks == b.asks
             && a.focus == b.focus && a.workOpen == b.workOpen && a.openTools == b.openTools
     }
 
     var body: some View {
         // Steps to show: a line Claude's app wrote isn't one.
         let steps = turn.work.contains { switch $0 { case .tool, .text: true; default: false } }
-        let first = live || !focus
+        let first = live || asks || !focus
         // What it does now shows at the end of the chat, and what it asks in its own box.
         let early = isLast && !workOpen && turn.nothingDoneYet
         // Told in the steps, when they're open above the rest.
@@ -52,6 +54,7 @@ struct TurnView: View, Equatable {
                 ForEach(turn.asked) { AskedView(asked: $0) }
                 ForEach(Array(turn.messagesWithImages.enumerated()), id: \.offset) { _, m in MidTurnMessage(text: m.text, images: m.images) }
             }
+            if asks, !told { ForEach(Array(turn.saidLast.enumerated()), id: \.offset) { _, text in MarkdownView(text: text) } }
             ForEach(Array(turn.answer.enumerated()), id: \.offset) { _, text in MarkdownView(text: text) }
             // What its app said beside the answer: a command's result, a limit, a lost connection.
             if !told { ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in NoteRow(text: note.text, isError: note.isError) } }
