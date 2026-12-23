@@ -7,6 +7,7 @@ New:
 - From your changes to a pull request in the right panel (⌃⌘S), without a terminal: name it, describe it (or let Claude write both), tick what goes in, and one button makes the branch, commits, pushes and opens it. Later changes go to the same pull request. Rename it, mark it ready, merge it and go back to the main branch from there too. Files that usually hold passwords or keys are left out unless you tick them, and nothing is ever force-pushed.
 - See what changed, line by line, beside the chat: click a file in the right panel for its changes, or the whole file with its changes marked. Browse and search all of the project's files the same way, and open someone else's pull request to read what it changes. ⌘F finds, Esc closes.
 - The right panel is kept per profile, as the left sidebar is: closing it, or picking another of its tabs, in one profile leaves the others as they were.
+- The Mac stays awake while an AI works, so a long task goes on through the night, on battery too. The screen still turns off, and the Mac sleeps as usual once the work is done. Settings › General can keep it awake all the time Shannon is open, for scheduled tasks, or never. Closing the lid still puts it to sleep.
 
 ## 0.1.1
 

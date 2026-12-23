@@ -272,9 +272,29 @@ private struct SettingsList: View {
                     Toggle("Open new sessions in Chat", isOn: $model.startInGodMode).settingsSwitch()
                 }
             }
+            SettingsGroup("Long tasks") {
+                SettingsLine("Keep this Mac awake", keepAwakeDetail) {
+                    Picker("Keep this Mac awake", selection: Bindable(KeepAwake.shared).choice) {
+                        Text("While AI works").tag(StayAwake.Choice.working)
+                        Text("Always").tag(StayAwake.Choice.always)
+                        Text("Never").tag(StayAwake.Choice.never)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }
             AtlastHost.settingsView("general.browser")
             ImportGroup(windowID: windowID, model: model)
         }
+    }
+
+    private var keepAwakeDetail: String {
+        let awake = KeepAwake.shared
+        let what = switch awake.choice {
+        case .working: "Work goes on all night, on battery too. The screen still turns off. Closing the lid stops it."
+        case .always: "As long as Shannon is open, so scheduled tasks run on time. Uses more battery. Closing the lid stops it."
+        case .never: "The Mac goes to sleep as usual, and work stops until it wakes."
+        }
+        return [what, awake.now].compactMap { $0 }.joined(separator: " ")
     }
 
     private var appearance: some View {

@@ -164,6 +164,12 @@ Each conversation keeps its place when you switch tabs.
 **Unread and pinned.** Right-click a session to mark it unread (it waits for you like a
 finished one) or to pin it to the top of its project.
 
+**Long tasks.** The Mac stays awake while an AI works, on battery too, so
+work goes on through the night. The screen still turns off, and once nothing
+works the Mac sleeps as usual. Settings › General › Keep this Mac awake has
+Always (for scheduled tasks at night) and Never. Closing the lid, or an empty
+battery, still puts the Mac to sleep.
+
 **Files from the conversation.** In Chat, click a file's name (under "Files
 changed", on a Read or Edit step, or a path Claude writes in its answer, like
 `Sources/App.swift:12`, or just a name like `synonyms.json` for a file somewhere under
