@@ -514,7 +514,7 @@ struct ReaderView: View {
                     }
                 }
             }
-        } else if agent?.transcriptPath == nil {
+        } else if agent?.transcriptPath == nil || !waiting.isEmpty {
             empty(agent)
         } else {
             waitingFor(EmptyChat.reading.words("", resumed: true))
@@ -525,15 +525,34 @@ struct ReaderView: View {
     @ViewBuilder private func empty(_ agent: AgentSnapshot?) -> some View {
         let why = emptyWhy
         let words = why.words((agent?.ai ?? .claude).name, resumed: agent?.resumed == true)
-        VStack(spacing: 14) {
-            if why.isBusy { waitingFor(words) } else { placeholder(words) }
-            if let notices = agent?.notices, !notices.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(notices, id: \.text) { NoteRow(text: $0.text, isError: $0.isError) }
-                }
-                .frame(maxWidth: Self.column, alignment: .leading)
-                .padding(.horizontal, 20)
+        if waiting.isEmpty {
+            VStack(spacing: 14) {
+                if why.isBusy { waitingFor(words) } else { placeholder(words) }
+                notes(agent).padding(.horizontal, 20).frame(maxWidth: Self.column)
             }
+        } else {
+            // Your first message, before the conversation has it: where it will be then.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if why != .new { Text(words).font(Look.label).foregroundStyle(Color(Theme.textMuted)) }
+                    notes(agent)
+                    pendingArea(agent)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .frame(maxWidth: Self.column, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+        }
+    }
+
+    @ViewBuilder private func notes(_ agent: AgentSnapshot?) -> some View {
+        if let notices = agent?.notices, !notices.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(notices, id: \.text) { NoteRow(text: $0.text, isError: $0.isError) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -1099,8 +1118,10 @@ struct ReaderView: View {
             if case .prompt(let p) = turn.kind { texts.append((p, turn.startedAt)) }
             return texts
         }
+        let over = [.idle, nil].contains(model.agents[paneID]?.status) && !model.isHolding(paneID)
         return pending.filter { message in
-            if Date().timeIntervalSince(message.at) > 600 { return false }
+            // Never seen in the conversation, and nothing left it could be waiting for.
+            if over, Date().timeIntervalSince(message.at) > 600 { return false }
             // Files alone: Claude writes them down as "[Image #1]", or lists them.
             let key = message.text.isEmpty ? (message.files.isEmpty ? "" : "[Image") : String(message.text.prefix(200))
             return !recent.contains { text, at in
