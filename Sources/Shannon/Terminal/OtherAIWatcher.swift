@@ -70,7 +70,10 @@ final class OtherAIWatcher {
             mirror = AIMirror(ai: which)
             kept = resumed.flatMap { Self.keptMirror(which, id: $0) }
         }
-        if source == nil || provisional {
+        if let packed = source, PackedFile.isPacked(packed), case let own = packed.deletingPathExtension(),
+           FileManager.default.fileExists(atPath: own.path) {
+            switchTo(own, made: true) // you wrote in it: ChatGPT unpacked it to go on
+        } else if source == nil || provisional {
             // Until it has a file it made itself, it keeps looking: a resumed session's, picked by being
             // written to, gives way to a new one's.
             if Date().timeIntervalSince(lastLookup) > 2 { lastLookup = Date(); attach() }
@@ -195,7 +198,10 @@ final class OtherAIWatcher {
     private func codexFile(id: String) -> URL? {
         let codex = Self.home.appending(path: ".codex")
         let fm = FileManager.default
-        func named(_ files: [URL]) -> URL? { files.first { $0.pathExtension == "jsonl" && $0.lastPathComponent.contains(id) } }
+        func named(_ files: [URL]) -> URL? {
+            let its = files.filter { $0.lastPathComponent.contains(id) }
+            return its.first { $0.pathExtension == "jsonl" } ?? its.first { $0.lastPathComponent.hasSuffix(".jsonl" + PackedFile.suffix) }
+        }
         for folder in AISessionMatch.codexFolders(id: id) {
             let files = (try? fm.contentsOfDirectory(at: codex.appending(path: "sessions/" + folder), includingPropertiesForKeys: nil)) ?? []
             if let file = named(files) { return file }
@@ -221,6 +227,13 @@ final class OtherAIWatcher {
     private func switchTo(_ file: URL, made: Bool) {
         guard let ai else { return }
         if made { Self.waiting[ObjectIdentifier(self)] = nil }
+        if let packed = source, packed.path == file.path + PackedFile.suffix, !catchingUp, offset > 0 {
+            // The same file, unpacked: gone on with from where it was.
+            Self.claimed.remove(packed.path)
+            Self.claimed.insert(file.path)
+            source = file
+            return read()
+        }
         generation += 1; catchingUp = false
         if let source {
             // A file of its own turned up: start over from it.
@@ -231,7 +244,7 @@ final class OtherAIWatcher {
         source = file
         provisional = !made
         Self.claimed.insert(file.path)
-        let name = file.deletingPathExtension().lastPathComponent
+        let name = (PackedFile.isPacked(file) ? file.deletingPathExtension() : file).deletingPathExtension().lastPathComponent
         let folder = file.deletingLastPathComponent().lastPathComponent
         try? FileManager.default.createDirectory(at: Self.mirrors, withIntermediateDirectories: true)
         let url = Self.mirrors.appending(path: "\(ai.rawValue)-\(folder)-\(name).jsonl")
@@ -338,7 +351,10 @@ final class OtherAIWatcher {
         // Older Gemini CLIs rewrote one JSON file; it now appends JSONL like the others.
         if ai == .google, source.pathExtension == "json" { readWhole(source); return }
         let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(UInt64.init) ?? 0
-        if size > offset + Self.backgroundRead, let mirrorURL {
+        // A packed one is read once, whole: nothing is added to it.
+        let packed = PackedFile.isPacked(source)
+        if packed, offset > 0 { return }
+        if packed || size > offset + Self.backgroundRead, let mirrorURL {
             // Hours of a session (tens of MB): read in the background, as the app froze for seconds.
             catchingUp = true
             let generation = generation
@@ -385,10 +401,30 @@ final class OtherAIWatcher {
     /// Reads what's new in `source`, writing it out to the mirror in Claude Code's lines.
     nonisolated static func readOn(_ start: Progress, from source: URL, into mirrorURL: URL?) -> Progress {
         var p = start
+        if PackedFile.isPacked(source) {
+            var piece = Data()
+            func take() { p = readOn(p, piece, into: mirrorURL); piece = Data() }
+            do {
+                try PackedFile.read(source) { piece.append($0); if piece.count > 8 << 20 { take() } }
+            } catch {
+                DebugLog.write("packed chat \(source.lastPathComponent): \(error)")
+            }
+            take()
+            // Read, even if nothing could be: not again every second.
+            p.offset = max(p.offset, 1)
+            return p
+        }
         guard let handle = try? FileHandle(forReadingFrom: source) else { return p }
         defer { try? handle.close() }
         try? handle.seek(toOffset: p.offset)
-        guard let data = try? handle.readToEnd(), !data.isEmpty else { return p }
+        guard let data = try? handle.readToEnd() else { return p }
+        return readOn(p, data, into: mirrorURL)
+    }
+
+    /// The same for the next piece of it.
+    nonisolated private static func readOn(_ start: Progress, _ data: Data, into mirrorURL: URL?) -> Progress {
+        var p = start
+        guard !data.isEmpty else { return p }
         p.offset += UInt64(data.count)
         let buffer = p.partial + data
         var lines: [String] = []

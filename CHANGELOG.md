@@ -10,7 +10,7 @@ New:
 Fixed:
 
 - Chat shows everything the terminal does. Whatever stands where an AI's message field should be is in Chat too: ChatGPT's "Update available", a folder to trust, a sign-in, a command to allow, or a screen Shannon doesn't know, with its answers and keys as buttons, and the session's circle turns yellow. What an AI's app says beside its answers (a usage limit reached, a lost connection, a command's result) shows in the conversation, and if one answers only in its terminal, Chat shows that.
-- A ChatGPT chat begun more than a day ago came back empty in Chat until its next answer. It opens with its messages, and a chat with none to show says why.
+- A ChatGPT chat begun more than a day ago came back empty in Chat until its next answer. It opens with its messages, also one ChatGPT packed away after a week, and a chat with none to show says why.
 - A message written while ChatGPT, Grok or Gemini asks something waits until you've answered. It used to be typed into the question, where it could pick an answer.
 - ChatGPT starts again by itself, in the same conversation, once it has updated.
 

@@ -8,10 +8,12 @@ let package = Package(
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.20.0"),
         // Updates for the downloaded app (Developer ID builds only; see Updater.swift).
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0"),
+        // ChatGPT packs the chats you haven't opened for a week with it, and macOS can't unpack them.
+        .package(url: "https://github.com/facebook/zstd.git", from: "1.5.7"),
     ],
     targets: [
         // Pure tab/group model + persistence. No UI, fully unit-tested.
-        .target(name: "ShannonCore"),
+        .target(name: "ShannonCore", dependencies: [.product(name: "libzstd", package: "zstd")]),
 
         // Atlast, the browser: tabs, profiles, Claude's browser tools. A library Shannon hosts.
         .target(name: "AtlastKit"),
