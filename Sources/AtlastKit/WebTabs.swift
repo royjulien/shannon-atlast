@@ -200,8 +200,13 @@ struct WebTab: View {
                 // A page a chat opened for you.
                 if tab.opener != nil { LookDot(Look.needsYou, size: 7).padding(1.5).background(Circle().fill(.look(selected ? Look.on : Look.chrome))).offset(x: 5, y: 5) }
                 else if tab.pinned, tab.showsSound {
-                    Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 8)).foregroundStyle(.look(Look.text))
-                        .padding(2).background(Circle().fill(.look(Look.chrome))).offset(x: 7, y: 6)
+                    Button { tab.toggleMuted() } label: {
+                        Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 8)).foregroundStyle(.look(Look.text))
+                            .padding(2).background(Circle().fill(.look(Look.chrome))).contentShape(.circle.inset(by: -2))
+                    }
+                    .buttonStyle(.plain)
+                    .help(tab.muted ? "Unmute this tab" : "Mute this tab").accessibilityLabel(tab.muted ? "Unmute this tab" : "Mute this tab")
+                    .offset(x: 7, y: 6)
                 }
             }
     }

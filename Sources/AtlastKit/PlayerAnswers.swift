@@ -45,14 +45,15 @@ enum PlayerAnswers {
       const forget = () => { clearTimeout(waiting); waiting = pressed = null; };
 
       // A press: the video as it was then. Held down, it means something else (twice the speed), so it's nothing.
-      const press = v => ({ v, paused: v.paused, at: performance.now(), y: scrollY });
+      const press = v => ({ v, paused: v.paused, at: performance.now(), y: scrollY, top: v.getBoundingClientRect().top });
       const watch = (was, wait, act, answered) => {
         clearTimeout(waiting);
         waiting = setTimeout(() => {
           waiting = null;
           const v = was.v;
           if (v.paused !== was.paused || changed >= was.at) { misses = 0; if (v.paused !== was.paused && answered) answered(); return; }
-          if (!v.isConnected || v.ended || main() !== v || scrollY !== was.y) return;
+          if (!v.isConnected || v.ended || main() !== v) return;
+          if (scrollY !== was.y || Math.abs(v.getBoundingClientRect().top - was.top) > 2) return; // it scrolled the page, or the part of it the video is in
           misses++;
           if (act()) was.paused ? v.play().catch(() => {}) : v.pause();
         }, wait);
@@ -100,20 +101,30 @@ enum PlayerAnswers {
     })();
     """
 
-    /// The Mac's play/pause key, and Control Center: they go to what the page set for them. The same watch, around that.
+    /// The Mac's play/pause key, and Control Center: they go to what the page set for them. The same watch, around that,
+    /// for the video that played last here: a page's handler may be for something else.
     static let mediaKeyScript = """
     (() => {
       const proto = window.MediaSession && MediaSession.prototype, set = proto && proto.setActionHandler;
       if (!set) return;
       \(mainVideo)
+      let changed = -1, last = null, waiting = null;
+      for (const type of ['play', 'playing', 'pause', 'ended', 'emptied', 'seeking', 'waiting', 'ratechange']) {
+        addEventListener(type, e => {
+          if (!(e.target instanceof HTMLMediaElement)) return;
+          changed = performance.now();
+          if (type.startsWith('play')) last = e.target;
+        }, true);
+      }
       proto.setActionHandler = new Proxy(set, {
         apply(target, self, args) {
           const [action, handler] = args;
           if ((action !== 'play' && action !== 'pause') || typeof handler !== 'function') return Reflect.apply(target, self, args);
           return Reflect.apply(target, self, [action, function (...details) {
-            const v = main(), wanted = action === 'pause';
-            if (v && v.paused !== wanted) setTimeout(() => {
-              if (v.isConnected && !v.ended && v.paused !== wanted) wanted ? v.pause() : v.play().catch(() => {});
+            const v = main(), wanted = action === 'pause', at = performance.now();
+            clearTimeout(waiting);
+            if (v && v === last && v.paused !== wanted) waiting = setTimeout(() => {
+              if (changed < at && v.isConnected && !v.ended && v.paused !== wanted) wanted ? v.pause() : v.play().catch(() => {});
             }, \(clickWait));
             return handler.apply(this, details);
           }]);

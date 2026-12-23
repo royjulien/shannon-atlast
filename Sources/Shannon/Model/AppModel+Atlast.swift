@@ -268,7 +268,12 @@ extension AppModel {
     }
     /// ⌘\: back to the view before, as ⌘Tab does with apps.
     func flipView(in windowID: UUID) { stage(windowID) { $0.flip() } }
-    func resized(_ windowID: UUID, width: Double) { stage(windowID) { $0.resize(width: width) } }
+    func resized(_ windowID: UUID, width: Double) {
+        let was = stage(windowID).narrow
+        stage(windowID) { $0.resize(width: width) }
+        let narrow = stage(windowID).narrow
+        if narrow, !was { panelGivesWay(in: windowID) } else if !narrow { panelHasRoom(in: windowID) }
+    }
     /// The half you clicked or typed in, where ⌘W, ⌘1…9 and zoom go.
     func use(_ side: WindowStage.Side, in windowID: UUID) {
         let before = stage(windowID).side

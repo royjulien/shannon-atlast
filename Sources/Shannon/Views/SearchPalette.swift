@@ -159,7 +159,7 @@ struct SearchPalette: View {
     }
 
     private func act(_ title: String, _ symbol: String, keys: String? = nil, detail: String? = nil, _ action: @escaping () -> Void) -> PaletteItem {
-        PaletteItem(id: "a-\(title)", icon: .symbol(symbol), title: title, detail: detail, keys: keys, action: action)
+        PaletteItem(id: "a-\(detail ?? "")-\(title)", icon: .symbol(symbol), title: title, detail: detail, keys: keys, action: action)
     }
 
     /// Before you type: two things with no button of their own in the window.

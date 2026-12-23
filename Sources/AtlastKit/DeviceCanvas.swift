@@ -159,10 +159,12 @@ final class DeviceCanvas {
     func show(_ next: Show) {
         if next == .phone, !devices.contains(where: { $0.kind.isPhone }) { devices.append(makeDevice(.init(.standard(.phone)))) }
         if next == .tablet, !devices.contains(where: { $0.kind == .tablet }) { devices.append(makeDevice(.init(.standard(.tablet)))) }
-        let page = leader?.tab.url ?? currentURL
+        let page = leader?.tab.url ?? currentURL, before = shown
         currentURL = page
         lastLoad = .now
         show = next
+        // One you put away doesn't play on, with nothing left to stop it.
+        for device in before where !shown.contains(where: { $0.id == device.id }) { device.tab.webView.pauseAllMediaPlayback() }
         Atlast.defaults.set(next.rawValue, forKey: Self.savedShow)
         if !shown.contains(where: { $0.id == leaderID }) { leaderID = shown.first?.id }
         // Those that weren't on show go where you are now.

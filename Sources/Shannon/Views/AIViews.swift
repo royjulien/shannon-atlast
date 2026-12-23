@@ -113,7 +113,7 @@ private struct AIAccountRow: View {
                 if claude.state == .notInstalled { Button("Install") { SettingsPanel.shared.close(); claude.install(in: windowID) } }
                 else if status.ready { SettingsValue("Ready"); more(status) }
                 else if status == .checking { ProgressView().controlSize(.small) }
-                else { Button("Sign in") { SettingsPanel.shared.close(); claude.signIn() } }
+                else { Button("Sign in") { SettingsPanel.shared.close(); claude.signIn() }; more(status) }
             } else {
                 switch status {
                 case .notInstalled: Button("Install") { accounts.add(ai); accounts.install(ai, in: windowID) }
@@ -128,12 +128,17 @@ private struct AIAccountRow: View {
         }
     }
 
+    @ViewBuilder private var keyButton: some View {
+        if accounts.hasKey(ai) { Button("Remove the API Key") { accounts.removeKey(ai) } } else { Button("Use an API Key…") { enteringKey = true } }
+    }
+
     private func more(_ status: AIAccounts.Status) -> some View {
         LookMenu("ellipsis", "More for \(ai.name)", size: 13) {
             if ai == .claude {
-                Button("Sign In Again") { SettingsPanel.shared.close(); claude.signIn() }
+                if status.ready { Button("Sign In Again") { SettingsPanel.shared.close(); claude.signIn() } }
+                keyButton
             } else {
-                if !accounts.hasKey(ai) { Button("Use an API Key…") { enteringKey = true } } else { Button("Remove the API Key") { accounts.removeKey(ai) } }
+                keyButton
                 if ai != .google, status.ready { Button("Sign In Again") { accounts.signIn(ai, in: windowID) } }
                 if ai.logoutCommand != nil, status == .subscription { Button("Sign Out") { accounts.signOut(ai, in: windowID) } }
                 if accounts.added.contains(ai) {

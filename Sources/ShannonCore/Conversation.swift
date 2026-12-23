@@ -103,6 +103,13 @@ public struct Conversation: Equatable, Sendable {
         public var diffMore = 0
         /// AskUserQuestion: the questions and their options.
         public var questions: [Question] = []
+        /// You said no to it: it never ran.
+        public var refused: Bool { isError && result?.hasPrefix("The user doesn't want to") == true }
+        /// It ran and did what it says. Tests that fail did run, and a question is asked before it's answered.
+        public var happened: Bool {
+            let kind = ToolKind(name)
+            return kind == .question || (result != nil && !refused && (!isError || (kind == .shell && StepWords.runsTests(summary))))
+        }
         /// What you answered, from `"question"="answer"` pairs in its result.
         var answers: [Answer] {
             guard let result, !isError else { return [] }

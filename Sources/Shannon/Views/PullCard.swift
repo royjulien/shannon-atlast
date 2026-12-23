@@ -44,7 +44,7 @@ struct PullCard: View {
     private var chat: PanelChat { PanelChat(model: model, pane: pane) }
     private var canChange: Bool { desk.repository?.canPush != false }
     private var base: String { pr.base.isEmpty ? desk.repository?.defaultBranch ?? "main" : pr.base }
-    private func show(_ url: URL) { model.showPage(in: windowID); model.atlast(windowID).open(url) }
+    private func show(_ url: URL) { model.panelGivesWay(in: windowID); model.showPage(in: windowID); model.atlast(windowID).open(url) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -128,9 +128,9 @@ struct PullCard: View {
             }
         } else if pr.state == .closed {
             line(.cross, "It was closed without going into \(base).")
-        } else if mine, desk.askedToFix == pr.number, chat.isWorking {
-            line(.ring(.working), "\(chat.name) is \(fix?.doing ?? "working on it")")
-        } else if let fix, mine || pr.checks.failed > 0 {
+        } else if mine, let fix, desk.askedToFix == pr.number, chat.isWorking {
+            line(.ring(.working), "\(chat.name) is \(fix.doing)")
+        } else if let fix {
             line(.cross, fix.what, why: fix.why)
             if mine, chat.canAsk { big(fix.button) { desk.askedToFix = pr.number; chat.ask(fix.ask) } }
             else if canChange, pr.canMerge { merge(.plain) }
@@ -244,7 +244,7 @@ struct PanelFoot: View {
                                      : ("Get it", { NSWorkspace.shared.open(URL(string: "https://cli.github.com")!) })))
         case .signedOut:
             return AnyView(setup("Sign in to GitHub", "To send your changes from here, and see what others sent.",
-                                 chat.pane.map { pane in ("Sign in", { chat.model.runForClaude("gh auth login --web --git-protocol https", from: pane, takeKeyboard: true) }) }))
+                                 chat.pane.map { pane in ("Sign in", { chat.model.layout.location(ofPane: pane).map { chat.model.panelGivesWay(in: $0.windowID) }; chat.model.runForClaude("gh auth login --web --git-protocol https", from: pane, takeKeyboard: true) }) }))
         case .ready, .failed:
             if let pr = desk.mine, pr.state == .open || pr.state == .draft {
                 let more = local.unpushed > 0 || local.uncommitted.contains(where: desk.isTicked)

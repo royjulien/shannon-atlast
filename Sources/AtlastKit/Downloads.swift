@@ -168,7 +168,9 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
 
     fileprivate func settle(_ item: DownloadItem) {
         item.download = nil
-        if item.state != .cancelled { unseen = true }
+        // Begun in private, done after private browsing was over: its name goes with the rest (forgetPrivate).
+        if item.secret, AppState.shared.privateProfile == nil { items.removeAll { $0 === item } }
+        else if item.state != .cancelled { unseen = true }
         guard item.state == .finished, let path = item.destination?.path else { return }
         keep()
         // The Dock's Downloads stack bounces, as with Safari.

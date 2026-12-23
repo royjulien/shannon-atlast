@@ -76,7 +76,7 @@ struct AddressRow: View {
                         }
                     }
                     LookIcon("ellipsis", "More for this page", lit: more) { more.toggle() }
-                        .pops($more, width: 270, align: .trailing) { PageMenu { more = false } }
+                        .pops($more, width: 270, align: .trailing) { PageMenu(narrow: narrow) { more = false } }
                 }
             }
         }
@@ -123,11 +123,23 @@ struct AddressRow: View {
 
 /// What else you can do with the page on show.
 private struct PageMenu: View {
+    /// The bar has no room for these: they're here.
+    let narrow: Bool
     let close: () -> Void
     @Environment(Browser.self) private var browser
 
     var body: some View {
         let devices = browser.canvas != nil && browser.focusedClaudeTab == nil
+        if narrow, let tab = browser.navTab {
+            if tab.canGoForward { LookMenuRow("Forward", symbol: "chevron.right") { LookKey("⌘]") } action: { close(); browser.goForward() } }
+            if let address = tab.address, address.scheme?.hasPrefix("http") == true {
+                let profile = browser.shownProfile, kept = profile.hasBookmark(address.absoluteString)
+                LookMenuRow(kept ? "Remove the bookmark" : "Bookmark this page", symbol: kept ? "star.fill" : "star") {
+                    close()
+                    profile.toggleBookmark(address.absoluteString, title: tab.displayTitle)
+                }
+            }
+        }
         if let claudes = browser.focusedClaudeTab {
             LookMenuRow("Watch in a new window", symbol: "macwindow.badge.plus") { close(); browser.openInNewWindow(claudeTab: claudes) }
         } else {

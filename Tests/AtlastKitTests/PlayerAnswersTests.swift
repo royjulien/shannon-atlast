@@ -21,7 +21,7 @@ import Testing
     var body = new Element('body');
     var video = new HTMLMediaElement('video');
     Object.assign(video, { paused: false, readyState: 4, isConnected: true, ended: false, muted: false, loop: false,
-      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 600 }),
+      top: 0, getBoundingClientRect() { return { left: 0, top: this.top, right: 1000, bottom: this.top + 600 }; },
       play() { this.paused = false; fire('play', { target: this }); return { catch() {} }; }, pause() { this.paused = true; fire('pause', { target: this }); } });
     var document = { querySelectorAll: () => [video], activeElement: body };
     var fire = (type, e) => { for (const run of listeners[type] || []) run(e); };
@@ -61,7 +61,8 @@ import Testing
         #expect(!paused(c, after: "space(new Element('input')); pass(900)"))
         #expect(!paused(c, after: "space(new Element('button', 'Next episode')); pass(900)"))
         #expect(!paused(c, after: "scrollY = 0; space(); scrollY = 500; pass(900)")) // it scrolled the page
-        #expect(!paused(c, after: "space(body, 900); pass(900)")) // held: twice the speed
+        #expect(!paused(c, after: "scrollY = 0; space(); video.top = -200; pass(900)")) // it scrolled the part the video is in
+        #expect(!paused(c, after: "video.top = 0; space(body, 900); pass(900)")) // held: twice the speed
         #expect(paused(c, after: "space(new Element('button', 'Pause')); pass(900)"))
     }
 
@@ -97,10 +98,16 @@ import Testing
         var session = new MediaSession(), asked = [];
         for (const action of ['play', 'pause', 'nexttrack']) session.setActionHandler(action, () => { asked.push(action); if (answers) action === 'play' ? video.play() : video.pause(); });
         """)
-        #expect(paused(c, after: "set.pause({}); pass(900)"))
+        // Not one that never played here: the page's handler is for something else.
+        #expect(!paused(c, after: "answers = false; set.pause({}); pass(900)"))
+        #expect(paused(c, after: "answers = true; fire('playing', { target: video }); pass(10); set.pause({}); pass(900)"))
         #expect(!paused(c, after: "answers = false; set.play({}); pass(900)"))
-        #expect(paused(c, after: "set.pause({}); pass(900)"))
-        #expect(c.evaluateScript("set.nexttrack({}); asked.join()").toString() == "pause,play,pause,nexttrack")
+        #expect(paused(c, after: "pass(10); set.pause({}); pass(900)"))
+        // Paused by hand right after the key: it stays so. Twice the key: only the last counts.
+        #expect(paused(c, after: "pass(10); set.play({}); pass(100); video.play(); pass(100); video.pause(); pass(900)"))
+        #expect(!paused(c, after: "pass(10); set.pause({}); pass(200); set.play({}); pass(900)"))
+        #expect(paused(c, after: "asked.length = 3; video.pause(); true"))
+        #expect(c.evaluateScript("set.nexttrack({}); asked.join()").toString() == "pause,pause,play,nexttrack")
         #expect(c.evaluateScript("session.setActionHandler('pause', null); String(set.pause)").toString() == "null")
         #expect(c.evaluateScript("String(MediaSession.prototype.setActionHandler).includes('mainVideo')").toBool() == false)
     }

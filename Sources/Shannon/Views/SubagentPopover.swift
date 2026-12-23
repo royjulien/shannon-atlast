@@ -147,10 +147,11 @@ private struct EntryView: View {
                 HStack(spacing: 8) {
                     Group {
                         if result == nil, live { VoiceRing(mode: .working).frame(width: 12, height: 12) }
+                        else if result == nil { VoiceRing(mode: .quiet).frame(width: 12, height: 12) }
                         else { Image(systemName: isError ? "xmark" : "checkmark").font(.system(size: 11, weight: .medium)).foregroundStyle(.look(isError ? Look.danger : Look.faint)) }
                     }
                     .frame(width: 14)
-                    Text(live && result == nil ? StepWords.doing(tool: name, summary) : StepWords.did(tool: name, summary)).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1).layoutPriority(1)
+                    Text(result == nil || isError ? StepWords.doing(tool: name, summary) : StepWords.did(tool: name, summary)).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1).layoutPriority(1)
                     Text(summary).font(ToolKind(name) == .shell ? Look.code : Look.body).foregroundStyle(.look(Look.faint)).lineLimit(1).truncationMode(.middle)
                 }
                 if isError, let result { Text(result).font(Look.body).foregroundStyle(.look(Look.danger)).lineLimit(3).padding(.leading, 22) }

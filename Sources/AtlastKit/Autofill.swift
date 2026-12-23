@@ -73,9 +73,9 @@ enum CardVault {
         try? JSONEncoder().encode(cards.map(\.summary)).write(to: file(profile), options: .atomic)
     }
 
-    static func load(profile: String) -> [SavedCard] {
-        (try? PasswordVault.read(service: PasswordVault.cards, profile: profile)) ?? []
-    }
+    /// To change them: when they can't be read, that's not the same as none, and saving then would lose them all.
+    static func all(profile: String) throws -> [SavedCard] { try PasswordVault.read(service: PasswordVault.cards, profile: profile) ?? [] }
+    static func load(profile: String) -> [SavedCard] { (try? all(profile: profile)) ?? [] }
 
     static func summaries(profile: String) -> [CardSummary] {
         (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([CardSummary].self, from: $0) } ?? []

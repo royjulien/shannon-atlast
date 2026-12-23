@@ -578,12 +578,15 @@ struct ReaderView: View {
     }
 
     /// Changes when what the conversation shows grows or shrinks: turns, the last turn's
-    /// steps and answer, messages waiting, Claude's spinner.
+    /// steps and answer, messages waiting, Claude's spinner, the cards at its end.
     private func contentKey(_ agent: AgentSnapshot?) -> String {
         let last = feed?.conversation.turns.last
         let answer = last?.answer.reduce(0) { $0 + $1.count } ?? 0
-        return "\(feed?.conversation.turns.count ?? 0)/\(last?.steps.count ?? 0)/\(answer)/\(last?.duration != nil)"
+        let results = last?.steps.reduce(0) { if case .tool(let call) = $1, call.result != nil { $0 + 1 } else { $0 } } ?? 0
+        return "\(feed?.conversation.turns.count ?? 0)/\(last?.steps.count ?? 0)/\(results)/\(answer)/\(last?.duration != nil)"
             + "/\(waiting.count)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
+            // The cards under it: agents and commands at work, Claude's web tabs.
+            + "/\(model.showAgentStrip && AgentsCard.shows(agent) ? Helper.all(of: agent).count : 0)/\(windowID.map { model.atlast($0).usesTabs(chat: paneID) } ?? false)"
     }
 
     /// Once the new size has settled, to the very end: rows that came into view were only estimated until
@@ -675,7 +678,7 @@ struct ReaderView: View {
         return TurnView(turn: turn, notices: notices, live: live,
                         focus: focus, workOpen: !focus != openWork.contains(turn.id), openTools: openTools,
                         toggleWork: { toggle(&openWork, turn.id) }, toggleTool: { toggle(&openTools, $0) },
-                        showsPrompt: showsPrompt)
+                        showsPrompt: showsPrompt, isLast: turn.id == turns.last?.id)
             .equatable()
     }
 

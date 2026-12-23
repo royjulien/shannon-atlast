@@ -18,6 +18,8 @@ struct StagePanes: View {
     let reach: EdgeInsets
     /// How much of the right a floating panel covers.
     let underPanel: CGFloat
+    /// The panel has all of it.
+    let covered: Bool
     @State private var dragStart: CGFloat?
     /// The chat's width when it was last on screen: behind a page it keeps it, so nothing rewraps.
     @State private var lastChat: CGFloat?
@@ -123,7 +125,8 @@ struct StagePanes: View {
             }
             // Stacked, where the edge of the card underneath is in the window: the window's own pointer tracking
             // reads it (AppModel.pointer), as SwiftUI's hovering lost the pointer over the terminal and the page.
-            .onChange(of: stacked ? Self.edge(of: geo.frame(in: .global), pageOnTop: pageOnTop) : .null, initial: true) { _, rect in
+            // Not where the right panel is over it.
+            .onChange(of: stacked && !covered && (pageOnTop || underPanel == 0) ? Self.edge(of: geo.frame(in: .global), pageOnTop: pageOnTop) : .null, initial: true) { _, rect in
                 model.setStackEdge(rect.isNull ? nil : (rect, pageOnTop ? .chat : .page), in: windowID)
             }
         }

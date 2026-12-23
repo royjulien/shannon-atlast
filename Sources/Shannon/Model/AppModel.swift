@@ -253,12 +253,22 @@ final class AppModel {
         return layout.windows.contains { $0.id != windowID && (atlastWindows[$0.id]?.homeProfileID ?? $0.browserProfile) == profile }
     }
 
+    /// In a small window the panel takes the place of everything else, so it steps aside for whatever you turn to, and
+    /// when the window gets that small. It's back once there's room.
+    private var panelGaveWay: Set<UUID> = []
+    func panelGivesWay(in windowID: UUID) {
+        if stage(windowID).narrow, isSidebarOpen(windowID) { panelGaveWay.insert(windowID) }
+    }
+    func panelHasRoom(in windowID: UUID) { if panelGaveWay.contains(windowID) { panelGaveWay.remove(windowID) } }
+
     func isSidebarOpen(_ windowID: UUID) -> Bool {
+        if panelGaveWay.contains(windowID) { return false }
         if isAside(windowID) { return panelOfPages[windowID] ?? false }
         return panelByProfile[atlast(windowID).homeProfileID] ?? panelBefore
     }
 
     func setSidebar(_ windowID: UUID, open: Bool) {
+        panelHasRoom(in: windowID)
         if isAside(windowID) { panelOfPages[windowID] = open; return }
         panelByProfile[atlast(windowID).homeProfileID] = open
         UserDefaults.standard.set(panelByProfile, forKey: "rightPanelByProfile")

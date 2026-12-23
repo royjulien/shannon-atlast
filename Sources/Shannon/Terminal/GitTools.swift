@@ -43,10 +43,14 @@ enum GitTools {
     }
 
     /// Changes the project. Another git at work in the folder (the chat's) holds its lock for a moment: it waits for it.
-    static func change(_ args: [String], in folder: String, input: String? = nil, timeout: TimeInterval = 60, path: String? = nil) -> Output {
+    /// `index`: a list of files to commit of its own, in place of the project's.
+    static func change(_ args: [String], in folder: String, input: String? = nil, timeout: TimeInterval = 60, path: String? = nil, index: String? = nil) -> Output {
+        var extra: [String: String] = [:]
+        extra["PATH"] = path
+        extra["GIT_INDEX_FILE"] = index
         var tries = 0
         while true {
-            let done = git(args, in: folder, input: input, timeout: timeout, extra: path.map { ["PATH": $0] } ?? [:])
+            let done = git(args, in: folder, input: input, timeout: timeout, extra: extra)
             tries += 1
             guard !done.ok, done.said.contains(".lock': File exists"), tries < 6 else { return done }
             Thread.sleep(forTimeInterval: 0.5)

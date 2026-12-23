@@ -44,8 +44,11 @@ struct ProjectPanel: View {
                     }
                 }
                 // A turn that ended may have changed files, pushed, or fixed a check.
-                .onChange(of: pane.flatMap { model.agents[$0]?.status }) { _, now in
-                    if now == .idle { PullRequestDesk.shared.refresh(folder, now: true) }
+                .onChange(of: pane.flatMap { model.agents[$0]?.status }, initial: true) { was, now in
+                    guard now == .idle else { return }
+                    // What it was asked to put right, it has had its turn for.
+                    if case .project(let desk) = PullRequestDesk.shared.place(of: folder), desk.askedToFix != nil { desk.askedToFix = nil }
+                    if was != now { PullRequestDesk.shared.refresh(folder, now: true) }
                 }
             } else { nothing(name) }
         }

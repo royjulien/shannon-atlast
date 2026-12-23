@@ -20,6 +20,8 @@ struct TurnView: View, Equatable {
     let toggleTool: (String) -> Void
     /// False when the message is shown as its section's (sticky) header instead.
     var showsPrompt = true
+    /// Nothing came after it yet.
+    var isLast = false
     /// The zoom it was drawn at: a change redraws it (it's otherwise skipped when equal).
     var zoom = ReaderZoom.shared.scale
     /// How many of its last steps are drawn: a turn of hundreds (a long ChatGPT run) drew them all
@@ -28,7 +30,7 @@ struct TurnView: View, Equatable {
     static let stepPage = 100
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.turn == b.turn && a.notices == b.notices && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live
+        a.turn == b.turn && a.notices == b.notices && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast
             && a.focus == b.focus && a.workOpen == b.workOpen && a.openTools == b.openTools
     }
 
@@ -36,11 +38,13 @@ struct TurnView: View, Equatable {
         // Steps to show: a line Claude's app wrote isn't one.
         let steps = turn.work.contains { switch $0 { case .tool, .text: true; default: false } }
         let first = live || !focus
+        // What it does now shows at the end of the chat, and what it asks in its own box.
+        let early = isLast && !workOpen && turn.nothingDoneYet
         // Told in the steps, when they're open above the rest.
         let told = steps && first && workOpen
         VStack(alignment: .leading, spacing: ReaderStyle.gap) {
             header
-            if steps, first { work(all: true) }
+            if steps, first, !early { work(all: true) }
             let changes = FileChange.group(turn.steps)
             if !changes.isEmpty, !told { FilesCard(changes: changes, showCode: !focus, openTools: openTools, toggle: toggleTool) }
             // What Claude asked you, with what it wrote first, stays; so do messages you sent while it worked.
@@ -51,9 +55,9 @@ struct TurnView: View, Equatable {
             ForEach(Array(turn.answer.enumerated()), id: \.offset) { _, text in MarkdownView(text: text) }
             // What its app said beside the answer: a command's result, a limit, a lost connection.
             if !told { ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in NoteRow(text: note.text, isError: note.isError) } }
-            if steps, !first { work(all: false) }
+            if steps, !first, !early { work(all: false) }
             if !live, let cut = turn.cutShort {
-                Text(cut == .refused ? "You said no. Claude is waiting for what to do instead." : "You stopped it here.")
+                Text(cut == .refused ? "You said no." + (isLast ? " Claude is waiting for what to do instead." : "") : "You stopped it here.")
                     .font(Theme.reader(14)).foregroundStyle(.look(Look.muted))
             }
             if !live, let took = turn.duration {
@@ -510,7 +514,7 @@ private struct ToolRow: View {
             Button(action: toggle) {
                 HStack(spacing: 8) {
                     outcome.frame(width: 14)
-                    Text(call.result == nil && live ? StepWords.doing(call) : StepWords.did(call))
+                    Text(call.happened ? StepWords.did(call) : StepWords.doing(call))
                         .foregroundStyle(.look(hovering || open ? Look.text : Look.muted)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                     if let beside {
                         Text(beside).font(ToolKind(call.name) == .shell ? Theme.readerCode(12) : Theme.reader(13))
@@ -578,6 +582,8 @@ private struct ToolRow: View {
     @ViewBuilder private var outcome: some View {
         if call.result == nil, live {
             VoiceRing(mode: .working).frame(width: 14, height: 14)
+        } else if call.result == nil {
+            VoiceRing(mode: .quiet).frame(width: 14, height: 14) // waits for your yes, or was stopped
         } else {
             Image(systemName: call.isError ? "xmark" : "checkmark").font(Theme.reader(11, .medium)).foregroundStyle(.look(call.isError ? Look.danger : Look.faint))
         }
@@ -712,12 +718,18 @@ private struct FilesCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Look.medium, style: .continuous))
     }
 
+    /// Looking for a file's changes takes a moment: another click meanwhile isn't a second one.
+    @State private var looking = false
+
     private func see(_ change: FileChange, orOpen here: [FileChange]) {
+        guard !looking else { return }
         // Open here already: the click closes it.
         if here.contains(where: isOpen) { return here.filter(isOpen).forEach { toggle(key($0)) } }
+        looking = true
         Task {
+            defer { looking = false }
             if await actions.showChange?(change.path) == true { return }
-            here.forEach { toggle(key($0)) }
+            here.filter { !isOpen($0) }.forEach { toggle(key($0)) }
         }
     }
 }

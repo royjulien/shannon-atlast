@@ -70,6 +70,7 @@ public struct ChangedFile: Equatable, Hashable, Sendable, Identifiable {
             }
         }
 
+        var takenOut: Set<String> = []
         var entries = status.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)[...]
         while let entry = entries.popFirst() {
             guard entry.count > 3 else { continue }
@@ -78,19 +79,21 @@ public struct ChangedFile: Equatable, Hashable, Sendable, Identifiable {
             // A repository inside this one ("sub/") isn't this one's to send.
             if code == "!!" || path.hasSuffix("/") { continue }
             let from = code.contains("R") ? old : nil
-            if files[path] != nil {
+            if code == "D " { takenOut.insert(path) }
+            if code == "??" {
+                // Git was told to let go of it (`git rm --cached`) and it's still here: what goes is that it's gone.
+                // Any other is a new file, also where one that moved or was deleted used to be: it's never sent as part of that one.
+                if !takenOut.contains(path) { files[path] = ChangedFile(path: path, kind: .added, uncommitted: true, untracked: true) }
+            } else if files[path] != nil {
                 files[path]?.uncommitted = true
                 files[path]?.isNew = code.hasPrefix("A")
-                files[path]?.movedFrom = from
-            } else if let moved = files.first(where: { $0.value.oldPath == path })?.key {
+                if let from { files[path]?.movedFrom = from }
+            } else if code.contains("D"), let moved = files.first(where: { $0.value.oldPath == path })?.key {
                 files[moved]?.uncommitted = true
                 files[moved]?.movedFrom = path
             } else {
-                // New to git; or changed back to what the base has, which is still a change to send.
-                let untracked = code == "??"
-                let gone = code.contains("D")
-                files[path] = ChangedFile(path: path, oldPath: from, kind: untracked ? .added : gone ? .deleted : .modified,
-                                          uncommitted: true, untracked: untracked, movedFrom: from)
+                // Changed back to what the base has, which is still a change to send.
+                files[path] = ChangedFile(path: path, oldPath: from, kind: code.contains("D") ? .deleted : .modified, uncommitted: true, movedFrom: from)
             }
         }
         return sorted(Array(files.values))

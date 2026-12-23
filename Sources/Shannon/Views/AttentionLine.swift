@@ -124,8 +124,9 @@ struct AskCard<Rest: View>: View {
 private struct AskWords: View {
     let question: String
     let detail: String?
+    /// The command or the file it's about, as it is.
+    var subject: String?
     var from: String?
-    var code = false
     var lines: Int?
 
     var body: some View {
@@ -134,7 +135,11 @@ private struct AskWords: View {
             if let from { Text(from).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1) }
             Text(question).font(Look.readingStrong).foregroundStyle(.look(Look.text)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
             if let detail {
-                Text(detail).font(code ? Look.code : Look.body).foregroundStyle(.look(Look.muted)).lineLimit(lines).truncationMode(.middle)
+                Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(lines).truncationMode(.middle)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+            if let subject {
+                Text(subject).font(Look.code).foregroundStyle(.look(Look.muted)).lineLimit(lines).truncationMode(.middle)
                     .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -156,20 +161,20 @@ private struct AskBox: ViewModifier {
 private struct AskBar<Buttons: View>: View {
     let question: String
     var detail: String?
-    var code = false
+    var subject: String?
     let floats: Bool
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                AskWords(question: question, detail: detail, code: code, lines: 1)
+                AskWords(question: question, detail: detail, subject: subject, lines: 1)
                 Spacer(minLength: 12)
                 HStack(spacing: 12) { buttons }
             }
             .padding(12)
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) { AskWords(question: question, detail: detail, code: code, lines: 4); Spacer(minLength: 0) }
+                HStack(alignment: .top, spacing: 12) { AskWords(question: question, detail: detail, subject: subject, lines: 4); Spacer(minLength: 0) }
                 HStack(spacing: 8) { Spacer(minLength: 0); buttons }
             }
             .padding(16)
@@ -190,13 +195,18 @@ private struct WaitingLine: View {
 
     var body: some View {
         if let ask, ask.isPermission, ask.runs || isClaude, let allow = ask.allow, let refuse = ask.refuse {
-            // What it runs shows where nothing says it in words, and in the chat, all of it.
-            AskBar(question: ask.question, detail: ask.meaning ?? (ask.runs ? ask.subject : nil), code: ask.meaning == nil, floats: floats) {
-                if ask.runs { LookIcon("arrow.up.left.and.arrow.down.right", "Show all of it in the chat", size: 12, action: open) }
-                Button("Not now") { pick(refuse) }.buttonStyle(.look)
-                Button(ask.yes) { pick(allow) }.buttonStyle(.look(.main))
+            if let subject = ask.subject {
+                // The command or the file always shows: nobody says yes to what they can't see. All of it is in the chat.
+                AskBar(question: ask.question, detail: ask.meaning, subject: ask.runs || subject.contains("/") ? subject : nil, floats: floats) {
+                    LookIcon("arrow.up.left.and.arrow.down.right", "Show all of it in the chat", size: 12, action: open)
+                    Button("Not now") { pick(refuse) }.buttonStyle(.look)
+                    Button(ask.yes) { pick(allow) }.buttonStyle(.look(.main))
+                }
+                .help(subject)
+            } else {
+                // A plan, a tool of another app: what it's about is over the question, in the chat.
+                AskBar(question: ask.title, floats: floats) { Button("Answer in chat", action: open).buttonStyle(.look(.main)) }
             }
-            .help(ask.subject ?? "")
         } else if let ask, !ask.options.isEmpty {
             ChoiceBox(ask: ask, floats: floats, pick: pick)
         } else {
@@ -267,20 +277,23 @@ struct CommandBox: View {
     @ViewBuilder private var always: some View {
         let ways = ask.alsoAllow
         if ways.count == 1 {
-            Button("Always allow this") { pick(ways[0]) }.buttonStyle(.look(.quiet)).help(whole(ways[0]))
+            // In its own words: "Always allow git push *" is more than this one command.
+            Button { pick(ways[0]) } label: { Text(Self.short(whole(ways[0]))).truncationMode(.middle).frame(maxWidth: 300).fixedSize(horizontal: true, vertical: false) }
+                .buttonStyle(.look(.quiet)).help(whole(ways[0]))
         } else if ways.count > 1 {
-            Menu("Always allow this") { ForEach(ways, id: \.number) { way in Button(Self.short(whole(way))) { pick(way) } } }
+            Menu("Always allow…") { ForEach(ways, id: \.number) { way in Button(Self.short(whole(way))) { pick(way) } } }
                 .menuStyle(.button).buttonStyle(.look(.quiet)).fixedSize()
         }
     }
 
     private func whole(_ option: DialogOption) -> String { [option.label, ask.details[option.number]].compactMap { $0 }.joined(separator: " ") }
 
-    /// "Yes, and don't ask again for: rm *" → "Don't ask again for: rm *".
+    /// "Yes, and don't ask again for: rm *" → "Always allow rm *".
     static func short(_ label: String) -> String {
         var text = label
         for lead in ["Yes, and ", "Yes, "] where text.hasPrefix(lead) { text.removeFirst(lead.count); break }
         if let dot = text.range(of: " · ") { text = String(text[..<dot.lowerBound]) }
+        for lead in ["don't ask again for: ", "don’t ask again for: ", "don't ask again for ", "don’t ask again for "] where text.hasPrefix(lead) { text = "always allow " + text.dropFirst(lead.count); break }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 }

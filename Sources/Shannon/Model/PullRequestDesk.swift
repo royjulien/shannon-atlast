@@ -450,7 +450,8 @@ final class ProjectDesk: Identifiable {
                 let files = local.uncommitted.count { !out.contains($0.path) }
                 say(.planned(steps.map { Self.words($0, files: files) }))
                 result = Self.take(steps, local: local, slug: slug, root: root, title: title, body: body, draft: draft, message: message,
-                                   newFiles: local.uncommitted.count { $0.isNew && !out.contains($0.path) }, main: main, say: say)
+                                   newFiles: local.uncommitted.count { $0.isNew && !out.contains($0.path) },
+                                   fresh: Set(local.uncommitted.filter { $0.untracked && !out.contains($0.path) }.map(\.path)), main: main, say: say)
             }
             await self.end(result)
         }
@@ -505,7 +506,7 @@ final class ProjectDesk: Identifiable {
     }
 
     nonisolated private static func take(_ steps: [ShipStep], local: Local, slug: String, root: String, title: String, body: String, draft: Bool,
-                                         message: String, newFiles: Int, main: String, say: @Sendable (Progress) -> Void) -> Result<PullRequest?, Problem> {
+                                         message: String, newFiles: Int, fresh: Set<String>, main: String, say: @Sendable (Progress) -> Void) -> Result<PullRequest?, Problem> {
         var branch = local.branch ?? ""
         /// The chat may have gone to another branch meanwhile: nothing is committed or pushed there.
         func moved() -> Problem? {
@@ -539,7 +540,7 @@ final class ProjectDesk: Identifiable {
                     return .failure(Problem(title: "\(newFiles.formatted()) new files", text: "That many usually means a folder of packages or builds that shouldn’t be sent.",
                                             ask: "This project has \(newFiles) new files git doesn't ignore. Find what shouldn't be committed (packages, builds, caches), add it to .gitignore, and tell me what you left out."))
                 }
-                if let problem = commit(paths, message: message, root: root, say: say) { return .failure(problem) }
+                if let problem = commit(paths, fresh: fresh, message: message, root: root, say: say) { return .failure(problem) }
                 if let moved = moved() { return .failure(moved) }
 
             case .push:
@@ -569,13 +570,37 @@ final class ProjectDesk: Identifiable {
         return GitTools.shellPath
     }
 
-    nonisolated private static func commit(_ paths: [String], message: String, root: String, say: (Progress) -> Void) -> Problem? {
-        let list = paths.map { $0 + "\0" }.joined()
-        let staged = GitTools.change(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], in: root, input: list)
+    /// `fresh`: the ones git doesn't follow yet, picked as files of their own.
+    nonisolated private static func commit(_ paths: [String], fresh: Set<String>, message: String, root: String, say: (Progress) -> Void) -> Problem? {
+        // Git was told to let go of these (`git rm --cached`), and they're still in the folder: they go as gone. Taking
+        // them as they are would bring them back, a file of passwords among them.
+        let gone = Set((GitTools.look(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z"], in: root) ?? "").split(separator: "\0").map(String.init))
+        let letGo = paths.filter { gone.contains($0) && !fresh.contains($0) }
+        let taken = paths.filter { !gone.contains($0) || fresh.contains($0) }
+        func stage(index: String? = nil) -> GitTools.Output {
+            for (how, paths) in [(["--force-remove"], letGo), (["--add", "--remove", "--replace"], taken)] where !paths.isEmpty {
+                let done = GitTools.change(["update-index"] + how + ["-z", "--stdin"], in: root, input: paths.map { $0 + "\0" }.joined(), index: index)
+                if !done.ok { return done }
+            }
+            return GitTools.Output(status: 0)
+        }
+        let staged = stage()
         guard staged.ok else { return Problem(title: "Couldn’t take the changes", text: last(staged)) }
         // Something else was staged by hand: only the ticked files go in this commit.
         let all = Set((GitTools.look(["diff", "--cached", "--name-only", "--no-renames", "-z"], in: root) ?? "").split(separator: "\0").map(String.init))
-        let only = all.isSubset(of: Set(paths)) ? [] : ["--only", "--pathspec-from-file=-", "--pathspec-file-nul"]
+        let others = !all.isSubset(of: Set(paths))
+        // `--only` takes files as they are in the folder, so with some that git let go of, the commit gets a list of its own.
+        var index: String?
+        if others, !letGo.isEmpty {
+            let own = NSTemporaryDirectory() + "shannon-index-" + UUID().uuidString
+            let hasCommits = GitTools.line(["rev-parse", "-q", "--verify", "HEAD"], in: root) != nil
+            let made = GitTools.change(["read-tree", hasCommits ? "HEAD" : "--empty"], in: root, index: own)
+            let filled = made.ok ? stage(index: own) : made
+            guard filled.ok else { try? FileManager.default.removeItem(atPath: own); return Problem(title: "Couldn’t take the changes", text: last(filled)) }
+            index = own
+        }
+        defer { if let index { try? FileManager.default.removeItem(atPath: index) } }
+        let only = others && index == nil ? ["--only", "--pathspec-from-file=-", "--pathspec-file-nul"] : []
         var who: [String] = []
         if GitTools.line(["config", "user.email"], in: root) == nil {
             // Git was never told who you are: as GitHub knows you, with the address it keeps private.
@@ -588,7 +613,7 @@ final class ProjectDesk: Identifiable {
         if path != nil { say(.says("Running the project’s own checks")) }
         // The message goes in the arguments when the paths take the input.
         let done = GitTools.change(who + ["commit", "--quiet"] + (only.isEmpty ? ["-F", "-"] : ["-m", message] + only), in: root,
-                                   input: only.isEmpty ? message : paths.map { ":(literal)\($0)\0" }.joined(), timeout: 900, path: path)
+                                   input: only.isEmpty ? message : paths.map { ":(literal)\($0)\0" }.joined(), timeout: 900, path: path, index: index)
         if done.ok { return nil }
         // Pressed a second time with nothing left in those files: that's done, too.
         if (done.out + done.said).contains("nothing to commit") || (done.out + done.said).contains("nothing added to commit") { return nil }

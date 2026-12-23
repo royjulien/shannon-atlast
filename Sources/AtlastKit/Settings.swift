@@ -385,9 +385,11 @@ private struct CardsPane: View {
 
     private func add(_ card: SavedCard) {
         let profile = profile
-        adding = false
         Task {
-            await Task.detached { try? CardVault.save(CardVault.load(profile: profile) + [card], profile: profile) }.value
+            do {
+                try await Task.detached { try CardVault.save(CardVault.all(profile: profile) + [card], profile: profile) }.value
+                adding = false
+            } catch { PasswordVault.report(error, "Cards") }
             load()
         }
     }
@@ -403,10 +405,8 @@ private struct CardsPane: View {
     private func delete(_ card: CardSummary) {
         let profile = profile
         Task {
-            await Task.detached {
-                let rest = CardVault.load(profile: profile).filter { $0.id != card.id }
-                try? CardVault.save(rest, profile: profile)
-            }.value
+            do { try await Task.detached { try CardVault.save(CardVault.all(profile: profile).filter { $0.id != card.id }, profile: profile) }.value }
+            catch { PasswordVault.report(error, "Cards") }
             load()
         }
     }

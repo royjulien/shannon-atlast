@@ -57,6 +57,14 @@ struct WindowContentView: View {
             .background(Color(Theme.chrome))
             .ignoresSafeArea()
             .frame(minWidth: 560, minHeight: 420)
+            // Another session picked (⌘2, the next one): the card about the one before goes with it.
+            .onChange(of: model.window(windowID)?.activeTabID) { _, _ in
+                if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID, model.window(windowID)?.activeTab?.paneIDs.contains(pane) != true { model.sessionCard = nil }
+            }
+            // A panel over all of a small window makes way for what you turn to: a session, a page, another view.
+            .onChange(of: Shown(tab: model.window(windowID)?.activeTabID, pane: model.window(windowID)?.activeTab?.focusedPaneID, view: model.view(of: windowID), side: model.stage(windowID).side, page: atlast.shownTab?.id)) { _, _ in
+                model.panelGivesWay(in: windowID)
+            }
             // Picking a web tab brings up the chat it's kept with.
             .onChange(of: atlast.shownTab?.id) { _, _ in model.followLink(ofPageIn: windowID) }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
@@ -66,6 +74,8 @@ struct WindowContentView: View {
             }
             .tint(Color(Theme.accent))
     }
+
+    private struct Shown: Equatable { var tab, pane: UUID?; var view: WindowStage.View; var side: WindowStage.Side; var page: UUID? }
 
     private func importDialog(_ candidates: [ImportCandidate]) -> some View {
         ZStack {
@@ -248,7 +258,7 @@ struct WindowContentView: View {
         let edge: CGFloat = room.under ? 0 : gap, taken = room.panelWidth + (room.under ? Self.gap : gap)
         return StagePanes(windowID: windowID, model: model, share: $chatShare, vibe: vibe, tight: tight, alone: model.view(of: windowID) == .web,
                           reach: room.under ? EdgeInsets(top: 0, leading: model.tabsOnLeft ? room.start : 0, bottom: 0, trailing: beside ? taken : 0) : .init(),
-                          underPanel: panel == .over ? room.panelWidth : 0)
+                          underPanel: panel == .over ? room.panelWidth : 0, covered: panel == .whole)
             .padding(.trailing, beside ? taken : 0)
             .overlay(alignment: .trailing) {
                 if panel != .none {

@@ -36,8 +36,9 @@ public enum AtlastHost {
     public static func windowsAreBack() { AppState.shared.windowsAreBack() }
 
     /// One of the browser's pages (general, passwords, cards, history, privacy), for Shannon's Settings.
-    public static func settingsView(_ pane: String) -> AnyView {
-        guard let browser = primary else { return AnyView(Text("The browser hasn’t started yet.").foregroundStyle(.look(Look.muted))) }
+    /// `window`: the one Settings was opened from, where what it opens goes.
+    public static func settingsView(_ pane: String, in window: AtlastWindow?) -> AnyView {
+        guard let browser = window?.browser ?? primary else { return AnyView(Text("The browser hasn’t started yet.").foregroundStyle(.look(Look.muted))) }
         // Atlast reads its settings (the downloads folder, the pane to open) from its own defaults, not Shannon's.
         return AnyView(SettingsView(pane: pane).environment(browser).defaultAppStorage(Atlast.defaults))
     }
@@ -284,6 +285,8 @@ public final class AtlastWindow {
     public func seeClaudeTabs(chat: UUID) { if let session = browser.sessions.first(where: { $0.chat?.id == chat }) { browser.see(session) } }
     /// In a chat: the tabs its Claude uses, and seeing them all. Nothing without one.
     public func claudeTabsCard(chat: UUID, scale: CGFloat) -> some View { ClaudeTabsCard(chat: chat, scale: scale).environment(browser) }
+    /// That card shows.
+    public func usesTabs(chat: UUID) -> Bool { browser.sessions.first { $0.chat?.id == chat }.map { !browser.claudeTabs(of: $0).isEmpty } ?? false }
     /// The site of the page on show.
     @ViewBuilder public func siteIcon(_ size: CGFloat = 16) -> some View {
         Favicon(url: address, title: title ?? "").scaleEffect(size / 16).frame(width: size, height: size).environment(\.interfaceScale, 1)

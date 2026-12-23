@@ -119,7 +119,7 @@ final class ClaudePictures {
         // A resting page (its chat is idle) isn't in a window, and has nothing to draw: in for the picture, then out.
         let rested = tab.webView.superview == nil
         if rested { Offscreen.park(tab.webView); try? await Task.sleep(for: .milliseconds(250)) }
-        defer { if rested, Offscreen.isParked(tab.webView) { tab.webView.removeFromSuperview() } }
+        defer { if rested, Offscreen.isResting(tab.webView), Offscreen.isParked(tab.webView) { tab.webView.removeFromSuperview() } }
         let setup = WKSnapshotConfiguration()
         setup.snapshotWidth = 520
         setup.afterScreenUpdates = false

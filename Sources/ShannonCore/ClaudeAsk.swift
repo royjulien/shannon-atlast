@@ -115,12 +115,18 @@ public struct ClaudeAsk: Equatable, Sendable {
         let last = clean.last { !$0.isEmpty && !Self.isRule($0) } ?? question
         if let i = clean.firstIndex(where: { $0.lowercased().hasPrefix("bash command") }), let command = Self.command(in: rows[(i + 1)..<first]) {
             (title, subject, runs) = ("Claude wants to run", command, true)
-            let next = clean[(i + 1)...].first { !$0.isEmpty && !Self.isRule($0) }
-            reason = next.flatMap { $0 == command || command.hasPrefix($0) ? nil : $0 }
+            // What it's for is over the command's box; a command nobody explained has only the box.
+            let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !"│┃▏▎|".contains($0.prefix(1)) }.joined(separator: " ")
+            reason = over.isEmpty || command.hasPrefix(over) || over.hasPrefix(command) ? nil : over
         } else if let m = last.firstMatch(of: /^Do you want to (make this edit to|edit|create|overwrite|write to|read|delete|allow reading from) (.+?)\?$/) {
             let verb = String(m.1)
-            (title, subject) = ("Claude wants to " + (verb == "make this edit to" ? "edit" : verb == "allow reading from" ? "read" : verb), String(m.2))
+            // The question has the file's name, the box's second line where it is.
+            let name = String(m.2), path = clean.first { $0.contains("/") && ($0 as NSString).lastPathComponent == (name as NSString).lastPathComponent }
+            (title, subject) = ("Claude wants to " + (verb == "make this edit to" ? "edit" : verb == "allow reading from" ? "read" : verb), path ?? name)
             (reason, runs) = (nil, false)
+        } else if clean.contains("Tool use"), let m = clean.compactMap({ $0.firstMatch(of: /^(.+?) - [\w-]+\s*\(/) }).first {
+            // "shop - publish_page(…) (MCP)": which app it is. What it does there is in the box.
+            (title, subject, reason, runs) = ("Claude wants to use \(m.1)", nil, nil, false)
         } else {
             (title, subject, reason, runs) = (last, nil, nil, false)
         }

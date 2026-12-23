@@ -165,6 +165,9 @@ private struct PopCard: View {
     let pop: Pops.Pop
     let room: CGSize
     private static let margin: CGFloat = 8
+    /// More than fits: it scrolls.
+    @State private var tall = false
+    @State private var height: CGFloat = 0
 
     var body: some View {
         let wanted = pop.align == .trailing ? pop.button.maxX - pop.width : pop.button.minX
@@ -172,16 +175,25 @@ private struct PopCard: View {
         let below = pop.edge == .bottom
         let y = pop.button.maxY + pop.gap
         let height = max(below ? room.height - y - Self.margin : pop.button.minY - pop.gap - Self.margin, 80)
-        VStack(alignment: .leading, spacing: 0) { pop.content() }
-            .padding(6)
+        let shape = RoundedRectangle(cornerRadius: Look.menu, style: .continuous)
+        Group {
+            if tall { ScrollView { inside(height) }.clipShape(shape) } else { inside(height) }
+        }
             .frame(width: pop.width, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12))
-            .overlay(RoundedRectangle(cornerRadius: Look.menu, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+            .background(shape.fill(.look(Look.card)).shadow(color: .black.opacity(0.35), radius: 25, y: 12))
+            .overlay(shape.strokeBorder(.look(Look.fieldEdge)))
             .contentShape(.rect)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Pops.shared.cards[pop.window] = $0 }
             .background(EscapeKey { Pops.shared.close(in: NSApp.windows.first { ObjectIdentifier($0) == pop.window }) })
             .accessibilityElement(children: .contain)
             .frame(height: height, alignment: below ? .top : .bottom)
             .offset(x: x, y: below ? y : Self.margin)
+    }
+
+    private func inside(_ room: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) { pop.content() }
+            .padding(6)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; if (height > room) != tall { tall = height > room } }
+            .onChange(of: room) { if (height > room) != tall { tall = height > room } }
     }
 }

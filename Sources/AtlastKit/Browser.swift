@@ -890,12 +890,13 @@ final class Browser {
     }
 
     /// Closes what a chat opened in this window's profile.
-    func closeClaudeTabs(of session: Session) { claudeTabs(of: session).forEach { close($0) } }
+    func closeClaudeTabs(of session: Session) { claudeTabs(of: session).forEach { close($0) }; seen = nil }
 
     /// They become your own tabs; Claude can no longer use them.
     func keepTabs(of session: Session) {
         let watching = focusedClaudeTabID
         for tab in claudeTabs(of: session) { takeOver(tab, select: tab.id == watching) }
+        seen = nil
     }
 
     /// Shows the tab of the session that needs you, or else the most recent session's tab.
@@ -927,6 +928,7 @@ final class Browser {
         tab.delegate?.session = nil
         Offscreen.release(tab.webView)
         if focusedClaudeTabID == tab.id { focusedClaudeTabID = nil }
+        if select { seen = nil }
         app.pointers[tab.id] = nil
         forgetIfEmpty(session)
         let profile = tab.profile ?? currentProfile.home
@@ -1027,6 +1029,8 @@ final class Browser {
             session.tabs.removeAll { $0.id == tab.id }
             app.pointers[tab.id] = nil
             for browser in app.openBrowsers + [self] where browser.focusedClaudeTabID == tab.id { browser.focusedClaudeTabID = nil }
+            // Its last one: a tab it opens later mustn't bring them all up again over your page.
+            for browser in app.openBrowsers + [self] where browser.seeing == session.id && browser.claudeTabs(of: session).isEmpty { browser.seen = nil }
             forgetIfEmpty(session)
             return
         }

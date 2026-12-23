@@ -171,7 +171,10 @@ public enum StepWords {
 extension Conversation.Turn {
     /// The steps before the answer, in one line: "Ran the tests, changed 1 file".
     public var workSummary: String {
-        let calls = work.compactMap { step -> Conversation.ToolCall? in if case .tool(let call) = step { call } else { nil } }
+        let every = work.compactMap { step -> Conversation.ToolCall? in if case .tool(let call) = step { call } else { nil } }
+        // Only what was done: not what still waits for a yes, what you said no to, or an edit that failed. A command
+        // that failed did run; it isn't said to have done what it's for.
+        let calls = every.filter { $0.happened || ($0.isError && !$0.refused && ToolKind($0.name) == .shell) }
         let of = Dictionary(grouping: calls) { ToolKind($0.name) }
         func n(_ count: Int, _ one: String, _ many: String) -> String { count == 1 ? "1 \(one)" : "\(count) \(many)" }
         func files(_ calls: [Conversation.ToolCall]) -> Int { Set(calls.map { $0.path ?? $0.summary }).count }
@@ -179,7 +182,7 @@ extension Conversation.Turn {
         if let commands = of[.shell] {
             let others = commands.filter { !StepWords.runsTests($0.summary) }
             if others.count < commands.count { said.append(others.isEmpty ? "ran the tests" : "ran the tests and " + n(others.count, "command", "commands")) }
-            else if commands.count == 1, case let did = StepWords.did(commands[0]), did.count <= 48 { said.append(did.prefix(1).lowercased() + did.dropFirst()) }
+            else if commands.count == 1, commands[0].happened, case let did = StepWords.did(commands[0]), did.count <= 48 { said.append(did.prefix(1).lowercased() + did.dropFirst()) }
             else { said.append("ran " + n(commands.count, "command", "commands")) }
         }
         if let edits = of[.edit] { said.append("changed " + n(files(edits), "file", "files")) }
@@ -199,14 +202,24 @@ extension Conversation.Turn {
             let apps = Set(others.map { StepWords.app(of: $0.name) })
             if apps.count == 1, let app = apps.first ?? nil { said.append("used \(app)") } else { said.append("did " + n(others.count, "other step", "other steps")) }
         }
+        let plain = every.filter { !plans.contains($0.name) }
+        if said.isEmpty, !plain.isEmpty { return n(plain.count, "step", "steps") + (plain.contains { $0.result == nil } ? ", not done yet" : ", not done") }
         return said.isEmpty ? "Thought it through" : StepWords.capital(said.joined(separator: ", "))
+    }
+
+    /// Its first steps are still under way, or wait for your yes: there's nothing to sum up.
+    public var nothingDoneYet: Bool {
+        guard cutShort == nil else { return false }
+        var any = false
+        for case .tool(let call) in work { if call.result != nil { return false }; any = true }
+        return any
     }
 
     public enum CutShort: Sendable { case refused, stopped }
     /// It ended without an answer: you said no to what it asked, or stopped it.
     public var cutShort: CutShort? {
         guard case .notice(Conversation.stopped)? = steps.last else { return nil }
-        if case .tool(let call)? = steps.dropLast().last, call.isError, call.result?.hasPrefix("The user doesn't want to") == true { return .refused }
+        if case .tool(let call)? = steps.dropLast().last, call.refused { return .refused }
         return .stopped
     }
 

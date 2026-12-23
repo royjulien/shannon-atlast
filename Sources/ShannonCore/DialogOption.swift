@@ -44,9 +44,11 @@ public struct DialogOption: Equatable, Sendable {
             }
             return (DialogOption(number: number, label: label, selected: m.2 != nil, detail: detail), column, column + m.3.count + 1 + m.4.count)
         }
-        guard let column = found.compactMap({ $0 }).first(where: { $0.option.selected })?.column else {
+        guard let on = found.firstIndex(where: { $0?.option.selected == true }), let column = found[on]?.column else {
             return rows.map { _ in nil }
         }
+        // A list over them that happens to line up (a plan's own steps) isn't one of theirs: they start at the last 1.
+        if let one = found[...on].lastIndex(where: { $0?.option.number == 1 && $0?.column == column }) { for i in 0..<one { found[i] = nil } }
         if ai == .openai { joinWrappedLabels(rows, &found, column) }
         var out: [DialogOption?] = []
         var last: DialogOption?

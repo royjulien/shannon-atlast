@@ -53,7 +53,9 @@ struct PageChat: View {
                 if agent.status == .idle, showOutcomes, !below {
                     outcomes.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                if !below, attention == .nothing, !model.atlast(windowID).showingClaudeTab, !showAnswer || agent.status == .busy { doing(agent, pane) }
+                // Folded under the page, only what you can watch it do: the rest is a drag away.
+                if attention == .nothing, !model.atlast(windowID).showingClaudeTab,
+                   below ? AtlastHost.work.contains(where: { $0.chat == pane }) : !showAnswer || agent.status == .busy { doing(agent, pane) }
             }
             if !(showOutcomes && !below && attention.isDone) {
                 AttentionLine(windowID: windowID, model: model, place: .page, readAnswer: below ? nil : { showAnswer = true; seen() })

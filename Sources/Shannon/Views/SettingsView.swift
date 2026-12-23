@@ -213,7 +213,7 @@ struct SettingsView: View {
         case "setup": SettingsPage("Get started") { SetupGuide(windowID: windowID, model: model) }
         case "features": SettingsPage("What Shannon can do") { FeaturesGuide() }
         case "permissions": SettingsPage("Permissions") { PermissionGroups() }
-        case let id where id.hasPrefix("browser."): AtlastHost.settingsView(String(id.dropFirst(8)))
+        case let id where id.hasPrefix("browser."): AtlastHost.settingsView(String(id.dropFirst(8)), in: model.atlast(windowID))
         default: SettingsList(windowID: windowID, model: model, commands: model.commands, page: current)
         }
     }
@@ -270,7 +270,7 @@ private struct SettingsList: View {
                     Toggle("Open new sessions in Chat", isOn: $model.startInGodMode).settingsSwitch()
                 }
             }
-            AtlastHost.settingsView("general.browser")
+            AtlastHost.settingsView("general.browser", in: model.atlast(windowID))
             SettingsGroup("Long jobs") {
                 SettingsLine("Keep this Mac awake", keepAwakeDetail) {
                     LookSwitch([.init(StayAwake.Choice.working, "While AI works"), .init(.always, "Always"), .init(.never, "Never")],
@@ -343,7 +343,7 @@ private struct SettingsList: View {
     private var claude: some View {
         SettingsPage("AI") {
             AIAccountsGroup(windowID: windowID)
-            AtlastHost.settingsView("claude.apps")
+            AtlastHost.settingsView("claude.apps", in: model.atlast(windowID))
         }
     }
 

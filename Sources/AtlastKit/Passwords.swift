@@ -129,8 +129,8 @@ enum PasswordVault {
     static func delete(service: String, profile: String) { SecItemDelete(query(service, profile) as CFDictionary) }
 
     /// Says why passwords couldn't be read or saved.
-    @MainActor static func report(_ error: Error) {
-        Task { await Dialogs.shared.tell("Passwords aren’t available", error.localizedDescription) }
+    @MainActor static func report(_ error: Error, _ what: String = "Passwords") {
+        Task { await Dialogs.shared.tell("\(what) aren’t available", error.localizedDescription) }
     }
 
     /// Asks for Touch ID or the Mac password.

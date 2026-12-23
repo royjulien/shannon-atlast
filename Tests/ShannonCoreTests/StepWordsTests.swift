@@ -63,6 +63,29 @@ struct StepWordsTests {
         #expect(turn([.text("Done.")]).cutShort == nil)
     }
 
+    @Test func onlySaysWhatWasDone() {
+        func ended(_ name: String, _ summary: String, _ result: String, error: Bool = false) -> Conversation.ToolCall {
+            var call = call(name, summary)
+            call.result = result
+            call.isError = error
+            return call
+        }
+        let edit = ended("Edit", "a.ts", "ok"), waiting = call("Bash", "rm -rf build", about: "Remove the build")
+        let refused = ended("Bash", "rm x", "The user doesn't want to proceed with this tool use.", error: true)
+        #expect(refused.refused && !refused.happened && !waiting.happened && edit.happened)
+        // What waits for a yes hasn't been done, and what you said no to never was.
+        #expect(turn([.tool(edit), .tool(waiting), .text("x")]).workSummary == "Changed 1 file")
+        #expect(turn([.tool(edit), .tool(refused), .text("x")]).workSummary == "Changed 1 file")
+        #expect(turn([.tool(waiting), .text("x")]).workSummary == "1 step, not done yet")
+        #expect(turn([.tool(refused), .text("x")]).workSummary == "1 step, not done")
+        // A command that failed ran, and nothing says it did what it's for. Tests that fail did run.
+        #expect(turn([.tool(ended("Bash", "git push", "no", error: true)), .text("x")]).workSummary == "Ran 1 command")
+        #expect(turn([.tool(ended("Bash", "npm test", "1 failed", error: true)), .text("x")]).workSummary == "Ran the tests")
+        #expect(turn([.tool(ended("Edit", "b.ts", "not found", error: true)), .text("x")]).workSummary == "1 step, not done")
+        // A chat that just began, waiting for a yes: nothing to sum up yet.
+        #expect(turn([.tool(waiting)]).nothingDoneYet && !turn([.tool(edit), .tool(waiting)]).nothingDoneYet && !turn([.text("Done.")]).nothingDoneYet)
+    }
+
     @Test func whatItDoesNow() {
         var done = call("Bash", "ls")
         done.result = "a"

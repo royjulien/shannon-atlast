@@ -48,6 +48,7 @@ enum Offscreen {
     }
 
     private static var resting = Set<ObjectIdentifier>()
+    static func isResting(_ webView: WKWebView) -> Bool { resting.contains(ObjectIdentifier(webView)) }
 
     /// Claude's tabs run as if on screen even when nobody is looking: the page sees itself as visible
     /// (document.visibilityState, requestAnimationFrame, full-speed timers), so sites that wait for a
@@ -307,6 +308,16 @@ struct FindBar: View {
         .frame(height: 40)
         .pageCard()
         .background(EscapeKey { browser.findVisible = false })
+        .background {
+            // While you type here the menu's ⌘G goes to the field, which has nothing to find in.
+            if focused {
+                Group {
+                    Button("") { find(backwards: false) }.keyboardShortcut("g", modifiers: .command)
+                    Button("") { find(backwards: true) }.keyboardShortcut("g", modifiers: [.command, .shift])
+                }
+                .opacity(0).accessibilityHidden(true)
+            }
+        }
         .onAppear { focused = true }
         .onChange(of: browser.findStep) { find(backwards: browser.findStep.backwards) }
     }

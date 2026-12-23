@@ -23,9 +23,7 @@ extension AppModel {
         review.show(path, whole: whole)
         if place(of: windowID) != nil { leavePlace(in: windowID) }
         // A window with no room for the panel and the changes shows the changes.
-        if isSidebarOpen(windowID), let width = nsWindow(windowID)?.contentView?.frame.width, width < Self.leastReview + SidebarPanel.minWidth + 60 {
-            withAnimation(.snappy(duration: 0.25)) { setSidebar(windowID, open: false) }
-        }
+        panelGivesWay(in: windowID)
         guard reviews[windowID]?[desk.root] !== review else { return }
         withAnimation(.snappy(duration: 0.2)) { reviews[windowID, default: [:]][desk.root] = review }
     }
@@ -45,6 +43,8 @@ extension AppModel {
                 guard !desk.plain, let file = Self.path((path as NSString).expandingTildeInPath, in: desk.root) else { return false }
                 let changes = desk.changes
                 if (changes.new + changes.committed).contains(where: { $0.path == file }) {
+                    // Beside a chat shows its own project: this one works in another (its folder and the terminal's can differ).
+                    guard projectDesk(in: windowID) === desk else { return false }
                     showReview(file, in: windowID, desk: desk)
                     return true
                 }
