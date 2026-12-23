@@ -23,6 +23,7 @@ Fixed:
 - A video could jump back to where you once were in it, on sites that remember the place themselves.
 - A file a site sends to keep (a CSV, a text file) opened as a page. It's downloaded.
 - Shannon could stop for up to a minute when a terminal opened, on a network that was slow to say the Mac's name.
+- The window laid itself out again several times a second while the chat you're in worked. It rests now, and uses less of your Mac.
 - "Claude shows this" covered the page in a tall window.
 - A file moved to another folder showed as one deleted and one new. It's one line, moved, and the pull request has it as a move.
 - Settings, Search and the dialogs were cut off in a small window.

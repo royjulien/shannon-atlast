@@ -167,6 +167,8 @@ struct ReaderView: View {
     /// with its last turn's id. Kept out of SwiftUI's state as the offset is.
     @State private var frames = FrameBox()
 
+    final class SeenBox { var date = Date.distantPast }
+
     final class FrameBox {
         var sections: [Int: (last: Int, minY: CGFloat, maxY: CGFloat)] = [:]
     }
@@ -230,7 +232,8 @@ struct ReaderView: View {
     @State private var dialogSince = Date.distantPast
     /// Claude's spinner word ("Cogitating…") while it works, read off its terminal.
     @State private var activity: String?
-    @State private var activitySeen = Date.distantPast
+    /// Looked at several times a second: kept out of what redraws, or the whole window lays itself out each time.
+    @State private var activitySeen = SeenBox()
     /// When the spinner line appeared (for its timer when nothing better is known).
     @State private var activitySince = Date()
     /// Messages you sent that the conversation doesn't show yet (queued, or Claude is
@@ -924,8 +927,8 @@ struct ReaderView: View {
             // The spinner row blinks out between frames and redraws: hold the word a
             // moment, so the line doesn't come and go.
             let a = model.agents[paneID] != nil ? model.sessions.existing(paneID)?.claudeActivity() : nil
-            if a != nil { activitySeen = Date() }
-            if a != activity, a != nil || Date().timeIntervalSince(activitySeen) > 2 {
+            if a != nil { activitySeen.date = Date() }
+            if a != activity, a != nil || Date().timeIntervalSince(activitySeen.date) > 2 {
                 if activity == nil { activitySince = Date() }
                 activity = a
             }
@@ -945,7 +948,7 @@ struct ReaderView: View {
     /// in its terminal (a limit reached, a command's result, an error its file leaves out).
     private var isUnanswered: Bool {
         guard let agent = model.agents[paneID], agent.status == .idle, activity == nil, feed?.following != false,
-              Date().timeIntervalSince(activitySeen) > 5, !model.isHolding(paneID) else { return false }
+              Date().timeIntervalSince(activitySeen.date) > 5, !model.isHolding(paneID) else { return false }
         // Sent, and not in its file.
         if let sent = waiting.last { return Date().timeIntervalSince(sent.at) > 8 }
         // In its file, with nothing under it.

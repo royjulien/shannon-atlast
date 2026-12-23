@@ -23,7 +23,7 @@ enum DragPayload: Equatable {
 
 /// Inputs for a Terminal.app-style window title.
 struct TitleBarInfo: Equatable {
-    /// Verbatim OSC 0/2 title, e.g. "◐ Fix drag bug" (animates with Claude's spinner).
+    /// The program's own title (OSC 0/2), without Claude's spinner: "Fix drag bug".
     var programTitle: String?
     var command: String?
     var cols: Int

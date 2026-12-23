@@ -233,8 +233,9 @@ final class WindowController: NSWindowController, NSWindowDelegate {
             return
         }
         let group = tab.groupID.flatMap { w.group($0) }
-        // Terminal.app's layout: folder — program title (verbatim, so Claude Code's ✳ / ◐◓◑◒
-        // animation plays here) — process ◂ command — cols×rows. Group and tab name go in front.
+        // Terminal.app's layout: folder — program title — process ◂ command — cols×rows. Group and tab name go in
+        // front. It shows in the Window menu and Mission Control: Claude Code's spinner is left out, or the
+        // whole window would be laid out again at each of its frames.
         let info = model.titleBars[tab.focusedPaneID]
         let cwd = tab.pane(tab.focusedPaneID)?.cwd
         let folder = cwd.map(TerminalSession.prettyFolder)

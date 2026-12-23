@@ -110,6 +110,9 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     }
 
     private var lastOutputSignal = Date.distantPast
+    #if DEBUG
+    private static let logsOutput = ProcessInfo.processInfo.environment["SHANNON_LOG_OUTPUT"] == "1"
+    #endif
 
     /// Every chunk from the pty. Only output that contains a line break counts as
     /// activity: full-screen redraws (tmux's status-line clock, a TUI repainting a
@@ -120,7 +123,7 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
         #if DEBUG
-        if ProcessInfo.processInfo.environment["SHANNON_LOG_OUTPUT"] == "1" {
+        if Self.logsOutput {
             let lf = slice.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
             DebugLog.write("output \(slice.count)B lf=\(lf)")
         }
@@ -292,7 +295,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     var agentStillRunning: Bool { lastAgentPID > 0 && kill(lastAgentPID, 0) == 0 }
 
     var onChange: ((TerminalSession) -> Void)?
-    /// Title-bar inputs changed: program title (every spinner frame), command, grid size.
+    /// Title-bar inputs changed: program title (not its spinner), command, grid size.
     var onTerminalTitle: ((TerminalSession) -> Void)?
     /// Terminal.app-style process part: "caffeinate ◂ claude --dangerously-skip-permissions", or "-zsh".
     private(set) var commandLine: String?
@@ -454,10 +457,20 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         /// It's updating itself: nothing to answer.
         var isUpdating = false
 
-        /// It as a question with numbered answers.
-        var ask: ClaudeAsk? { ClaudeAsk(rows: text, by: ai) }
+        /// It as a question with numbered answers. Asked for several times a second by whatever shows it, so
+        /// the last few are kept: a box is only read again once it says something else.
+        @MainActor var ask: ClaudeAsk? {
+            let box = Box(ai: ai, text: text)
+            if let known = Self.read.first(where: { $0.box == box }) { return known.ask }
+            let ask = ClaudeAsk(rows: text, by: ai)
+            Self.read.insert((box, ask), at: 0)
+            if Self.read.count > 12 { Self.read.removeLast() }
+            return ask
+        }
+        private struct Box: Equatable { let ai: AIProvider, text: [String] }
+        @MainActor private static var read: [(box: Box, ask: ClaudeAsk?)] = []
         /// The same, when it's simple enough to show as the app's own; a panel shows as it's drawn.
-        var simpleAsk: ClaudeAsk? { isPanel ? nil : ask.flatMap { $0.isSimple ? $0 : nil } }
+        @MainActor var simpleAsk: ClaudeAsk? { isPanel ? nil : ask.flatMap { $0.isSimple ? $0 : nil } }
     }
 
     /// The AI's open dialog: a question, a panel (pickers, `/btw`), or anything else that stands where its
@@ -670,12 +683,15 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     nonisolated func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         MainActor.assumeIsolated {
-            let glyphStatus = ClaudeTitle.parse(title)?.status
-            let statusFlipped = glyphStatus != lastGlyphStatus
+            let now = ClaudeTitle.parse(title), was = shellTitle.flatMap(ClaudeTitle.parse)
             shellTitle = title
+            // Spinner frames arrive several times a second: nothing else changed.
+            if let now, let was, now == was { return }
+            let glyphStatus = now?.status
+            let statusFlipped = glyphStatus != lastGlyphStatus
             lastGlyphStatus = glyphStatus
-            onTerminalTitle?(self) // every frame, so the window title animates like Terminal.app's
-            // Spinner frames arrive several times a second; only a busy/idle flip needs a re-read.
+            onTerminalTitle?(self)
+            // Only a busy/idle flip needs a re-read.
             if statusFlipped, glyphStatus != nil { poll() }
             onChange?(self)
         }
@@ -750,10 +766,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     /// `$HOME` when set, like a shell, else the account's home. (`NSHomeDirectory()`
     /// ignores `$HOME`; honouring it lets the README demo run in a clean home folder.)
-    static var homeDirectory: String {
+    static let homeDirectory: String = {
         if let h = ProcessInfo.processInfo.environment["HOME"], !h.isEmpty { return h }
         return NSHomeDirectory()
-    }
+    }()
 
     static func prettyFolder(_ path: String) -> String {
         if path == homeDirectory || path == "~" { return "~" }

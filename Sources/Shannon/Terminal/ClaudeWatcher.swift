@@ -6,12 +6,12 @@ import ShannonCore
 /// the session JSON is tiny, and the transcript is tailed from a byte offset.
 @MainActor
 final class ClaudeWatcher {
-    static var claudeDir: URL {
+    static let claudeDir: URL = {
         if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: dir, isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true)
-    }
+    }()
 
     private(set) var pid: pid_t = 0
     /// argv of the Claude process, captured once per pid (for resuming with the same flags).
