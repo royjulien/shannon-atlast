@@ -26,15 +26,17 @@ Useful context if you are assessing risk.
   the folders above them) hold a `.git`, and the first line of a worktree's `.git` file,
   to group the tabs into projects by repository.
 - The names of the files under a Claude session's folder (hidden and build folders
-  skipped; at most 60,000; never your home folder), listed in the background when God
-  Mode shows that session, and again at most once a minute, so file names in Claude's
+  skipped; at most 60,000; never your home folder), listed in the background when Chat
+  shows that session, and again at most once a minute, so file names in Claude's
   answers can be opened. Kept in memory only.
 - Claude Code's per-process session files (`<claude-config>/sessions/<pid>.json`) and
   the transcripts of sessions running in its own tabs
   (`<claude-config>/projects/…/<session-id>.jsonl`). That data is personal: it holds
-  your folder paths and your prompts. It is only read, never modified. For the sidebar's
-  Claude pane, each transcript is read once in full to total its token usage. Hovering a subagent
-  reads its transcript (`<session>/subagents/agent-<id>.jsonl`) while the popover is open.
+  your folder paths and your prompts. It is only read, never modified. Each transcript is read once
+  in full to total its token usage. Pointing at a subagent reads its transcript (`<session>/subagents/agent-<id>.jsonl`) while the popover is open.
+- The chats of the other AIs that run in its tabs: Codex's (`~/.codex/sessions/`, `archived_sessions/`, `config.toml` and
+  its list of models), Grok's (`~/.grok/sessions/` and its list of models) and Gemini's (`~/.gemini/tmp/` and `settings.json`).
+  Only read, never modified.
 - For Library, Design and Scheduled: every Claude Code transcript under `<claude-config>/projects/`, read in the
   background when one of those opens (only what was added since the last time). Shannon keeps only the calls
   that made, changed or deleted a page, design or doc on claude.ai (its title, link and when), the tasks
@@ -58,7 +60,13 @@ Useful context if you are assessing risk.
 - The browser's data, in `~/Library/Application Support/Atlast/`: profiles, open tabs, history, bookmarks,
   icons, the sites and usernames of saved passwords, and a summary of saved cards. Cookies and site data
   are in WebKit's own store, one per profile.
+- What you type in forms (names, addresses, emails, phone numbers), in a file per profile, to fill the next one.
 - Passwords and cards, in the macOS keychain, one item per profile and kind.
+- An API key you add in Settings › AI, in `~/Library/Application Support/Shannon/keys/`, a file only your account can read.
+  It isn't in the keychain: the shell that starts the AI reads it from there.
+- Copies of your ChatGPT, Grok and Gemini chats, in `~/Library/Caches/Shannon/`, so Chat can show them.
+- What the app was doing when it froze, in `~/Library/Logs/Shannon/`, the last 10 kept. It's sent to nobody.
+- The list of ad servers, `adservers.txt`, in the browser's folder.
 - `load-failures.log` in the same folder: for a page that didn't load, the site's name, the error and the time;
   at most 200 KB.
 - Nothing for private tabs: their history, tabs, icons and permissions are kept in memory only. Files you download
@@ -111,6 +119,9 @@ Useful context if you are assessing risk.
   `. <script>` is typed into a terminal below Claude. When it ends (or is still running
   after 20 s), Shannon types into that Claude session how it went, with the output and
   the log's path, and presses Return.
+- When you press **Install** for an AI: its maker's own installer or download. Codex and Grok come from their makers; Gemini
+  needs Node.js, from nodejs.org, and comes from npm. They go in `~/Library/Application Support/Shannon/ai/` or where the
+  installer puts them.
 - A project's launcher command, typed into a new tab's shell in the project's folder,
   only when you click that launcher.
 - `claude --resume <id> [original flags]`, typed into a tab's shell, only when you press
@@ -125,9 +136,12 @@ Useful context if you are assessing risk.
   session's folder, at most every 10 minutes per folder, for the left sidebar's Context
   panel. `/context` is a local command: it sends no prompt and leaves no session behind,
   though Claude starts your MCP servers to count their tools.
+- `claude -p … /usage`, now and then while a Claude chat is on screen, for the line that shows how much of your plan is used.
+  `/usage` is a local command too: no message is sent. Settings › Chat turns the line off. For ChatGPT the numbers come from
+  Codex's own chat files.
 - `claude -p --model haiku --no-session-persistence …`, with no tools, when a turn's outcome is summed up in
   a few words: up to 2,000 characters of what you asked and 8,000 of Claude's answer go to Anthropic through
-  your own Claude Code, and count toward your usage.
+  your own Claude Code, and count toward your usage. Only for chats with Claude: what another AI says is never sent there.
 - The same, when you press **Write It for Me** on a new pull request: the names of the changed files, up to about
   60,000 characters of the changes, and your commits' messages. The text of files whose names usually hold passwords or keys is left out.
 - During an import, and only for the tabs you checked: AppleScript that lists
@@ -139,15 +153,16 @@ Useful context if you are assessing risk.
 - changes Claude Code's transcripts or session files;
 - sends anything to a Terminal.app tab you did not select in the import sheet.
 
-**Over the network:** the pages you and Claude open in the browser (a search goes to Google), those sites'
-icons, a check for a new version on GitHub once a day, `git`'s and `gh`'s requests to GitHub for pull requests, and whatever
-Claude Code and your shells do themselves.
+**Over the network:** the pages you and your AIs open in the browser (a search goes to Google), those sites'
+icons, a first contact with a site whose name you type or whose link you point at (Settings turns it off), the list of ad
+servers from pgl.yoyo.org once a week while the ad blocker is on, the downloads of AIs you install, a check for a new version on GitHub once a day, `git`'s and `gh`'s requests to GitHub for pull requests, and whatever
+your AIs and your shells do themselves.
 
-**What Claude can do in the browser:** it works in its own tabs, signed in as the profile its project is
-bound to, so it can do what you could do on those sites. Another profile needs your approval. It has no tool
+**What an AI can do in the browser:** it works in its own tabs, signed in as the profile its project is
+bound to, so it can do what you could do on those sites. It can't see your tabs, and never works in private ones. Another profile needs your approval. It has no tool
 that reads saved passwords or cards, and page snapshots show a filled password field only as "filled". It can
 run JavaScript in its own tabs, so treat anything on a page open there as visible to it. Pages can contain
-text meant to mislead Claude (prompt injection): keep sensitive accounts in a profile you don't bind.
+text meant to mislead an AI (prompt injection): keep sensitive accounts in a profile you don't bind.
 
 ## Things we already think about
 
@@ -159,9 +174,9 @@ text meant to mislead Claude (prompt injection): keep sensitive accounts in a pr
 - The development remote-control channel (`DebugChannel`) is compiled only into
   DEBUG builds, and even there it needs `SHANNON_DEBUG=1`. Release builds do
   not contain it.
-- Release builds use the hardened runtime, with three entitlements:
-  `com.apple.security.automation.apple-events`, for the Terminal.app import, and camera and microphone,
-  for websites you allow to use them.
-- The socket Claude reaches the browser through is a Unix socket, not a network port.
+- Release builds use the hardened runtime, with four entitlements:
+  `com.apple.security.automation.apple-events`, for the Terminal.app import, and camera, microphone and
+  location, for websites you allow to use them.
+- The socket your AI reaches the browser through is a Unix socket, not a network port.
 
 If you find a way around any of these, that is exactly the kind of report we want.

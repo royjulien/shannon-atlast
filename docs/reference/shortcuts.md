@@ -21,6 +21,7 @@ The signs: `⌘` is Command, `⌥` is Option, `⌃` is Control, `⇧` is Shift.
 | `⌘W` | Close what you're using: a web tab, a pane, a session, the Library or the changes page |
 | `⇧⌘T` | Bring back the web tab you closed, or a window with its tabs |
 | `⇧⌘W` | Close the window |
+| `⌘,` | Open Settings, or close it |
 | `⌘Q` | Quit. Hold it, or press it twice *(next version)* |
 
 ## Go somewhere

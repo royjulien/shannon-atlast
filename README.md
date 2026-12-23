@@ -43,9 +43,9 @@ the plan you already pay for. The new AI starts its own chat, and your files are
 | | Runs side by side | Uses the browser, in the project's account | Chat view and Run button |
 | --- | :---: | :---: | :---: |
 | **Claude** (Claude Code) | ✓ | ✓ | ✓ |
-| **ChatGPT** (Codex) | ✓ | ✓ | In its terminal |
-| **Grok** (Grok Build) | ✓ | ✓ | In its terminal |
-| **Gemini** (Gemini CLI) | ✓ | Not yet | In its terminal |
+| **ChatGPT** (Codex) | ✓ | ✓ | ✓ |
+| **Grok** (Grok Build) | ✓ | ✓, with Claude Code on your Mac | ✓ |
+| **Gemini** (Gemini CLI) | ✓ | Not yet | ✓ |
 
 Any other AI that runs in a terminal can run in a tab too.
 
@@ -81,7 +81,8 @@ Did your AI stay in the right account? **Give this a star**, so other people fin
 
 - It only runs on a Mac, with **macOS 26** or newer (Apple silicon and Intel).
 - The browser uses Safari's engine. Chrome add-ons don't run in it, and passkeys don't work yet.
-- Claude gets the most. The other AIs run in a terminal view, and Gemini can't use the browser yet.
+- Claude gets the most: the Library, plugins and the list of its helpers are for Claude only. Gemini can't use the browser
+  yet. [What works with which](docs/ai/which-ai.md#what-works-with-which).
 
 ## Is it safe?
 
@@ -97,8 +98,8 @@ Put "Claude" in front of each word. **Claude Shannon** worked out how to measure
 ## Build it yourself
 
 ```bash
-swift test                   # tests
-scripts/bundle.sh --open     # build Shannon.app and open it
+swift test --build-system native   # tests
+scripts/bundle.sh --open           # build Shannon.app and open it
 ```
 
 You need Swift 6.2 and Xcode 26. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.

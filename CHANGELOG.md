@@ -20,7 +20,7 @@ New:
 
 Fixed:
 
-- Netflix and other players could stop answering: the space bar, the play button and the Mac's play key did nothing until the page was reloaded. When a site's player doesn't react, the browser now plays or pauses the video itself.
+- A site's video player can stop answering (seen on Netflix): the space bar, the play button and the Mac's play key do nothing until the page is reloaded. When that happens, the browser now plays or pauses the video itself. Still stuck on a site? Tell us which one.
 - A video could jump back to where you once were in it, on sites that remember the place themselves.
 - A file a site sends to keep (a CSV, a text file) opened as a page. It's downloaded.
 - Shannon could stop for up to a minute when a terminal opened, on a network that was slow to say the Mac's name.
