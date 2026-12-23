@@ -317,8 +317,10 @@ private struct QuestionBox: View {
             // A code: its own field, where macOS offers the one Messages just got.
             let field = !question.permission && (!mine || WordsField.asksForCode(question))
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { if field { WordsField(question: question) } else { hint }; Spacer(minLength: 8); buttons }
-                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; HStack(spacing: 8) { buttons } }
+                HStack(spacing: 8) { if field { WordsField(question: question) } else { hint }; Spacer(minLength: 8); buttons.fixedSize() }
+                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; HStack(spacing: 8) { buttons.fixedSize() } }
+                // Several sites, in a narrow chat.
+                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; buttons }
             }
         }
     }

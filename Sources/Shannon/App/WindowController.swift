@@ -282,7 +282,7 @@ final class WindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let tabs = model.window(windowID)?.tabs ?? [], panes = tabs.flatMap(\.paneIDs)
         let (working, commands) = model.interrupted(by: panes)
-        if closing || (working == 0 && commands.isEmpty && !model.hasUnsaved(panes)) { return true }
+        if closing || (working.isEmpty && commands.isEmpty && !model.hasUnsaved(panes)) { return true }
         Task {
             guard await model.confirmUnsaved(in: tabs, window: sender),
                   await model.confirmClosing(panes, title: "Close this window?", window: sender) else { return }

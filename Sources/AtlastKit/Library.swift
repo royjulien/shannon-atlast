@@ -247,6 +247,25 @@ struct Bookmark: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension Bookmark {
+    /// `new` (a browser brought over again) with the ones kept here: those stay, where they are. A page kept
+    /// anywhere isn't added twice, and the rest goes into the folder of the same name.
+    static func merging(_ new: [Bookmark], into saved: [Bookmark]) -> [Bookmark] {
+        guard !saved.isEmpty else { return new }
+        let kept = Set(saved.flatMap(\.links).compactMap(\.url))
+        return adding(removing({ $0.url.map(kept.contains) == true }, from: new), to: saved)
+    }
+
+    private static func adding(_ new: [Bookmark], to saved: [Bookmark]) -> [Bookmark] {
+        new.reduce(into: saved) { all, item in
+            guard !item.links.isEmpty else { return }
+            if item.url == nil, let same = all.firstIndex(where: { $0.url == nil && $0.title == item.title }) {
+                all[same].children = adding(item.children ?? [], to: all[same].children ?? [])
+            } else { all.append(item) }
+        }
+    }
+}
+
 extension Profile {
     func hasBookmark(_ address: String) -> Bool { bookmarks.contains { $0.links.contains { $0.url == address } } }
 

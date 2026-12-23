@@ -103,7 +103,7 @@ private struct AIAccountRow: View {
         case .claude: "Pro or Max"
         case .openai: "Plus, Pro or Business"
         case .grok: "SuperGrok or X Premium+"
-        case .google: "A Google account"
+        case .google: "An API key from Google"
         }
     }
 

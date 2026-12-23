@@ -47,16 +47,24 @@ enum PasswordVault {
     /// Throws when there are passwords that can't be read; empty only when there are none.
     static func load(profile: String) throws -> [SavedPassword] { try read(service: service, profile: profile) ?? [] }
 
-    /// Adds passwords to the ones saved. One already there for the same site and username is replaced.
+    /// Adds a browser's passwords to the ones saved. For the same site and username the one used last stays: a
+    /// password you changed here isn't put back to the old one.
     @discardableResult
     static func add(_ new: [SavedPassword], profile: String) throws -> Int {
-        let merged = merge(new, into: try load(profile: profile))
+        let saved = try load(profile: profile), merged = merge(newer(new, than: saved), into: saved)
         try save(merged, profile: profile)
         return merged.count
     }
 
+    private struct Account: Hashable { let site, username: String }
+
+    /// `new` without the ones saved here since.
+    static func newer(_ new: [SavedPassword], than saved: [SavedPassword]) -> [SavedPassword] {
+        let used = Dictionary(saved.map { (Account(site: $0.site, username: $0.username), $0.lastUsed ?? .distantPast) }, uniquingKeysWith: max)
+        return new.filter { ($0.lastUsed ?? .distantPast) >= used[Account(site: $0.site, username: $0.username)] ?? .distantPast }
+    }
+
     static func merge(_ new: [SavedPassword], into saved: [SavedPassword]) -> [SavedPassword] {
-        struct Account: Hashable { let site, username: String }
         var seen = Set<Account>()
         return (new + saved).filter { seen.insert(Account(site: $0.site, username: $0.username)).inserted }
     }

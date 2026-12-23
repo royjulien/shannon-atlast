@@ -18,7 +18,7 @@ final class MediaResume: NSObject, WKScriptMessageHandler {
             guard let body = message.body as? [String: Any], let seconds = (body["t"] as? NSNumber)?.intValue,
                   let duration = (body["d"] as? NSNumber)?.intValue, let page = (body["url"] as? String).flatMap(URL.init(string:)),
                   let webView = message.webView,
-                  let tab = AppState.shared.allTabs.first(where: { $0.webView === webView }) else { return }
+                  let tab = AppState.shared.allTabs.first(where: { $0.webView === webView }), !tab.isPrivate else { return }
             let kept = seconds > 5 && seconds < duration - 10 ? seconds : nil
             guard tab.mediaTime?.seconds != kept || tab.mediaTime?.page != page else { return }
             tab.mediaTime = kept.map { (page, $0) }

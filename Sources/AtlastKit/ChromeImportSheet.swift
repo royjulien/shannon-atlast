@@ -128,7 +128,7 @@ extension Browser {
         let id = profile.id, passwords = data.passwords
         var savedPasswords = 0
         do {
-            // Ones saved here stay.
+            // Ones saved here stay, and so do cards and bookmarks.
             try await Task.detached { try PasswordVault.add(passwords, profile: id) }.value
             savedPasswords = passwords.count
         } catch {
@@ -138,7 +138,7 @@ extension Browser {
         let cards = data.cards
         var savedCards = 0
         do {
-            try await Task.detached { try CardVault.save(cards, profile: id) }.value
+            try await Task.detached { try CardVault.add(cards, profile: id) }.value
             savedCards = cards.count
         } catch {
             job.set("passwords", .failed, error.localizedDescription)
@@ -152,7 +152,7 @@ extension Browser {
         history.merge(data.history, profile: profile.id)
         job.set("history", .done, "\(data.history.count.formatted()) pages")
 
-        profile.bookmarks = data.bookmarks
+        profile.bookmarks = Bookmark.merging(data.bookmarks, into: profile.bookmarks)
         profile.saveBookmarks()
         let links = data.bookmarks.flatMap(\.links).count
         job.set("bookmarks", .done, "\(links.formatted()) bookmarks")

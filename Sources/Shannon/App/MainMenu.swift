@@ -29,6 +29,7 @@ enum MainMenu {
         _ = submenu(appName, [
             item("About \(appName)", #selector(AppDelegate.showAbout(_:))),
         ] + (Updater.available ? [item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))] : []) + [
+            item("Settings…", #selector(AppDelegate.showSettings(_:)), ","),
             item("Set Up \(appName)…", #selector(AppDelegate.showSetup(_:))),
             .separator(),
             item("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", to: nil),

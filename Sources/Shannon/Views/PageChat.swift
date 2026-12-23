@@ -87,7 +87,7 @@ struct PageChat: View {
         // Asked as soon as Claude is done, so the pills are ready by the time you look.
         .onChange(of: finishedTurn, initial: true) { _, key in
             guard let key, let turn = lastTurn else { return }
-            OutcomeStore.shared.request(key, prompt: promptText(turn), answer: answerText(turn))
+            OutcomeStore.shared.request(key, prompt: promptText(turn), answer: answerText(turn), by: agent?.ai ?? .claude)
         }
         #if DEBUG
         .onChange(of: DebugUI.shared.dockHover) { _, on in hover(on) }

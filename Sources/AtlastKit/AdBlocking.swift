@@ -33,25 +33,31 @@ final class AdBlocking {
     var enabled: Bool {
         didSet {
             Atlast.defaults.set(enabled, forKey: Self.enabledKey)
-            Task { await apply() }
+            start()
         }
     }
 
     /// Sites you let show ads, by host without "www.".
     private(set) var allowed: Set<String>
-    /// The compiled list, once it's ready; added to every page.
+    /// Sites whose shield you clicked in a private tab: the other way round there, never written down, and
+    /// forgotten with the last private tab.
+    private(set) var flippedInPrivate: Set<String> = []
+    /// The compiled list, once it's ready; added to every page. `privateRules` when private tabs have their own.
     private(set) var rules: WKContentRuleList?
-    private var compiling = false
+    private var privateRules: WKContentRuleList?
+    private var applying: Task<Void, Never>?
 
     private init() {
         enabled = Atlast.defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         allowed = Set(Atlast.defaults.stringArray(forKey: Self.allowedKey) ?? [])
     }
 
-    /// At launch: the kept list at once, a fresh one when it's a week old.
+    /// At launch, and when it's turned on: the kept list at once, a fresh one when it's a week old. Off, nothing
+    /// is fetched.
     func start() {
         Task {
             await apply()
+            guard enabled else { return }
             let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow }
             if age == nil || age! > 7 * 86_400 { await refresh() }
         }
@@ -87,12 +93,17 @@ final class AdBlocking {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Compiles the list (when on) and puts it on every open page; new tabs take it in `makeTab`.
+    /// Compiles the list (when on) and puts it on every open page; new tabs take it in `makeTab`. One at a time,
+    /// each with what's picked by then, and done when it returns.
     func apply() async {
-        guard !compiling else { return }
-        compiling = true
-        defer { compiling = false }
-        var compiled: WKContentRuleList?
+        let before = applying
+        let task = Task { await before?.value; await compileAndPut() }
+        applying = task
+        await task.value
+    }
+
+    private func compileAndPut() async {
+        var compiled: WKContentRuleList?, forPrivate: WKContentRuleList?
         if enabled, let text = try? String(contentsOf: file, encoding: .utf8) {
             let hosts = Self.hosts(in: text)
             let list = Self.ruleList(hosts: hosts, leftAlone: Self.neverOn + allowed.sorted())
@@ -107,14 +118,31 @@ final class AdBlocking {
                 compiled = try? await store.compileContentRuleList(forIdentifier: Self.identifier, encodedContentRuleList: list)
                 Atlast.defaults.set(compiled == nil ? nil : digest, forKey: "adRules.digest")
             }
+            if !flippedInPrivate.isEmpty {
+                let name = Self.identifier + "-private"
+                let own = Self.ruleList(hosts: hosts, leftAlone: Self.neverOn + allowed(inPrivate: true).sorted())
+                forPrivate = try? await store.compileContentRuleList(forIdentifier: name, encodedContentRuleList: own)
+                // It's in memory now; what you let through in private isn't left on disk.
+                try? await store.removeContentRuleList(forIdentifier: name)
+            }
         }
-        let old = rules
-        rules = compiled
+        let old = [rules, privateRules].compactMap { $0 }
+        (rules, privateRules) = (compiled, forPrivate)
         for tab in AppState.shared.allTabs {
             let content = tab.webView.configuration.userContentController
-            if let old { content.remove(old) }
-            if let compiled { content.add(compiled) }
+            old.forEach(content.remove)
+            if let list = rules(inPrivate: tab.isPrivate) { content.add(list) }
         }
+    }
+
+    /// The list a page takes, in a private tab or in any other.
+    func rules(inPrivate secret: Bool) -> WKContentRuleList? { secret ? privateRules ?? rules : rules }
+
+    /// Private browsing ended: what you let through there goes with it.
+    func endPrivate() {
+        guard !flippedInPrivate.isEmpty else { return }
+        flippedInPrivate = []
+        Task { await apply() }
     }
 
     // MARK: One site
@@ -124,31 +152,49 @@ final class AdBlocking {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
+    func allowed(inPrivate secret: Bool) -> Set<String> { secret ? allowed.symmetricDifference(flippedInPrivate) : allowed }
+
     /// Whether ads are blocked on this page: on, and the site isn't one left alone or let through.
-    func blocks(on url: URL?) -> Bool {
+    func blocks(on url: URL?, inPrivate secret: Bool = false) -> Bool {
         guard enabled, rules != nil, let site = Self.site(url) else { return false }
-        return !Self.covers(Self.neverOn, site) && !Self.covers(Array(allowed), site)
+        return !Self.covers(Self.neverOn, site) && !Self.covers(Array(allowed(inPrivate: secret)), site)
     }
 
     static func covers(_ sites: [String], _ host: String) -> Bool {
         sites.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
-    /// Lets a site show its ads (it doesn't work without them), or blocks them there again; the page reloads.
-    func toggle(_ url: URL?, reload webView: WKWebView) {
-        guard let site = Self.site(url) else { return }
-        if allowed.contains(site) { allowed.remove(site) } else { allowed.insert(site) }
-        Atlast.defaults.set(allowed.sorted(), forKey: Self.allowedKey)
+    /// What letting `site` through, or blocking it again, changes: the site itself, or the ones that cover it now.
+    static func toChange(for site: String, allowed: Set<String>) -> Set<String> {
+        let covering = allowed.filter { covers([$0], site) }
+        return covering.isEmpty ? [site] : covering
+    }
+
+    /// Lets the tab's site show its ads (it doesn't work without them), or blocks them there again; the page
+    /// reloads. In a private tab only there, and nothing is written down.
+    func toggle(_ tab: BrowserTab) {
+        guard let site = Self.site(tab.address) else { return }
+        let secret = tab.isPrivate, change = Self.toChange(for: site, allowed: allowed(inPrivate: secret))
+        if secret {
+            flippedInPrivate.formSymmetricDifference(change)
+        } else {
+            allowed.formSymmetricDifference(change)
+            Atlast.defaults.set(allowed.sorted(), forKey: Self.allowedKey)
+        }
         Task {
             await apply()
-            webView.reload()
+            tab.webView.reload()
         }
     }
 }
 
 extension AppState {
-    /// Every page open: your tabs in every profile and window, and Claude's.
-    var allTabs: [BrowserTab] { (profiles + spaces).flatMap(\.tabs) + sessions.flatMap(\.tabs) }
+    /// Every page open: your tabs in every profile and window, the private ones, and Claude's.
+    var allTabs: [BrowserTab] { (profiles + spaces + [privateProfile].compactMap { $0 }).flatMap(\.tabs) + sessions.flatMap(\.tabs) }
+}
+
+extension BrowserTab {
+    var isPrivate: Bool { delegate?.profile?.isPrivate == true }
 }
 
 /// In the address bar while ads are blocked on the page: a shield. Click to let this site show its ads.
@@ -159,9 +205,9 @@ struct AdShield: View {
     var body: some View {
         if let site = AdBlocking.site(tab.address), blocking.enabled, blocking.rules != nil,
            !AdBlocking.covers(AdBlocking.neverOn, site) {
-            let on = blocking.blocks(on: tab.address)
+            let on = blocking.blocks(on: tab.address, inPrivate: tab.isPrivate)
             LookIcon(on ? "shield.lefthalf.filled" : "shield.slash", on ? "Ads blocked on \(site). Click if the site doesn’t work without them" : "Ads allowed on \(site). Click to block them again",
-                     size: 12) { blocking.toggle(tab.address, reload: tab.webView) }
+                     size: 12) { blocking.toggle(tab) }
         }
     }
 }

@@ -146,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// Whether quitting now stops something, or loses changes: it's asked about first.
     var wouldAskToQuit: Bool {
         let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs), (working, commands) = model.interrupted(by: panes)
-        return !quitWithoutAsking && (working > 0 || !commands.isEmpty || model.hasUnsaved(panes))
+        return !quitWithoutAsking && (!working.isEmpty || !commands.isEmpty || model.hasUnsaved(panes))
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -162,9 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 defer { askingToQuit = false }
                 let window = keyWindowID.flatMap(model.nsWindow)
                 guard await model.confirmUnsaved(in: panes, window: window) else { return }
-                if working > 0 || !commands.isEmpty {
+                if !working.isEmpty || !commands.isEmpty {
                     guard await Dialogs.shared.confirm("Quit Shannon?", Self.quitText(working: working, commands: commands, resumes: model.resumeOnLaunch),
-                                                       action: "Quit", danger: working > 0, in: window) else { return }
+                                                       action: "Quit", danger: !working.isEmpty, in: window) else { return }
                 }
                 quitWithoutAsking = true
                 // From the run loop, not from this task: quitting waits for the sign-ins to be kept, and
@@ -189,10 +189,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return .terminateLater
     }
 
-    static func quitText(working: Int, commands: [String], resumes: Bool) -> String {
+    static func quitText(working: [AIProvider], commands: [String], resumes: Bool) -> String {
         var text: [String] = []
-        if working > 0 {
-            text.append((working == 1 ? "Claude is still working in a session, and that answer stops here." : "Claude is still working in \(working) sessions, and those answers stop here.")
+        if !working.isEmpty {
+            text.append(AppModel.stillWorking(working) + (working.count == 1 ? " in a session, and that answer stops here." : " in \(working.count) sessions, and those answers stop here.")
                 + (resumes ? " Every session comes back when you open Shannon again." : ""))
         }
         if !commands.isEmpty { text.append("This also stops \(commands.map(AppModel.named).formatted(.list(type: .and))).") }
@@ -212,8 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         keyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if !flags.contains(.command) { MainActor.assumeIsolated { self?.lastTyped = .now; self?.model.lastTypedAt = .now } }
-            // ⌃⌘1, 2, 3: the view, before a page or a field can keep the keys for itself.
-            if flags == [.command, .control], let index = [18: 0, 19: 1, 20: 2][Int(event.keyCode)] {
+            // ⌃⌘1 to 4: the view, before a page or a field can keep the keys for itself.
+            if flags == [.command, .control], let index = [18: 0, 19: 1, 20: 2, 21: 3][Int(event.keyCode)] {
                 let handled = MainActor.assumeIsolated { () -> Bool in
                     guard let self, let id = self.keyWindowID else { return false }
                     let view = WindowStage.View.allCases[index]
@@ -417,6 +417,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .credits: credits,
         ])
         NSApp.activate()
+    }
+
+    /// ⌘, opens Settings where you left them, and closes them again, as their button does.
+    @objc func showSettings(_ sender: Any?) {
+        let panel = SettingsPanel.shared
+        if panel.openWindowID != nil { return panel.close() }
+        panel.toggle(windowID: keyWindowID ?? model.newWindow(), model: model)
     }
 
     @objc func showSetup(_ sender: Any?) {

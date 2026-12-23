@@ -222,15 +222,22 @@ extension AppModel {
     /// A Claude that's idle or waiting for you isn't counted: it picks up where it was when it's resumed. Nor
     /// is Claude itself as a program, whatever starts it (`caffeinate claude …`), when Shannon can't tell
     /// what it's doing: it resumes the same way.
-    func interrupted(by paneIDs: [UUID]) -> (working: Int, commands: [String]) {
-        var working = 0, commands: [String] = []
+    func interrupted(by paneIDs: [UUID]) -> (working: [AIProvider], commands: [String]) {
+        var working: [AIProvider] = [], commands: [String] = []
         for pane in paneIDs {
             if let agent = agents[pane] {
-                if agent.status == .busy { working += 1 }
-                else if agent.backgroundWork { commands.append("what Claude left running in the background") }
+                let ai = agent.ai ?? .claude
+                if agent.status == .busy { working.append(ai) }
+                else if agent.backgroundWork { commands.append("what \(ai.name) left running in the background") }
             } else if let command = sessions.runningCommand(of: pane), !Self.isClaude(command) { commands.append(command) }
         }
         return (working, Array(Set(commands)).sorted())
+    }
+
+    /// "ChatGPT is still working", "Claude and ChatGPT are still working".
+    static func stillWorking(_ working: [AIProvider]) -> String {
+        let names = AIProvider.allCases.filter(working.contains).map(\.name)
+        return names.formatted(.list(type: .and)) + (names.count == 1 ? " is" : " are") + " still working"
     }
 
     /// A program in quotes; what Claude left running, in words.
@@ -244,10 +251,10 @@ extension AppModel {
     /// Asks before stopping anything. Nothing running: no question.
     func confirmClosing(_ paneIDs: [UUID], title: String, action: String = "Stop and close", window: NSWindow?) async -> Bool {
         let (working, commands) = interrupted(by: paneIDs)
-        guard working > 0 || !commands.isEmpty else { return true }
+        guard !working.isEmpty || !commands.isEmpty else { return true }
         var text: [String] = []
-        if working == 1 { text.append("Claude is still working in it. You can open the session again later, but this answer stops here.") }
-        if working > 1 { text.append("Claude is still working in \(working) of them. You can open the sessions again later, but these answers stop here.") }
+        if working.count == 1 { text.append("\(Self.stillWorking(working)) in it. You can open the session again later, but this answer stops here.") }
+        if working.count > 1 { text.append("\(Self.stillWorking(working)) in \(working.count) of them. You can open the sessions again later, but these answers stop here.") }
         if !commands.isEmpty { text.append("This stops \(commands.map(Self.named).formatted(.list(type: .and))).") }
         return await Dialogs.shared.confirm(title, text.joined(separator: " "), action: action, danger: true, in: window)
     }

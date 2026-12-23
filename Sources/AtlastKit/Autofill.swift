@@ -73,6 +73,16 @@ enum CardVault {
         try? JSONEncoder().encode(cards.map(\.summary)).write(to: file(profile), options: .atomic)
     }
 
+    /// Adds a browser's cards to the ones saved, which stay; one that's in both takes the browser's date and name.
+    static func add(_ new: [SavedCard], profile: String) throws {
+        try save(merge(new, into: all(profile: profile)), profile: profile)
+    }
+
+    static func merge(_ new: [SavedCard], into saved: [SavedCard]) -> [SavedCard] {
+        var seen = Set<String>()
+        return (new + saved).filter { seen.insert($0.number.filter(\.isNumber)).inserted }
+    }
+
     /// To change them: when they can't be read, that's not the same as none, and saving then would lose them all.
     static func all(profile: String) throws -> [SavedCard] { try PasswordVault.read(service: PasswordVault.cards, profile: profile) ?? [] }
     static func load(profile: String) -> [SavedCard] { (try? all(profile: profile)) ?? [] }

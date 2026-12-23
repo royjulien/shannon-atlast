@@ -964,7 +964,7 @@ final class Browser {
             LoadingAhead.install(in: config.userContentController)
             MediaResume.install(in: config.userContentController)
             PlayerAnswers.install(in: config.userContentController)
-            if let ads = AdBlocking.shared.rules { config.userContentController.add(ads) }
+            if let ads = AdBlocking.shared.rules(inPrivate: profile.isPrivate) { config.userContentController.add(ads) }
             // Saved passwords and cards; in Claude's tabs only sign-ins, while Claude waits for you (Autofill).
             Autofill.install(in: config.userContentController)
             if session != nil {
@@ -1170,6 +1170,7 @@ final class Browser {
         app.closedTabs[own.id] = nil
         app.privateProfile = nil
         SiteAccess.shared.endPrivate()
+        AdBlocking.shared.endPrivate()
         DownloadCenter.shared.forgetPrivate()
     }
 
