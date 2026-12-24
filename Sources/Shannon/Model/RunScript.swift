@@ -47,12 +47,8 @@ struct RunScript {
     static var logFolder: URL { HangRecorder.folder.appendingPathComponent("runs", isDirectory: true) }
 
     static func log(command: String, outcome: AppModel.RunOutcome, output: String, elapsed: TimeInterval) -> URL? {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: logFolder, withIntermediateDirectories: true)
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd-HHmmss"
-        let url = logFolder.appendingPathComponent("run-\(f.string(from: Date())).log")
+        try? FileManager.default.createDirectory(at: logFolder, withIntermediateDirectories: true)
+        let url = logFolder.appendingPathComponent("run-\(HangRecorder.stamp.string(from: Date())).log")
         let result = switch outcome {
         case .worked: "worked (exit code 0)"
         case .failed(let code): "failed (exit code \(code))"
@@ -61,8 +57,7 @@ struct RunScript {
         }
         let text = "$ \(command)\n# \(result), after \(Int(elapsed.rounded())) s\n\n\(output)\n"
         guard (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
-        let old = ((try? fm.contentsOfDirectory(atPath: logFolder.path)) ?? []).filter { $0.hasPrefix("run-") }.sorted().dropLast(50)
-        old.forEach { try? fm.removeItem(at: logFolder.appendingPathComponent($0)) }
+        HangRecorder.keep(50, "run-", in: logFolder)
         return url
     }
 }
