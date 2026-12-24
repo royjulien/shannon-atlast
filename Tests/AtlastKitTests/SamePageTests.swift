@@ -28,6 +28,7 @@ struct FaviconKeyTests {
 @MainActor
 struct FaviconStoreTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "favicons-\(UUID().uuidString)")
+    private let page = URL(string: "https://site.example/app/")!
     private let own = URL(string: "https://site.example/app/icon.png")!
 
     /// A square of `side` points, to tell one icon from another.
@@ -50,7 +51,7 @@ struct FaviconStoreTests {
         let store = FaviconStore(folder: folder) { $0 == own ? Self.icon(32) : nil }
         store.ensure("site.example")
         try? await Task.sleep(for: .milliseconds(50))
-        store.load(host: "site.example", from: own)
+        store.loaded(page, host: "site.example", names: own)
         #expect(await shows(32, store))
     }
 
@@ -60,7 +61,7 @@ struct FaviconStoreTests {
         let store = FaviconStore(folder: folder) { _ in Self.icon(32) }
         store.ensure("site.example")
         #expect(store.images["site.example"]?.size.width == 16)
-        store.load(host: "site.example", from: own)
+        store.loaded(page, host: "site.example", names: own)
         #expect(await shows(32, store))
         // And it's the one kept for next time.
         #expect(NSImage(contentsOf: folder.appending(path: "site.example.png"))?.size.width == 32)
@@ -73,9 +74,34 @@ struct FaviconStoreTests {
             return Self.icon(url == own ? 32 : 16)
         }
         store.ensure("site.example")
-        store.load(host: "site.example", from: own)
+        store.loaded(page, host: "site.example", names: own)
         #expect(await shows(32, store))
         try? await Task.sleep(for: .milliseconds(300))
         #expect(store.images["site.example"]?.size.width == 32)
+    }
+
+    @Test func aPageThatNamesNoIconLeavesTheSitesAlone() async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Self.icon(16).write(to: folder.appending(path: "site.example.png"))
+        let own = own
+        let store = FaviconStore(folder: folder) { Self.icon($0 == own ? 32 : 24) }
+        store.loaded(page, host: "site.example", names: nil)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(store.images["site.example"]?.size.width == 16)
+        #expect(NSImage(contentsOf: folder.appending(path: "site.example.png"))?.size.width == 16)
+        store.loaded(page, host: "site.example", names: own)
+        #expect(await shows(32, store))
+    }
+
+    /// Another project on the same port: its page names no icon, and the last project's goes.
+    @Test func aLocalServerWithoutAnIconLosesTheLastProjects() async {
+        let local = URL(string: "http://localhost:3000/a/b")!, icon = URL(string: "http://localhost:3000/icon.png")!
+        let store = FaviconStore(folder: folder) { $0 == icon ? Self.icon(32) : nil }
+        store.loaded(local, host: "localhost:3000", names: icon)
+        for _ in 0..<200 where store.images["localhost:3000"] == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(store.images["localhost:3000"]?.size.width == 32)
+        store.loaded(local, host: "localhost:3000", names: nil)
+        for _ in 0..<200 where store.images["localhost:3000"] != nil { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(store.images["localhost:3000"] == nil)
     }
 }

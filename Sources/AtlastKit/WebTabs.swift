@@ -354,8 +354,16 @@ final class FaviconStore {
         folder.appending(path: host.replacingOccurrences(of: "/", with: "_") + ".png")
     }
 
-    /// The icon a page declares, after it loads.
-    func load(host: String, from icon: URL) {
+    /// A page has loaded, and names its site's icon or doesn't. One that doesn't (an error page, a bare file) says
+    /// nothing about its site: the icon stays, or is guessed if there's none. On this Mac it may be another project
+    /// than last time, so there it's the server's /favicon.ico, or no icon.
+    func loaded(_ page: URL, host: String, names icon: URL?) {
+        if let icon { load(host: host, from: icon) }
+        else if Self.isLocal(host), let usual = URL(string: "/favicon.ico", relativeTo: page)?.absoluteURL { load(host: host, from: usual) }
+        else { ensure(host) }
+    }
+
+    private func load(host: String, from icon: URL) {
         // A local server can be another project each time it starts: its page always says which icon.
         guard !declared.contains(host) || Self.isLocal(host), !requested.contains(host) else { return }
         requested.insert(host)
