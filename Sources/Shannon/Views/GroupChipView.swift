@@ -116,7 +116,7 @@ struct GroupEditor: View {
                     .onChange(of: name) { _, _ in commit() }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach([GroupColor.light, GroupColor.deep], id: \.self) { row in
-                        HStack(spacing: 0) { ForEach(row, id: \.self) { swatch($0) } }
+                        HStack(spacing: 0) { ForEach(row, id: \.self) { color in ColorSwatch(color: color, on: color == group.color) { model.updateGroup(group.id) { $0.color = color } } } }
                     }
                 }
             }
@@ -133,21 +133,28 @@ struct GroupEditor: View {
         .onAppear { name = group.name; focused = true }
     }
 
-    private func swatch(_ color: GroupColor) -> some View {
-        Button { model.updateGroup(group.id) { $0.color = color } } label: {
+    private func commit() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        if trimmed != group.name { model.updateGroup(group.id) { $0.name = trimmed } }
+    }
+}
+
+/// A color to pick, with a ring round the one it has.
+struct ColorSwatch: View {
+    let color: GroupColor
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
             Circle().fill(color.color).padding(4)
-                .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(color == group.color ? 1 : 0))
-                .frame(width: 28, height: 28).contentShape(.circle)
+                .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(on ? 1 : 0))
+                .frame(width: Look.target, height: Look.target).contentShape(.circle)
         }
         .buttonStyle(.pointer)
         .help(color.displayName)
         .accessibilityLabel(color.displayName)
-        .accessibilityAddTraits(color == group.color ? .isSelected : [])
-    }
-
-    private func commit() {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        if trimmed != group.name { model.updateGroup(group.id) { $0.name = trimmed } }
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
