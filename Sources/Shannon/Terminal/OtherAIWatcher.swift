@@ -82,7 +82,7 @@ final class OtherAIWatcher {
         let rows = screen()
         let working = Self.working(rows)
         if working { quietSince = nil }
-        else if reading.mirror.turnOpen || reading.mirror.hasPending {
+        else if !catchingUp, reading.mirror.turnOpen || reading.mirror.hasPending {
             // Its screen says it's done: a turn its file never closes (Grok, Gemini) ends here, a moment later.
             if quietSince == nil { quietSince = Date() }
             if let quiet = quietSince, Date().timeIntervalSince(quiet) > 1.5,
@@ -383,15 +383,22 @@ final class OtherAIWatcher {
         guard packed || size > (rewritten ? 0 : reading.tail.offset) + Self.backgroundRead else { return reading.readOn(source, into: mirrorURL) }
         catchingUp = true
         let generation = generation, before = reading, mirrorURL = mirrorURL
+        // Chat gets a whole session at once: in pieces, it takes each for new messages, and draws them all.
+        let whole = rewritten || before.tail.offset > 0 ? nil : FileManager.default.temporaryDirectory.appending(path: "session-\(UUID().uuidString)")
+        if let whole { FileManager.default.createFile(atPath: whole.path, contents: nil) }
         Task { [weak self] in
             let done = await Task.detached(priority: .userInitiated) {
                 var reading = before
-                reading.readOn(source, into: mirrorURL)
+                reading.readOn(source, into: whole ?? mirrorURL)
                 return reading
             }.value
-            guard let self, self.generation == generation else { return }
+            guard let self, self.generation == generation else {
+                if let whole { try? FileManager.default.removeItem(at: whole) }
+                return
+            }
             catchingUp = false
             reading = done
+            if let whole, let mirrorURL { rename(whole.path, mirrorURL.path) }
         }
     }
 
