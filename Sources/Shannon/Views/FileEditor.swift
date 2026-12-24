@@ -37,6 +37,7 @@ final class FileEditorView: NSView {
     private var watch: Timer?
     private var highlightTask: Task<Void, Never>?
     private var edits = 0
+    private var waiting: (() -> Void)?
 
     static let barHeight: CGFloat = 26
     /// Bigger files open read-only and without colors.
@@ -107,6 +108,24 @@ final class FileEditorView: NSView {
         super.layout()
         bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
         scroll.frame = NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: max(0, bounds.height - Self.barHeight))
+        showWaiting()
+    }
+
+    /// Puts the cursor in the file, on this line if there is one, as soon as the file is on screen: its pane is drawn
+    /// at once or a moment later.
+    func show(line: Int?) {
+        waiting = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(textView)
+            if let line { reveal(line: line) }
+        }
+        showWaiting()
+    }
+
+    private func showWaiting() {
+        guard let show = waiting, window != nil, scroll.frame.height > 0 else { return }
+        waiting = nil
+        DispatchQueue.main.async(execute: show)
     }
 
     override func viewDidMoveToWindow() {

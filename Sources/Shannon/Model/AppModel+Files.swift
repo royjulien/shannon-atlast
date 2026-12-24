@@ -110,11 +110,7 @@ extension AppModel {
         }
         updatePane(target) { $0.filePath = path; $0.cwd = (path as NSString).deletingLastPathComponent }
         focusPane(target)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let editor = fileEditors[target] else { return }
-            editor.window?.makeFirstResponder(editor.textView)
-            if let line { editor.reveal(line: line) }
-        }
+        fileEditor(target, path: path).show(line: line)
     }
 
     /// As a browser downloads: a copy in your Downloads folder (the same one again if it's there already),

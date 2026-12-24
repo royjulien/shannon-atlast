@@ -13,6 +13,7 @@ Faster:
 Fixed:
 
 - Click a file an AI changed and, about one time in four with a chat working beside it, nothing opened. It always does.
+- Click a file an AI names with a line, like `total.ts:40`, and now and then it opened at the top. It always goes to the line.
 - Allowing speech recognition could close Shannon.
 - Closing the first half of a split lost what was kept for the other: a message waiting its turn, the model you had just picked, whether you looked at the chat or the terminal.
 - Removing a profile also forgets the tabs you had closed in it, and the sites it never offers to keep passwords for.
