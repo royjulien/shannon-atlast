@@ -194,12 +194,8 @@ public final class AtlastWindow {
     /// that profile if there is one, else among that profile's tabs for later). Returns the tab.
     public func openAside(_ url: URL, for opener: PageOpener, profile id: String?) -> UUID? {
         let profile = AppState.shared.profiles.first { $0.id == id } ?? browser.currentProfile.home
-        if let other = browser.currentProfile.home === profile ? browser : browser.window(showing: profile) {
-            let tab = other.newTab(url: url, in: other.currentProfile, select: false)
-            tab.opener = opener
-            return tab.id
-        }
-        let tab = browser.newTab(url: url, in: profile, select: false)
+        let other = browser.currentProfile.home === profile ? browser : browser.window(showing: profile)
+        let tab = (other ?? browser).newTab(url: url, in: other?.currentProfile ?? profile, select: false)
         tab.opener = opener
         return tab.id
     }
