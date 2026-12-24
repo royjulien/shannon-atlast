@@ -171,7 +171,7 @@ private struct PasswordsPane: View {
             } else {
                 LookEmpty("No passwords yet", "Sign in to a site and Shannon offers to keep the password.", symbol: "key") {
                     VStack(spacing: 12) {
-                        if let first = PasswordImport.installed.first { Button("Bring them from \(first.name)") { bring(first) }.buttonStyle(.look(.main)) }
+                        if let first = PasswordImport.installed.first { Button("Bring them from \(first.name)") { bring { await PasswordImport.fromBrowser(first, into: $0) } }.buttonStyle(.look(.main)) }
                         importMenu
                         if fromChrome > 0 { SettingsNote(chromeNote) }
                     }
@@ -200,23 +200,19 @@ private struct PasswordsPane: View {
         }
     }
 
-    private func bring(_ browser: PasswordImport.Browser) {
-        guard let target = current else { return }
-        Task { await PasswordImport.fromBrowser(browser, into: target); load() }
+    private func bring(_ from: @escaping @MainActor (Profile) async -> Void) {
+        guard let current else { return }
+        Task { await from(current); load() }
     }
 
     private var importMenu: some View {
         Menu {
-            ForEach(PasswordImport.installed) { browser in Button("From \(browser.name)…") { bring(browser) } }
-            Button("From Safari or the Passwords App…") {
-                guard let target = current else { return }
-                Task { await PasswordImport.fromPasswordsApp(into: target); load() }
+            ForEach(PasswordImport.installed) { browser in
+                Button("From \(browser.name)…") { bring { await PasswordImport.fromBrowser(browser, into: $0) } }
             }
+            Button("From Safari or the Passwords App…") { bring { await PasswordImport.fromPasswordsApp(into: $0) } }
             Divider()
-            Button("From a File (Firefox, 1Password, Bitwarden…)…") {
-                guard let target = current else { return }
-                Task { await PasswordImport.fromFile(into: target); load() }
-            }
+            Button("From a File (Firefox, 1Password, Bitwarden…)…") { bring { await PasswordImport.fromFile(into: $0) } }
         } label: { Text("From another browser") }
             .menuStyle(.button).buttonStyle(.look).menuIndicator(.hidden).fixedSize()
             .help("From another browser or password app")
