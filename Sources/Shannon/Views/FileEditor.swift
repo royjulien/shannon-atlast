@@ -402,16 +402,16 @@ struct FileEditorBar: View {
                 Text(problem).font(Theme.ui(12)).foregroundStyle(Color(Theme.amber)).lineLimit(1)
             } else if state.changedOnDisk {
                 Text("Changed on disk").font(Theme.ui(12)).foregroundStyle(Color(Theme.amber))
-                button("Reload") { editor?.load(keepPlace: true) }
+                Button("Reload") { editor?.load(keepPlace: true) }.buttonStyle(.look(.plain, height: 24))
                     .help("Load the file as it is on disk; your unsaved edits are lost")
             }
             if state.dirty {
-                button("Save") { editor?.save() }
+                Button("Save") { editor?.save() }.buttonStyle(.look(.plain, height: 24))
             }
-            icon("arrow.up.forward.app", help: "Open in its app") {
+            LookIcon("arrow.up.forward.app", "Open in its app", size: 13, box: 24) {
                 OtherApp.open(URL(fileURLWithPath: state.path))
             }
-            icon("folder", help: "Show in Finder") {
+            LookIcon("folder", "Show in Finder", size: 13, box: 24) {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.path)])
             }
         }
@@ -425,13 +425,5 @@ struct FileEditorBar: View {
     private var kind: String {
         let ext = (state.path as NSString).pathExtension
         return ext.isEmpty ? "Plain text" : ext.uppercased()
-    }
-
-    private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).buttonStyle(.look(.plain, height: 24))
-    }
-
-    private func icon(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        LookIcon(symbol, help, size: 13, box: 24, action: action)
     }
 }
