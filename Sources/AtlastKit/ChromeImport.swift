@@ -249,23 +249,27 @@ enum ChromeImporter {
         return best.mapValues(\.png)
     }
 
-    private static func passwords(in directory: URL, key: Data, tally: inout Tally) -> [SavedPassword] {
-        var seen = Set<String>()
-        return passwordFiles.flatMap { name in
-            SQLiteCopy(directory.appending(path: name))?.rows("""
-                SELECT origin_url, signon_realm, username_value, password_value, date_last_used FROM logins
-                WHERE blacklisted_by_user = 0 AND length(password_value) > 3
-                """) { row in
-                let site = row.text(1).isEmpty ? row.text(0) : row.text(1), username = row.text(2)
-                guard let password = tally.count(decrypt(row.blob(3), key: key, domain: nil)), !password.isEmpty,
-                      seen.insert("\(site)\u{0}\(username)").inserted else { return nil }
-                return SavedPassword(site: site, username: username, password: password, lastUsed: chromeDate(row.int(4)))
-            } ?? []
-        }
-    }
-
     /// "Login Data For Account" holds the passwords saved to the Google account.
     private static let passwordFiles = ["Login Data", "Login Data For Account"]
+
+    /// The accounts in one of those files, each with its password as it lies there.
+    private static func accounts(_ file: String, in directory: URL) -> [(login: SavedLogin, locked: Data)] {
+        SQLiteCopy(directory.appending(path: file))?.rows("""
+            SELECT origin_url, signon_realm, username_value, password_value, date_last_used FROM logins
+            WHERE blacklisted_by_user = 0 AND length(password_value) > 3
+            """) { row in
+            (SavedLogin(site: row.text(1).isEmpty ? row.text(0) : row.text(1), username: row.text(2), lastUsed: chromeDate(row.int(4))), row.blob(3))
+        } ?? []
+    }
+
+    private static func passwords(in directory: URL, key: Data, tally: inout Tally) -> [SavedPassword] {
+        var seen = Set<String>()
+        return passwordFiles.flatMap { accounts($0, in: directory) }.compactMap { login, locked in
+            guard let password = tally.count(decrypt(locked, key: key, domain: nil)), !password.isEmpty,
+                  seen.insert("\(login.site)\u{0}\(login.username)").inserted else { return nil }
+            return SavedPassword(site: login.site, username: login.username, password: password, lastUsed: login.lastUsed)
+        }
+    }
 
     /// Every password in a profile folder of Chrome or a browser built like it, and how many wouldn't unlock.
     static func allPasswords(in directory: URL, key: Data) -> (passwords: [SavedPassword], locked: Int) {
@@ -282,30 +286,14 @@ enum ChromeImporter {
     }
 
     /// The accounts Chrome has passwords for, which needs no key.
-    static func logins(in directory: URL) -> [SavedLogin] {
-        passwordFiles.flatMap { name in
-            SQLiteCopy(directory.appending(path: name))?.rows("""
-                SELECT origin_url, signon_realm, username_value, date_last_used FROM logins
-                WHERE blacklisted_by_user = 0 AND length(password_value) > 3
-                """) { row in
-                SavedLogin(site: row.text(1).isEmpty ? row.text(0) : row.text(1), username: row.text(2), lastUsed: chromeDate(row.int(3)))
-            } ?? []
-        }
-    }
+    static func logins(in directory: URL) -> [SavedLogin] { passwordFiles.flatMap { accounts($0, in: directory).map(\.login) } }
 
     /// One account's password.
     static func password(for login: SavedLogin, in directory: URL, key: Data) throws -> String? {
-        for name in passwordFiles {
-            guard let db = SQLiteCopy(directory.appending(path: name)) else { continue }
-            let found = db.rows("""
-                SELECT origin_url, signon_realm, username_value, password_value, date_last_used FROM logins
-                WHERE blacklisted_by_user = 0 AND length(password_value) > 3
-                """) { row in
-                let site = row.text(1).isEmpty ? row.text(0) : row.text(1)
-                return site == login.site && row.text(2) == login.username ? (row.blob(3), row.int(4)) : nil
-            }.max { $0.1 < $1.1 }
-            guard let found else { continue }
-            guard let password = decrypt(found.0, key: key, domain: nil) else { throw ChromeImportError.wrongKey }
+        for file in passwordFiles {
+            let found = accounts(file, in: directory).filter { $0.login.site == login.site && $0.login.username == login.username }
+            guard let latest = found.max(by: { ($0.login.lastUsed ?? .distantPast) < ($1.login.lastUsed ?? .distantPast) }) else { continue }
+            guard let password = decrypt(latest.locked, key: key, domain: nil) else { throw ChromeImportError.wrongKey }
             return password
         }
         return nil
