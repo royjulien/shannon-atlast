@@ -25,23 +25,24 @@ final class ClaudeConnector {
     // MARK: Status
 
     func refresh() {
-        code = codeStatus()
-        desktop = desktopStatus()
+        let codeAt = registeredPath(in: Self.codeConfig), desktopAt = registeredPath(in: Self.desktopConfig)
+        code = codeStatus(codeAt)
+        desktop = desktopStatus(desktopAt)
         // The test copy never touches Claude's settings: they belong to the real Atlast.
         guard !Atlast.isTestCopy else { return }
         // The app moved (e.g. into /Applications): quietly point existing connections at the new place.
-        if registeredPath(in: Self.codeConfig, key: "mcpServers").map({ $0 != Self.shimPath }) == true { connectCode() }
-        if registeredPath(in: Self.desktopConfig, key: "mcpServers").map({ $0 != Self.shimPath }) == true { connectDesktop() }
+        if let codeAt, codeAt != Self.shimPath { connectCode() }
+        if let desktopAt, desktopAt != Self.shimPath { connectDesktop() }
     }
 
-    private func codeStatus() -> Status {
-        if registeredPath(in: Self.codeConfig, key: "mcpServers") == Self.shimPath { return .connected }
+    private func codeStatus(_ registered: String?) -> Status {
+        if registered == Self.shimPath { return .connected }
         let installed = cliPath != nil || FileManager.default.fileExists(atPath: Self.codeConfig.path)
         return installed ? .notConnected : .notInstalled
     }
 
-    private func desktopStatus() -> Status {
-        if registeredPath(in: Self.desktopConfig, key: "mcpServers") == Self.shimPath { return .connected }
+    private func desktopStatus(_ registered: String?) -> Status {
+        if registered == Self.shimPath { return .connected }
         let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.desktopBundleID) != nil
         return installed ? .notConnected : .notInstalled
     }
@@ -50,10 +51,10 @@ final class ClaudeConnector {
         Self.cliCandidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    private func registeredPath(in file: URL, key: String) -> String? {
+    private func registeredPath(in file: URL) -> String? {
         guard let data = try? Data(contentsOf: file),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let servers = root[key] as? [String: Any],
+              let servers = root["mcpServers"] as? [String: Any],
               let atlast = servers["atlast"] as? [String: Any] else { return nil }
         return atlast["command"] as? String
     }
@@ -69,13 +70,13 @@ final class ClaudeConnector {
         Task {
             var ok = false
             if let cli {
-                ok = await Self.run(cli, ["mcp", "remove", "--scope", "user", "atlast"], allowFailure: true) != nil
-                ok = await Self.run(cli, ["mcp", "add", "--scope", "user", "atlast", "--", shim]) != nil
+                _ = await Self.run(cli, ["mcp", "remove", "--scope", "user", "atlast"])
+                ok = await Self.run(cli, ["mcp", "add", "--scope", "user", "atlast", "--", shim])
             }
             if !ok {
                 ok = Self.writeServer(to: Self.codeConfig, entry: ["type": "stdio", "command": shim, "args": [], "env": [:]])
             }
-            code = ok ? codeStatus() : .failed("Couldn't update Claude Code's settings.")
+            code = ok ? codeStatus(registeredPath(in: Self.codeConfig)) : .failed("Couldn't update Claude Code's settings.")
         }
     }
 
@@ -84,7 +85,7 @@ final class ClaudeConnector {
         guard !Atlast.isTestCopy else { return }
         desktop = .connecting
         let ok = Self.writeServer(to: Self.desktopConfig, entry: ["command": Self.shimPath, "args": []])
-        desktop = ok ? desktopStatus() : .failed("Couldn't update Claude's settings.")
+        desktop = ok ? desktopStatus(registeredPath(in: Self.desktopConfig)) : .failed("Couldn't update Claude's settings.")
         if ok { desktopNeedsRestart = NSRunningApplication.runningApplications(withBundleIdentifier: Self.desktopBundleID).first != nil }
     }
 
@@ -132,8 +133,8 @@ final class ClaudeConnector {
         return (try? data.write(to: file, options: .atomic)) != nil
     }
 
-    /// Runs a command off the main thread; returns its output, or nil if it failed.
-    private static func run(_ path: String, _ arguments: [String], allowFailure: Bool = false) async -> String? {
+    /// Runs a command off the main thread; returns whether it worked.
+    private static func run(_ path: String, _ arguments: [String]) async -> Bool {
         await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: path)
@@ -141,13 +142,11 @@ final class ClaudeConnector {
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
             process.environment = environment
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            guard (try? process.run()) != nil else { return nil }
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return false }
             process.waitUntilExit()
-            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            return process.terminationStatus == 0 || allowFailure ? output : nil
+            return process.terminationStatus == 0
         }.value
     }
 }
