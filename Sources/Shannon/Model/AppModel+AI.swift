@@ -28,14 +28,12 @@ extension AppModel {
             newTab(in: windowID)
             if let tab = window(windowID)?.activeTab, tab.id != active?.id {
                 pane = tab.focusedPaneID
-                sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: command + "\r")
+                enter(command, in: tab.focusedPaneID)
             }
         }
         guard let pane else { return }
         if message?.isEmpty == false { askedAtStart.insert(pane) }
-        if ai != .claude, let (wid, tab) = layout.location(ofPane: pane) {
-            update(wid) { $0.updateTab(tab.id) { $0.updatePane(pane) { $0.ai = ai } } }
-        }
+        if ai != .claude { updatePane(pane) { $0.ai = ai } }
     }
 
     /// Which AI a pane runs: Claude when Claude Code is there, else the one Shannon started in it.

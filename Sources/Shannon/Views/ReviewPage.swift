@@ -84,13 +84,13 @@ struct ReviewPage: View {
             guard let local = review.desk.local else { return }
             let changes = review.desk.changes, files = changes.new + changes.committed, root = review.desk.root
             made = await Task.detached(priority: .userInitiated) {
-                DiffPage.make(Reviewing.diffs(files, whole: whole, opened: opened, from: local.from, root: root), font: font.value, headers: true, root: root)
+                DiffPage.make(Reviewing.diffs(files, whole: whole, opened: opened, from: local.from, root: root), font: font.value, root: root)
             }.value
         case .pull(let pr):
             guard let pulled = review.desk.pulled[ProjectDesk.key(pr)], pulled != .reading else { return }
             let files: [FileDiff] = if case .files(let files) = pulled { files } else { [] }
             made = await Task.detached(priority: .userInitiated) {
-                DiffPage.make(Reviewing.diffs(files, opened: opened), font: font.value, headers: true, root: nil)
+                DiffPage.make(Reviewing.diffs(files, opened: opened), font: font.value, root: nil)
             }.value
         }
         guard !Task.isCancelled else { return }
@@ -121,8 +121,8 @@ struct FileActions: View {
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full)]) }
             Divider()
         }
-        Button("Copy Path") { copy(path) }
-        Button("Copy Full Path") { copy(full) }
+        Button("Copy Path") { NSPasteboard.copy(path) }
+        Button("Copy Full Path") { NSPasteboard.copy(full) }
     }
 
     private func act(_ how: AppModel.FileOpening) {
@@ -131,9 +131,13 @@ struct FileActions: View {
         model.showChat(in: windowID)
         model.openFile(root + "/" + path, from: pane, as: how)
     }
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+}
+
+extension NSPasteboard {
+    /// Puts a text on the clipboard, in place of what's there.
+    static func copy(_ text: String) {
+        general.clearContents()
+        general.setString(text, forType: .string)
     }
 }
 
@@ -392,8 +396,7 @@ final class DiffTextView: NSTextView {
             switch row.kind {
             case .added: DiffColors.addedRow.setFill(); full.fill()
             case .removed: DiffColors.removedRow.setFill(); full.fill()
-            case .header: Look.raised.setFill(); full.fill()
-            case .gap: Look.raised.setFill(); full.fill()
+            case .header, .gap: Look.raised.setFill(); full.fill()
             case .context, .note, .space: break
             }
             guard first else { return }

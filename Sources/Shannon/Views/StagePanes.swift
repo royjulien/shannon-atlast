@@ -44,7 +44,7 @@ struct StagePanes: View {
     var body: some View {
         // Read here, not inside the GeometryReader: a change read only in there could leave the halves as
         // they were while the switch above already showed the new view.
-        let atlast = model.atlast(windowID)
+        let _ = model.atlast(windowID)
         let view = model.view(of: windowID)
         let stacked = view == .stack
         let pageOnTop = model.stage(windowID).side == .page
@@ -212,7 +212,7 @@ private struct ChatCard: View {
     @ViewBuilder private var terminalBackground: some View {
         let profile = model.sessions.profile
         if profile.isTranslucent && profile.blur {
-            VisualEffectBackground()
+            Blur(material: .hudWindow, of: .behindWindow)
         }
     }
 }
@@ -477,7 +477,7 @@ private struct StackEdge: View {
 
     @ViewBuilder private func mark(_ atlast: AtlastWindow, _ chat: TerminalTab?) -> some View {
         if side == .chat {
-            if let chat { StatusDot(status: model.status(ofTab: chat), active: false, tint: Color(Theme.accent), background: model.hasBackgroundWork(chat)) }
+            if let chat { StatusDot(status: model.status(ofTab: chat), background: model.hasBackgroundWork(chat)) }
         } else if model.review(in: windowID) != nil {
             Image(systemName: "plus.forwardslash.minus").font(.system(size: 13, weight: .medium)).foregroundStyle(.look(Look.muted))
         } else if let ring = atlast.wall?.ring ?? atlast.watchedRing {

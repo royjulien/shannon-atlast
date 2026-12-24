@@ -115,6 +115,34 @@ import Testing
         #expect(turns[0].answer == ["Three files."])
     }
 
+    /// Only the message a line is about is looked at: the copy is the one that looking at all of them gives.
+    @Test func aLongGeminiLogReadsTheSameMessageByMessage() {
+        var log = [#"{"sessionId":"g3"}"#]
+        func user(_ n: Int) { log.append(#"{"id":"u\#(n)","timestamp":"2026-12-19T10:00:00.000Z","type":"user","content":"question \#(n)"}"#) }
+        func answer(_ n: Int, _ rest: String) { log.append(#"{"id":"g\#(n)","timestamp":"2026-12-19T10:00:01.000Z","type":"gemini","model":"gemini-\#(n % 2)","content":"\#(rest)}"#) }
+        for n in 0..<6 {
+            user(n)
+            answer(n, "\"")
+            answer(n, #"","toolCalls":[{"id":"c\#(n)","name":"grep","args":{"pattern":"x"},"status":"executing"}]"#)
+            // A tool's result, in the message before too.
+            log.append(#"{"$patch":{"id":"g\#(max(n - 1, 0))","content":"Answer \#(n)."}}"#)
+            log.append(#"{"$patch":{"id":"g\#(n)","toolCalls":[{"id":"c\#(n)","status":"success","resultDisplay":"found \#(n)"}]}}"#)
+            if n == 3 { // Packed together: a shorter list takes its place.
+                log.append(#"{"$set":{"messages":[{"id":"s","timestamp":"2026-12-19T10:00:02.000Z","type":"user","content":"what was said"},{"id":"g3","timestamp":"2026-12-19T10:00:02.000Z","type":"gemini","model":"gemini-1","content":"Three."}]}}"#)
+            }
+            log.append(#"{"id":"i\#(n)","timestamp":"2026-12-19T10:00:03.000Z","type":"info","content":"Note \#(n)"}"#)
+        }
+        var one = AIMirror(ai: .google), all = AIMirror(ai: .google)
+        func read(_ lines: [String]) -> [NSDictionary] { lines.compactMap { AIMirror.object($0) as NSDictionary? } }
+        for line in log {
+            let new = one.lines(from: line)
+            guard !line.contains("$set"), !line.contains("sessionId") else { #expect(new.isEmpty); continue }
+            #expect(read(new) == read(all.gemini(messages: one.geminiOrder.compactMap { one.geminiJSON[$0].flatMap(AIMirror.object) })))
+            #expect(one.model == all.model)
+        }
+        #expect(one.geminiDone == all.geminiDone && one.geminiDone.count > 20)
+    }
+
     /// Gemini's errors are in its file, ChatGPT's only on its screen: both show as what the app said.
     @Test func whatTheAppSaidComesAsNotes() {
         var gemini = AIMirror(ai: .google)

@@ -32,12 +32,13 @@ public struct AIMirror: Sendable {
     private var count = 0
     /// Tool calls started and not yet given a result, by id.
     private var openTools: Set<String> = []
-    /// Gemini rewrites its whole file: how many of its messages, and of the last one's tool calls, are in.
     /// What of Gemini's messages is written already: "u"/"t"/"k"/"e" + message id, "c"/"r" + tool call id.
     var geminiDone: Set<String> = []
     /// Gemini's messages so far, by id, in order (each the last line written for it).
     var geminiOrder: [String] = []
     var geminiJSON: [String: String] = [:]
+    /// The whole list was replaced: all of it is looked at with the next line.
+    private var geminiReplaced = false
 
     public init(ai: AIProvider) { self.ai = ai }
 
@@ -144,15 +145,19 @@ public struct AIMirror: Sendable {
     // MARK: Reading the other apps' lines
 
     /// One line of a JSONL session file (Codex, Grok). Gemini's file is whole: see `gemini(_:)`.
-    public mutating func lines(from line: some StringProtocol, now: Date = Date()) -> [String] {
-        guard let data = String(line).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+    public mutating func lines(from line: UnsafeRawBufferPointer, now: Date = Date()) -> [String] {
+        guard let obj = TranscriptLine.object(line, whole: true) else { return [] }
         switch ai {
         case .openai: return codex(obj, now: now)
         case .grok: return grok(obj, now: now)
         case .google: return geminiLine(obj)
         case .claude: return []
         }
+    }
+
+    mutating func lines(from line: some StringProtocol, now: Date = Date()) -> [String] {
+        var line = String(line)
+        return line.withUTF8 { lines(from: UnsafeRawBufferPointer($0), now: now) }
     }
 
     // MARK: Grok: the ACP session updates it keeps in updates.jsonl
@@ -404,13 +409,16 @@ public struct AIMirror: Sendable {
     /// `id`, written again whenever it changes (its tools' status, its tokens): the last one counts.
     /// `$set` changes the metadata (or, with `messages`, the whole list); `$patch` updates messages.
     mutating func geminiLine(_ obj: [String: Any]) -> [String] {
+        let changed: (id: String, message: [String: Any])
         if let id = obj["id"] as? String {
             if geminiJSON[id] == nil { geminiOrder.append(id) }
             geminiJSON[id] = Self.json(obj)
+            changed = (id, obj)
         } else if let set = obj["$set"] as? [String: Any] {
             if let list = set["messages"] as? [[String: Any]] {
                 geminiOrder = []; geminiJSON = [:]
                 for m in list { if let id = m["id"] as? String { geminiOrder.append(id); geminiJSON[id] = Self.json(m) } }
+                geminiReplaced = true
             }
             return []
         } else if let patch = obj["$patch"] as? [String: Any], let id = patch["id"] as? String,
@@ -421,11 +429,19 @@ public struct AIMirror: Sendable {
                 message["toolCalls"] = calls
             }
             geminiJSON[id] = Self.json(message)
+            changed = (id, message)
         } else {
             sessionID = obj["sessionId"] as? String ?? sessionID
             return []
         }
-        return gemini(messages: geminiOrder.compactMap { geminiJSON[$0].flatMap(Self.object) })
+        if geminiReplaced {
+            geminiReplaced = false
+            return gemini(messages: geminiOrder.compactMap { geminiJSON[$0].flatMap(Self.object) })
+        }
+        // The others are written already. The last one says which model answers.
+        let model = model
+        defer { if changed.id != geminiOrder.last { self.model = model } }
+        return gemini(messages: [changed.message])
     }
 
     static func object(_ json: String) -> [String: Any]? {

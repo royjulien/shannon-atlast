@@ -157,12 +157,12 @@ enum ClaudeTools {
                 session.record("Reading \(tab.displayTitle)")
                 await settle(tab, max: 2)
                 return text(try await page(tab, full: true))
-            case "click", "type":
+            case "click", "type", "wait_for", "scroll":
                 let tab = try find(args, session)
                 var step = args
                 step["action"] = name
                 try await perform(step, in: tab, session: session, browser: browser)
-                return text(try await page(tab, full: false))
+                return text(try await page(tab, full: name == "scroll"))
             case "act":
                 let tab = try find(args, session)
                 let steps = args["steps"] as? [[String: Any]] ?? []
@@ -179,22 +179,10 @@ enum ClaudeTools {
                 // After a scroll or a navigation, what's on screen is new: send the page.
                 let moved = steps.contains { ["scroll", "navigate"].contains($0["action"] as? String ?? "") }
                 return text(try await page(tab, full: moved))
-            case "wait_for":
-                let tab = try find(args, session)
-                var step = args
-                step["action"] = "wait_for"
-                try await perform(step, in: tab, session: session, browser: browser)
-                return text(try await page(tab, full: false))
-            case "scroll":
-                let tab = try find(args, session)
-                var step = args
-                step["action"] = "scroll"
-                try await perform(step, in: tab, session: session, browser: browser)
-                return text(try await page(tab, full: true))
             case "get_text":
                 let tab = try find(args, session)
                 session.record("Reading \(tab.displayTitle)")
-                return text(try await js(tab, "return (document.body?.innerText || '').slice(0, 20000)"))
+                return text(stringify(try await value(tab, "return (document.body?.innerText || '').slice(0, 20000)")))
             case "screenshot":
                 let tab = try find(args, session)
                 session.record("Looking at \(tab.displayTitle)")
@@ -465,10 +453,6 @@ enum ClaudeTools {
 
     private static func run(_ tab: BrowserTab, _ body: String, _ arguments: [String: Any] = [:]) async throws {
         _ = try await value(tab, body, arguments)
-    }
-
-    private static func js(_ tab: BrowserTab, _ body: String, _ arguments: [String: Any] = [:]) async throws -> String {
-        stringify(try await value(tab, body, arguments))
     }
 
     static func stringify(_ value: Any?) -> String {

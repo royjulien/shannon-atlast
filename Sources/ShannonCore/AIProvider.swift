@@ -60,26 +60,6 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// How to install it, as its maker says.
-    public var installCommand: String {
-        switch self {
-        case .claude: "curl -fsSL https://claude.ai/install.sh | bash"
-        case .openai: "npm install -g @openai/codex"
-        case .grok: "curl -fsSL https://x.ai/cli/install.sh | bash"
-        case .google: "npm install -g @google/gemini-cli"
-        }
-    }
-
-    /// Signing in with your subscription (in the browser, which is Shannon's).
-    public var loginCommand: String {
-        switch self {
-        case .claude: "claude auth login"
-        case .openai: "codex login"
-        case .grok: "grok login"
-        case .google: "gemini"
-        }
-    }
-
     public var logoutCommand: String? {
         switch self {
         case .claude: "claude auth logout"
@@ -119,17 +99,6 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// Files whose presence says it's signed in with a subscription (never read: only whether they exist).
-    public var signInFiles: [String] {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        switch self {
-        case .claude: return []
-        case .openai: return ["\(home)/.codex/auth.json"]
-        case .grok: return ["\(home)/.grok/auth.json"]
-        case .google: return ["\(home)/.gemini/oauth_creds.json"]
-        }
-    }
-
     /// The provider of a command line ("grok -m grok-4.7", "/opt/homebrew/bin/codex").
     public static func of(command: String) -> AIProvider? {
         let words = command.split(separator: " ").prefix(4).map { String($0.split(separator: "/").last ?? "") }
@@ -155,7 +124,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .google:
             if let model { words += ["-m", model] }
         }
-        return words.map(Self.shellWord).joined(separator: " ")
+        return words.map(AgentSessionRef.shellQuote).joined(separator: " ")
     }
 
     /// Changing the model in a running session, as typed in it; nil when it has to start again.
@@ -173,12 +142,6 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude, .grok: "/effort \(effort)"
         case .openai, .google: nil
         }
-    }
-
-    public static func shellWord(_ s: String) -> String {
-        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_./=:@,+%"))
-        if !s.isEmpty, s.unicodeScalars.allSatisfy({ safe.contains($0) }) { return s }
-        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
 

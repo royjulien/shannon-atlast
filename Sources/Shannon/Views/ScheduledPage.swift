@@ -61,7 +61,7 @@ private struct RoutineRow: View {
         let run = run, status = run.map(model.status(ofTab:)) ?? .none
         PlaceRow(title: routine.name, detail: detail, dimmed: routine.paused, action: edit) {
             if routine.problem != nil { Image(systemName: "exclamationmark.circle").font(.system(size: 15, weight: .medium)).foregroundStyle(.look(Look.danger)) }
-            else { StatusDot(status: status, active: false, tint: .look(Look.text)) }
+            else { StatusDot(status: status) }
         } trailing: {
             said(status, run)
             LookMenu("ellipsis", "More for \(routine.name)", size: 14) { choices; Divider(); Button("Delete…") { confirmDelete() } }

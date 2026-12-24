@@ -179,6 +179,18 @@ enum Atlast {
     static func directory(for profile: String) -> URL {
         support.appending(path: "Profiles/\(profile)")
     }
+
+    /// What's kept as JSON in a file, or under a key of the settings; nil if it's not there or can't be read.
+    static func read<T: Decodable>(_ file: URL) -> T? { decode(try? Data(contentsOf: file)) }
+    static func read<T: Decodable>(key: String) -> T? { decode(defaults.data(forKey: key)) }
+    private static func decode<T: Decodable>(_ data: Data?) -> T? { data.flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+
+    /// Keeps it in a file, whole or not at all; whether it did.
+    @discardableResult static func write(_ value: some Encodable, to file: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? data.write(to: file, options: .atomic)) != nil
+    }
 }
 
 extension WKWebView {
@@ -322,8 +334,7 @@ final class BrowserTab: Identifiable {
         guard let window = view.window, view.fullscreenState == .notInFullscreen else { return }
         if NSApp.isActive, !window.isKeyWindow, window.isVisible { window.makeKeyAndOrderFront(nil) }
         let current = window.firstResponder
-        let inPage = (current as? NSView).map { $0 === view || $0.isDescendant(of: view) } ?? false
-        if !inPage, current == nil || current === window || current is NSWindow { window.makeFirstResponder(view) }
+        if current == nil || current is NSWindow { window.makeFirstResponder(view) }
     }
 
     /// The website's background color, for what shows beside the page (Safari full browser).
@@ -372,15 +383,6 @@ final class BrowserTab: Identifiable {
         }
         return null;
         """
-
-    /// Waits for the page to finish loading (or for the timeout).
-    func waitForLoad(settle: Double = 0.25, timeout: Double = 20) async {
-        try? await Task.sleep(for: .seconds(settle))
-        let start = Date.now
-        while isLoading && Date.now.timeIntervalSince(start) < timeout {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
 
     var displayTitle: String {
         if let leader = canvas?.leader, !leader.tab.title.isEmpty { return leader.tab.title }
@@ -445,11 +447,11 @@ final class Profile: Identifiable {
         storeID = record.store
         chromeID = record.chrome
         isPrivate = false
+        // Tracking prevention stays on, as in Safari: claude.ai's artifacts need it to reach their own sign-in
+        // from inside the page (turning it off left them saying "Couldn't load artifact").
         dataStore = WKWebsiteDataStore(forIdentifier: record.store)
-        Atlast.signInsLikeChrome(dataStore)
         let folder = Atlast.directory(for: record.id)
-        ownBookmarks = (try? Data(contentsOf: folder.appending(path: "bookmarks.json")))
-            .flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
+        ownBookmarks = Atlast.read(folder.appending(path: "bookmarks.json")) ?? []
         ownPicture = NSImage(contentsOf: folder.appending(path: "picture.png"))
     }
 
@@ -475,7 +477,6 @@ final class Profile: Identifiable {
         chromeID = nil
         isPrivate = true
         dataStore = .nonPersistent()
-        Atlast.signInsLikeChrome(dataStore)
     }
     static let privateID = "private"
     /// Between a profile's id and what tells one of its spaces from another.
@@ -504,11 +505,7 @@ final class Profile: Identifiable {
     var record: ProfileRecord { ProfileRecord(id: home.id, name: name, color: color, store: storeID, chrome: chromeID) }
     var selectedTab: BrowserTab? { tabs.first { $0.id == selectedTabID } }
 
-    func saveBookmarks() {
-        let folder = Atlast.directory(for: home.id)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(bookmarks).write(to: folder.appending(path: "bookmarks.json"), options: .atomic)
-    }
+    func saveBookmarks() { Atlast.write(bookmarks, to: Atlast.directory(for: home.id).appending(path: "bookmarks.json")) }
 }
 
 /// What every window shares: profiles and their tabs, Claude's sessions, history, settings.
@@ -528,6 +525,7 @@ final class AppState {
     var pointers: [BrowserTab.ID: ClaudePointer] = [:]
     let history = HistoryStore()
     let connector = ClaudeConnector()
+    /// Closed tabs, newest last, for ⌘⇧T. Tabs closed together (a group, "Close Other Tabs") come back together.
     @ObservationIgnored var closedTabs: [String: [[ClosedTab]]] = [:]
     @ObservationIgnored var sessionBackup: Task<Void, Never>?
     @ObservationIgnored var preloaded = Set<String>()
@@ -607,27 +605,13 @@ final class Browser {
     @ObservationIgnored var tabRows: [TabRowPlace.Kind: TabRowPlace] = [:]
     @ObservationIgnored var tabStrip: CGRect?
     @ObservationIgnored var tabStripID: UUID?
-    /// Closed tabs, newest last, for ⌘⇧T. Tabs closed together (a group, "Close Other Tabs") come back together.
-    var closedTabs: [String: [[ClosedTab]]] {
-        get { app.closedTabs }
-        set { app.closedTabs = newValue }
-    }
     @ObservationIgnored var closingBatch: [ClosedTab]?
-    var sessionBackup: Task<Void, Never>? {
-        get { app.sessionBackup }
-        set { app.sessionBackup = newValue }
-    }
-    var preloaded: Set<String> {
-        get { app.preloaded }
-        set { app.preloaded = newValue }
-    }
     /// The new or edit profile sheet.
     var profileEditor: ProfileEditRequest?
     /// The new or edit tab group sheet.
     var groupEditor: GroupEditRequest?
     var history: HistoryStore { app.history }
     var connector: ClaudeConnector { app.connector }
-    var showConnect = false
     /// The window showing this, once it's on screen.
     @ObservationIgnored weak var window: NSWindow?
     /// Taken by a window (the first browser is reused by the next window opened after its own closes).
@@ -660,8 +644,7 @@ final class Browser {
         }
         app.loaded = true
         AdBlocking.shared.start()
-        let saved = (try? Data(contentsOf: Self.profilesFile))
-            .flatMap { try? JSONDecoder().decode([ProfileRecord].self, from: $0) } ?? []
+        let saved: [ProfileRecord] = Atlast.read(Self.profilesFile) ?? []
         // The file used to hold only Chrome profiles; now it holds every profile, built-in ones included.
         let complete = Atlast.defaults.bool(forKey: Self.profilesComplete)
         let records = complete ? saved : ProfileRecord.builtIn.filter { own in !saved.contains { $0.id == own.id } } + saved
@@ -773,14 +756,14 @@ final class Browser {
     /// What the back, forward and reload buttons act on: a Claude tab being watched, the Devices
     /// canvas (its device in use stands for all of them), or the selected tab.
     var navTab: BrowserTab? {
-        if focusedClaudeTab == nil, let canvas { return canvas.leader?.tab }
+        if let canvas { return canvas.leader?.tab }
         return currentTab
     }
 
-    func goBack() { if focusedClaudeTab == nil, let canvas { canvas.goBack() } else { currentTab?.webView.goBack() } }
-    func goForward() { if focusedClaudeTab == nil, let canvas { canvas.goForward() } else { currentTab?.webView.goForward() } }
+    func goBack() { if let canvas { canvas.goBack() } else { currentTab?.webView.goBack() } }
+    func goForward() { if let canvas { canvas.goForward() } else { currentTab?.webView.goForward() } }
     func reload() {
-        if focusedClaudeTab == nil, let canvas { return canvas.reload() }
+        if let canvas { return canvas.reload() }
         guard !retry(), let tab = currentTab else { return }
         // Reloaded again within a minute: what the site keeps on the Mac (its service worker, its cache) may be
         // what's stuck, as an old service worker left Facebook's Ads Manager on "Loading" for good. So this
@@ -807,16 +790,13 @@ final class Browser {
     /// which works for that visit. Reloading twice did the same for any site, but no one should have to know that.
     static let noLastServiceWorker = ["facebook.com"]
 
-    static func startsWithoutServiceWorker(_ host: String) -> Bool {
-        let host = host.lowercased()
-        return noLastServiceWorker.contains { host == $0 || host.hasSuffix("." + $0) }
-    }
+    static func startsWithoutServiceWorker(_ host: String) -> Bool { AdBlocking.covers(noLastServiceWorker, host.lowercased()) }
 
     static func forgetServiceWorkers(ofHost host: String, in store: WKWebsiteDataStore) async {
         let host = host.lowercased()
         let types: Set<String> = [WKWebsiteDataTypeServiceWorkerRegistrations]
         let records = await store.dataRecords(ofTypes: types)
-        let site = records.filter { host == $0.displayName || host.hasSuffix("." + $0.displayName) }
+        let site = records.filter { AdBlocking.covers([$0.displayName], host) }
         if !site.isEmpty { await store.removeData(ofTypes: types, for: site) }
     }
     /// A page that didn't open has nothing to reload: it's asked for again.
@@ -825,13 +805,7 @@ final class Browser {
         tab.webView.load(URLRequest(url: failure.url))
         return true
     }
-    /// Reloads without the cache (⌘⇧R).
-    func hardReload() {
-        if focusedClaudeTab == nil, let canvas { canvas.hardReload() } else if !retry(), let page = currentTab?.webView {
-            Task { await Self.forgetServiceWorkers(of: page); page.reloadFromOrigin() }
-        }
-    }
-    func stopLoading() { if focusedClaudeTab == nil, let canvas { canvas.stop() } else { currentTab?.webView.stopLoading() } }
+    func stopLoading() { if let canvas { canvas.stop() } else { currentTab?.webView.stopLoading() } }
 
     var focusedClaudeTab: BrowserTab? {
         guard let id = focusedClaudeTabID else { return nil }
@@ -1042,7 +1016,7 @@ final class Browser {
             forgetIfEmpty(session)
             return
         }
-        guard let profile = profile ?? tabLists.first(where: { $0.tabs.contains { $0.id == tab.id } }),
+        guard let profile = profile ?? self.profile(holding: tab.id),
               let index = profile.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         if keep { remember(tab, at: index, in: profile) }
         Autofill.shared.navigated(tab.webView)
@@ -1181,8 +1155,7 @@ final class Browser {
     private static let profilesComplete = "profiles.complete"
 
     private func saveProfiles() {
-        try? FileManager.default.createDirectory(at: Atlast.support, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(profiles.map(\.record)).write(to: Self.profilesFile, options: .atomic)
+        Atlast.write(profiles.map(\.record), to: Self.profilesFile)
         Atlast.defaults.set(true, forKey: Self.profilesComplete)
     }
 
@@ -1250,9 +1223,8 @@ final class Browser {
         profile.tabs = []
         profiles.remove(at: index)
         saveProfiles()
-        Atlast.defaults.removeObject(forKey: "tabs.v2.\(profile.id)")
-        Atlast.defaults.removeObject(forKey: "selected.\(profile.id)")
-        Atlast.defaults.removeObject(forKey: "groups.\(profile.id)")
+        for kept in ["tabs.v2", "selected", "groups", "closed", "passwords.never", "cards.never"] { Atlast.defaults.removeObject(forKey: "\(kept).\(profile.id)") }
+        app.closedTabs[profile.id] = nil
         history.forget(profile: profile.id)
         try? FileManager.default.removeItem(at: Atlast.directory(for: profile.id))
         let id = profile.id, store = profile.storeID
@@ -1267,7 +1239,7 @@ final class Browser {
     func go(_ text: String) {
         guard let url = Atlast.url(from: text) else { return }
         if takeAhead(for: url) { return }
-        if focusedClaudeTab == nil, let canvas {
+        if let canvas {
             canvas.load(url)
         } else if let tab = currentTab {
             tab.webView.load(URLRequest(url: url))
@@ -1279,7 +1251,7 @@ final class Browser {
     func focusAddress() { addressFocusTick += 1 }
 
     func zoom(_ step: Double?) {
-        if focusedClaudeTab == nil, let canvas {
+        if let canvas {
             switch step {
             case nil: canvas.fit()
             case let step? where step > 0: canvas.zoomIn()
@@ -1317,9 +1289,7 @@ final class Browser {
         let defaults = Atlast.defaults
         let records = defaults.array(forKey: "tabs.v2.\(profile.id)") as? [[String: String]]
             ?? (defaults.stringArray(forKey: "tabs.\(profile.id)") ?? []).map { ["url": $0, "title": ""] }
-        let groups = defaults.data(forKey: "groups.\(profile.id)")
-            .flatMap { try? JSONDecoder().decode([TabGroup].self, from: $0) } ?? []
-        restore(profile, records: records, groups: groups, selected: defaults.integer(forKey: "selected.\(profile.id)"))
+        restore(profile, records: records, groups: Atlast.read(key: "groups.\(profile.id)") ?? [], selected: defaults.integer(forKey: "selected.\(profile.id)"))
     }
 
     func restore(_ profile: Profile, records: [[String: String]], groups: [TabGroup], selected: Int) {

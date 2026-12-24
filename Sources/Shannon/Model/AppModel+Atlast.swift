@@ -49,19 +49,20 @@ extension AppModel {
         stages[windowID] ?? WindowStage(window(windowID)?.view.flatMap(WindowStage.View.init(rawValue:)) ?? .chat)
     }
 
+    /// Says a value again in a moment. Changed inside `withAnimation` from outside SwiftUI's own events (a timer, a menu,
+    /// an AppKit view), SwiftUI can draw a view in the middle of the change, before the new value is in, and never look
+    /// again: Stacked kept showing one card while the window was already on the other, and nothing could swap them.
+    func again(_ value: @escaping (AppModel) -> Void) {
+        DispatchQueue.main.async { [weak self] in if let self { value(self) } }
+    }
+
     private func stage(_ windowID: UUID, _ change: (inout WindowStage) -> Void) {
         var stage = stage(windowID)
         let before = stage
         change(&stage)
         guard stage != before else { return }
         stages[windowID] = stage
-        // Said again in a moment. Changed inside `withAnimation` from outside SwiftUI's own events (a timer, a menu, an
-        // AppKit view), SwiftUI can draw a view in the middle of the change, before the new value is in, and never look
-        // again: Stacked kept showing one card while the window was already on the other, and nothing could swap them.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let now = self.stages[windowID] else { return }
-            self.stages[windowID] = now
-        }
+        again { $0.stages[windowID] = $0.stages[windowID] }
         if window(windowID)?.view != stage.wanted.rawValue { update(windowID) { $0.view = stage.wanted.rawValue } }
         // The chat went behind the page: what you type goes to the page, not to a terminal you can't see.
         if !stage.showsChat, before.showsChat {
@@ -97,11 +98,7 @@ extension AppModel {
     private static func isInPlace(_ responder: NSResponder?) -> Bool {
         var view = responder as? NSView
         if let editor = view as? NSTextView, editor.isFieldEditor { view = editor.delegate as? NSView ?? editor }
-        while let now = view {
-            if now.identifier?.rawValue == PlaceKeys.identifier { return true }
-            view = now.superview
-        }
-        return false
+        return view?.upward.contains { $0.identifier?.rawValue == PlaceKeys.identifier } == true
     }
 
     func place(of windowID: UUID) -> WindowStage.Place? { stage(windowID).place }
@@ -135,6 +132,7 @@ extension AppModel {
     /// Back to the list.
     func closeViewer(in windowID: UUID) {
         viewing.removeValue(forKey: windowID)?.page.close()
+        again { $0.viewing[windowID] = $0.viewing[windowID] }
         // The keyboard was on the page that went: back to the place itself.
         if let window = nsWindow(windowID), place(of: windowID) != nil { window.makeFirstResponder(nil) }
     }
@@ -191,13 +189,9 @@ extension AppModel {
 
     /// You're typing on a page, in its address bar or another small field: only you move the keyboard from there.
     func pageHasKeyboard(in windowID: UUID) -> Bool {
-        var view = nsWindow(windowID)?.firstResponder as? NSView
+        let view = nsWindow(windowID)?.firstResponder as? NSView
         if let editor = view as? NSTextView, editor.isFieldEditor { return true }
-        while let now = view {
-            if AtlastHost.isPage(now) { return true }
-            view = now.superview
-        }
-        return false
+        return view?.upward.contains { AtlastHost.isPage($0) } == true
     }
 
     /// The keyboard where you are in a window: the page, or the chat's message field, or its terminal.
@@ -348,10 +342,19 @@ extension AppModel {
         return true
     }
 
+    /// For a sign-in, before it opens its page: puts every window back as it is now, without that page.
+    func wayBack() -> () -> Void {
+        let tabs = AtlastHost.openTabs, stages = stages
+        return { [weak self] in
+            AtlastHost.closeSignInTabs(notIn: tabs)
+            for (window, stage) in stages where self?.window(window) != nil { self?.stages[window] = stage }
+        }
+    }
+
     /// A page a chat opened while you were elsewhere, shown now that you're on that chat.
     func showWaitingPage(ofChat tabID: UUID) {
         guard !pagesWaiting.isEmpty, let wid = windowID(containingTab: tabID),
-              let tab = window(wid)?.tabs.first(where: { $0.id == tabID }) else { return }
+              let tab = window(wid)?.tab(tabID) else { return }
         for pane in tab.paneIDs {
             guard let page = pagesWaiting.removeValue(forKey: pane) else { continue }
             atlast(wid).showTab(page)
@@ -445,8 +448,7 @@ extension AppModel: ProfileKeeper {
     }
 
     func setBrowserProfile(_ profile: String?, tab id: UUID) {
-        guard let wid = windowID(containingTab: id) else { return }
-        update(wid) { $0.updateTab(id) { $0.browserProfile = profile } }
+        updateTab(id) { $0.browserProfile = profile }
     }
 
     /// A window for web tabs alone, with no session: a tab dragged out of another window. `fill` puts them in.

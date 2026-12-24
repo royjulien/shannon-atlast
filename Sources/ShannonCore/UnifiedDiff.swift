@@ -31,7 +31,6 @@ public struct FileDiff: Equatable, Sendable, Identifiable {
 
     public var added: Int { hunks.reduce(0) { $0 + $1.lines.count { $0.kind == .added } } }
     public var removed: Int { hunks.reduce(0) { $0 + $1.lines.count { $0.kind == .removed } } }
-    public var lineCount: Int { hunks.reduce(0) { $0 + $1.lines.count } }
 
     /// A file git doesn't know yet: every line is new. `context`: a file as it is, nothing changed.
     public static func whole(_ text: String, path: String, as kind: Line.Kind = .added) -> FileDiff {

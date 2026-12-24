@@ -69,16 +69,6 @@ struct TabShift: Equatable {
     /// Where it would land here, counted without it; nil when it wouldn't.
     var to: Int?
 
-    /// The place an item is drawn in meanwhile.
-    func slot(_ index: Int) -> Int {
-        if index == from { return index } // not drawn
-        let rank = from.map { index > $0 ? index - 1 : index } ?? index
-        return to.map { rank >= $0 ? rank + 1 : rank } ?? rank
-    }
-
-    /// How many more tabs the row shows than it has.
-    var extra: Int { (to == nil ? 0 : 1) - (from == nil ? 0 : 1) }
-
     /// How far an item is drawn from where the row puts it.
     func offset(_ index: Int, _ widths: [CGFloat], gap: CGFloat, held: CGFloat) -> CGFloat {
         guard index != from else { return 0 }

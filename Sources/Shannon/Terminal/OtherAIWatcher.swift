@@ -11,17 +11,9 @@ final class OtherAIWatcher {
     private var started = Date.distantPast
     private var cwd: String?
     private var source: URL?
-    private var sourceDate: Date?
-    private var offset: UInt64 = 0
-    private var partial = Data()
-    private var mirror = AIMirror(ai: .grok)
+    /// What was read of it, and how far.
+    private var reading = Reading(ai: .grok)
     private var mirrorURL: URL?
-    private var usage = ClaudeUsage()
-    private var firstPrompt: String?
-    private var lastPrompt: String?
-    private var prompts = 0
-    /// What its screen said that its file doesn't, in the mirror already: since your last message.
-    private var told: Set<String> = []
     private var lastLookup = Date.distantPast
     private var notAI: (group: pid_t, at: Date) = (0, .distantPast)
     private var quietSince: Date?
@@ -37,8 +29,6 @@ final class OtherAIWatcher {
     private var resumedUnnamed = false
     /// The command line it was started with, to start it again the same way.
     private(set) var arguments: [String] = []
-    /// Notes from before, going back into the copy as it's read.
-    private var notes = KeptNotes()
     /// Something to say in its chat about the run before this one: why its update failed.
     private var fromBefore: (notice: AIScreen.Notice, at: Date, shown: Bool)?
     /// A resumed session whose file isn't there yet: when every folder was last searched for it.
@@ -70,7 +60,7 @@ final class OtherAIWatcher {
             resumedUnnamed = AISessionMatch.resumesUnnamed(which, arguments: arguments)
             Self.resuming[ObjectIdentifier(self)] = resumed
             Self.processes[ObjectIdentifier(self)] = found
-            mirror = AIMirror(ai: which)
+            reading = Reading(ai: which)
             kept = resumed.flatMap { Self.keptMirror(which, id: $0) }
             if let before = fromBefore, Date().timeIntervalSince(before.at) > 60 { fromBefore = nil }
         }
@@ -87,42 +77,42 @@ final class OtherAIWatcher {
             if let own = Self.ownFile(ai, open: ProcessInspector.openFiles(ofTree: pid), resumed: resumed), own != source { switchTo(own, made: true) }
         }
         if source != nil { read() }
-        if let plan = mirror.plan { PlanWatch.shared.note(which, plan) }
+        if let plan = reading.mirror.plan { PlanWatch.shared.note(which, plan) }
         // Working, as its screen says ("esc to interrupt"), or with a turn its file hasn't closed yet.
         let rows = screen()
         let working = Self.working(rows)
         if working { quietSince = nil }
-        else if mirror.turnOpen || mirror.hasPending {
+        else if !catchingUp, reading.mirror.turnOpen || reading.mirror.hasPending {
             // Its screen says it's done: a turn its file never closes (Grok, Gemini) ends here, a moment later.
             if quietSince == nil { quietSince = Date() }
             if let quiet = quietSince, Date().timeIntervalSince(quiet) > 1.5,
-               Date().timeIntervalSince(mirror.lastActivity ?? .distantPast) > 1.5 {
-                write(mirror.turnOpen ? mirror.finishTurn() : mirror.flush(at: Date()))
+               Date().timeIntervalSince(reading.mirror.lastActivity ?? .distantPast) > 1.5 {
+                reading.write(reading.mirror.turnOpen ? reading.mirror.finishTurn() : reading.mirror.flush(at: Date()), to: mirrorURL)
             }
         }
-        var status: AgentStatus = working || mirror.turnOpen ? .busy : .idle
+        var status: AgentStatus = working || reading.mirror.turnOpen ? .busy : .idle
         var waitingFor: String?
         if let ai, let ask = Self.asking(ai, rows) { status = .waiting; waitingFor = ask }
         var notices = ai.map { AIScreen.notices(rows, by: $0) } ?? []
         // In the conversation, once there is one; before that, Chat shows them on their own.
-        let talking = mirrorURL != nil && prompts > 0
+        let talking = mirrorURL != nil && reading.prompts > 0
         if talking, !catchingUp {
             if let before = fromBefore, !before.shown { tell([before.notice]) }
             fromBefore = nil
             tell(notices)
         }
-        var snap = AgentSnapshot(status: status, title: firstPrompt.map(Self.title), lastPrompt: lastPrompt, sessionID: mirror.sessionID)
+        var snap = AgentSnapshot(status: status, title: reading.firstPrompt.map(Self.title), lastPrompt: reading.lastPrompt, sessionID: reading.mirror.sessionID)
         snap.ai = ai
         snap.resumed = resumed != nil || resumedUnnamed
         snap.waitingFor = waitingFor
         snap.startedAt = started
-        snap.cwd = mirror.cwd ?? cwd
-        snap.workFolder = mirror.cwd
-        snap.usage = usage
+        snap.cwd = reading.mirror.cwd ?? cwd
+        snap.workFolder = reading.mirror.cwd
+        snap.usage = reading.usage
         snap.transcriptPath = (mirrorURL ?? kept)?.path
         // Looked for everywhere at once: not found in a few seconds, it isn't there.
         let looking = resumed != nil && source == nil && kept == nil && Date().timeIntervalSince(started) < 8
-        snap.readingBack = looking || (catchingUp && prompts == 0)
+        snap.readingBack = looking || (catchingUp && reading.prompts == 0)
         if !talking {
             if let before = fromBefore, !snap.readingBack { notices.insert(before.notice, at: 0); fromBefore?.shown = true }
             snap.notices = notices
@@ -136,9 +126,9 @@ final class OtherAIWatcher {
     /// Writes what its app said on the screen (an error, a warning) into the mirror, once for each message of
     /// yours, and keeps it for the next time the mirror is written.
     private func tell(_ notices: [AIScreen.Notice]) {
-        let new = notices.filter { !told.contains($0.text) }.map { mirror.notice($0) }
+        let new = notices.filter { !reading.told.contains($0.text) }.map { reading.mirror.notice($0) }
         guard !new.isEmpty else { return }
-        write(new)
+        reading.write(new, to: mirrorURL)
         // Not beside a file that may be another session's.
         guard !provisional, let url = mirrorURL.map(Self.notesFile) else { return }
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
@@ -178,9 +168,8 @@ final class OtherAIWatcher {
         Self.processes[ObjectIdentifier(self)] = nil
         provisional = false; resumed = nil; resumedUnnamed = false
         generation += 1; catchingUp = false
-        pid = 0; ai = nil; source = nil; sourceDate = nil; offset = 0; partial = Data(); mirrorURL = nil
-        usage = ClaudeUsage(); firstPrompt = nil; lastPrompt = nil; prompts = 0; lastLookup = .distantPast
-        arguments = []; told = []; notes = KeptNotes(); kept = nil; lastFullSearch = .distantPast
+        pid = 0; ai = nil; source = nil; mirrorURL = nil; reading = Reading(ai: .grok)
+        lastLookup = .distantPast; arguments = []; kept = nil; lastFullSearch = .distantPast
     }
 
     /// The AI's process in the group: its leader, or a child (Codex and Gemini run under node).
@@ -256,7 +245,7 @@ final class OtherAIWatcher {
     private func switchTo(_ file: URL, made: Bool) {
         guard let ai else { return }
         if made { Self.waiting[ObjectIdentifier(self)] = nil }
-        if let packed = source, packed.path == file.path + PackedFile.suffix, !catchingUp, offset > 0 {
+        if let packed = source, packed.path == file.path + PackedFile.suffix, !catchingUp, reading.tail.offset > 0 {
             // The same file, unpacked: gone on with from where it was.
             Self.claimed.remove(packed.path)
             Self.claimed.insert(file.path)
@@ -267,8 +256,7 @@ final class OtherAIWatcher {
         if let source {
             // A file of its own turned up: start over from it.
             Self.claimed.remove(source.path)
-            offset = 0; partial = Data(); usage = ClaudeUsage(); firstPrompt = nil; lastPrompt = nil; prompts = 0; told = []
-            mirror = AIMirror(ai: ai)
+            reading = Reading(ai: ai)
         }
         source = file
         provisional = !made
@@ -281,7 +269,7 @@ final class OtherAIWatcher {
         try? FileManager.default.removeItem(at: url)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         mirrorURL = url
-        notes = KeptNotes((try? String(contentsOf: Self.notesFile(url), encoding: .utf8)) ?? "")
+        reading.notes = KeptNotes((try? String(contentsOf: Self.notesFile(url), encoding: .utf8)) ?? "")
         read()
     }
 
@@ -379,155 +367,112 @@ final class OtherAIWatcher {
     private func read() {
         guard let source, let ai, !catchingUp else { return }
         // Older Gemini CLIs rewrote one JSON file; it now appends JSONL like the others.
-        if ai == .google, source.pathExtension == "json" { readWhole(source); return }
-        let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(UInt64.init) ?? 0
-        // A packed one is read once, whole: nothing is added to it.
-        let packed = PackedFile.isPacked(source)
-        if packed, offset > 0 { return }
-        if packed || size > offset + Self.backgroundRead, let mirrorURL {
-            // Hours of a session (tens of MB): read in the background, as the app froze for seconds.
-            catchingUp = true
-            let generation = generation
-            let state = Progress(mirror: mirror, offset: offset, partial: partial, digest: digest, notes: notes)
-            Task.detached(priority: .userInitiated) {
-                let done = Self.readOn(state, from: source, into: mirrorURL)
-                await MainActor.run { [weak self] in
-                    guard let self, self.generation == generation else { return }
-                    self.catchingUp = false
-                    (self.mirror, self.offset, self.partial, self.digest, self.notes) = (done.mirror, done.offset, done.partial, done.digest, done.notes)
-                }
-            }
+        let rewritten = ai == .google && source.pathExtension == "json", packed = PackedFile.isPacked(source)
+        // Asked of the disk: a URL remembers what it was told.
+        let about = try? FileManager.default.attributesOfItem(atPath: source.path)
+        let size = (about?[.size] as? NSNumber)?.uint64Value ?? 0
+        if rewritten || packed {
+            let date = about?[.modificationDate] as? Date
+            // A packed one is read once, even if nothing could be.
+            guard date != reading.date, rewritten || reading.date == nil else { return }
+            reading.date = date
+        } else if size <= reading.tail.offset {
             return
         }
-        let done = Self.readOn(Progress(mirror: mirror, offset: offset, partial: partial, digest: digest, notes: notes), from: source, into: mirrorURL)
-        (mirror, offset, partial, digest, notes) = (done.mirror, done.offset, done.partial, done.digest, done.notes)
+        // Hours of a session (tens of MB): read in the background, as the app froze for seconds.
+        guard packed || size > (rewritten ? 0 : reading.tail.offset) + Self.backgroundRead else { return reading.readOn(source, into: mirrorURL) }
+        catchingUp = true
+        let generation = generation, before = reading, mirrorURL = mirrorURL
+        // Chat gets a whole session at once: in pieces, it takes each for new messages, and draws them all.
+        let whole = rewritten || before.tail.offset > 0 ? nil : FileManager.default.temporaryDirectory.appending(path: "session-\(UUID().uuidString)")
+        if let whole { FileManager.default.createFile(atPath: whole.path, contents: nil) }
+        Task { [weak self] in
+            let done = await Task.detached(priority: .userInitiated) {
+                var reading = before
+                reading.readOn(source, into: whole ?? mirrorURL)
+                return reading
+            }.value
+            guard let self, self.generation == generation else {
+                if let whole { try? FileManager.default.removeItem(at: whole) }
+                return
+            }
+            catchingUp = false
+            reading = done
+            // On another disk (a home folder kept on one), it's copied.
+            if let whole, let mirrorURL, rename(whole.path, mirrorURL.path) != 0 {
+                try? FileManager.default.removeItem(at: mirrorURL)
+                try? FileManager.default.moveItem(at: whole, to: mirrorURL)
+            }
+        }
     }
 
     /// More than this new in the file is read in the background.
     static let backgroundRead: UInt64 = 512 * 1024
 
-    /// Where reading a session file is at: its mirror, how far in, a line not finished yet, and what was
-    /// taken from it.
-    struct Progress: Sendable {
+    /// What was read of a session file, and how far.
+    struct Reading: Sendable {
         var mirror: AIMirror
-        var offset: UInt64
-        var partial: Data
-        var digest: Digest
-        /// Notes from before, not back in the mirror yet.
-        var notes: KeptNotes
-    }
-
-    /// What the mirror's lines said: the tokens used, your first and last messages, the notes under the last.
-    struct Digest: Sendable {
+        var tail = LineTail()
+        /// When a file that's read whole each time was last changed.
+        var date: Date?
+        /// Notes from before, going back into the mirror as it's written.
+        var notes = KeptNotes()
         var usage = ClaudeUsage()
         var firstPrompt: String?
         var lastPrompt: String?
         var prompts = 0
+        /// What its screen said that its file doesn't, in the mirror already: since your last message.
         var told: Set<String> = []
-    }
 
-    private var digest: Digest {
-        get { Digest(usage: usage, firstPrompt: firstPrompt, lastPrompt: lastPrompt, prompts: prompts, told: told) }
-        set { usage = newValue.usage; firstPrompt = newValue.firstPrompt; lastPrompt = newValue.lastPrompt; prompts = newValue.prompts; told = newValue.told }
-    }
+        init(ai: AIProvider) { mirror = AIMirror(ai: ai) }
 
-    /// Reads what's new in `source`, writing it out to the mirror in Claude Code's lines.
-    nonisolated static func readOn(_ start: Progress, from source: URL, into mirrorURL: URL?) -> Progress {
-        var p = readNew(start, from: source, into: mirrorURL)
-        // Notes from after its last line.
-        append(p.notes.rest(), to: mirrorURL, digest: &p.digest)
-        return p
-    }
-
-    nonisolated private static func readNew(_ start: Progress, from source: URL, into mirrorURL: URL?) -> Progress {
-        var p = start
-        if PackedFile.isPacked(source) {
-            var piece = Data()
-            func take() { p = readOn(p, piece, into: mirrorURL); piece = Data() }
-            do {
-                try PackedFile.read(source) { piece.append($0); if piece.count > 8 << 20 { take() } }
-            } catch {
-                DebugLog.write("packed chat \(source.lastPathComponent): \(error)")
+        /// Reads what's new in `source`, writing it out to the mirror in Claude Code's lines.
+        mutating func readOn(_ source: URL, into mirrorURL: URL?) {
+            var tail = tail, lines: [String] = [], waiting = 0
+            func write(_ more: [String]) {
+                lines += more
+                waiting += more.reduce(0) { $0 + $1.utf8.count }
+                if waiting > 4 << 20 { flush() }
             }
-            take()
-            // Read, even if nothing could be: not again every second.
-            p.offset = max(p.offset, 1)
-            return p
-        }
-        guard let handle = try? FileHandle(forReadingFrom: source) else { return p }
-        defer { try? handle.close() }
-        try? handle.seek(toOffset: p.offset)
-        guard let data = try? handle.readToEnd() else { return p }
-        return readOn(p, data, into: mirrorURL)
-    }
-
-    /// The same for the next piece of it.
-    nonisolated private static func readOn(_ start: Progress, _ data: Data, into mirrorURL: URL?) -> Progress {
-        var p = start
-        guard !data.isEmpty else { return p }
-        p.offset += UInt64(data.count)
-        let buffer = p.partial + data
-        var lines: [String] = []
-        // Line by line in place: copying what was left after each line took seconds on a long session.
-        var at = buffer.startIndex
-        while let newline = buffer[at...].firstIndex(of: 0x0A) {
-            lines += p.mirror.lines(from: String(decoding: buffer[at..<newline], as: UTF8.self))
-            at = buffer.index(after: newline)
-        }
-        p.partial = Data(buffer[at...])
-        append(p.notes.placed(among: lines), to: mirrorURL, digest: &p.digest)
-        return p
-    }
-
-    /// Gemini rewrites its file as it goes: read again when it changed; only new messages are added.
-    private func readWhole(_ url: URL) {
-        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        let date = values?.contentModificationDate
-        guard date != sourceDate else { return }
-        sourceDate = date
-        // A long one is read and parsed in the background, as each change rewrites all of it.
-        guard (values?.fileSize ?? 0) > Int(Self.backgroundRead), let mirrorURL else {
-            if let data = try? Data(contentsOf: url) { write(mirror.gemini(data)) }
-            return
-        }
-        catchingUp = true
-        let generation = generation
-        let state = Progress(mirror: mirror, offset: offset, partial: partial, digest: digest, notes: notes)
-        Task.detached(priority: .userInitiated) {
-            var p = state
-            if let data = try? Data(contentsOf: url) { Self.append(p.mirror.gemini(data), to: mirrorURL, digest: &p.digest) }
-            await MainActor.run { [weak self] in
-                guard let self, self.generation == generation else { return }
-                self.catchingUp = false
-                (self.mirror, self.digest) = (p.mirror, p.digest)
+            func flush() {
+                self.write(notes.placed(among: lines), to: mirrorURL)
+                (lines, waiting) = ([], 0)
             }
+            if source.pathExtension == "json" {
+                if let data = try? Data(contentsOf: source) { write(mirror.gemini(data)) }
+            } else if PackedFile.isPacked(source) {
+                do {
+                    try PackedFile.read(source) { tail.feed($0) { line, _ in write(mirror.lines(from: line)) } }
+                } catch {
+                    DebugLog.write("packed chat \(source.lastPathComponent): \(error)")
+                }
+            } else {
+                tail.read(source.path) { line, _ in write(mirror.lines(from: line)) }
+            }
+            flush()
+            self.tail = tail
+            // Notes from after its last line.
+            self.write(notes.rest(), to: mirrorURL)
         }
-    }
 
-    private func write(_ lines: [String]) {
-        var d = digest
-        Self.append(lines, to: mirrorURL, digest: &d)
-        digest = d
-    }
-
-    nonisolated static func append(_ lines: [String], to mirrorURL: URL?, digest: inout Digest) {
-        guard !lines.isEmpty, let mirrorURL, let handle = try? FileHandle(forWritingTo: mirrorURL) else { return }
-        defer { try? handle.close() }
-        handle.seekToEndOfFile()
-        handle.write(Data((lines.joined(separator: "\n") + "\n").utf8))
-        for line in lines {
-            digest.usage.ingest(line: line)
-            if line.contains("\"type\":\"user\""), !line.contains("tool_result"),
-               let data = line.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let text = (obj["message"] as? [String: Any])?["content"] as? String {
-                if digest.firstPrompt == nil { digest.firstPrompt = text }
-                digest.lastPrompt = text
-                digest.prompts += 1
-                digest.told = []
-            } else if line.utf8.count < 8192, line.contains("\"informational\""),
-                      let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                      obj["subtype"] as? String == "informational", let text = obj["content"] as? String {
-                digest.told.insert(text)
+        /// Adds lines to the mirror, and takes from them what the sidebar says.
+        mutating func write(_ lines: [String], to mirrorURL: URL?) {
+            guard !lines.isEmpty, let mirrorURL, let handle = try? FileHandle(forWritingTo: mirrorURL) else { return }
+            defer { try? handle.close() }
+            handle.seekToEndOfFile()
+            handle.write(Data((lines.joined(separator: "\n") + "\n").utf8))
+            for line in lines {
+                guard let line = TranscriptLine.object(line) else { continue }
+                usage.ingest(line)
+                // Tool results come as blocks, not text.
+                if line["type"] as? String == "user", let text = (line["message"] as? [String: Any])?["content"] as? String {
+                    if firstPrompt == nil { firstPrompt = text }
+                    lastPrompt = text
+                    prompts += 1
+                    told = []
+                } else if line["subtype"] as? String == "informational", let text = line["content"] as? String {
+                    told.insert(text)
+                }
             }
         }
     }

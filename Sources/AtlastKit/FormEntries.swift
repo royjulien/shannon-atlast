@@ -23,7 +23,7 @@ enum FormEntries {
     static func all(profile: String) -> [FormEntry] {
         lock.lock(); defer { lock.unlock() }
         if let known = cache[profile] { return known }
-        let read = (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([FormEntry].self, from: $0) } ?? []
+        let read: [FormEntry] = Atlast.read(file(profile)) ?? []
         cache[profile] = read
         return read
     }
@@ -31,8 +31,7 @@ enum FormEntries {
     private static func write(_ entries: [FormEntry], profile: String) {
         let kept = Array(entries.sorted { $0.lastUsed > $1.lastUsed }.prefix(limit))
         lock.lock(); cache[profile] = kept; lock.unlock()
-        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(kept).write(to: file(profile), options: .atomic)
+        Atlast.write(kept, to: file(profile))
     }
 
     /// A form was sent: what was in its fields is kept (or counted again).
@@ -66,18 +65,8 @@ enum FormEntries {
         guard !value.isEmpty, value.count <= 200, !value.contains("\n") else { return false }
         let digits = value.filter(\.isNumber)
         let onlyDigits = value.allSatisfy { $0.isNumber || $0 == " " || $0 == "-" }
-        if onlyDigits, (13...19).contains(digits.count), luhn(digits) { return false } // a card number
+        if onlyDigits, CardEntry.valid(digits) { return false } // a card number
         return true
-    }
-
-    static func luhn(_ digits: String) -> Bool {
-        var sum = 0
-        for (i, c) in digits.reversed().enumerated() {
-            guard var d = c.wholeNumberValue else { return false }
-            if i % 2 == 1 { d *= 2; if d > 9 { d -= 9 } }
-            sum += d
-        }
-        return sum % 10 == 0
     }
 
     /// What to offer under a field: what was typed in it on this site first, then in fields of that name

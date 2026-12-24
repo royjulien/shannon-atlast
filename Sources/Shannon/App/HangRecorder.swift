@@ -13,9 +13,6 @@ final class HangRecorder: @unchecked Sendable {
         }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Shannon", isDirectory: true)
     }
-    /// Hang reports kept; older ones are removed.
-    private static let keep = 10
-
     private let lock = NSLock()
     /// In uptime, which stops while the Mac sleeps: an app asleep isn't hung.
     private var lastReply = ProcessInfo.processInfo.systemUptime
@@ -52,8 +49,7 @@ final class HangRecorder: @unchecked Sendable {
     private func record(silentFor silent: TimeInterval) {
         let fm = FileManager.default
         try? fm.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        let stamp = Self.stamp.string(from: Date())
-        let file = Self.folder.appendingPathComponent("hang-\(stamp).txt")
+        let file = Self.folder.appendingPathComponent("hang-\(Self.stamp.string(from: Date())).txt")
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let header = "Shannon \(version): the main thread didn't answer for \(Int(silent)) s.\n\n"
         fm.createFile(atPath: file.path, contents: Data(header.utf8))
@@ -69,12 +65,16 @@ final class HangRecorder: @unchecked Sendable {
             h.seekToEndOfFile(); h.write(sample); try? h.close()
             try? fm.removeItem(atPath: file.path + ".sample")
         }
-        let old = ((try? fm.contentsOfDirectory(atPath: Self.folder.path)) ?? [])
-            .filter { $0.hasPrefix("hang-") }.sorted().dropLast(Self.keep)
-        old.forEach { try? fm.removeItem(at: Self.folder.appendingPathComponent($0)) }
+        Self.keep(10, "hang-", in: Self.folder)
     }
 
-    private static let stamp: DateFormatter = {
+    /// Removes a folder's older logs of a kind: their names sort by when they were made.
+    static func keep(_ count: Int, _ prefix: String, in folder: URL) {
+        let old = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(prefix) }.sorted().dropLast(count)
+        old.forEach { try? FileManager.default.removeItem(at: folder.appendingPathComponent($0)) }
+    }
+
+    static let stamp: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd-HHmmss"

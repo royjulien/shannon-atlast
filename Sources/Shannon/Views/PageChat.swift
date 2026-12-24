@@ -252,15 +252,13 @@ struct PageChat: View {
         let shape = RoundedRectangle(cornerRadius: Look.large, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
             if !attachments.isEmpty {
-                AttachmentTray(files: attachments, limit: ReaderView.attachmentLimit,
-                               remove: { url in withAnimation(.snappy(duration: 0.2)) { attachments.removeAll { $0 == url } } },
-                               add: chooseFiles)
+                AttachmentTray(files: $attachments, attach: attach)
                     .padding(.leading, 9)
                     .padding(.top, 6)
             }
             HStack(alignment: .bottom, spacing: 6) {
                 if pane != nil || startsClaude {
-                    AddMenu(model: model, room: pane == nil ? 0 : ReaderView.attachmentLimit - attachments.count, chooseFiles: chooseFiles, attach: { attach($0) }, insert: insert) { command in
+                    AddMenu(model: model, room: pane == nil ? 0 : AttachmentTray.limit - attachments.count, attach: attach, insert: insert) { command in
                         // Not while it asks something: what's sent then is the answer.
                         if let pane, question == nil, agent?.status != .waiting { model.send(command, attaching: [], toPane: pane, focus: false) } else { insert(command) }
                     }
@@ -380,21 +378,9 @@ struct PageChat: View {
     }
 
     private func attach(_ urls: [URL]) {
-        guard pane != nil else { return }
-        let room = ReaderView.attachmentLimit - attachments.count
-        let new = urls.filter { $0.isFileURL && !attachments.contains($0) }.prefix(max(0, room))
-        guard !new.isEmpty else { if room <= 0 { NSSound.beep() }; return }
-        withAnimation(.snappy(duration: 0.2)) { attachments.append(contentsOf: new) }
+        guard pane != nil, let new = AttachmentTray.new(urls, beside: attachments) else { return }
+        withAnimation(.snappy(duration: 0.2)) { attachments += new }
         focusRequest += 1
-    }
-
-    private func chooseFiles() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.message = "Add up to \(ReaderView.attachmentLimit - attachments.count) more"
-        panel.prompt = "Add"
-        if panel.runModal() == .OK { attach(panel.urls) }
     }
 
     private func send() {
@@ -414,13 +400,8 @@ struct PageChat: View {
             // A box only the chat shows whole: go there, with what you typed still here.
             guard let ask = model.ask(in: pane), ask.takesWords || agent?.ai != nil else { return showInChat(pane) }
             // Answers to pick, not to write: the message goes once it's answered.
-            guard ask.takesWords else {
-                model.send(text, attaching: attachments, toPane: pane, focus: false)
-                draft = ""
-                attachments = []
-                return
-            }
-            model.reply(text, attaching: attachments, to: ask, in: pane)
+            if ask.takesWords { model.reply(text, attaching: attachments, to: ask, in: pane) }
+            else { model.send(text, attaching: attachments, toPane: pane, focus: false) }
             draft = ""
             attachments = []
             return
@@ -440,7 +421,6 @@ struct PageChat: View {
         return "Claude"
     }
 
-    /// The chat itself, on this Claude.
     /// An answer that came too late: back in the field.
     private func takeBackDraft() {
         guard draft.isEmpty, attachments.isEmpty, let pane, let saved = model.readerDrafts.removeValue(forKey: pane) else { return }
@@ -448,6 +428,7 @@ struct PageChat: View {
         attachments = saved.files
     }
 
+    /// The chat itself, on this Claude.
     private func showInChat(_ pane: UUID) {
         if below { withAnimation(.snappy(duration: 0.2)) { model.pageChatHeight = 380 }; return }
         if !model.isReading(pane) { model.toggleReader(pane) }

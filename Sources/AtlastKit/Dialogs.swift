@@ -19,7 +19,6 @@ public final class Dialogs {
         let window: ObjectIdentifier
         let title: String
         let text: String
-        let detail: String?
         /// Left to right; the first one is what Esc picks.
         let choices: [Choice]
         /// What Return picks.
@@ -29,8 +28,6 @@ public final class Dialogs {
         /// It came up by itself (a page you're not looking at asks): keys go on to what you're typing in, and
         /// only a click answers it.
         let quiet: Bool
-        /// The choices after the first are rows, not buttons.
-        let list: Bool
         let done: (Int, String) -> Void
     }
 
@@ -65,8 +62,8 @@ public final class Dialogs {
     }
 
     /// Something to know, with one button.
-    public func tell(_ title: String, _ text: String, button: String = "OK", quiet: Bool = false, in window: NSWindow? = nil) async {
-        _ = await show(title, text, detail: nil, choices: [Choice(id: 0, title: button, kind: .main)], safe: 0, input: nil, quiet: quiet, in: window)
+    public func tell(_ title: String, _ text: String, quiet: Bool = false, in window: NSWindow? = nil) async {
+        _ = await show(title, text, choices: [Choice(id: 0, title: "OK", kind: .main)], safe: 0, input: nil, quiet: quiet, in: window)
     }
 
     /// Several ways to go on; the first is the way out. The last is the action.
@@ -74,31 +71,24 @@ public final class Dialogs {
         let made = choices.enumerated().map { i, name in
             Choice(id: i, title: name, kind: i == choices.count - 1 && i > 0 ? (danger ? .danger : .main) : .plain)
         }
-        return await show(title, text, detail: nil, choices: made, safe: danger ? 0 : made.count - 1, input: nil, quiet: quiet, in: window).0
-    }
-
-    /// One of a list; nil: none.
-    public func pick(_ title: String, _ options: [String], in window: NSWindow? = nil) async -> Int? {
-        let made = [Choice(id: 0, title: "Cancel", kind: .plain)] + options.enumerated().map { Choice(id: $0.offset + 1, title: $0.element, kind: .plain) }
-        let answer = await show(title, "", detail: nil, choices: made, safe: 0, input: nil, list: true, in: window).0
-        return answer == 0 ? nil : answer - 1
+        return await show(title, text, choices: made, safe: danger ? 0 : made.count - 1, input: nil, quiet: quiet, in: window).0
     }
 
     /// A line to fill in; nil: cancelled.
     public func prompt(_ title: String, _ text: String, initial: String, action: String = "OK", quiet: Bool = false, in window: NSWindow? = nil) async -> String? {
-        let answer = await show(title, text, detail: nil,
+        let answer = await show(title, text,
                                 choices: [Choice(id: 0, title: "Cancel", kind: .plain), Choice(id: 1, title: action, kind: .main)],
                                 safe: 1, input: initial, quiet: quiet, in: window)
         return answer.0 == 1 ? answer.1 : nil
     }
 
-    private func show(_ title: String, _ text: String, detail: String?, choices: [Choice], safe: Int, input: String?,
-                      list: Bool = false, quiet: Bool = false, in window: NSWindow?) async -> (Int, String) {
+    private func show(_ title: String, _ text: String, choices: [Choice], safe: Int, input: String?, quiet: Bool,
+                      in window: NSWindow?) async -> (Int, String) {
         guard let window = place(window) else { return Self.alert(title, text, choices: choices, input: input) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         watchKeys()
         return await withCheckedContinuation { continuation in
-            asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, detail: detail, choices: choices, safe: safe, input: input, quiet: quiet, list: list) {
+            asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, choices: choices, safe: safe, input: input, quiet: quiet) {
                 continuation.resume(returning: ($0, $1))
             })
         }
@@ -219,21 +209,13 @@ private struct DialogCard: View {
                 .frame(maxHeight: 280)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if ask.list {
-                VStack(spacing: 6) {
-                    ForEach(ask.choices.dropFirst()) { choice in
-                        Button { Dialogs.shared.answer(ask, choice.id) } label: { Text(choice.title).frame(maxWidth: .infinity, alignment: .leading) }
-                            .buttonStyle(.look(.plain, height: 36))
-                    }
-                }
-            }
             if ask.input != nil {
                 LookField("Answer", text: $text, focus: $focused)
                     .onAppear { text = ask.input ?? ""; Dialogs.shared.typed = text; focused = !ask.quiet }
                     .onChange(of: text) { _, new in Dialogs.shared.typed = new }
             }
         } buttons: {
-            ForEach(ask.list ? Array(ask.choices.prefix(1)) : ask.choices) { choice in
+            ForEach(ask.choices) { choice in
                 Button(choice.title) { Dialogs.shared.answer(ask, choice.id, text: text) }
                     .buttonStyle(.look(choice.kind, height: 34))
             }

@@ -58,8 +58,7 @@ final class AISetup {
                 try await bring(ai)
                 #endif
                 guard !Task.isCancelled else { return }
-                jobs[ai]?.step = "Checking…"
-                jobs[ai]?.fraction = nil
+                step(ai, "Checking…")
                 AIAccounts.shared.add(ai)
                 AIAccounts.shared.refresh(force: true)
                 if ai == .claude { ClaudeAccount.shared.refresh() }
@@ -75,6 +74,12 @@ final class AISetup {
         }
     }
 
+    /// What it's at now, not yet known how far along.
+    private func step(_ ai: AIProvider, _ words: String) {
+        jobs[ai]?.step = words
+        jobs[ai]?.fraction = nil
+    }
+
     private func bring(_ ai: AIProvider) async throws {
         switch ai {
         case .openai: try await installCodex()
@@ -87,10 +92,9 @@ final class AISetup {
     #if DEBUG
     /// In the copy that tries the first steps: as long as a quick download, and nothing comes in.
     private func pretend(_ ai: AIProvider) async throws {
-        jobs[ai]?.step = "Downloading \(ai.appName)…"
+        step(ai, "Downloading \(ai.appName)…")
         for n in 1...40 { try await Task.sleep(for: .milliseconds(90)); jobs[ai]?.fraction = Double(n) / 40 }
-        jobs[ai]?.step = "Installing \(ai.appName)…"
-        jobs[ai]?.fraction = nil
+        step(ai, "Installing \(ai.appName)…")
         try await Task.sleep(for: .seconds(1))
         FirstRunCopy.install(ai.programs[0])
     }
@@ -104,10 +108,9 @@ final class AISetup {
         let arch = "x86_64"
         #endif
         let url = URL(string: "https://github.com/openai/codex/releases/latest/download/codex-\(arch)-apple-darwin.tar.gz")!
-        jobs[.openai]?.step = "Downloading Codex…"
+        step(.openai, "Downloading Codex…")
         let archive = try await download(url, for: .openai)
-        jobs[.openai]?.step = "Installing Codex…"
-        jobs[.openai]?.fraction = nil
+        step(.openai, "Installing Codex…")
         let unpacked = FileManager.default.temporaryDirectory.appending(path: "shannon-codex-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: unpacked); try? FileManager.default.removeItem(at: archive) }
@@ -123,8 +126,7 @@ final class AISetup {
     /// Gemini runs on Node: the Mac's own when it has one, else Node brought into Shannon's folder.
     private func installGemini() async throws {
         let npm = try await npmProgram()
-        jobs[.google]?.step = "Installing Gemini…"
-        jobs[.google]?.fraction = nil
+        step(.google, "Installing Gemini…")
         let node = URL(fileURLWithPath: npm).deletingLastPathComponent().path
         try await run(npm, ["install", "-g", "--prefix", Self.folder.path, "--no-fund", "--no-audit", "@google/gemini-cli"],
                       for: .google, path: [Self.bin.path, node])
@@ -138,7 +140,7 @@ final class AISetup {
         #endif
         if mine, let npm = Self.findTool("npm") { return npm }
         // Node's own build for Macs, its long-term release.
-        jobs[.google]?.step = "Getting ready…"
+        step(.google, "Getting ready…")
         let (data, _) = try await URLSession.shared.data(from: URL(string: "https://nodejs.org/dist/index.json")!)
         let releases = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
         guard let version = releases.first(where: { ($0["lts"] as? String) != nil })?["version"] as? String else {
@@ -150,11 +152,10 @@ final class AISetup {
         let arch = "x64"
         #endif
         let name = "node-\(version)-darwin-\(arch)"
-        jobs[.google]?.step = "Downloading Gemini…"
+        step(.google, "Downloading Gemini…")
         let archive = try await download(URL(string: "https://nodejs.org/dist/\(version)/\(name).tar.gz")!, for: .google)
         defer { try? FileManager.default.removeItem(at: archive) }
-        jobs[.google]?.step = "Installing Gemini…"
-        jobs[.google]?.fraction = nil
+        step(.google, "Installing Gemini…")
         let home = Self.folder.appending(path: "node")
         try? FileManager.default.removeItem(at: home)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -169,7 +170,7 @@ final class AISetup {
 
     /// A maker's own installer script (Grok, Claude Code), as its instructions say to run it.
     private func runInstaller(_ ai: AIProvider, _ command: String) async throws {
-        jobs[ai]?.step = "Installing \(ai.appName)…"
+        step(ai, "Installing \(ai.appName)…")
         try await run("/bin/bash", ["-c", command], for: ai)
     }
 
@@ -178,11 +179,14 @@ final class AISetup {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var folders = [bin.path, "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.volta/bin", "\(home)/.local/bin"]
         folders += (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        let nvm = "\(home)/.nvm/versions/node"
-        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvm) {
-            folders += versions.sorted().reversed().map { "\(nvm)/\($0)/bin" }
-        }
-        return folders.map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return (folders + nodeFolders).map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    /// Where nvm keeps the programs of each Node it has.
+    nonisolated static var nodeFolders: [String] {
+        let nvm = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".nvm/versions/node").path
+        return ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? [])
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(nvm)/\($0)/bin" }
     }
 
     // MARK: Signing in and out
@@ -198,16 +202,12 @@ final class AISetup {
         AIAccounts.shared.add(ai)
         logs[ai] = ""
         jobs[ai] = Job(kind: .signingIn, step: "Opening \(ai.maker)’s sign-in page…")
-        let tabs = AtlastHost.openTabs, model = AIAccounts.shared.model, stages = model?.stages ?? [:]
         // Without the page it opened, once its job is done or you gave up.
-        let backWhereYouWere = {
-            AtlastHost.closeSignInTabs(notIn: tabs)
-            for (window, stage) in stages where model?.window(window) != nil { model?.stages[window] = stage }
-        }
+        let backWhereYouWere = AIAccounts.shared.model?.wayBack() ?? {}
         tasks[ai] = Task {
             do {
                 try await run(program, ["login"], for: ai, signingIn: true)
-                jobs[ai]?.step = "Checking…"
+                step(ai, "Checking…")
                 backWhereYouWere()
                 AIAccounts.shared.refresh(force: true)
                 jobs[ai] = nil
@@ -244,8 +244,7 @@ final class AISetup {
     func dismiss(_ ai: AIProvider) { if jobs[ai]?.failure != nil { jobs[ai] = nil } }
 
     func copyDetails(_ ai: AIProvider) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(logs[ai] ?? "", forType: .string)
+        NSPasteboard.copy(logs[ai] ?? "")
     }
 
     /// The page to sign in on, out of what an app prints.

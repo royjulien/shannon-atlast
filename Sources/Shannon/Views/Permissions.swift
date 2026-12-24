@@ -110,8 +110,6 @@ final class MacPermissions {
     private(set) var waiting: MacPermission?
     /// The last one turned on, for its check to bounce.
     private(set) var justAllowed: MacPermission?
-    /// Allow All: the ones still to go, one after another.
-    private var queue: [MacPermission] = []
     @ObservationIgnored private var poll: Timer?
     /// Asks for location, and hears the answer: macOS tells only a manager that's still there.
     @ObservationIgnored private let locator = CLLocationManager()
@@ -130,8 +128,6 @@ final class MacPermissions {
             MainActor.assumeIsolated { if id == SettingsGuide.settingsApp { MacPermissions.shared.stopWaiting() } }
         })
     }
-
-    var missing: [MacPermission] { MacPermission.allCases.filter { !allowed.contains($0) } }
 
     func refresh() {
         var now = Set<MacPermission>()
@@ -208,16 +204,17 @@ final class MacPermissions {
         switch p {
         case .notifications where !declined.contains(.notifications):
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                Task { @MainActor in MacPermissions.shared.answered() }
+                Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .microphone where AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined,
              .camera where AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined:
             AVCaptureDevice.requestAccess(for: p == .camera ? .video : .audio) { _ in
-                Task { @MainActor in MacPermissions.shared.answered() }
+                Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .speech where SFSpeechRecognizer.authorizationStatus() == .notDetermined:
-            SFSpeechRecognizer.requestAuthorization { _ in
-                Task { @MainActor in MacPermissions.shared.answered() }
+            // macOS answers on a thread of its own: without `@Sendable`, Swift stops the app there.
+            SFSpeechRecognizer.requestAuthorization { @Sendable _ in
+                Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .location where locator.authorizationStatus == .notDetermined && CLLocationManager.locationServicesEnabled():
             // Its answer comes to `LocationWatch`.
@@ -225,12 +222,6 @@ final class MacPermissions {
         default:
             openSettings(for: p)
         }
-    }
-
-    /// Each one still off, one after another: macOS's own questions first, then System Settings for the rest.
-    func allowAll() {
-        queue = missing.sorted { !$0.settingsOnly && $1.settingsOnly }
-        next()
     }
 
     /// Notifications for anyone who skipped the welcome, as Shannon always asked before it had one.
@@ -241,20 +232,9 @@ final class MacPermissions {
         }
     }
 
-    private func next() {
-        guard !queue.isEmpty else { return }
-        let p = queue.removeFirst()
-        if allowed.contains(p) { next() } else { ask(p) }
-    }
-
     func locationAnswered() {
         guard locator.authorizationStatus != .notDetermined else { return }
-        answered()
-    }
-
-    private func answered() {
         refresh()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MacPermissions.shared.next() }
     }
 
     private func openSettings(for p: MacPermission) {
@@ -271,12 +251,11 @@ final class MacPermissions {
     }
 
     private func granted(_ p: MacPermission) {
-        stopWaiting(keepQueue: true)
+        stopWaiting()
         // Screen recording and Full Disk Access: macOS may ask to reopen Shannon; coming forward would cover that.
         if !p.reopens, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == SettingsGuide.settingsApp {
             NSApp.activate()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { MacPermissions.shared.next() }
     }
 
     /// Back in Shannon without turning it on: leave it for now.
@@ -289,8 +268,7 @@ final class MacPermissions {
         }
     }
 
-    func stopWaiting(keepQueue: Bool = false) {
-        if !keepQueue { queue = [] }
+    func stopWaiting() {
         waiting = nil
         poll?.invalidate(); poll = nil
         SettingsGuide.shared.close()
@@ -519,36 +497,34 @@ struct GuideCard: View {
         return a
     }
 
-    /// Shannon, ready to drag, nudging up toward the list.
-    private var tile: some View {
+    /// Shannon as the list in System Settings has it: its icon, a name, and what's at the row's end.
+    private func row(_ name: String, @ViewBuilder end: () -> some View) -> some View {
         HStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 26, height: 26)
-            Text(appName).font(.system(size: 13, weight: .medium))
+            Text(name).font(.system(size: 13, weight: .medium))
             Spacer(minLength: 0)
-            Image(systemName: "line.3.horizontal").font(.system(size: 12)).foregroundStyle(.look(Look.faint))
+            end()
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
         .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
-        .offset(y: lift ? -3 : 0)
-        .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lift = true } }
+    }
+
+    /// Shannon, ready to drag, nudging up toward the list.
+    private var tile: some View {
+        row(appName) { Image(systemName: "line.3.horizontal").font(.system(size: 12)).foregroundStyle(.look(Look.faint)) }
+            .offset(y: lift ? -3 : 0)
+            .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lift = true } }
     }
 
     /// A switch turning itself on, over and over.
     private var switchHint: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 26, height: 26)
-            Text(permission == .notifications ? "Allow notifications" : appName).font(.system(size: 13, weight: .medium))
-            Spacer(minLength: 0)
+        row(permission == .notifications ? "Allow notifications" : appName) {
             Capsule().fill(.look(lift ? Look.main : Look.fieldEdge))
                 .frame(width: 32, height: 18)
                 .overlay(alignment: lift ? .trailing : .leading) { Circle().fill(lift ? .look(Look.mainInk) : .white).frame(width: 14).padding(2) }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
-        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
         .onAppear { withAnimation(.easeInOut(duration: 0.35).delay(0.6).repeatForever(autoreverses: true)) { lift = true } }
     }
 

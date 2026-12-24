@@ -8,7 +8,6 @@ import ShannonCore
 /// then each project with its sessions; the places (Library…), and your account with Settings at the bottom.
 /// Folded, a tile per project (ProjectRail). Drag a session onto another, a group or a project to move it.
 struct TabSidebar: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     @Bindable var model: AppModel
     /// Only the tiles: folded by you, or by a window too narrow for more.
@@ -38,7 +37,7 @@ struct TabSidebar: View {
         .background {
             if over != nil {
                 ZStack {
-                    if over == .page { BehindBlur() }
+                    if over == .page { Blur(material: .popover, of: .withinWindow) }
                     Rectangle().fill(.look(Look.card)).opacity(over == .page ? 0.94 : 1)
                 }
                 .clipShape(shape)
@@ -164,12 +163,15 @@ extension [StripItem] {
     }
 }
 
-/// What's behind the window's own content, blurred: under the sidebar floating on a page.
-struct BehindBlur: NSViewRepresentable {
+/// What's behind, blurred: the page under a sidebar floating on it, or what's under the window.
+struct Blur: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let of: NSVisualEffectView.BlendingMode
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .withinWindow
+        view.material = material
+        view.blendingMode = of
         view.state = .active
         return view
     }
@@ -292,22 +294,17 @@ struct SidebarTabRow: View {
     /// Over the close button, whose click the row gets too: closing a tab isn't opening it.
     @State private var overClose = false
     @State private var height: CGFloat = 30
-    @State private var draft = ""
     @AppStorage(SidebarDensity.key) private var compact = false
-    @FocusState private var fieldFocused: Bool
-
-    private var isRenaming: Bool { model.renamingTabID == tab.id }
 
     var body: some View {
         let status = model.status(ofTab: tab)
         // One line: what it's doing as a circle, and its name. What it was asked, and the folder, are in the tooltip.
         HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
-            StatusDot(status: status, active: false, tint: Color(Theme.blue),
-                      background: model.hasBackgroundWork(tab))
+            StatusDot(status: status, background: model.hasBackgroundWork(tab))
                 .padding(.top, asks ? 2 * scale : 0)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8 * scale) {
-                    if isRenaming { nameField } else {
+                    if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
                         Text(tab.displayTitle)
                             .font(.system(size: 13 * scale, weight: asks || status == .finished ? .semibold : .regular))
                             .foregroundStyle(.look(Look.text))
@@ -343,8 +340,7 @@ struct SidebarTabRow: View {
                 try? await Task.sleep(for: .milliseconds(question == nil ? 250 : 1000))
             }
         }
-        .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }
-            .onChange(of: g.size.height) { _, h in height = h } })
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // Where a dragged session would land, the rows move apart to make room for it, as in Finder.
         .opacity(model.currentDrag == .tab(tab.id) ? 0.4 : 1)
         .padding(.top, hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0)
@@ -368,29 +364,14 @@ struct SidebarTabRow: View {
             return NSItemProvider(item: tab.id.uuidString as NSString,
                                   typeIdentifier: UTType.shannonTab.identifier)
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
-                    // The row itself, not the room opened above it, decides: no flicker as it opens.
-                    let above = hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0
-                    return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
-                })
+        .stripDrop(windowID, model) { point in
+            // The row itself, not the room opened above it, decides: no flicker as it opens.
+            let above = hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0
+            return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
+        }
         .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
         .help(([subtitle] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
             .compactMap { $0 }.joined(separator: "\n"))
-    }
-
-    private var nameField: some View {
-        TextField("Name", text: $draft)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13 * scale))
-            .focused($fieldFocused)
-            .onSubmit(commitRename)
-            .onExitCommand { model.renamingTabID = nil }
-            .onChange(of: fieldFocused) { _, focused in if !focused { commitRename() } }
-            .onAppear {
-                draft = tab.customTitle ?? tab.displayTitle
-                DispatchQueue.main.async { fieldFocused = true }
-            }
     }
 
     /// Small, after the name: another AI, pinned, split.
@@ -467,16 +448,7 @@ struct SidebarTabRow: View {
         return focused ? Color(Theme.accent) : Color(Theme.dot)
     }
 
-    private var hint: DropTarget? {
-        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
-    }
-
-    private func commitRename() {
-        guard isRenaming else { return }
-        let value = draft == tab.autoTitle ? nil : draft
-        model.rename(tab: tab.id, to: value)
-        model.renamingTabID = nil
-    }
+    private var hint: DropTarget? { model.dropTarget(in: windowID) }
 }
 
 /// A group's chip (click to collapse, double-click to edit, drag to move) with its
@@ -503,7 +475,7 @@ struct GroupRow: View {
             .buttonStyle(.pointer)
             .help(group.isCollapsed ? "Expand group" : "Collapse group")
             Spacer()
-            SidebarButton(symbol: "plus", help: "New session in this group") { model.newTab(inGroup: group.id) }
+            LookIcon("plus", "New session in this group", size: 12) { model.newTab(inGroup: group.id) }
                 .opacity(hovering ? 1 : 0)
         }
         .padding(.top, compact ? 2 : 6)
@@ -514,7 +486,6 @@ struct GroupRow: View {
 
 /// Space under the last session: drop here to move one to the end; double-click for a new terminal.
 struct EndDropArea: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let model: AppModel
     var target: DropTarget = .end
@@ -528,8 +499,7 @@ struct EndDropArea: View {
             .padding(.top, hinted ? DropGap.size(false) : 0)
             .animation(.snappy(duration: 0.22), value: hinted)
             .onTapGesture(count: 2) { model.newTab(in: windowID, nextToActive: false) }
-            .onDrop(of: [.shannonTab, .shannonGroup],
-                    delegate: StripDropDelegate(windowID: windowID, model: model) { _ in target })
+            .stripDrop(windowID, model) { _ in target }
     }
 }
 
@@ -538,27 +508,8 @@ enum DropGap {
     static func size(_ compact: Bool) -> CGFloat { compact ? 24 : 32 }
 }
 
-/// The horizontal insertion marker while dragging in the sidebar.
-struct DropLine: View {
-    @Environment(\.interfaceScale) private var scale
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.radius).fill(Color(Theme.accent)).frame(height: 3 * scale).padding(.horizontal, 6).offset(y: -1.5)
-    }
-}
-
-/// A small icon in the sidebar.
-struct SidebarButton: View {
-    @Environment(\.interfaceScale) private var scale
-    let symbol: String
-    let help: String
-    let action: () -> Void
-
-    var body: some View { LookIcon(symbol, help, size: 12, action: action) }
-}
-
 /// Group chips and tabs, in order.
 struct StripRows: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let items: [StripItem]
     let model: AppModel

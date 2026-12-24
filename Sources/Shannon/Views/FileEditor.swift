@@ -37,6 +37,7 @@ final class FileEditorView: NSView {
     private var watch: Timer?
     private var highlightTask: Task<Void, Never>?
     private var edits = 0
+    private var waiting: (() -> Void)?
 
     static let barHeight: CGFloat = 26
     /// Bigger files open read-only and without colors.
@@ -107,6 +108,24 @@ final class FileEditorView: NSView {
         super.layout()
         bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight)
         scroll.frame = NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: max(0, bounds.height - Self.barHeight))
+        showWaiting()
+    }
+
+    /// Puts the cursor in the file, on this line if there is one, as soon as the file is on screen: its pane is drawn
+    /// at once or a moment later.
+    func show(line: Int?) {
+        waiting = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(textView)
+            if let line { reveal(line: line) }
+        }
+        showWaiting()
+    }
+
+    private func showWaiting() {
+        guard let show = waiting, window != nil, scroll.frame.height > 0 else { return }
+        waiting = nil
+        DispatchQueue.main.async(execute: show)
     }
 
     override func viewDidMoveToWindow() {
@@ -159,10 +178,8 @@ final class FileEditorView: NSView {
         ruler.textDidChange()
         highlight(now: true)
         if keepPlace {
-            let length = (text as NSString).length
-            textView.selectedRanges = selection.filter { NSMaxRange($0.rangeValue) <= length }.isEmpty
-                ? [NSValue(range: NSRange(location: 0, length: 0))]
-                : selection.filter { NSMaxRange($0.rangeValue) <= length }
+            let length = (text as NSString).length, kept = selection.filter { NSMaxRange($0.rangeValue) <= length }
+            textView.selectedRanges = kept.isEmpty ? [NSValue(range: NSRange(location: 0, length: 0))] : kept
             scroll.contentView.scroll(to: scrolled)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
@@ -321,13 +338,12 @@ final class LineNumberRuler: NSRulerView {
 
     func textDidChange() {
         guard let text else { return }
-        let s = text.string.utf16
+        // Its characters all at once: one by one out of the text view takes fifteen times as long, at every key.
+        let string = text.string as NSString
+        var units = [unichar](repeating: 0, count: string.length)
+        string.getCharacters(&units, range: NSRange(location: 0, length: units.count))
         var out = [0]
-        var i = 0
-        for unit in s {
-            i += 1
-            if unit == 10 { out.append(i) }
-        }
+        for (i, unit) in units.enumerated() where unit == 10 { out.append(i + 1) }
         starts = out
         (text as? CodeTextView)?.editor?.state.lines = out.count
         let digits = max(3, String(out.count).count)
@@ -405,16 +421,16 @@ struct FileEditorBar: View {
                 Text(problem).font(Theme.ui(12)).foregroundStyle(Color(Theme.amber)).lineLimit(1)
             } else if state.changedOnDisk {
                 Text("Changed on disk").font(Theme.ui(12)).foregroundStyle(Color(Theme.amber))
-                button("Reload") { editor?.load(keepPlace: true) }
+                Button("Reload") { editor?.load(keepPlace: true) }.buttonStyle(.look(.plain, height: 24))
                     .help("Load the file as it is on disk; your unsaved edits are lost")
             }
             if state.dirty {
-                button("Save") { editor?.save() }
+                Button("Save") { editor?.save() }.buttonStyle(.look(.plain, height: 24))
             }
-            icon("arrow.up.forward.app", help: "Open in its app") {
+            LookIcon("arrow.up.forward.app", "Open in its app", size: 13, box: 24) {
                 OtherApp.open(URL(fileURLWithPath: state.path))
             }
-            icon("folder", help: "Show in Finder") {
+            LookIcon("folder", "Show in Finder", size: 13, box: 24) {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.path)])
             }
         }
@@ -428,13 +444,5 @@ struct FileEditorBar: View {
     private var kind: String {
         let ext = (state.path as NSString).pathExtension
         return ext.isEmpty ? "Plain text" : ext.uppercased()
-    }
-
-    private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).buttonStyle(.look(.plain, height: 24))
-    }
-
-    private func icon(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        LookIcon(symbol, help, size: 13, box: 24, action: action)
     }
 }

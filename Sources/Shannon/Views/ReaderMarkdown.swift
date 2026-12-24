@@ -77,7 +77,9 @@ extension AttributedString {
 }
 
 /// What the Reader lets its Markdown do: run a command Claude gave you, and tell how it went.
-struct ReaderActions {
+struct ReaderActions: Equatable {
+    /// The chat they act on.
+    var pane: UUID?
     /// Runs a command below Claude; true when it should take the keyboard (`ShellCommand.expectsYou`).
     var run: ((String, Bool) -> Void)?
     var runState: ((String) -> CommandRun?)?
@@ -97,6 +99,9 @@ struct ReaderActions {
     var agent: ((String) -> (ClaudeSubagent, String)?)?
     /// Shows what changed in a file beside the chat; false where only the chat has it.
     var showChange: ((String) async -> Bool)?
+
+    /// The same chat's do the same: made anew each time the chat is drawn, they don't redraw every step in it.
+    static func == (a: Self, b: Self) -> Bool { a.pane == b.pane && a.folder == b.folder && a.project == b.project }
 }
 
 extension EnvironmentValues {
@@ -116,8 +121,7 @@ private struct CodeBlock: View {
                 Spacer(minLength: 0)
                 if let command { runControls(command) }
                 LookIcon("doc.on.doc", "Copy", size: 12) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command ?? code, forType: .string)
+                    NSPasteboard.copy(command ?? code)
                 }
             }
             .padding(.leading, 12)

@@ -244,9 +244,10 @@ struct FindStep: Equatable {
 /// Behaves like a title bar: drag to move the window; double-click does what the Mac is set to do
 /// (System Settings › Desktop & Dock › "Double-click a window's title bar"), zoom by default.
 /// Zooming again puts the window back where it was.
-struct TitleBarArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { TitleBarView() }
-    func updateNSView(_ view: NSView, context: Context) {}
+public struct TitleBarArea: NSViewRepresentable {
+    public init() {}
+    public func makeNSView(context: Context) -> NSView { TitleBarView() }
+    public func updateNSView(_ view: NSView, context: Context) {}
 
     private final class TitleBarView: NSView {
         override var mouseDownCanMoveWindow: Bool { true }
@@ -254,7 +255,7 @@ struct TitleBarArea: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             guard let window else { return }
             if event.clickCount == 2 {
-                switch Atlast.defaults.string(forKey: "AppleActionOnDoubleClick") {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
                 case "Minimize": window.miniaturize(nil)
                 case "None", "Do Nothing": break
                 default: window.zoom(nil)

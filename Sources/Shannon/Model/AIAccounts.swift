@@ -132,7 +132,7 @@ final class AIAccounts {
             let signedIn = !out.localizedCaseInsensitiveContains("not authenticated")
             return (signedIn, AIProvider.grokModels(listed: out, cache: try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser.appending(path: ".grok/models_cache.json"))))
         case .openai:
-            guard let (out, status) = run(program, ["login", "status"]) else { return nil }
+            guard let (_, status) = run(program, ["login", "status"]) else { return nil }
             // "Logged in using ChatGPT" or "API key configured", exit 0; "Not logged in", exit 1.
             return (status == 0, AIProvider.codexModels())
         case .google:
@@ -146,33 +146,12 @@ final class AIAccounts {
 
     /// Runs an app's own command for at most 20 s, its output and exit status.
     nonisolated private static func run(_ program: String, _ arguments: [String]) -> (String, Int32)? {
-        let process = Process(), out = Pipe()
-        process.executableURL = URL(fileURLWithPath: program)
-        process.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         env["BROWSER"] = "/usr/bin/true"
         env["NO_COLOR"] = "1"
         env["PATH"] = ([URL(fileURLWithPath: program).deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"] + (env["PATH"].map { [$0] } ?? [])).joined(separator: ":")
-        process.environment = env
-        process.standardOutput = out
-        process.standardError = out
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { if process.isRunning { process.terminate() } }
-        // Read on the side: a helper it leaves behind can keep the pipe open long after it's done.
-        let read = Output()
-        DispatchQueue.global().async { read.set(out.fileHandleForReading.readDataToEndOfFile()) }
-        process.waitUntilExit()
-        _ = read.done.wait(timeout: .now() + 1)
-        return (String(decoding: read.data, as: UTF8.self), process.terminationStatus)
-    }
-
-    private final class Output: @unchecked Sendable {
-        private let lock = NSLock()
-        private var bytes = Data()
-        let done = DispatchSemaphore(value: 0)
-        var data: Data { lock.withLock { bytes } }
-        func set(_ data: Data) { lock.withLock { bytes = data }; done.signal() }
+        let done = Shell.output(of: program, arguments, environment: env, timeout: 20, lateCounts: true)
+        return done.status.map { (done.said + "\n" + done.out, $0) }
     }
 
     /// The app's program: on the PATH a terminal has, or where its installer puts it.
@@ -184,18 +163,8 @@ final class AIAccounts {
         }
         #endif
         let env = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        var folders = ai.knownFolders + env + [AISetup.bin.path]
-        let nvm = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".nvm/versions/node").path
-        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvm) {
-            folders += versions.sorted().reversed().map { "\(nvm)/\($0)/bin" }
-        }
-        for folder in folders {
-            for program in ai.programs {
-                let path = "\(folder)/\(program)"
-                if FileManager.default.isExecutableFile(atPath: path) { return path }
-            }
-        }
-        return nil
+        let folders = ai.knownFolders + env + [AISetup.bin.path] + AISetup.nodeFolders
+        return folders.flatMap { folder in ai.programs.map { "\(folder)/\($0)" } }.first(where: FileManager.default.isExecutableFile)
     }
 
     // MARK: API keys
@@ -266,13 +235,13 @@ final class AIAccounts {
         let program = paths[ai] ?? Self.find(ai)
         var start = ai.startCommand(program: ai == .claude ? nil : program, model: model, effort: effort)
         if let program, program.hasPrefix(AISetup.bin.path) {
-            start = "PATH=" + AIProvider.shellWord(AISetup.bin.path) + ":\"$PATH\" " + start
+            start = "PATH=" + AgentSessionRef.shellQuote(AISetup.bin.path) + ":\"$PATH\" " + start
         }
         // Codex takes the browser (Shannon's tools for pages) for this run only; Grok finds it where Claude
         // Code has it.
         if ai == .openai {
             let shim = Bundle.main.bundleURL.appending(path: "Contents/MacOS/atlast-mcp").path
-            start += " -c " + AIProvider.shellWord("mcp_servers.atlast.command=\"\(shim)\"")
+            start += " -c " + AgentSessionRef.shellQuote("mcp_servers.atlast.command=\"\(shim)\"")
         }
         guard status(ai) == .apiKey else { return start }
         return "'\(Self.runner())' \(ai.rawValue) " + start

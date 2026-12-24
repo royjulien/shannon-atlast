@@ -48,6 +48,7 @@ extension AppModel {
         panelGivesWay(in: windowID)
         guard reviews[windowID]?[desk.root] !== review else { return }
         withAnimation(.snappy(duration: 0.2)) { reviews[windowID, default: [:]][desk.root] = review }
+        again { $0.reviews[windowID] = $0.reviews[windowID] }
     }
 
     /// From a chat: what it changed in a file, beside it. False when the project's own changes don't have it (sent
@@ -95,19 +96,17 @@ extension AppModel {
     func closeReview(in windowID: UUID) {
         guard let review = review(in: windowID) else { return }
         reviews[windowID]?[review.desk.root] = nil
+        again { $0.reviews[windowID] = $0.reviews[windowID] }
         if reviewHasKeyboard(in: windowID) || nsWindow(windowID)?.firstResponder === nsWindow(windowID) {
             DispatchQueue.main.async { [weak self] in self?.putKeyboardBack(in: windowID) }
         }
     }
 
     func reviewHasKeyboard(in windowID: UUID) -> Bool {
-        var view = nsWindow(windowID)?.firstResponder as? NSView
-        while let now = view {
-            // Its find field is in the same scroll view as its text.
-            if now.identifier?.rawValue == DiffTextView.identifier || (now as? NSScrollView)?.documentView is DiffTextView { return true }
-            view = now.superview
-        }
-        return false
+        // Its find field is in the same scroll view as its text.
+        (nsWindow(windowID)?.firstResponder as? NSView)?.upward.contains {
+            $0.identifier?.rawValue == DiffTextView.identifier || ($0 as? NSScrollView)?.documentView is DiffTextView
+        } == true
     }
 
     /// ⌘W closes it when you're in it, or when it covers what you'd close otherwise.

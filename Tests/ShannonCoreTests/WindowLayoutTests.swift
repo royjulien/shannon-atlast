@@ -193,15 +193,6 @@ func render(_ w: WindowLayout) -> String {
         #expect(w.activeTab?.displayTitle == "e")
     }
 
-    @Test func selectRelativeWraps() {
-        var (w, t, _) = make("a b c")
-        w.select(t["c"]!)
-        w.selectRelative(1)
-        #expect(w.activeTab?.displayTitle == "a")
-        w.selectRelative(-1)
-        #expect(w.activeTab?.displayTitle == "c")
-    }
-
     @Test func renameAndClear() {
         var (w, t, _) = make("a")
         w.rename(tab: t["a"]!, to: "  api logs ")
@@ -480,7 +471,7 @@ func render(_ w: WindowLayout) -> String {
                     app.removeWindow(e)
                 }
             case 10: if let t = anyTab { app.windows[wi].select(t) }
-            default: app.windows[wi].selectRelative(Int.random(in: -3...3, using: &rng))
+            default: app.windows[wi].selectNumber(Int.random(in: 1...9, using: &rng))
             }
 
             for win in app.windows {

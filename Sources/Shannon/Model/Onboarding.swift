@@ -191,10 +191,10 @@ extension AppModel {
         let ai = AIAccounts.shared.defaultAI
         guard let pane = firstChat, !Onboarding.shared.going, AIAccounts.shared.status(ai).ready else { return }
         firstChat = nil
-        guard let (windowID, tab) = layout.location(ofPane: pane), agents[pane] == nil, let session = sessions.existing(pane),
+        guard layout.location(ofPane: pane) != nil, agents[pane] == nil, let session = sessions.existing(pane),
               session.runningCommand == nil, session.screenRows().filter({ !$0.isEmpty }).count <= 3 else { return }
         session.view.send(txt: AIAccounts.shared.command(ai) + "\r")
-        if ai != .claude { update(windowID) { $0.updateTab(tab.id) { $0.updatePane(pane) { $0.ai = ai } } } }
+        if ai != .claude { updatePane(pane) { $0.ai = ai } }
     }
 
     /// Puts words in the message field of the chat you're in, for you to send; in a new chat when you're in none.

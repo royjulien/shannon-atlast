@@ -120,16 +120,7 @@ struct ProjectDialog: View {
         let current = project.color ?? model.color(of: project)
         return HStack(spacing: 4) {
             ForEach(Self.palette + (Self.palette.contains(current) ? [] : [current]), id: \.self) { color in
-                Button { draft?.color = color } label: {
-                    Circle().fill(color.color).padding(4)
-                        .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(color == current ? 1 : 0))
-                        .frame(width: Look.target, height: Look.target)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.pointer)
-                .help(color.displayName)
-                .accessibilityLabel(color.displayName)
-                .accessibilityAddTraits(color == current ? [.isButton, .isSelected] : .isButton)
+                ColorSwatch(color: color, on: color == current) { draft?.color = color }
             }
         }
     }

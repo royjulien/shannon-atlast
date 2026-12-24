@@ -181,7 +181,7 @@ private struct ClaudeTabRow: View {
 
 extension BrowserTab {
     /// Its site, as people write it.
-    var site: String { address?.host()?.replacingOccurrences(of: "www.", with: "") ?? "New tab" }
+    var site: String { address?.host()?.withoutWWW ?? "New tab" }
 }
 
 /// For one of Claude's tabs.

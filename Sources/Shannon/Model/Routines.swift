@@ -15,7 +15,6 @@ final class RoutineBook {
     struct Editing { var routine: Routine; var windowID: UUID }
     var editing: Editing?
     @ObservationIgnored private var store: RoutineStore?
-    @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private weak var model: AppModel?
 
     func start(_ model: AppModel) {
@@ -24,7 +23,7 @@ final class RoutineBook {
         self.store = store
         routines = store.load()
         model.tagRoutineRuns(routines)
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { RoutineBook.shared.runWhatsDue() }
         }
         // After the windows are back, so a missed run lands in one.
@@ -129,9 +128,8 @@ extension AppModel {
             if let id = routine.projectID { window.insert(made, at: .intoProject(id), select: false) }
             else { _ = window.addTab(made, nextToActive: false, select: false) }
         }
-        let cwd = made.pane(made.focusedPaneID)?.cwd ?? TerminalSession.homeDirectory
         askedAtStart.insert(made.focusedPaneID)
-        sessions.session(for: made.focusedPaneID, cwd: cwd).view.send(txt: Self.start(command, with: routine.prompt) + "\r")
+        enter(Self.start(command, with: routine.prompt), in: made.focusedPaneID)
         return .success(made.id)
     }
 
@@ -153,7 +151,7 @@ extension AppModel {
         for window in layout.windows {
             for tab in window.tabs where tab.routineID == nil {
                 guard let r = routines.first(where: { tab.id == $0.lastTab || (tab.customTitle == $0.name && tab.projectID == $0.projectID) }) else { continue }
-                update(window.id) { $0.updateTab(tab.id) { $0.routineID = r.id } }
+                updateTab(tab.id) { $0.routineID = r.id }
             }
         }
     }
@@ -263,8 +261,7 @@ extension AppModel {
         let made = tab
         update(windowID) { $0.insert(made, at: project.map { .intoProject($0.id) } ?? .end) }
         showNewChat(in: windowID)
-        let command = AgentSessionRef(sessionID: id, title: nil, arguments: ["claude"], cwd: cwd).resumeCommand
-        sessions.session(for: made.focusedPaneID, cwd: cwd).view.send(txt: command + "\r")
+        enter(AgentSessionRef(sessionID: id, title: nil, arguments: ["claude"], cwd: cwd).resumeCommand, in: made.focusedPaneID)
         return made.id
     }
 
@@ -275,6 +272,6 @@ extension AppModel {
         let made = tab
         update(windowID) { _ = $0.addTab(made, nextToActive: false) }
         showNewChat(in: windowID)
-        sessions.session(for: made.focusedPaneID, cwd: TerminalSession.homeDirectory).view.send(txt: command + "\r")
+        enter(command, in: made.focusedPaneID)
     }
 }

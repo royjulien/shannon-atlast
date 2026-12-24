@@ -309,8 +309,7 @@ final class ProseTextView: NSTextView {
             if let tab = item.firstIndex(of: "\t") { item.replaceSubrange(tab...tab, with: " ") }
             return item
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+        NSPasteboard.copy(lines.joined(separator: "\n"))
     }
 
     /// Right-click a file link: every way to open it.

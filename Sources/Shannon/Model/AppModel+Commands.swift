@@ -44,30 +44,20 @@ extension AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             let elapsed = Date().timeIntervalSince(began)
-            guard let session = sessions.existing(runPane) else {
-                finish(key, script: script, claudePane: claudePane, runPane: runPane, outcome: .stopped,
-                       output: "", elapsed: elapsed)
-                return
+            @MainActor func end(_ outcome: RunOutcome, _ output: String) {
+                finish(key, script: script, claudePane: claudePane, runPane: runPane, outcome: outcome, output: output, elapsed: elapsed)
             }
+            guard let session = sessions.existing(runPane) else { return end(.stopped, "") }
+            // Read only once it's over: a long one's whole terminal, each half second, is a lot.
+            @MainActor func output() -> String { Self.output(session.bufferLines(), after: script.marker) }
             let running = session.runningCommand != nil
-            let output = Self.output(session.bufferLines(), after: script.marker)
-            if let code = script.exitCode() {
-                finish(key, script: script, claudePane: claudePane, runPane: runPane,
-                       outcome: code == 0 ? .worked : .failed(code), output: Self.droppingPrompt(output), elapsed: elapsed)
-                return
-            }
+            if let code = script.exitCode() { return end(code == 0 ? .worked : .failed(code), Self.droppingPrompt(output())) }
             // Back at the prompt with no exit code: give the shell a moment to write it.
             let idleSince = running ? nil : (lastSeen ?? Date())
             if !running, sawRunning || elapsed > 3, let idleSince, Date().timeIntervalSince(idleSince) > 3 {
-                finish(key, script: script, claudePane: claudePane, runPane: runPane, outcome: .stopped,
-                       output: Self.droppingPrompt(output), elapsed: elapsed)
-                return
+                return end(.stopped, Self.droppingPrompt(output()))
             }
-            if commandRuns[key]?.reportNow == true {
-                finish(key, script: script, claudePane: claudePane, runPane: runPane, outcome: .stillRunning,
-                       output: output, elapsed: elapsed)
-                return
-            }
+            if commandRuns[key]?.reportNow == true { return end(.stillRunning, output()) }
             watch(key, script: script, claudePane: claudePane, runPane: runPane,
                   began: began, sawRunning: sawRunning || running, lastSeen: idleSince)
         }

@@ -47,14 +47,7 @@ struct TerminalInput: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         view.font = font
         view.textColor = Theme.text
-        view.insertionPointColor = Theme.accent
         view.typingAttributes = [.font: font, .foregroundColor: Theme.text]
-        view.onSubmit = onSubmit
-        view.onEscape = onEscape
-        view.onKey = onKey
-        view.keyTarget = keyTarget
-        view.onDropFiles = onDropFiles
-        view.onFocusChange = onFocusChange
         view.onComposing = context.coordinator.composingChanged
         view.string = text
         scroll.documentView = view
@@ -64,6 +57,7 @@ struct TerminalInput: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? BlockCursorTextView else { return }
         context.coordinator.parent = self
+        // Here alone: SwiftUI updates a view as soon as it's made.
         view.onSubmit = onSubmit
         view.onEscape = onEscape
         view.onKey = onKey

@@ -137,24 +137,16 @@ final class BrowserScript {
         if session.paused { throw ToolError(message: "The user paused you in the browser.") }
         steps += 1
         let tab = try target(args)
-        var step = args
         switch op {
         case "goto":
             try ClaudeTools.go(tab, to: args["url"] as? String ?? "", session: session)
             await ClaudeTools.settle(tab, max: 8, navigating: true)
             return tab.url?.absoluteString
-        case "click", "type", "select", "press":
-            if op != "press" || args["target"] != nil { step["ref"] = try await ref(args["target"], in: tab) }
-            step["action"] = op
-            if op == "select" { step["action"] = "type" }
-            try await ClaudeTools.perform(step, in: tab, session: session, browser: browser)
-            return nil
-        case "waitFor":
-            step["action"] = "wait_for"
-            try await ClaudeTools.perform(step, in: tab, session: session, browser: browser)
-            return nil
-        case "scroll":
-            step["action"] = "scroll"
+        case "click", "type", "select", "press", "waitFor", "scroll":
+            var step = args
+            step["action"] = ["select": "type", "waitFor": "wait_for"][op] ?? op
+            let aimed = ["click", "type", "select"].contains(op) || op == "press" && args["target"] != nil
+            if aimed { step["ref"] = try await ref(args["target"], in: tab) }
             try await ClaudeTools.perform(step, in: tab, session: session, browser: browser)
             return nil
         case "text":

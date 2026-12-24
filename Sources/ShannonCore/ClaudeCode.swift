@@ -75,7 +75,7 @@ public struct ClaudeSessionRecord: Decodable, Equatable, Sendable {
 }
 
 /// Accumulates the naming-relevant entries of a transcript. Later entries win.
-public struct ClaudeTranscriptState: Equatable, Sendable {
+public struct ClaudeTranscriptState: Equatable, Sendable, TranscriptReader {
     public var customTitle: String?
     public var aiTitle: String?
     public var agentName: String?
@@ -88,75 +88,82 @@ public struct ClaudeTranscriptState: Equatable, Sendable {
 
     public init() {}
 
-    /// The folder the last of these lines was written in, from the end back; nil when none says. `known`: the one it
-    /// was, so that nothing is decoded while it stays. Text that quotes such a line has its quotes escaped, and isn't one.
-    public static func folder(in data: Data, known: String? = nil) -> String? {
-        let key = Array("\"cwd\":\"".utf8), same = known.map { Array("\"cwd\":\"\($0)\"".utf8) }
-        return data.withUnsafeBytes { raw in
-            let bytes = raw.bindMemory(to: UInt8.self)
-            func reads(_ word: [UInt8], at i: Int) -> Bool { i + word.count <= bytes.count && word.indices.allSatisfy { bytes[i + $0] == word[$0] } }
-            var i = bytes.count - key.count, tries = 0
-            while i >= 0, tries < 40 {
-                guard bytes[i] == key[0], reads(key, at: i) else { i -= 1; continue }
-                if let same, reads(same, at: i) { return known }
+    /// The folder the last of these lines was written in; nil when none says. Text that quotes such a line has its
+    /// quotes escaped, and isn't one.
+    static func folder(in bytes: UnsafeRawBufferPointer) -> String? {
+        let key = Array("\"cwd\":\"".utf8)
+        var end = bytes.count, tries = 0
+        while end > 0, tries < 40 {
+            let line = line(around: end - 1, in: bytes), text = UnsafeRawBufferPointer(rebasing: bytes[line])
+            if TranscriptLine.find(key, in: text) != nil {
                 tries += 1
-                var start = i, end = i
-                while start > 0, bytes[start - 1] != 0x0A { start -= 1 }
-                while end < bytes.count, bytes[end] != 0x0A { end += 1 }
-                // Cut off at either end, it doesn't decode. An agent's own folder isn't the chat's.
-                if let line = TranscriptLine.text(Data(bytes[start..<end])),
-                   let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                   object["isSidechain"] as? Bool != true, let folder = object["cwd"] as? String, folder.hasPrefix("/") { return folder }
-                i = start - 1
+                // Cut off at either end, it doesn't parse. An agent's own folder isn't the chat's.
+                var state = ClaudeTranscriptState()
+                if let object = TranscriptLine.object(text) { state.noteFolder(object) }
+                if let folder = state.folder { return folder }
             }
-            return nil
+            end = line.lowerBound - 1
         }
+        return nil
     }
 
-    /// Cheap prefilter: only lines of these types are decoded.
-    static let markers = ["\"custom-title\"", "\"ai-title\"", "\"agent-name\"", "\"last-prompt\"", "\"pr-link\""]
+    private mutating func noteFolder(_ line: [String: Any]) {
+        if line["isSidechain"] as? Bool != true, let cwd = line["cwd"] as? String, cwd.hasPrefix("/") { folder = cwd }
+    }
+
+    private static func line(around at: Int, in bytes: UnsafeRawBufferPointer) -> Range<Int> {
+        let newline = UInt8(ascii: "\n")
+        return (bytes[..<at].lastIndex(of: newline).map { $0 + 1 } ?? 0)..<(TranscriptLine.find(newline, in: bytes, from: at) ?? bytes.count)
+    }
+
+    public static let words = ["\"custom-title\"", "\"ai-title\"", "\"agent-name\"", "\"last-prompt\"", "\"pr-link\""].map { Array($0.utf8) }
 
     public var hasTitle: Bool { customTitle != nil || aiTitle != nil || agentName != nil }
 
-    /// What the lines of a piece of transcript say, reading only the lines that carry one of the markers: they're
+    /// What the lines of a piece of transcript say, reading only the lines that carry one of the words: they're
     /// found in the raw bytes first. Decoding every line to look took 26 s on a 190 MB transcript whose title was
     /// far back. `cutFirst`: the piece starts mid-line, so its first line is left out.
     public static func reading(_ data: Data, cutFirst: Bool) -> ClaudeTranscriptState {
-        var state = ClaudeTranscriptState()
-        let lines: [Range<Int>] = data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress, raw.count > 0 else { return [] }
-            let bytes = raw.bindMemory(to: UInt8.self)
-            var found: [Int: Int] = [:] // line start: end
-            for marker in markers {
-                let needle = Array(marker.utf8)
+        data.withUnsafeBytes { bytes in
+            var state = ClaudeTranscriptState()
+            var lines: [Int: Int] = [:] // start: end
+            for word in words {
                 var from = 0
-                while from < raw.count, let hit = needle.withUnsafeBytes({ memmem(base + from, raw.count - from, $0.baseAddress, needle.count) }) {
-                    let at = base.distance(to: UnsafeRawPointer(hit))
-                    var start = at
-                    while start > 0, bytes[start - 1] != 0x0A { start -= 1 }
-                    var end = at
-                    while end < raw.count, bytes[end] != 0x0A { end += 1 }
-                    if !(cutFirst && start == 0) { found[start] = end }
-                    from = end + 1
+                while let hit = TranscriptLine.find(word, in: bytes, from: from) {
+                    let line = line(around: hit, in: bytes)
+                    if !(cutFirst && line.lowerBound == 0) { lines[line.lowerBound] = line.upperBound }
+                    from = line.upperBound + 1
                 }
             }
-            return found.sorted { $0.key < $1.key }.map { $0.key..<$0.value }
+            for (start, end) in lines.sorted(by: { $0.key < $1.key }) { state.ingest(line: UnsafeRawBufferPointer(rebasing: bytes[start..<end])) }
+            state.folder = folder(in: bytes)
+            return state
         }
-        for range in lines {
-            if let line = TranscriptLine.text(data.subdata(in: data.startIndex + range.lowerBound ..< data.startIndex + range.upperBound)) {
-                state.ingest(line: line)
-            }
-        }
-        state.folder = folder(in: data)
-        return state
     }
 
-    /// Feeds one JSONL line. Unrelated or malformed lines are ignored.
-    public mutating func ingest(line: some StringProtocol) {
-        guard Self.markers.contains(where: { line.contains($0) }),
-              let data = String(line).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = obj["type"] as? String else { return }
+    /// What a chat's file says by now, and how long it is. Its titles repeat, but can be hundreds of MB back: they're
+    /// looked for near its end, then in all of it.
+    public static func latest(in path: String) -> (state: ClaudeTranscriptState, size: UInt64) {
+        guard let size = LineTail.size(of: path), let file = FileHandle(forReadingAtPath: path) else { return (ClaudeTranscriptState(), 0) }
+        defer { try? file.close() }
+        var state = ClaudeTranscriptState()
+        for length: UInt64 in [512 * 1024, 8 * 1024 * 1024] {
+            let start = size > length ? size - length : 0
+            try? file.seek(toOffset: start)
+            state = reading((try? file.read(upToCount: Int(size - start))) ?? Data(), cutFirst: start > 0)
+            if state.hasTitle || start == 0 { return (state, size) }
+        }
+        var all = ClaudeTranscriptState(), tail = LineTail()
+        tail.read(path, to: size) { line, _ in all.ingest(line: line) }
+        tail.readRest { all.ingest(line: $0) }
+        all.folder = state.folder ?? all.folder
+        return (all, size)
+    }
+
+    /// Unrelated lines are ignored.
+    public mutating func ingest(_ obj: [String: Any]) {
+        noteFolder(obj)
+        guard let type = obj["type"] as? String else { return }
         func str(_ k: String) -> String? {
             let v: String? = (obj[k] as? String) ?? (obj[k] as? Int).map(String.init)
             guard let v else { return nil }
@@ -250,7 +257,7 @@ public struct ClaudeTask: Identifiable, Equatable, Sendable {
 ///
 /// One API response is logged as several lines (one per content block), each
 /// repeating the same usage, so totals count each message id once.
-public struct ClaudeUsage: Sendable {
+public struct ClaudeUsage: Sendable, TranscriptReader {
     public var inputTokens = 0
     public var outputTokens = 0
     public var cacheReadTokens = 0
@@ -376,15 +383,11 @@ public struct ClaudeUsage: Sendable {
         return (200_000, .assumed)
     }
 
-    /// Cheap prefilter; only these lines are decoded.
-    static let markers = ["\"assistant\"", "\"user\"", "\"turn_duration\"", "\"local_command\"",
-                          "\"queue-operation\"", "\"queued_command\"", "\"compact_boundary\""]
+    public static let words = ["\"assistant\"", "\"user\"", "\"turn_duration\"", "\"local_command\"",
+                               "\"queue-operation\"", "\"queued_command\"", "\"compact_boundary\""].map { Array($0.utf8) }
 
-    public mutating func ingest(line: some StringProtocol) {
-        guard Self.markers.contains(where: { line.contains($0) }),
-              let data = String(line).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = obj["type"] as? String else { return }
+    public mutating func ingest(_ obj: [String: Any]) {
+        guard let type = obj["type"] as? String else { return }
         let sidechain = obj["isSidechain"] as? Bool == true
         let time = (obj["timestamp"] as? String).flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
         switch type {
@@ -862,7 +865,7 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
 
 /// A subagent's transcript as lines for a mini terminal, in Claude Code's own style:
 /// its instructions, what it says, and each tool call with the start of its result.
-public struct SubagentActivity: Equatable, Sendable {
+public struct SubagentActivity: Equatable, Sendable, TranscriptReader {
     public enum Entry: Equatable, Sendable {
         case task(String)
         case text(String)
@@ -880,12 +883,10 @@ public struct SubagentActivity: Equatable, Sendable {
 
     static let resultLines = 6
 
-    public mutating func ingest(line: some StringProtocol) {
-        guard line.contains("\"assistant\"") || line.contains("\"user\""),
-              let data = String(line).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = obj["type"] as? String,
-              let message = obj["message"] as? [String: Any] else { return }
+    public static let words = ["\"assistant\"", "\"user\""].map { Array($0.utf8) }
+
+    public mutating func ingest(_ obj: [String: Any]) {
+        guard let type = obj["type"] as? String, let message = obj["message"] as? [String: Any] else { return }
         let content = message["content"]
         switch type {
         case "assistant":
@@ -951,11 +952,24 @@ public struct SubagentActivity: Equatable, Sendable {
     }
 
     static func firstLines(_ s: String) -> String {
-        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "(no output)" }
-        let lines = trimmed.split(separator: "\n", omittingEmptySubsequences: false)
-        let head = lines.prefix(resultLines).map { $0.count > 200 ? $0.prefix(200) + "…" : $0 }.joined(separator: "\n")
-        return lines.count > resultLines ? head + "\n… +\(lines.count - resultLines) lines" : head
+        var text = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "(no output)" }
+        // By bytes, as results are long. "\r\n" is one character to Swift, which ends no line here.
+        return text.withUTF8 { bytes in
+            var head: [String] = [], start = 0, count = 1
+            func take(to end: Int) {
+                let line = String(decoding: bytes[start..<end], as: UTF8.self)
+                head.append(line.count > 200 ? line.prefix(200) + "…" : line)
+            }
+            for i in bytes.indices where bytes[i] == UInt8(ascii: "\n") && (i == 0 || bytes[i - 1] != UInt8(ascii: "\r")) {
+                if head.count < resultLines { take(to: i) }
+                start = i + 1
+                count += 1
+            }
+            if head.count < resultLines { take(to: bytes.count) }
+            if count > resultLines { head.append("… +\(count - resultLines) lines") }
+            return head.joined(separator: "\n")
+        }
     }
 }
 

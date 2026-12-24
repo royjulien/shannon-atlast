@@ -34,6 +34,14 @@ struct SafariExportTests {
         #expect(tree.flatMap(\.links).count == 3)
     }
 
+    /// A file cut short: what was in the folders still open stays in them.
+    @Test func bookmarksOfAFileCutShort() {
+        let tree = SafariExport.bookmarks(html: "<DL><p><DT><H3>One</H3><DL><p><DT><A HREF=\"https://a.com/\">A</A><DT><H3>Two</H3><DL><p><DT><A HREF=\"https://b.com/\">B</A>")
+        #expect(tree.map(\.title) == ["One"])
+        #expect(tree[0].children?.map(\.title) == ["A", "Two"])
+        #expect(tree[0].children?.last?.children?.map(\.url) == ["https://b.com/"])
+    }
+
     @Test func historyFromMicroseconds() throws {
         let json = #"{"metadata":{"browser_name":"Safari","data_type":"history"},"history":[{"url":"https://apple.com/","title":"Apple","time_usec":1700000000000000,"visit_count":3},{"url":"about:blank","time_usec":1},{"url":"https://x.com/"}]}"#
         let visits = SafariExport.history(json: Data(json.utf8))

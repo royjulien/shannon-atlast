@@ -236,8 +236,6 @@ struct ConversationTests {
         #expect(ChoiceQuestion.parse(real).map(\.pick) == ["a", "b"])
         // A plain numbered list isn't a set of choices.
         #expect(ChoiceQuestion.parse("1. Fix the bug\n2. Add a test").isEmpty)
-        #expect(ChoiceQuestion.endsWithQuestion("Done.\n\nShould I commit it?"))
-        #expect(!ChoiceQuestion.endsWithQuestion("Done. Committed."))
     }
 
     @Test func recognizesCommandsAndFailures() {
@@ -319,26 +317,148 @@ struct ConversationTests {
 }
 
 struct TranscriptLineTests {
+    /// What stays of a line before it's parsed.
+    private func shortened(_ line: String) -> String {
+        Array(line.utf8).withUnsafeBytes { String(decoding: TranscriptLine.shortened($0), as: UTF8.self) }
+    }
+
+    /// A tool's result, as Claude writes it, and what's read of it.
+    private func result(_ text: String, _ more: String = "") throws -> String {
+        let string = String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+        let line = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":\#(string)}]}\#(more)}"#
+        let content = (TranscriptLine.object(line)?["message"] as? [String: Any])?["content"] as? [[String: Any]]
+        return try #require(content?.first?["content"] as? String)
+    }
+
     @Test func inlineImageDataIsCutAndTheRestStays() throws {
         let png = String(repeating: "iVBORw0KGgoAAAANSUhEUg+/=", count: 2000)
         let line = #"{"type":"user","message":{"content":[{"type":"text","text":"look at this"},{"type":"image","source":{"type":"base64","data":""# + png
             + #""}}]},"toolUseResult":{"file":{"base64":""# + png + #"","type":"image/png"}}}"#
-        let text = try #require(TranscriptLine.text(Array(line.utf8)))
+        let text = shortened(line)
         #expect(text.count < 400)
         #expect(text.contains(#""data":"""#) && text.contains(#""base64":"""#))
-        let obj = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-        #expect(obj["type"] as? String == "user")
+        #expect(TranscriptLine.object(line)?["type"] as? String == "user")
         var c = Conversation()
-        c.ingest(line: text)
+        c.ingest(line: line)
         #expect(c.turns.count == 1)
     }
 
-    @Test func shortLinesAndLongWordsAreLeftAlone() throws {
-        let short = #"{"type":"user","message":{"content":"aGVsbG8="}}"#
-        #expect(TranscriptLine.text(Array(short.utf8)) == short)
-        // Long, but words: spaces break any run, so nothing is cut.
-        let prose = #"{"type":"assistant","text":""# + String(repeating: "word ", count: 6000) + #""}"#
-        #expect(TranscriptLine.text(Array(prose.utf8)) == prose)
+    @Test func longWordsAreLeftAlone() {
+        // Spaces break any run, so nothing is cut.
+        let prose = #"{"type":"assistant","text":""# + String(repeating: "word \\n", count: 6000) + #""}"#
+        #expect(shortened(prose) == prose)
+        // Words that begin like data.
+        let mixed = #"{"type":"assistant","text":""# + String(repeating: "A", count: 9000) + #" and so on"}"#
+        #expect(shortened(mixed) == mixed)
+    }
+
+    @Test func aLongResultKeepsItsFirstLinesAndHowManyThereAre() throws {
+        let lines = (1...5000).map { "line \($0) of the build" }
+        let text = try result(lines.joined(separator: "\n"))
+        let kept = text.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(kept.count == 5000 && kept.prefix(TranscriptLine.linesKept).map(String.init) == Array(lines.prefix(TranscriptLine.linesKept)))
+        #expect(text.count < 11_000)
+        // Chat says the same of it as when it's read whole.
+        for text in [lines.joined(separator: "\n"), lines.joined(separator: "\r\n"), "\n\n  \n" + lines.joined(separator: "\n\n") + "\n\n",
+                     lines.map { "\t\u{a0}" + $0 }.joined(separator: "\n \n")] {
+            #expect(SubagentActivity.firstLines(try result(text)) == SubagentActivity.firstLines(text))
+        }
+    }
+
+    @Test func aCutNeverSplitsACharacter() throws {
+        for character in ["é", "漢", "🎉", "\u{1}", "\"", "\\", "👩‍👩‍👧"] {
+            for shift in 0..<4 {
+                let line = String(repeating: "x", count: shift) + String(repeating: character, count: 5000)
+                let kept = try result(line + "\nmore").unicodeScalars.split(separator: "\n")
+                // The line's start, and a "." for the rest of it.
+                #expect(kept.count == 2 && line.unicodeScalars.starts(with: kept[0].dropLast()) && kept[1].elementsEqual("more".unicodeScalars))
+            }
+        }
+        // Escaped the way other programs write them.
+        let escaped = #"{"type":"user","content":[{"type":"tool_result","content":""# + String(repeating: #"\ud83c\udf89\u00e9"#, count: 3000) + #"\nmore"}]}"#
+        let content = (TranscriptLine.object(escaped)?["content"] as? [[String: Any]])?.first?["content"] as? String
+        #expect(content?.hasPrefix("🎉é🎉é") == true && content?.hasSuffix("\nmore") == true)
+    }
+
+    @Test func whatChatShowsWholeStaysWhole() throws {
+        // One long line: it may be a line of an edit.
+        let line = String(repeating: "a line of an edit; ", count: 1000)
+        #expect(try result(line) == line)
+        // Code that says "\n" is still one line.
+        let code = String(repeating: #"print("a\n" + b); "#, count: 1000)
+        #expect(try result(code) == code)
+        // What a background task reported says at its end how it went.
+        let long = String(repeating: "step\n", count: 4000)
+        #expect(try result(long, #","note":"<task-notification>""#) == long)
+    }
+
+    @Test func aKeyYouPastedIsAMessage() {
+        let key = String(repeating: "aB3+", count: 1500)
+        var c = Conversation()
+        c.ingest(line: #"{"type":"user","uuid":"u1","timestamp":"2026-07-01T00:00:00Z","message":{"role":"user","content":""# + key + #""},"more":""# + String(repeating: "x ", count: 1500) + #""}"#)
+        #expect(c.turns.count == 1 && c.turns.first?.kind == .prompt(key))
+    }
+
+    @Test func aBrokenCharacterDoesNotLoseTheLine() {
+        var line = Array(#"{"type":"user","text":"caf"#.utf8)
+        line += [0xC3] + Array(#"","more":1}"#.utf8)
+        #expect(line.withUnsafeBytes { TranscriptLine.object($0) }?["text"] as? String == "caf\u{FFFD}")
+    }
+
+    @Test func aLineWithNoneOfTheWordsIsNotRead() {
+        let line = #"{"type":"progress","cwd":"/p"}"#
+        #expect(TranscriptLine.object(line, with: [Array(#""user""#.utf8)]) == nil)
+        #expect(TranscriptLine.object(line, with: [Array(#""progress""#.utf8)])?["cwd"] as? String == "/p")
+        #expect(TranscriptLine.object("[1, 2]") == nil && TranscriptLine.object("") == nil && TranscriptLine.object("{") == nil)
+        #expect(TranscriptLine.object(line, with: [[]]) == nil)
+    }
+}
+
+struct LineTailTests {
+    @Test func readsWholeLinesAsTheFileGrows() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var tail = LineTail(), written = Data(), got: [String] = [], starts: [UInt64] = []
+        func read() {
+            tail.read(url.path) { line, start in
+                got.append(String(decoding: line, as: UTF8.self))
+                starts.append(start)
+            }
+        }
+        for piece in ["one\ntw", "o\n", "", "\n\nthree", " and more", "\nfour"] {
+            written += Data(piece.utf8)
+            try written.write(to: url)
+            read()
+        }
+        #expect(got == ["one", "two", "three and more"])
+        #expect(starts == [0, 4, 10])
+        var rest = ""
+        tail.readRest { rest = String(decoding: $0, as: UTF8.self) }
+        #expect(rest == "four" && tail.offset == UInt64(written.count) && LineTail.size(of: url.path) == tail.offset)
+        // Through a link too; and a file that's gone isn't an empty one.
+        let link = url.appendingPathExtension("link")
+        defer { try? FileManager.default.removeItem(at: link) }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        #expect(LineTail.size(of: link.path) == tail.offset && LineTail.size(of: url.path + "-gone") == nil)
+        read()
+        #expect(got.count == 3)
+    }
+
+    @Test func startsInTheMiddleAndStopsWhereItsTold() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Longer than what's read at once, so lines lie across two reads.
+        let lines = (0..<300).map { "\($0) " + String(repeating: "x", count: 40_000) }
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
+        func read(from: UInt64, to: UInt64 = .max, skipFirst: Bool) -> [String] {
+            var tail = LineTail(at: from), got: [String] = []
+            tail.read(url.path, to: to, skipFirst: skipFirst) { line, _ in got.append(String(decoding: line, as: UTF8.self)) }
+            return got
+        }
+        #expect(read(from: 0, skipFirst: false) == lines)
+        #expect(read(from: 5, skipFirst: true) == Array(lines.dropFirst()))
+        #expect(read(from: 0, to: 100_000, skipFirst: false) == Array(lines.prefix(2)))
+        #expect(read(from: 0, to: 0, skipFirst: false).isEmpty)
     }
 }
 

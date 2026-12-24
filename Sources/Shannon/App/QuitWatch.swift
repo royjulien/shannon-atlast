@@ -152,10 +152,7 @@ final class QuitWatch {
     #if DEBUG
     /// What it's doing, and the panel drawn to a file, for a copy being tested.
     func debugState(picture: String?) -> String {
-        if let picture, let host = panel?.contentView, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: picture))
-        }
+        if let picture { savePNG(panel?.contentView.flatMap(drawing(of:)), to: picture) }
         return "phase \(key.phase) progress \(String(format: "%.2f", progress)) shown \(panel?.isVisible == true) at \(panel?.frame ?? .zero) alpha \(panel?.alphaValue ?? -1) leaving \(leaving)"
     }
     #endif

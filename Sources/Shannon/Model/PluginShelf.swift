@@ -145,34 +145,19 @@ final class PluginShelf {
 
     struct Result: Sendable { var ok: Bool; var output: Data?; var error: String? }
 
-    nonisolated static func run(_ claude: String, _ arguments: [String], timeout: TimeInterval) -> Result {
-        let process = Process(), out = Pipe(), err = Pipe()
-        process.executableURL = URL(fileURLWithPath: claude)
-        process.arguments = arguments
-        process.standardOutput = out
-        process.standardError = err
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return Result(ok: false, error: error.localizedDescription) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if process.isRunning { process.terminate() } }
-        // Both pipes at once, so a full one can't stall the other.
-        final class Box: @unchecked Sendable { var data = Data() }
-        let errBox = Box()
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global().async { errBox.data = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        group.wait()
-        let errData = errBox.data
-        process.waitUntilExit()
+    nonisolated private static func run(_ claude: String, _ arguments: [String], timeout: TimeInterval) -> Result {
+        let done = Shell.output(of: claude, arguments, timeout: timeout, lateCounts: true)
+        guard done.status != nil else { return Result(ok: false, error: done.said) }
+        let data = Data(done.out.utf8)
         // A --json answer says how it went on its last line; "already on" is as good as done.
         let json = (try? JSONSerialization.jsonObject(with: data.split(separator: 0x0A).last.map { Data($0) } ?? Data())) as? [String: Any]
-        let ok = process.terminationStatus == 0 || json?["alreadyInGoalState"] as? Bool == true
+        let ok = done.ok || json?["alreadyInGoalState"] as? Bool == true
         var message: String?
         if !ok {
             // The marketplace showed a command that needs your approval (-y).
             if json?["shownCommand"] != nil { return Result(ok: false, output: data, error: "needs your approval (-y)") }
             message = (json?["message"] as? String) ?? (json?["error"] as? String)
-                ?? String(decoding: errData, as: UTF8.self).split(separator: "\n").first.map(String.init)
+                ?? done.said.split(separator: "\n").first.map(String.init)
         }
         return Result(ok: ok, output: data, error: message)
     }

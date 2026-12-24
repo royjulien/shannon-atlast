@@ -3,14 +3,7 @@ import Foundation
 /// `git` and GitHub's `gh`, run for you in a project's folder, off the main thread. Neither ever waits for an
 /// answer in a terminal: what needs one fails, and what it said is shown.
 enum GitTools {
-    struct Output: Sendable {
-        /// Nil when it couldn't start or took too long.
-        var status: Int32?
-        var out = ""
-        /// What it said on the side: progress, and why it failed.
-        var said = ""
-        var ok: Bool { status == 0 }
-    }
+    typealias Output = Shell.Output
 
     /// GitHub's own tool, where its installers put it.
     static var gh: String? {
@@ -70,48 +63,11 @@ enum GitTools {
 
     static func github(_ args: [String], in folder: String? = nil, input: String? = nil, timeout: TimeInterval = 20) -> Output {
         guard let gh else { return Output() }
-        return run(gh, args, in: folder, input: input, timeout: timeout, extra: [:])
+        return run(gh, args, in: folder, input: input, timeout: timeout)
     }
 
-    private static func run(_ tool: String, _ args: [String], in folder: String?, input: String?, timeout: TimeInterval, extra: [String: String]) -> Output {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = args
-        if let folder { process.currentDirectoryURL = URL(fileURLWithPath: folder) }
-        process.environment = environment.merging(extra) { $1 }
-        let out = Pipe(), err = Pipe(), inlet = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        process.standardInput = input == nil ? FileHandle.nullDevice : inlet
-        let ended = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in ended.signal() }
-        do { try process.run() } catch { return Output(said: error.localizedDescription) }
-        // Both read while it runs, so neither fills up and stalls it.
-        final class Box: @unchecked Sendable { var data = Data() }
-        let box = (out: Box(), err: Box())
-        let reads = DispatchGroup()
-        for (pipe, box) in [(out, box.out), (err, box.err)] {
-            reads.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                box.data = pipe.fileHandleForReading.readDataToEndOfFile()
-                reads.leave()
-            }
-        }
-        if let input {
-            DispatchQueue.global(qos: .userInitiated).async {
-                // It may be gone already: writing to it then must not take the app down (SIGPIPE).
-                _ = fcntl(inlet.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-                try? inlet.fileHandleForWriting.write(contentsOf: Data(input.utf8))
-                try? inlet.fileHandleForWriting.close()
-            }
-        }
-        guard ended.wait(timeout: .now() + timeout) == .success else {
-            process.terminate()
-            return Output(said: "It took too long.")
-        }
-        // A program it started and left behind can hold its output open: what's there by now is enough.
-        _ = reads.wait(timeout: .now() + 2)
-        return Output(status: process.terminationStatus, out: String(decoding: box.out.data, as: UTF8.self), said: String(decoding: box.err.data, as: UTF8.self))
+    private static func run(_ tool: String, _ args: [String], in folder: String?, input: String? = nil, timeout: TimeInterval, extra: [String: String] = [:]) -> Output {
+        Shell.output(of: tool, args, in: folder, environment: environment.merging(extra) { $1 }, input: input, timeout: timeout)
     }
 
     /// The PATH your terminal has, for a project's own hooks: they start node, python or a linter from wherever
@@ -119,7 +75,7 @@ enum GitTools {
     static let shellPath: String? = {
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let mark = "__shannon_path__"
-        let done = run(shell, ["-ilc", "printf '\\n\(mark)%s\\n' \"$PATH\""], in: NSHomeDirectory(), input: nil, timeout: 8,
+        let done = run(shell, ["-ilc", "printf '\\n\(mark)%s\\n' \"$PATH\""], in: NSHomeDirectory(), timeout: 8,
                        extra: ["SHELL": shell, "TERM": "dumb"])
         return done.out.split(separator: "\n").last { $0.hasPrefix(mark) }.map { String($0.dropFirst(mark.count)) }.flatMap { $0.isEmpty ? nil : $0 }
     }()

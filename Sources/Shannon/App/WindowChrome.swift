@@ -111,26 +111,3 @@ final class WindowButtonPlacer {
         }
     }
 }
-
-/// The band at the top of the window acts as its title bar: drag to move, double-click to zoom.
-struct TitleBarArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { TitleBarView() }
-    func updateNSView(_ view: NSView, context: Context) {}
-
-    private final class TitleBarView: NSView {
-        override var mouseDownCanMoveWindow: Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            guard let window else { return }
-            if event.clickCount == 2 {
-                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-                case "Minimize": window.miniaturize(nil)
-                case "None", "Do Nothing": break
-                default: window.zoom(nil)
-                }
-            } else {
-                window.performDrag(with: event)
-            }
-        }
-    }
-}

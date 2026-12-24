@@ -82,8 +82,7 @@ extension AppModel {
         case .finder: NSWorkspace.shared.activateFileViewerSelecting([url]); return
         case .downloads: Self.download(url); return
         case .copyPath:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(path, forType: .string)
+            NSPasteboard.copy(path)
             return
         case .edit: if !Self.editable(path) { NSSound.beep(); return }
         case .open:
@@ -109,15 +108,9 @@ extension AppModel {
             }
             target = new
         }
-        if let (wid, t) = layout.location(ofPane: target) {
-            update(wid) { $0.updateTab(t.id) { $0.updatePane(target) { $0.filePath = path; $0.cwd = (path as NSString).deletingLastPathComponent } } }
-        }
+        updatePane(target) { $0.filePath = path; $0.cwd = (path as NSString).deletingLastPathComponent }
         focusPane(target)
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let editor = fileEditors[target] else { return }
-            editor.window?.makeFirstResponder(editor.textView)
-            if let line { editor.reveal(line: line) }
-        }
+        fileEditor(target, path: path).show(line: line)
     }
 
     /// As a browser downloads: a copy in your Downloads folder (the same one again if it's there already),
@@ -217,8 +210,6 @@ extension AppModel {
 
     // MARK: Closing what's running
 
-    /// What closing these panes would stop: a Claude in the middle of something, and other commands. A
-    /// Claude that isn't working loses nothing, its conversation is kept.
     /// What closing these panes would stop: Claudes in the middle of an answer, and other programs running.
     /// A Claude that's idle or waiting for you isn't counted: it picks up where it was when it's resumed. Nor
     /// is Claude itself as a program, whatever starts it (`caffeinate claude …`), when Shannon can't tell
@@ -250,14 +241,14 @@ extension AppModel {
     }
 
     /// Asks before stopping anything. Nothing running: no question.
-    func confirmClosing(_ paneIDs: [UUID], title: String, action: String = "Stop and close", window: NSWindow?) async -> Bool {
+    func confirmClosing(_ paneIDs: [UUID], title: String, window: NSWindow?) async -> Bool {
         let (working, commands) = interrupted(by: paneIDs)
         guard !working.isEmpty || !commands.isEmpty else { return true }
         var text: [String] = []
         if working.count == 1 { text.append("\(Self.stillWorking(working)) in it. You can open the session again later, but this answer stops here.") }
         if working.count > 1 { text.append("\(Self.stillWorking(working)) in \(working.count) of them. You can open the sessions again later, but these answers stop here.") }
         if !commands.isEmpty { text.append("This stops \(commands.map(Self.named).formatted(.list(type: .and))).") }
-        return await Dialogs.shared.confirm(title, text.joined(separator: " "), action: action, danger: true, in: window)
+        return await Dialogs.shared.confirm(title, text.joined(separator: " "), action: "Stop and close", danger: true, in: window)
     }
 
     /// A new name for a session; empty gives back the one it makes itself.

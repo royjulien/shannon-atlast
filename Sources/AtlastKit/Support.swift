@@ -3,6 +3,18 @@ import SwiftUI
 import WebKit
 import Observation
 
+extension NSObject {
+    /// Turns one of WebKit's private switches on or off, if this macOS has it.
+    func setPrivate(_ key: String, _ on: Bool) {
+        if responds(to: NSSelectorFromString("_set" + key.prefix(1).uppercased() + key.dropFirst() + ":")) { setValue(on, forKey: key) }
+    }
+}
+
+extension String {
+    /// A site's name without the "www." nobody says.
+    var withoutWWW: String { hasPrefix("www.") ? String(dropFirst(4)) : self }
+}
+
 /// Holds Claude's web views in a hidden window so they keep a real size and keep working
 /// while you look at something else. Your own background tabs are simply detached, which lets
 /// WebKit throttle them the way Safari does.
@@ -33,11 +45,9 @@ enum Offscreen {
         setAwake(webView, false)
         let preferences = webView.configuration.preferences
         preferences.inactiveSchedulingPolicy = .suspend
-        for key in ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"] {
-            let setter = "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
-            if preferences.responds(to: NSSelectorFromString(setter)) { preferences.setValue(true, forKey: key) }
-        }
+        for key in slowing { preferences.setPrivate(key, true) }
     }
+    private static let slowing = ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"]
 
     /// Back to work: Claude is using the browser again.
     static func wake(_ webView: WKWebView) {
@@ -54,20 +64,13 @@ enum Offscreen {
     /// (document.visibilityState, requestAnimationFrame, full-speed timers), so sites that wait for a
     /// visible tab (QuickBooks reports, lazy dashboards) load in the background. Without this, a parked
     /// view counts as hidden: no animation frames and timers slowed to a few a second.
-    /// WebKit has no public switch for the occlusion part; the private one is used only if it exists.
-    static func setAwake(_ webView: WKWebView, _ awake: Bool) {
-        if webView.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
-            webView.setValue(!awake, forKey: "windowOcclusionDetectionEnabled")
-        }
-    }
+    /// WebKit has no public switch for the occlusion part.
+    static func setAwake(_ webView: WKWebView, _ awake: Bool) { webView.setPrivate("windowOcclusionDetectionEnabled", !awake) }
 
     /// The same for a Claude tab's settings, before its web view is made.
     static func keepAwake(_ preferences: WKPreferences) {
         preferences.inactiveSchedulingPolicy = .none
-        for key in ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"] {
-            let setter = "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
-            if preferences.responds(to: NSSelectorFromString(setter)) { preferences.setValue(false, forKey: key) }
-        }
+        for key in slowing { preferences.setPrivate(key, false) }
     }
 
     /// Called when a web view leaves the screen.
@@ -178,7 +181,19 @@ final class HistoryStore {
         let list = load(profile)
         guard !text.isEmpty else { return Array(list.prefix(300)) }
         let query = text.lowercased()
-        return Array(list.lazy.filter { $0.url.lowercased().contains(query) || $0.title.lowercased().contains(query) }.prefix(300))
+        // Most visits don't have it, and their bytes say so much faster than their letters: with a full history, every
+        // key typed in ⌘K waited an eighth of a second. Not for what can be written in more than one way: accents,
+        // and the two signs Greek has a twin of.
+        let plain = query.utf8.allSatisfy { $0 < 0x80 && $0 != UInt8(ascii: ";") && $0 != UInt8(ascii: "`") }
+        var bytes = query
+        return bytes.withUTF8 { bytes in
+            func says(_ text: String) -> Bool {
+                var text = text.lowercased()
+                if plain, text.withUTF8({ memmem($0.baseAddress, $0.count, bytes.baseAddress, bytes.count) }) == nil { return false }
+                return text.contains(query)
+            }
+            return Array(list.lazy.filter { says($0.url) || says($0.title) }.prefix(300))
+        }
     }
 
     /// What typing in the address bar completes to: the most visited site starting with what's typed
@@ -186,42 +201,47 @@ final class HistoryStore {
     func completion(for typed: String, profile: String) -> String? {
         var query = typed.lowercased()
         for prefix in ["https://", "http://"] where query.hasPrefix(prefix) { query.removeFirst(prefix.count) }
-        if query.hasPrefix("www.") { query.removeFirst(4) }
+        query = query.withoutWWW
         guard !query.isEmpty, !query.contains(" ") else { return nil }
-        let index = completionIndex(profile)
-        let pool = query.contains("/") ? index.addresses : index.sites
-        guard let best = pool.first(where: { $0.hasPrefix(query) && $0 != query }) else { return nil }
+        guard let best = mostVisited(profile, whole: query.contains("/")).first(where: { $0.hasPrefix(query) && $0 != query }) else { return nil }
         // Keep what was typed as it was typed; add the rest.
         return typed + best.dropFirst(query.count)
     }
 
-    @ObservationIgnored private var completionIndexes: [String: (revision: Int, sites: [String], addresses: [String])] = [:]
+    /// Each address taken apart once: a page visited doesn't mean reading the twenty thousand before it again.
+    @ObservationIgnored private var parts: [String: (site: String, address: String)?] = [:]
+    @ObservationIgnored private var ranked: [String: (revision: Int, list: [String])] = [:]
 
-    /// Sites and addresses (without scheme or "www."), most visited first.
-    private func completionIndex(_ profile: String) -> (sites: [String], addresses: [String]) {
-        if let cached = completionIndexes[profile], cached.revision == revision { return (cached.sites, cached.addresses) }
-        var sites: [String: (count: Int, order: Int)] = [:]
-        var addresses: [String: (count: Int, order: Int)] = [:]
+    /// Sites, or whole addresses (both without scheme or "www."), most visited first.
+    private func mostVisited(_ profile: String, whole: Bool) -> [String] {
+        let kind = profile + (whole ? "/" : "")
+        if let known = ranked[kind], known.revision == revision { return known.list }
+        var table: [String: (count: Int, order: Int)] = [:]
         for (order, visit) in load(profile).enumerated() {
-            guard let url = URL(string: visit.url), var host = url.host()?.lowercased() else { continue }
-            if host.hasPrefix("www.") { host.removeFirst(4) }
-            sites[host, default: (0, order)].count += 1
-            var address = host + url.path()
+            guard let (site, address) = part(visit.url), !whole || address != site else { continue }
+            table[whole ? address : site, default: (0, order)].count += 1
+        }
+        let list = table.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.value.order < $1.value.order }.map(\.key)
+        ranked[kind] = (revision, list)
+        return list
+    }
+
+    private func part(_ url: String) -> (site: String, address: String)? {
+        if let known = parts[url] { return known }
+        var part: (site: String, address: String)?
+        if let parsed = URL(string: url), let site = parsed.host()?.lowercased().withoutWWW {
+            var address = site + parsed.path()
             if address.hasSuffix("/") { address.removeLast() }
-            if address != host { addresses[address, default: (0, order)].count += 1 }
+            part = (site, address)
         }
-        func ranked(_ table: [String: (count: Int, order: Int)]) -> [String] {
-            table.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.value.order < $1.value.order }.map(\.key)
-        }
-        let result = (sites: ranked(sites), addresses: ranked(addresses))
-        completionIndexes[profile] = (revision, result.sites, result.addresses)
-        return result
+        parts[url] = .some(part)
+        return part
     }
 
     /// The sites you go to most in a profile, most first.
     func topSites(profile: String, limit: Int) -> [String] {
         _ = revision
-        return Array(completionIndex(profile).sites.prefix(limit))
+        return Array(mostVisited(profile, whole: false).prefix(limit))
     }
 
     func remove(_ visit: Visit, profile: String) {
@@ -231,11 +251,6 @@ final class HistoryStore {
     /// Clears history from a date on (distantPast clears it all).
     func clear(since date: Date, profile: String) {
         store(load(profile).filter { $0.date < date }, profile: profile)
-    }
-
-    func count(profile: String) -> Int {
-        _ = revision
-        return load(profile).count
     }
 
     func forget(profile: String) {
@@ -252,7 +267,7 @@ final class HistoryStore {
            FileManager.default.fileExists(atPath: shared.path) {
             file = shared
         }
-        let list = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Visit].self, from: $0) } ?? []
+        let list: [Visit] = Atlast.read(file) ?? []
         visits[profile] = list
         return list
     }
@@ -271,11 +286,8 @@ final class HistoryStore {
     }
 
     private nonisolated static func write(_ list: [Visit], profile: String) {
-        let folder = Atlast.directory(for: profile)
-        guard let data = try? JSONEncoder().encode(list) else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: "history.json"), options: .atomic)
-        if profile == "personal" { try? FileManager.default.removeItem(at: Atlast.support.appending(path: "history.json")) }
+        guard Atlast.write(list, to: Atlast.directory(for: profile).appending(path: "history.json")), profile == "personal" else { return }
+        try? FileManager.default.removeItem(at: Atlast.support.appending(path: "history.json"))
     }
 
     /// The app is quitting: what hasn't been written yet is, now.

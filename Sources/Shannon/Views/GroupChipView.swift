@@ -17,9 +17,7 @@ struct GroupChipView: View {
 
     @State private var hovering = false
 
-    private var hint: DropTarget? {
-        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
-    }
+    private var hint: DropTarget? { model.dropTarget(in: windowID) }
 
     private var memberNeedsAttention: Bool {
         model.window(windowID)?.tabs(in: group.id).contains { model.attention.contains($0.id) } ?? false
@@ -77,18 +75,15 @@ struct GroupChipView: View {
             get: { model.editingGroupID == group.id },
             set: { if !$0, model.editingGroupID == group.id { model.editingGroupID = nil } }
         ), arrowEdge: .bottom) {
-            GroupEditor(group: group, windowID: windowID, model: model)
+            GroupEditor(group: group, model: model)
         }
         .onDrag {
             model.beginDrag(.group(group.id))
             return NSItemProvider(item: group.id.uuidString as NSString,
                                   typeIdentifier: UTType.shannonGroup.identifier)
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
-                    resolveDrop(at: point)
-                })
-        .contextMenu { GroupContextMenu(group: group, windowID: windowID, model: model) }
+        .stripDrop(windowID, model, resolve: resolveDrop(at:))
+        .contextMenu { GroupContextMenu(group: group, model: model) }
         .help(group.name.isEmpty ? "Group: click to collapse, double-click to edit" : "\(group.name): click to collapse, double-click to edit")
     }
 
@@ -110,7 +105,6 @@ struct GroupChipView: View {
 /// A group's name, its color, and what to do with all of it.
 struct GroupEditor: View {
     let group: TabGroup
-    let windowID: UUID
     let model: AppModel
     @State private var name = ""
     @FocusState private var focused: Bool
@@ -122,7 +116,7 @@ struct GroupEditor: View {
                     .onChange(of: name) { _, _ in commit() }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach([GroupColor.light, GroupColor.deep], id: \.self) { row in
-                        HStack(spacing: 0) { ForEach(row, id: \.self) { swatch($0) } }
+                        HStack(spacing: 0) { ForEach(row, id: \.self) { color in ColorSwatch(color: color, on: color == group.color) { model.updateGroup(group.id) { $0.color = color } } } }
                     }
                 }
             }
@@ -139,28 +133,33 @@ struct GroupEditor: View {
         .onAppear { name = group.name; focused = true }
     }
 
-    private func swatch(_ color: GroupColor) -> some View {
-        Button { model.updateGroup(group.id) { $0.color = color } } label: {
-            Circle().fill(color.color).padding(4)
-                .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(color == group.color ? 1 : 0))
-                .frame(width: 28, height: 28).contentShape(.circle)
-        }
-        .buttonStyle(.pointer)
-        .help(color.displayName)
-        .accessibilityLabel(color.displayName)
-        .accessibilityAddTraits(color == group.color ? .isSelected : [])
-    }
-
     private func commit() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if trimmed != group.name { model.updateGroup(group.id) { $0.name = trimmed } }
     }
 }
 
+/// A color to pick, with a ring round the one it has.
+struct ColorSwatch: View {
+    let color: GroupColor
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            Circle().fill(color.color).padding(4)
+                .overlay(Circle().strokeBorder(.look(Look.text), lineWidth: 2).opacity(on ? 1 : 0))
+                .frame(width: Look.target, height: Look.target).contentShape(.circle)
+        }
+        .buttonStyle(.pointer)
+        .help(color.displayName)
+        .accessibilityLabel(color.displayName)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct GroupContextMenu: View {
-    @Environment(\.interfaceScale) private var scale
     let group: TabGroup
-    let windowID: UUID
     let model: AppModel
 
     var body: some View {

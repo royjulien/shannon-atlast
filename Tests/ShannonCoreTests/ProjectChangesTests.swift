@@ -233,16 +233,14 @@ import Testing
 
     @Test func theFolderAnAIWorksInByNow() {
         func line(_ folder: String, _ more: String = "") -> String { #"{"type":"user","isSidechain":false\#(more),"cwd":"\#(folder)","sessionId":"a"}"# }
-        func folder(_ lines: [String], known: String? = nil) -> String? { ClaudeTranscriptState.folder(in: Data(lines.joined(separator: "\n").utf8), known: known) }
+        func folder(_ lines: [String]) -> String? { ClaudeTranscriptState.reading(Data(lines.joined(separator: "\n").utf8), cutFirst: false).folder }
         #expect(folder([line("/p/shop"), line("/p/shop/copy"), #"{"type":"ai-title","aiTitle":"Shop"}"#]) == "/p/shop/copy")
-        #expect(folder([line("/p/shop"), line("/p/shop/copy")], known: "/p/shop") == "/p/shop/copy")
-        #expect(folder([line("/p/shop")], known: "/p/shop") == "/p/shop")
+        #expect(folder([line("/p/shop")]) == "/p/shop")
         #expect(folder([line(##"/p/café \"x\""##)]) == "/p/café \"x\"")
         // An agent's folder isn't the chat's; a line that quotes one isn't one; nor is one that was cut off.
         #expect(folder([line("/p/shop"), #"{"isSidechain":true,"cwd":"/p/agent"}"#]) == "/p/shop")
         #expect(folder([line("/p/shop"), line("/p/shop", #","text":"{\"cwd\":\"/tmp\"}""#)]) == "/p/shop")
         #expect(folder([line("/p/shop"), #"{"type":"user","cwd":"/p/shop/co"#]) == "/p/shop")
         #expect(folder([#"{"type":"ai-title","aiTitle":"Shop"}"#]) == nil && folder([]) == nil)
-        #expect(ClaudeTranscriptState.reading(Data(line("/p/shop").utf8), cutFirst: false).folder == "/p/shop")
     }
 }

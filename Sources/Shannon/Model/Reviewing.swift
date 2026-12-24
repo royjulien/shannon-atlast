@@ -156,51 +156,48 @@ struct DiffPage: @unchecked Sendable {
 
     static let showLong = "shannon-long:"
 
-    static func make(_ entries: [Entry], font: NSFont, headers: Bool, root: String?) -> DiffPage {
+    static func make(_ entries: [Entry], font: NSFont, root: String?) -> DiffPage {
         var page = DiffPage()
         let out = NSMutableAttributedString()
         let wrap = NSMutableParagraphStyle()
         wrap.lineBreakMode = .byCharWrapping
         wrap.minimumLineHeight = ceil(font.pointSize * 1.45)
         let code: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.text, .paragraphStyle: wrap]
-        let title = NSMutableParagraphStyle()
-        title.minimumLineHeight = 34
-        title.maximumLineHeight = 34
+        func tall(_ height: CGFloat) -> NSMutableParagraphStyle {
+            let style = NSMutableParagraphStyle()
+            style.minimumLineHeight = height
+            style.maximumLineHeight = height
+            return style
+        }
+        let title = tall(34), small = tall(14), note = tall(30)
         title.lineBreakMode = .byTruncatingMiddle
-        let small = NSMutableParagraphStyle()
-        small.minimumLineHeight = 14
-        small.maximumLineHeight = 14
-        let note = NSMutableParagraphStyle()
-        note.minimumLineHeight = 30
-        note.maximumLineHeight = 30
         func words(_ size: CGFloat, _ weight: NSFont.Weight = .regular, _ color: NSColor, _ style: NSParagraphStyle, raise: CGFloat = 0) -> [NSAttributedString.Key: Any] {
             [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: style, .baselineOffset: raise]
         }
-        func row(_ kind: Row.Kind, _ number: Int = 0) { page.rows.append(Row(kind: kind, number: number, start: out.length, file: page.files.count - 1)) }
+        let says = words(13, .regular, Look.muted, note, raise: 8)
+        func row(_ kind: Row.Kind) { page.rows.append(Row(kind: kind, number: 0, start: out.length, file: page.files.count - 1)) }
+        func put(_ text: String, _ attributes: [NSAttributedString.Key: Any]) { out.append(NSAttributedString(string: text, attributes: attributes)) }
 
         var widest = 0
         for entry in entries {
             guard let diff = entry.diff else { continue }
             page.files.append(entry.path)
+            if page.files.count > 1 { row(.space); put("\n", words(8, .regular, Look.muted, small)) }
             page.firstRows.append(page.rows.count)
-            if headers {
-                if page.files.count > 1 { row(.space); out.append(NSAttributedString(string: "\n", attributes: words(8, .regular, Look.muted, small))) }
-                page.firstRows[page.firstRows.count - 1] = page.rows.count
-                row(.header)
-                let name = (entry.path as NSString).lastPathComponent, folder = (entry.path as NSString).deletingLastPathComponent
-                out.append(NSAttributedString(string: name, attributes: words(13, .semibold, Look.text, title, raise: 10)))
-                let was = diff.oldPath.map { "  was \($0)" } ?? (diff.kind == .deleted ? "  deleted" : diff.kind == .added ? "  new" : "")
-                out.append(NSAttributedString(string: (folder.isEmpty ? "" : "  " + folder) + was + "\n", attributes: words(12, .regular, Look.muted, title, raise: 10)))
-            }
+            row(.header)
+            let name = (entry.path as NSString).lastPathComponent, folder = (entry.path as NSString).deletingLastPathComponent
+            put(name, words(13, .semibold, Look.text, title, raise: 10))
+            let was = diff.oldPath.map { "  was \($0)" } ?? (diff.kind == .deleted ? "  deleted" : diff.kind == .added ? "  new" : "")
+            put((folder.isEmpty ? "" : "  " + folder) + was + "\n", words(12, .regular, Look.muted, title, raise: 10))
             if let why = entry.note {
                 row(.note)
                 switch why {
                 case .long(let lines):
-                    out.append(NSAttributedString(string: (ChangedFile.isGenerated(entry.path) ? "Written by a program, " : "") + "\(lines.formatted()) line\(lines == 1 ? "" : "s") changed. ", attributes: words(13, .regular, Look.muted, note, raise: 8)))
+                    put((ChangedFile.isGenerated(entry.path) ? "Written by a program, " : "") + "\(lines.formatted()) line\(lines == 1 ? "" : "s") changed. ", says)
                     var link = words(13, .medium, Look.done, note, raise: 8)
                     link[.link] = showLong + (entry.path.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
-                    out.append(NSAttributedString(string: "Show it", attributes: link))
-                    out.append(NSAttributedString(string: "\n", attributes: words(13, .regular, Look.muted, note)))
+                    put("Show it", link)
+                    put("\n", words(13, .regular, Look.muted, note))
                 case .notText:
                     if let root, let image = picture(root + "/" + entry.path) {
                         let attachment = NSTextAttachment()
@@ -208,22 +205,22 @@ struct DiffPage: @unchecked Sendable {
                         let scale = min(1, 460 / max(image.size.width, 1), 360 / max(image.size.height, 1))
                         attachment.bounds = NSRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
                         out.append(NSAttributedString(attachment: attachment))
-                        out.append(NSAttributedString(string: "\n", attributes: words(13, .regular, Look.muted, small)))
+                        put("\n", words(13, .regular, Look.muted, small))
                     } else {
-                        out.append(NSAttributedString(string: (diff.kind == .deleted ? "It wasn’t text." : "This file isn’t text.") + "\n", attributes: words(13, .regular, Look.muted, note, raise: 8)))
+                        put((diff.kind == .deleted ? "It wasn’t text." : "This file isn’t text.") + "\n", says)
                     }
                 }
                 continue
             }
             if diff.hunks.isEmpty {
                 row(.note)
-                out.append(NSAttributedString(string: (diff.kind == .renamed ? "Moved, nothing else changed." : diff.kind == .added ? "An empty file." : "No line changed.") + "\n", attributes: words(13, .regular, Look.muted, note, raise: 8)))
+                put((diff.kind == .renamed ? "Moved, nothing else changed." : diff.kind == .added ? "An empty file." : "No line changed.") + "\n", says)
                 continue
             }
             for (i, hunk) in diff.hunks.enumerated() {
                 if i > 0 || (hunk.lines.first?.number ?? 1) > 1 {
                     row(.gap)
-                    out.append(NSAttributedString(string: "⋯" + (hunk.heading.isEmpty ? "" : "  " + hunk.heading) + "\n", attributes: words(12, .regular, Look.muted, wrap, raise: 1)))
+                    put("⋯" + (hunk.heading.isEmpty ? "" : "  " + hunk.heading) + "\n", words(12, .regular, Look.muted, wrap, raise: 1))
                 }
                 let start = out.length
                 var plain = ""

@@ -10,10 +10,7 @@ import WebKit
     public enum Part: Sendable { case toggle, pickElement, console }
 
     /// On for a page's settings: the inspector, and "Inspect Element" in its right-click menu.
-    static func enable(_ preferences: WKPreferences) {
-        let key = "developerExtrasEnabled"
-        if preferences.responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) { preferences.setValue(true, forKey: key) }
-    }
+    static func enable(_ preferences: WKPreferences) { preferences.setPrivate("developerExtrasEnabled", true) }
 
     static func show(_ part: Part, for page: WKWebView) {
         guard let inspector = inspector(of: page) else { return }
@@ -85,9 +82,7 @@ import WebKit
     /// where the page was, or out of the window with a tab that went out of sight.
     static func dockedView(of page: WKWebView) -> NSView? {
         guard let inspector = inspector(of: page), flag(inspector, "visible") else { return nil }
-        let selector = NSSelectorFromString("inspectorWebView")
-        guard inspector.responds(to: selector), let view = inspector.perform(selector)?.takeUnretainedValue() as? NSView else { return nil }
-        guard view.superview == nil || view.superview is WebContainer else { return nil }
+        guard let view = get(inspector, "inspectorWebView") as? NSView, view.superview == nil || view.superview is WebContainer else { return nil }
         return view
     }
 
@@ -110,9 +105,6 @@ import WebKit
     /// A view WebKit put beside the page for its docked inspector.
     static func isInspectorView(_ view: NSView) -> Bool { String(describing: type(of: view)).contains("Inspector") }
 
-    /// Whether the page's inspector is up.
-    public static func isVisible(for page: WKWebView) -> Bool { inspector(of: page).map { flag($0, "visible") } ?? false }
-
     /// WebKit keeps the inspector's place in the app's defaults: on the right, as Chrome docks it, until you
     /// move it (the bottom would sit under the message field floating on the page).
     private static func dockRightFirstTime() {
@@ -131,10 +123,11 @@ import WebKit
         call(inspector, "show")
     }
 
-    private static func inspector(of page: WKWebView) -> NSObject? {
-        let selector = NSSelectorFromString("_inspector")
-        guard page.responds(to: selector) else { return nil }
-        return page.perform(selector)?.takeUnretainedValue() as? NSObject
+    private static func inspector(of page: WKWebView) -> NSObject? { get(page, "_inspector") }
+
+    private static func get(_ object: NSObject, _ name: String) -> NSObject? {
+        let selector = NSSelectorFromString(name)
+        return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() as? NSObject : nil
     }
 
     private static func call(_ object: NSObject, _ name: String) {
@@ -152,8 +145,7 @@ import WebKit
     /// The inspector's own page: where it is, and how much it shows.
     public static func debugState(of page: WKWebView, js: String? = nil) async -> String {
         guard let inspector = inspector(of: page) else { return "no inspector" }
-        let selector = NSSelectorFromString("inspectorWebView")
-        guard inspector.responds(to: selector), let ui = inspector.perform(selector)?.takeUnretainedValue() as? WKWebView else {
+        guard let ui = get(inspector, "inspectorWebView") as? WKWebView else {
             return "visible \(flag(inspector, "visible")) connected \(flag(inspector, "connected")), no web view"
         }
         if let js { return ((try? await ui.evaluateJavaScript(js)) as? String) ?? "no answer" }

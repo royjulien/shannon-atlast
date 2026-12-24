@@ -58,8 +58,7 @@ struct ElsewhereLine: View {
                 }
                 .buttonStyle(.pointer)
                 .onHover { hovering = $0 }
-                .modifier(OpensNews(windowID: windowID, model: model))
-                .accessibilityLabel("\(first.title), \(first.asking ? "needs you" : "done") in \(model.atlast(first.windowID).homeProfileName). Go there")
+                .modifier(OpensNews(news: first, windowID: windowID, model: model))
                 .padding(.bottom, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -90,8 +89,7 @@ struct ElsewhereTile: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.pointer)
-                .modifier(OpensNews(windowID: windowID, model: model))
-                .accessibilityLabel("\(first.title), \(first.asking ? "needs you" : "done") in \(model.atlast(first.windowID).homeProfileName). Go there")
+                .modifier(OpensNews(news: first, windowID: windowID, model: model))
                 .transition(.opacity)
             }
         }
@@ -101,6 +99,7 @@ struct ElsewhereTile: View {
 
 /// The circle the card opens from: tells where it is, and when the pointer rests on it.
 private struct OpensNews: ViewModifier {
+    let news: ElsewhereNews
     let windowID: UUID
     let model: AppModel
 
@@ -110,6 +109,7 @@ private struct OpensNews: ViewModifier {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.news.places[windowID] = $0 }
             // Its place stays known: as the sidebar folds, the next circle is there before this one goes.
             .onDisappear { model.news.pointer(on: .circle, false, in: windowID) }
+            .accessibilityLabel("\(news.title), \(news.asking ? "needs you" : "done") in \(model.atlast(news.windowID).homeProfileName). Go there")
     }
 }
 

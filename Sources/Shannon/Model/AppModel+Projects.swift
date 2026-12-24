@@ -45,8 +45,7 @@ extension AppModel {
     }
 
     func setImportant(_ tabID: UUID, _ on: Bool) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.updateTab(tabID) { $0.important = on ? true : nil } }
+        updateTab(tabID) { $0.important = on ? true : nil }
     }
 
     /// Something in the tab waits for you (a dot in blue or amber).
@@ -164,8 +163,7 @@ extension AppModel {
         showNewChat(in: windowID)
         if self.project(id)?.isCollapsed == true { updateProject(id) { $0.isCollapsed = false } }
         guard let command, !command.trimmingCharacters(in: .whitespaces).isEmpty else { return tab.focusedPaneID }
-        let session = sessions.session(for: tab.focusedPaneID, cwd: project.folder)
-        session.view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+        enter(command, in: tab.focusedPaneID)
         return tab.focusedPaneID
     }
 
@@ -188,7 +186,7 @@ extension AppModel {
         newTab(in: windowID)
         guard let tab = window(windowID)?.activeTab, tab.id != active?.id else { return }
         if message?.isEmpty == false { askedAtStart.insert(tab.focusedPaneID) }
-        sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: Self.start(AIAccounts.shared.command(.claude), with: message) + "\r")
+        enter(Self.start(AIAccounts.shared.command(.claude), with: message), in: tab.focusedPaneID)
     }
 
     /// The project's +: with its own AI, or its own way of starting Claude. With `message`, that's its first one.
@@ -222,7 +220,7 @@ extension AppModel {
     static func start(_ command: String, with message: String?) -> String {
         guard let message, !message.isEmpty else { return command }
         // One shell word, line breaks and all. A launcher ending in claude takes it as its prompt.
-        return command + " '" + message.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return command + " " + RunScript.quoted(message)
     }
 
     /// A start button: its AI, after what it runs first; or only its command.
@@ -272,14 +270,10 @@ extension AppModel {
         let allTabs = (layout.windows + layout.closedWindows).flatMap(\.tabs)
         var counts: [String: Int] = [:]
         for t in allTabs { if let r = root(t.cwd) { counts[r, default: 0] += 1 } }
-        var projects: [Project] = []
-        for (folder, _) in counts.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key })
-        where folder != TerminalSession.homeDirectory {
-            projects.append(Project(name: projectName(folder), folder: folder,
-                                    launchers: []))
-        }
-        var idOf: [String: UUID] = [:]
-        for p in projects where idOf[p.folder] == nil { idOf[p.folder] = p.id }
+        counts[TerminalSession.homeDirectory] = nil
+        let projects = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .map { Project(name: projectName($0.key), folder: $0.key, launchers: []) }
+        let idOf = Dictionary(uniqueKeysWithValues: projects.map { ($0.folder, $0.id) })
         layout.updateAllWindows { w in w.assignProjects { t in root(t.cwd).flatMap { idOf[$0] } } }
         return projects
     }

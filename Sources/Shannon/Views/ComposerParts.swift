@@ -76,7 +76,6 @@ struct AddMenu: View {
     let model: AppModel
     /// How many more files fit.
     let room: Int
-    let chooseFiles: () -> Void
     let attach: ([URL]) -> Void
     /// Puts words in the field, where the cursor is at its end.
     let insert: (String) -> Void
@@ -88,7 +87,7 @@ struct AddMenu: View {
         LookIcon("plus", "Add to your message", size: 15, lit: open) { open.toggle() }
             .frame(height: Composer.row)
             .pops($open, width: 290, from: .top, gap: 14) {
-                AddList(model: model, room: room, close: { open = false }, chooseFiles: chooseFiles, attach: attach, insert: insert, send: send)
+                AddList(model: model, room: room, close: { open = false }, attach: attach, insert: insert, send: send)
             }
     }
 }
@@ -97,7 +96,6 @@ private struct AddList: View {
     let model: AppModel
     let room: Int
     let close: () -> Void
-    let chooseFiles: () -> Void
     let attach: ([URL]) -> Void
     let insert: (String) -> Void
     let send: (String) -> Void
@@ -107,7 +105,7 @@ private struct AddList: View {
     var body: some View {
         switch page {
         case .all:
-            LookMenuRow("A file or picture", symbol: "doc") { if room == 0 { LookKey("5 at most") } } action: { close(); chooseFiles() }.disabled(room == 0)
+            LookMenuRow("A file or picture", symbol: "doc") { if room == 0 { LookKey("5 at most") } } action: { close(); attach(AttachmentTray.choose(room)) }.disabled(room == 0)
             LookMenuRow("Something you copied", symbol: "clipboard") { next } action: { page = .copied }
             LookMenuRow("One of your commands", symbol: "bolt") { next } action: { page = .commands }
         case .copied:

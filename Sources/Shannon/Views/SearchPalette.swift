@@ -223,7 +223,7 @@ private struct PaletteRow: View {
             HStack(spacing: 12) {
                 Group {
                     switch item.icon {
-                    case .status(let status): StatusDot(status: status, active: false, tint: Color(Theme.blue))
+                    case .status(let status): StatusDot(status: status)
                     case .secret: VoiceRing(mode: .secret).frame(width: 14, height: 14)
                     case .page(let page): PageIcon(page)
                     case .symbol(let name): Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(.look(Look.text))

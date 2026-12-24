@@ -107,11 +107,6 @@ final class SessionRegistry {
 
     func runningCommand(of paneID: UUID) -> String? { sessions[paneID]?.runningCommand }
 
-    /// Commands running in any of the tabs' panes.
-    func runningCommands(in tabs: [TerminalTab]) -> [String] {
-        tabs.flatMap(\.paneIDs).compactMap(runningCommand)
-    }
-
     /// A pane inherited its tab's id (the tab's own pane was closed): its shell goes with it.
     func rekey(_ old: UUID, to new: UUID) {
         guard let s = sessions.removeValue(forKey: old) else { return }
