@@ -384,9 +384,25 @@ struct TranscriptLineTests {
         // One long line: it may be a line of an edit.
         let line = String(repeating: "a line of an edit; ", count: 1000)
         #expect(try result(line) == line)
+        // Code that says "\n" is still one line.
+        let code = String(repeating: #"print("a\n" + b); "#, count: 1000)
+        #expect(try result(code) == code)
         // What a background task reported says at its end how it went.
         let long = String(repeating: "step\n", count: 4000)
         #expect(try result(long, #","note":"<task-notification>""#) == long)
+    }
+
+    @Test func aKeyYouPastedIsAMessage() {
+        let key = String(repeating: "aB3+", count: 1500)
+        var c = Conversation()
+        c.ingest(line: #"{"type":"user","uuid":"u1","timestamp":"2026-07-01T00:00:00Z","message":{"role":"user","content":""# + key + #""},"more":""# + String(repeating: "x ", count: 1500) + #""}"#)
+        #expect(c.turns.count == 1 && c.turns.first?.kind == .prompt(key))
+    }
+
+    @Test func aBrokenCharacterDoesNotLoseTheLine() {
+        var line = Array(#"{"type":"user","text":"caf"#.utf8)
+        line += [0xC3] + Array(#"","more":1}"#.utf8)
+        #expect(line.withUnsafeBytes { TranscriptLine.object($0) }?["text"] as? String == "caf\u{FFFD}")
     }
 
     @Test func aLineWithNoneOfTheWordsIsNotRead() {
@@ -394,6 +410,7 @@ struct TranscriptLineTests {
         #expect(TranscriptLine.object(line, with: [Array(#""user""#.utf8)]) == nil)
         #expect(TranscriptLine.object(line, with: [Array(#""progress""#.utf8)])?["cwd"] as? String == "/p")
         #expect(TranscriptLine.object("[1, 2]") == nil && TranscriptLine.object("") == nil && TranscriptLine.object("{") == nil)
+        #expect(TranscriptLine.object(line, with: [[]]) == nil)
     }
 }
 
@@ -418,6 +435,11 @@ struct LineTailTests {
         var rest = ""
         tail.readRest { rest = String(decoding: $0, as: UTF8.self) }
         #expect(rest == "four" && tail.offset == UInt64(written.count) && LineTail.size(of: url.path) == tail.offset)
+        // Through a link too; and a file that's gone isn't an empty one.
+        let link = url.appendingPathExtension("link")
+        defer { try? FileManager.default.removeItem(at: link) }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        #expect(LineTail.size(of: link.path) == tail.offset && LineTail.size(of: url.path + "-gone") == nil)
         read()
         #expect(got.count == 3)
     }

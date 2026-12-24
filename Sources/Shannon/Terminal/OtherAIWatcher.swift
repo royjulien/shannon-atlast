@@ -398,7 +398,11 @@ final class OtherAIWatcher {
             }
             catchingUp = false
             reading = done
-            if let whole, let mirrorURL { rename(whole.path, mirrorURL.path) }
+            // On another disk (a home folder kept on one), it's copied.
+            if let whole, let mirrorURL, rename(whole.path, mirrorURL.path) != 0 {
+                try? FileManager.default.removeItem(at: mirrorURL)
+                try? FileManager.default.moveItem(at: whole, to: mirrorURL)
+            }
         }
     }
 

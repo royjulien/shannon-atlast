@@ -23,6 +23,8 @@ final class ClaudeWatcher {
     /// Token totals. Nil until the one-time background scan of the transcript so far
     /// finishes; lines tailed meanwhile wait in `pendingUsage`.
     private var usage: ClaudeUsage?
+    /// What was last said of it: that stands while a new model's window is looked up.
+    private var told: ClaudeUsage?
     private var pendingUsage: [[String: Any]] = []
     private var scanGeneration = 0
     /// Its titles are being looked for in the background: nothing is tailed meanwhile.
@@ -147,7 +149,7 @@ final class ClaudeWatcher {
 
     private func forgetTranscript() {
         transcriptURL = nil; tail = LineTail(); transcript = ClaudeTranscriptState()
-        usage = nil; pendingUsage = []; scanGeneration += 1; catchingUp = false
+        usage = nil; told = nil; pendingUsage = []; scanGeneration += 1; catchingUp = false
     }
 
     private func attachTranscript(_ url: URL?) {
@@ -189,10 +191,11 @@ final class ClaudeWatcher {
         guard var u = usage else { return nil }
         if u.declaredWindow == nil || u.declaredWindowIsGuess, let model = u.model, let folder = record?.cwd {
             if window?.model != model || window!.read.timeIntervalSinceNow < -60 { readWindow(of: model, in: folder) }
-            guard let window else { return nil } // still loading
+            guard let window, window.model == model else { return told } // still loading
             u.lastUsedWindow = window.lastUsed
             u.catalogWindow = window.catalog
         }
+        told = u
         return u
     }
 
@@ -234,8 +237,8 @@ final class ClaudeWatcher {
     private static let words = ClaudeTranscriptState.words + ClaudeUsage.words
 
     private func tailTranscript() {
-        guard !catchingUp, let path = transcriptURL?.path else { return }
-        let size = LineTail.size(of: path)
+        // Gone for a moment (its folder is being moved): it goes on from here when it's back.
+        guard !catchingUp, let path = transcriptURL?.path, let size = LineTail.size(of: path) else { return }
         if size < tail.offset { tail = LineTail() } // truncated/rewritten
         tail.read(path, to: min(size, tail.offset + 8 * 1024 * 1024)) { line, _ in
             guard let line = TranscriptLine.object(line, with: Self.words) else { return }

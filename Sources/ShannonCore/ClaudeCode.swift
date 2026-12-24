@@ -144,8 +144,7 @@ public struct ClaudeTranscriptState: Equatable, Sendable, TranscriptReader {
     /// What a chat's file says by now, and how long it is. Its titles repeat, but can be hundreds of MB back: they're
     /// looked for near its end, then in all of it.
     public static func latest(in path: String) -> (state: ClaudeTranscriptState, size: UInt64) {
-        let size = LineTail.size(of: path)
-        guard let file = FileHandle(forReadingAtPath: path) else { return (ClaudeTranscriptState(), 0) }
+        guard let size = LineTail.size(of: path), let file = FileHandle(forReadingAtPath: path) else { return (ClaudeTranscriptState(), 0) }
         defer { try? file.close() }
         var state = ClaudeTranscriptState()
         for length: UInt64 in [512 * 1024, 8 * 1024 * 1024] {
@@ -156,6 +155,7 @@ public struct ClaudeTranscriptState: Equatable, Sendable, TranscriptReader {
         }
         var all = ClaudeTranscriptState(), tail = LineTail()
         tail.read(path, to: size) { line, _ in all.ingest(line: line) }
+        tail.readRest { all.ingest(line: $0) }
         all.folder = state.folder ?? all.folder
         return (all, size)
     }

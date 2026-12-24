@@ -359,7 +359,10 @@ final class AppModel {
 
     private func hold(_ text: String, toPane paneID: UUID, focus: Bool) {
         heldMessages[paneID, default: []].append((text, focus))
-        guard heldMessages[paneID]?.count == 1 else { return } // one at work already
+        if heldMessages[paneID]?.count == 1 { sendHeld(paneID) } // else one at work already
+    }
+
+    private func sendHeld(_ paneID: UUID) {
         Task { @MainActor [weak self] in
             while let self, self.sessions.existing(paneID) != nil, let next = self.heldMessages[paneID]?.first {
                 // The AI quit: its shell would take the words as a command.
@@ -780,6 +783,7 @@ final class AppModel {
         move(\.heldMessages); move(\.handedOver); move(\.runnerPanes); move(\.openedRunnerPanes); move(\.panelShows)
         move(\.pickedModel); move(\.pickedEffort); move(\.queuedPick)
         move(\.pickedPermission); move(\.queuedPermission); move(\.permissionTrouble)
+        if let new, heldMessages[new] != nil { sendHeld(new) }
     }
 
     /// User-initiated close: asks first when a command (vim, ssh…) is running.

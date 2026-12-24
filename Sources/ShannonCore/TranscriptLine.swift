@@ -8,6 +8,8 @@ public enum TranscriptLine {
     static let cutAbove = 8 * 1024
     /// Base64 strings at least this long are inline file data (a screenshot, a PDF), never words.
     static let inlineDataMinimum = 4096
+    /// In a line at least this long: a shorter one may be a key or a code you pasted.
+    static let inlineDataLine = 16 * 1024
     /// What stays of a tool's long result: its first lines, up to a length each. More than is ever shown of it
     /// (`SubagentActivity.firstLines`).
     static let linesKept = 8, lineKept = 4096, kept = 32 * 1024
@@ -27,13 +29,17 @@ public enum TranscriptLine {
     private static func parsed(_ line: UnsafeRawBufferPointer, with words: [[UInt8]]) -> [String: Any]? {
         guard let base = line.baseAddress, words.isEmpty || words.contains(where: { find($0, in: line) != nil }) else { return nil }
         let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: base), count: line.count, deallocator: .none)
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if let read = try? JSONSerialization.jsonObject(with: data) { return read as? [String: Any] }
+        // A character cut in two, somewhere in it, isn't worth the whole line.
+        guard String(validating: line, as: UTF8.self) == nil else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(String(decoding: line, as: UTF8.self).utf8)) as? [String: Any]
     }
 
     /// Where `word` first is in `bytes`, from `start` on. By its first byte (`memmem` reads 1 GB/s, `memchr` twenty).
     static func find(_ word: [UInt8], in bytes: UnsafeRawBufferPointer, from start: Int = 0) -> Int? {
+        guard let first = word.first else { return nil }
         var from = start
-        while let at = find(word[0], in: bytes, from: from), at + word.count <= bytes.count {
+        while let at = find(first, in: bytes, from: from), at + word.count <= bytes.count {
             if memcmp(bytes.baseAddress! + at, word, word.count) == 0 { return at }
             from = at + 1
         }
@@ -59,9 +65,9 @@ public enum TranscriptLine {
         // From string to string: outside of them, JSON has no quotes.
         while let open = find(quote, in: line, from: at), let close = end(ofStringAt: open + 1, in: line) {
             let string = piece(line, open + 1, close)
-            let isData = string.count >= inlineDataMinimum && isBase64(string)
+            let isData = line.count > inlineDataLine && string.count >= inlineDataMinimum && isBase64(string)
             // One long line stays: it may be a line of an edit, which Chat shows whole.
-            if isData || (cuts && string.count > cutAbove && find(lineEnd, in: string) != nil) {
+            if isData || (cuts && string.count > cutAbove && hasLines(string)) {
                 out.append(contentsOf: piece(line, copied, open + 1))
                 if !isData { cut(string, into: &out) }
                 copied = close
@@ -76,12 +82,20 @@ public enum TranscriptLine {
         UnsafeRawBufferPointer(rebasing: bytes[from..<to])
     }
 
-    /// The quote that closes the string starting at `start`: the first with an even number of "\" before it.
+    /// The quote that closes the string starting at `start`.
     private static func end(ofStringAt start: Int, in line: UnsafeRawBufferPointer) -> Int? {
+        unescaped([quote], in: line, from: start)
+    }
+
+    /// A line ends in the string. "\\n" is code that says "\n", on one line.
+    private static func hasLines(_ string: UnsafeRawBufferPointer) -> Bool { unescaped(lineEnd, in: string, from: 0) != nil }
+
+    /// Where `word` first is in a string that starts at `start`, with an even number of "\" before it.
+    private static func unescaped(_ word: [UInt8], in bytes: UnsafeRawBufferPointer, from start: Int) -> Int? {
         var from = start
-        while let at = find(quote, in: line, from: from) {
+        while let at = find(word, in: bytes, from: from) {
             var before = at
-            while before > start, line[before - 1] == escape { before -= 1 }
+            while before > start, bytes[before - 1] == escape { before -= 1 }
             if (at - before) % 2 == 0 { return at }
             from = at + 1
         }
@@ -218,8 +232,9 @@ public struct LineTail: Equatable, Sendable {
         if !partial.isEmpty { partial.withUnsafeBytes(take) }
     }
 
-    /// How long a file is now.
-    public static func size(of path: String) -> UInt64 {
-        ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.uint64Value ?? 0
+    /// How long a file is now; nil when it isn't there.
+    public static func size(of path: String) -> UInt64? {
+        var about = stat()
+        return stat(path, &about) == 0 ? UInt64(about.st_size) : nil
     }
 }

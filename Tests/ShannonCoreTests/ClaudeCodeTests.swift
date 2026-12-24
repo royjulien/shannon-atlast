@@ -34,6 +34,9 @@ import Testing
             let (state, size) = ClaudeTranscriptState.latest(in: url.path)
             #expect(state.aiTitle == "Far back" && size == UInt64(text.utf8.count) && state.folder == (count == 0 ? nil : "/p/shop"))
         }
+        // And its last line, still without an end.
+        try Data((title + String(repeating: said, count: 120) + #"{"type":"last-prompt","lastPrompt":"now"}"#).utf8).write(to: url)
+        #expect(ClaudeTranscriptState.latest(in: url.path).state.lastPrompt == "now")
         try Data(String(repeating: said, count: 120).utf8).write(to: url)
         #expect(!ClaudeTranscriptState.latest(in: url.path).state.hasTitle && ClaudeTranscriptState.latest(in: url.path).state.folder == "/p/shop")
         #expect(ClaudeTranscriptState.latest(in: "/nowhere").size == 0)
