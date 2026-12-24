@@ -78,10 +78,11 @@ final class OutcomeStore {
     nonisolated private static func run(_ instructions: String) -> [OutcomePill]? {
         guard let list = QuickClaude.ask(instructions, schema: schema)?["pills"] as? [[String: Any]] else { return nil }
         let pills = list.compactMap { item -> OutcomePill? in
-            guard let label = (item["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
-            let detail = (item["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let url = (item["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return OutcomePill(label: label, detail: detail?.isEmpty == false ? detail : nil, url: url?.isEmpty == false ? url : nil)
+            func text(_ key: String) -> String? {
+                guard let said = (item[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
+                return said
+            }
+            return text("label").map { OutcomePill(label: $0, detail: text("detail"), url: text("url")) }
         }
         return Array(pills.prefix(3))
     }
