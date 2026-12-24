@@ -275,19 +275,14 @@ final class ProjectDesk: Identifiable {
         listedAt = .now
         let root = root, plain = plain
         Task.detached(priority: .utility) {
-            if plain {
-                let here = Self.files(in: root)
-                return await MainActor.run {
-                    guard here != self.listed || self.paths == nil else { return }
-                    self.listed = here
-                    self.paths = FileTree(here.sorted())
-                }
+            let here: Set<String>
+            if plain { here = Self.files(in: root) } else {
+                let out = GitTools.look(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], in: root, timeout: 30) ?? ""
+                let paths = Set(out.split(separator: "\0").map(String.init))
+                here = paths.count > 20_000 ? paths : paths.filter { FileManager.default.fileExists(atPath: root + "/" + $0) }
             }
-            let out = GitTools.look(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], in: root, timeout: 30) ?? ""
-            let paths = Set(out.split(separator: "\0").map(String.init))
-            let here = paths.count > 20_000 ? paths : paths.filter { FileManager.default.fileExists(atPath: root + "/" + $0) }
             await MainActor.run {
-                guard here != self.listed else { return }
+                guard here != self.listed || plain && self.paths == nil else { return }
                 self.listed = here
                 self.paths = FileTree(here.sorted())
             }
