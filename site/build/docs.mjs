@@ -144,6 +144,7 @@ const icon = {
     menu: '<svg class="ic" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6.5h14M3 13.5h14"/></svg>',
     close: '<svg class="ic" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>',
     fold: '<svg class="ic fo" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m7.5 5 5 5-5 5"/></svg>',
+    down: '<svg class="ic" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M10 3v9.5M5.8 8.6 10 12.8l4.2-4.2M3.5 16.6h13"/></svg>',
     left: '<svg class="ic" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M16 10H4m5-5-5 5 5 5"/></svg>',
     right: '<svg class="ic" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg>',
 }
@@ -186,7 +187,7 @@ ${md ? `<link rel="alternate" type="text/markdown" href="${md}">\n` : ''}<meta n
 <a class="dl" href="${up || './'}">Docs</a>
 <button type="button" class="find" data-find>${icon.search}<span>Search the docs</span><kbd>/</kbd></button>
 <a class="btn quiet" href="${REPO}">GitHub</a>
-<a class="btn" href="${REPO}/releases/latest">Download</a>
+<a class="btn" href="${REPO}/releases/latest/download/Shannon.dmg">${icon.down}Download</a>
 <button type="button" class="sq" data-menu aria-label="All pages" aria-expanded="false" aria-controls="side">${icon.menu}${icon.close}</button>
 </header>
 <div class="lay">

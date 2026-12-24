@@ -32,7 +32,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .find { display: flex; align-items: center; gap: 10px; width: 264px; height: 38px; padding: 0 8px 0 12px; border-radius: 10px; background: var(--raise); color: var(--mut); font-size: 15px; transition: background .15s }
 .find:hover { background: var(--on); color: var(--text) }
 .find span { flex: 1; text-align: left }
-.btn { display: inline-flex; align-items: center; height: 38px; padding: 0 15px; border-radius: 10px; font-size: 15px; font-weight: 600; text-decoration: none; background: #F3F1EF; color: #0B0A09; transition: opacity .15s, background .15s }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 15px; border-radius: 10px; font-size: 15px; font-weight: 600; text-decoration: none; background: #F3F1EF; color: #0B0A09; transition: opacity .15s, background .15s }
 .btn:hover { opacity: .88 }
 .btn.quiet { background: none; color: var(--mut); font-weight: 500 }
 .btn.quiet:hover { color: var(--text); opacity: 1 }
