@@ -270,14 +270,10 @@ extension AppModel {
         let allTabs = (layout.windows + layout.closedWindows).flatMap(\.tabs)
         var counts: [String: Int] = [:]
         for t in allTabs { if let r = root(t.cwd) { counts[r, default: 0] += 1 } }
-        var projects: [Project] = []
-        for (folder, _) in counts.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key })
-        where folder != TerminalSession.homeDirectory {
-            projects.append(Project(name: projectName(folder), folder: folder,
-                                    launchers: []))
-        }
-        var idOf: [String: UUID] = [:]
-        for p in projects where idOf[p.folder] == nil { idOf[p.folder] = p.id }
+        counts[TerminalSession.homeDirectory] = nil
+        let projects = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .map { Project(name: projectName($0.key), folder: $0.key, launchers: []) }
+        let idOf = Dictionary(uniqueKeysWithValues: projects.map { ($0.folder, $0.id) })
         layout.updateAllWindows { w in w.assignProjects { t in root(t.cwd).flatMap { idOf[$0] } } }
         return projects
     }
