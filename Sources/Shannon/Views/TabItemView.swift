@@ -83,10 +83,7 @@ struct TabItemView: View {
         } preview: {
             TabDragPreview(title: tab.displayTitle, color: group?.color.color)
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
-                    point.x < width / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
-                })
+        .stripDrop(windowID, model) { point in point.x < width / 2 ? .beforeTab(tab.id) : .afterTab(tab.id) }
         .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
         .help(tab.isSplit ? "" : tooltip)
     }
@@ -101,9 +98,7 @@ struct TabItemView: View {
         return lines.joined(separator: "\n")
     }
 
-    private var hint: DropTarget? {
-        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
-    }
+    private var hint: DropTarget? { model.dropTarget(in: windowID) }
 
     @ViewBuilder private var background: some View {
         if isActive {

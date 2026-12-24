@@ -17,9 +17,7 @@ struct GroupChipView: View {
 
     @State private var hovering = false
 
-    private var hint: DropTarget? {
-        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
-    }
+    private var hint: DropTarget? { model.dropTarget(in: windowID) }
 
     private var memberNeedsAttention: Bool {
         model.window(windowID)?.tabs(in: group.id).contains { model.attention.contains($0.id) } ?? false
@@ -84,10 +82,7 @@ struct GroupChipView: View {
             return NSItemProvider(item: group.id.uuidString as NSString,
                                   typeIdentifier: UTType.shannonGroup.identifier)
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
-                    resolveDrop(at: point)
-                })
+        .stripDrop(windowID, model, resolve: resolveDrop(at:))
         .contextMenu { GroupContextMenu(group: group, model: model) }
         .help(group.name.isEmpty ? "Group: click to collapse, double-click to edit" : "\(group.name): click to collapse, double-click to edit")
     }

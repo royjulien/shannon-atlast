@@ -165,8 +165,7 @@ private struct TrailingDropArea: View {
                 if hinted { DropBar(color: Color(Theme.blue)) }
             }
             .onTapGesture(count: 2) { model.newTab(in: windowID, nextToActive: false) }
-            .onDrop(of: [.shannonTab, .shannonGroup],
-                    delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .end })
+            .stripDrop(windowID, model) { _ in .end }
     }
 }
 
@@ -179,8 +178,21 @@ struct DropBar: View {
     }
 }
 
-/// Shared drop handling: `resolve` maps the pointer position to a target.
-struct StripDropDelegate: DropDelegate {
+extension View {
+    /// Takes a dragged session or group: `resolve` maps the pointer position to a target.
+    func stripDrop(_ windowID: UUID, _ model: AppModel, resolve: @escaping (CGPoint) -> DropTarget?) -> some View {
+        onDrop(of: [.shannonTab, .shannonGroup], delegate: StripDropDelegate(windowID: windowID, model: model, resolve: resolve))
+    }
+}
+
+extension AppModel {
+    /// Where what's being dragged would land in this window.
+    func dropTarget(in windowID: UUID) -> DropTarget? {
+        activeDropHint?.windowID == windowID ? activeDropHint?.target : nil
+    }
+}
+
+private struct StripDropDelegate: DropDelegate {
     let windowID: UUID
     let model: AppModel
     let resolve: (CGPoint) -> DropTarget?

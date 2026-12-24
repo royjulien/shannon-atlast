@@ -48,8 +48,7 @@ struct ProjectCard: View {
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
             .fill(.look(Look.on)).opacity(hinted ? 1 : 0).padding(.top, 8))
         .contentShape(Rectangle())
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(project.id) })
+        .stripDrop(windowID, model) { _ in .intoProject(project.id) }
     }
 
     private func header(open: Bool) -> some View {
@@ -200,8 +199,7 @@ struct LooseTabs: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hinted ? 1 : 0))
         .contentShape(Rectangle())
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(nil) })
+        .stripDrop(windowID, model) { _ in .intoProject(nil) }
     }
 }
 
@@ -372,8 +370,7 @@ struct ProjectRail: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(project.id) })
+        .stripDrop(windowID, model) { _ in .intoProject(project.id) }
         .contextMenu { ProjectMenu(windowID: windowID, project: project, model: model) }
     }
 
@@ -397,8 +394,7 @@ struct ProjectRail: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(nil) })
+        .stripDrop(windowID, model) { _ in .intoProject(nil) }
     }
 }
 

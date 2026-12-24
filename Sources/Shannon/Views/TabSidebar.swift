@@ -366,12 +366,11 @@ struct SidebarTabRow: View {
             return NSItemProvider(item: tab.id.uuidString as NSString,
                                   typeIdentifier: UTType.shannonTab.identifier)
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
-                    // The row itself, not the room opened above it, decides: no flicker as it opens.
-                    let above = hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0
-                    return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
-                })
+        .stripDrop(windowID, model) { point in
+            // The row itself, not the room opened above it, decides: no flicker as it opens.
+            let above = hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0
+            return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
+        }
         .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
         .help(([subtitle] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
             .compactMap { $0 }.joined(separator: "\n"))
@@ -465,9 +464,7 @@ struct SidebarTabRow: View {
         return focused ? Color(Theme.accent) : Color(Theme.dot)
     }
 
-    private var hint: DropTarget? {
-        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
-    }
+    private var hint: DropTarget? { model.dropTarget(in: windowID) }
 
     private func commitRename() {
         guard isRenaming else { return }
@@ -525,8 +522,7 @@ struct EndDropArea: View {
             .padding(.top, hinted ? DropGap.size(false) : 0)
             .animation(.snappy(duration: 0.22), value: hinted)
             .onTapGesture(count: 2) { model.newTab(in: windowID, nextToActive: false) }
-            .onDrop(of: [.shannonTab, .shannonGroup],
-                    delegate: StripDropDelegate(windowID: windowID, model: model) { _ in target })
+            .stripDrop(windowID, model) { _ in target }
     }
 }
 
