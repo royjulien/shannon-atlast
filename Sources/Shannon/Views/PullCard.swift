@@ -66,7 +66,7 @@ struct PullCard: View {
                 Spacer(minLength: 0)
                 LookMenu("ellipsis", "More for this pull request") {
                     Button("Open on GitHub") { show(pr.url) }
-                    Button("Copy Its Link") { copy(pr.url.absoluteString) }
+                    Button("Copy Its Link") { NSPasteboard.copy(pr.url.absoluteString) }
                     if canChange { Divider(); Button("Change Its Name or Description…") { title = pr.title; text = pr.body } }
                     if canChange, pr.state == .open || pr.state == .draft, !pr.canMerge, pr.checks.failed == 0, mine { Divider(); Button("Look Again") { desk.refresh() } }
                 }
@@ -90,11 +90,6 @@ struct PullCard: View {
         pr.body.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("<!--") }
             .map { $0.hasPrefix("- ") || $0.hasPrefix("* ") ? "• " + $0.dropFirst(2) : String($0.drop { $0 == "#" }).trimmingCharacters(in: .whitespaces) }
             .joined(separator: "\n")
-    }
-
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     // MARK: Changing its name
@@ -492,10 +487,7 @@ struct PullRequestRow: View {
         .onHover { hovering = $0 }
         .help("See what pull request \(pr.number) changes")
         .contextMenu {
-            Button("Copy Its Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(pr.url.absoluteString, forType: .string)
-            }
+            Button("Copy Its Link") { NSPasteboard.copy(pr.url.absoluteString) }
         }
     }
 

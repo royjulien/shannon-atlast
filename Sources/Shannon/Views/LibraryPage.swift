@@ -150,10 +150,7 @@ private struct MadeCard: View {
             Button("Open", action: open)
             Button("Open Its Chat", action: openChat)
             Divider()
-            Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(thing.url.absoluteString, forType: .string)
-            }
+            Button("Copy Link") { NSPasteboard.copy(thing.url.absoluteString) }
             Divider()
             Button("Remove from Library") { withAnimation(.snappy(duration: 0.15)) { ClaudeLibrary.shared.remove(thing) } }
         }
