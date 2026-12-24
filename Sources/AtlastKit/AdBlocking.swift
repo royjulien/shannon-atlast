@@ -89,7 +89,8 @@ final class AdBlocking {
         if !sites.isEmpty {
             rules.append(["trigger": ["url-filter": ".*", "if-domain": sites], "action": ["type": "ignore-previous-rules"]])
         }
-        let data = (try? JSONSerialization.data(withJSONObject: rules)) ?? Data("[]".utf8)
+        // The same text for the same list, whatever order Swift keeps keys in: that's how it's known to be compiled already.
+        let data = (try? JSONSerialization.data(withJSONObject: rules, options: .sortedKeys)) ?? Data("[]".utf8)
         return String(decoding: data, as: UTF8.self)
     }
 
