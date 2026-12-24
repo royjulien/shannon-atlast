@@ -66,15 +66,16 @@ final class NewsWatch {
 
     /// Looks again whenever a chat's status changes, a few times a second at most.
     private func follow() {
+        var now: [NewsCard.Item]?
         withObservationTracking {
-            _ = found()
+            now = found()
         } onChange: { [weak self] in
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(100))
                 self?.follow()
             }
         }
-        look()
+        look(at: now)
     }
 
     private func found() -> [NewsCard.Item]? {
@@ -88,9 +89,11 @@ final class NewsWatch {
         }
     }
 
-    private func look() {
+    private func look() { look(at: found()) }
+
+    private func look(at found: [NewsCard.Item]?) {
         next?.cancel()
-        guard let found = found() else { return }
+        guard let found else { return }
         let again = rules.look(found, front: front, at: ProcessInfo.processInfo.systemUptime)
         // Only what changed, so nothing is drawn again for nothing.
         let card = rules.open.map { Card(window: $0.window, item: $0.item) }

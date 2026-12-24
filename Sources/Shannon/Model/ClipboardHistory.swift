@@ -5,14 +5,14 @@ import UniformTypeIdentifiers
 /// What a copy held. Finder copies are `.files`; screenshots and "Copy Image" are `.image`.
 enum ClipContent {
     case text(String)
-    case image(Data, type: NSPasteboard.PasteboardType, pixels: CGSize)
+    case image(Data, type: NSPasteboard.PasteboardType)
     case files([URL])
 
     /// Identity for de-duplication: copying the same thing again moves it to the top.
     var key: String {
         switch self {
         case .text(let s): "t:" + s
-        case .image(let d, _, _): "i:\(d.count):\(d.hashValue)"
+        case .image(let d, _): "i:\(d.count):\(d.hashValue)"
         case .files(let urls): "f:" + urls.map(\.path).joined(separator: "\n")
         }
     }
@@ -25,8 +25,6 @@ struct ClipEntry: Identifiable {
     var date: Date
     /// Where the copy came from: a tab title for copies made in this app, else the app's name.
     var source: String?
-    /// Set for copies made in another app, to show its icon.
-    var appURL: URL?
     /// Decoded once for `.image`, so rows don't re-decode on every render.
     var thumbnail: NSImage?
 
@@ -50,9 +48,6 @@ struct ClipEntry: Identifiable {
 @Observable
 final class ClipboardHistory {
     private(set) var entries: [ClipEntry] = []
-    /// Bumped for every new copy, so views can flash.
-    private(set) var flashCount = 0
-    private(set) var lastAddedID: UUID?
 
     static let limit = 50
     /// Images can be large (a Retina screenshot is several MB); oldest images go first past this.
@@ -92,8 +87,7 @@ final class ClipboardHistory {
               let content = Self.read(pb) else { return }
         let front = NSWorkspace.shared.frontmostApplication
         let isLocal = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
-        add(content, source: isLocal ? localSource() : front?.localizedName,
-            appURL: isLocal ? nil : front?.bundleURL)
+        add(content, source: isLocal ? localSource() : front?.localizedName)
     }
 
     /// Files first (Finder also puts the file name as text and its icon as an image),
@@ -111,29 +105,25 @@ final class ClipboardHistory {
         let firstText = types.firstIndex { $0 == .string }
         if let i = firstImage, text == nil || i < (firstText ?? .max) {
             let type = types[i]
-            if let data = pb.data(forType: type), let rep = NSBitmapImageRep(data: data) {
-                return .image(data, type: type, pixels: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh))
-            }
+            if let data = pb.data(forType: type), NSBitmapImageRep(data: data) != nil { return .image(data, type: type) }
         }
         return text.map(ClipContent.text)
     }
 
     /// Records a copy. Copying something already in the list moves it to the top.
-    func add(_ content: ClipContent, source: String?, appURL: URL? = nil) {
+    private func add(_ content: ClipContent, source: String?) {
         entries.removeAll { $0.content.key == content.key }
-        var entry = ClipEntry(content: content, date: Date(), source: source, appURL: appURL)
-        if case .image(let data, _, _) = content { entry.thumbnail = NSImage(data: data) }
+        var entry = ClipEntry(content: content, date: Date(), source: source)
+        if case .image(let data, _) = content { entry.thumbnail = NSImage(data: data) }
         entries.insert(entry, at: 0)
         trim()
-        lastAddedID = entry.id
-        flashCount += 1
     }
 
     private func trim() {
         if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
         var bytes = 0
         entries = entries.filter { e in
-            guard case .image(let d, _, _) = e.content else { return true }
+            guard case .image(let d, _) = e.content else { return true }
             bytes += d.count
             return bytes <= Self.imageBytesLimit || e.id == entries.first?.id
         }
@@ -145,7 +135,7 @@ final class ClipboardHistory {
         pb.clearContents()
         switch entry.content {
         case .text(let s): pb.setString(s, forType: .string)
-        case .image(let d, let type, _): pb.setData(d, forType: type)
+        case .image(let d, let type): pb.setData(d, forType: type)
         case .files(let urls):
             pb.writeObjects(urls as [NSURL])
             // A Finder copy holds only file references, so Claude Code's ⌃V (which asks
@@ -158,27 +148,12 @@ final class ClipboardHistory {
         changeCount = pb.changeCount
     }
 
-    /// What pasting an entry into a shell types: the text, or shell-quoted paths plus a space.
-    /// An image is saved as a PNG first, so its path works for the shell and for
-    /// Claude Code, which attaches an image when its path is pasted.
-    func pasteText(for entry: ClipEntry) -> String? {
-        switch entry.content {
-        case .text(let s):
-            return s
-        case .files(let urls):
-            // Trailing space, like Terminal.app after a file drop, so paths don't run together.
-            return urls.map { Self.shellQuoted($0.path) }.joined(separator: " ") + " "
-        case .image:
-            return files(of: entry).first.map { Self.shellQuoted($0.path) + " " }
-        }
-    }
-
     /// The files an entry stands for, to send with a message; a picture is saved as one first.
     func files(of entry: ClipEntry) -> [URL] {
         switch entry.content {
         case .text: return []
         case .files(let urls): return urls
-        case .image(let data, _, _):
+        case .image(let data, _):
             guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else { return [] }
             let fm = FileManager.default
             try? fm.createDirectory(at: Self.spoolDirectory, withIntermediateDirectories: true)
@@ -195,12 +170,6 @@ final class ClipboardHistory {
               let data = try? Data(contentsOf: url) else { return nil }
         if type.conforms(to: .png) { return data }
         return NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
-    }
-
-    static func shellQuoted(_ s: String) -> String {
-        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+,:@%")
-        if !s.isEmpty, s.unicodeScalars.allSatisfy(safe.contains) { return s }
-        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     func remove(_ entry: ClipEntry) { entries.removeAll { $0.id == entry.id } }

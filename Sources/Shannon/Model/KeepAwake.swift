@@ -24,13 +24,12 @@ final class KeepAwake {
     @ObservationIgnored private var state = StayAwake()
     /// What macOS holds the Mac awake by. It ends with the app, however that ends.
     @ObservationIgnored private var activity: NSObjectProtocol?
-    @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private weak var model: AppModel?
 
     func start(_ model: AppModel) {
         self.model = model
         // Often enough: the shortest a Mac waits before it sleeps is a minute.
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
+        Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
             MainActor.assumeIsolated { KeepAwake.shared.look() }
         }
         look()

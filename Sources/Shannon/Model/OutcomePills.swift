@@ -78,10 +78,11 @@ final class OutcomeStore {
     nonisolated private static func run(_ instructions: String) -> [OutcomePill]? {
         guard let list = QuickClaude.ask(instructions, schema: schema)?["pills"] as? [[String: Any]] else { return nil }
         let pills = list.compactMap { item -> OutcomePill? in
-            guard let label = (item["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
-            let detail = (item["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let url = (item["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return OutcomePill(label: label, detail: detail?.isEmpty == false ? detail : nil, url: url?.isEmpty == false ? url : nil)
+            func text(_ key: String) -> String? {
+                guard let said = (item[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
+                return said
+            }
+            return text("label").map { OutcomePill(label: $0, detail: text("detail"), url: text("url")) }
         }
         return Array(pills.prefix(3))
     }
@@ -105,28 +106,11 @@ enum QuickClaude {
     /// The answer, in the shape `schema` asks for; `input` is what it's about, given on standard input.
     static func ask(_ question: String, schema: String, input: String? = nil) -> [String: Any]? {
         guard let path else { return nil }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = ["-p", "--model", "haiku", "--no-session-persistence", "--tools", "",
-                             "--strict-mcp-config", "--setting-sources", "", "--output-format", "json",
-                             "--json-schema", schema, question]
-        process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        let out = Pipe(), inlet = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = input == nil ? FileHandle.nullDevice : inlet
-        do { try process.run() } catch { return nil }
-        if let input {
-            DispatchQueue.global(qos: .userInitiated).async {
-                _ = fcntl(inlet.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-                try? inlet.fileHandleForWriting.write(contentsOf: Data(input.utf8))
-                try? inlet.fileHandleForWriting.close()
-            }
-        }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let answer = Shell.run(path, ["-p", "--model", "haiku", "--no-session-persistence", "--tools", "",
+                                            "--strict-mcp-config", "--setting-sources", "", "--output-format", "json",
+                                            "--json-schema", schema, question],
+                                     timeout: .infinity, in: FileManager.default.temporaryDirectory.path, input: input),
+              let root = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
               (root["is_error"] as? Bool) != true else { return nil }
         return root["structured_output"] as? [String: Any]
     }

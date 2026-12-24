@@ -20,12 +20,11 @@ final class QuickCommands {
     private(set) var items: [QuickCommand]
 
     private static let key = "quickCommands"
-    /// None to start with: you add your own.
-    static let defaults: [QuickCommand] = []
 
+    /// None to start with: you add your own.
     init() {
         items = UserDefaults.standard.data(forKey: Self.key)
-            .flatMap { try? JSONDecoder().decode([QuickCommand].self, from: $0) } ?? Self.defaults
+            .flatMap { try? JSONDecoder().decode([QuickCommand].self, from: $0) } ?? []
     }
 
     func add(_ text: String, name: String? = nil) {

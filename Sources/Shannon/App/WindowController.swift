@@ -9,11 +9,9 @@ final class TerminalWindow: NSWindow {
     var onSide: ((WindowStage.Side) -> Void)?
 
     static func side(of view: NSView) -> WindowStage.Side? {
-        var v: NSView? = view
-        while let current = v {
+        for current in view.upward {
             if AtlastHost.isPage(current) { return .page }
             if current is TerminalContainer.ContainerView { return .chat }
-            v = current.superview
         }
         return nil
     }
@@ -145,11 +143,14 @@ final class TerminalWindow: NSWindow {
         DispatchQueue.main.async { [weak self] in
             guard let text = self?.firstResponder as? NSTextView, !(text is BlockCursorTextView),
                   text.selectedRange().length > 0 else { return }
-            var v: NSView? = text
-            while let view = v, !String(describing: type(of: view)).contains("ReaderView") { v = view.superview }
-            if v != nil { text.copy(nil) }
+            if text.upward.contains(where: { String(describing: type(of: $0)).contains("ReaderView") }) { text.copy(nil) }
         }
     }
+}
+
+extension NSView {
+    /// This view and all it's in, from the inside out.
+    var upward: some Sequence<NSView> { sequence(first: self) { $0.superview } }
 }
 
 /// One per layout window. Keeps the NSWindow title and frame in sync with the model.

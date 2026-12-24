@@ -26,10 +26,8 @@ enum BackgroundCopy {
     static func takesPress(at point: NSPoint, in window: NSWindow) {
         guard on else { return }
         let yes: @convention(block) (AnyObject, AnyObject?) -> Bool = { _, _ in true }
-        var view = window.contentView?.superview?.hitTest(point)
-        while let now = view {
-            class_replaceMethod(type(of: now), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(yes), "c@:@")
-            view = now.superview
+        window.contentView?.superview?.hitTest(point)?.upward.forEach {
+            class_replaceMethod(type(of: $0), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(yes), "c@:@")
         }
     }
 

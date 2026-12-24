@@ -11,8 +11,8 @@ import ShannonCore
     private(set) var reports: [String: ContextReport] = [:]
     @ObservationIgnored private var asked: [String: Date] = [:]
 
-    func refresh(_ folder: String, force: Bool = false) {
-        if !force, let last = asked[folder], Date().timeIntervalSince(last) < 600 { return }
+    func refresh(_ folder: String) {
+        if let last = asked[folder], Date().timeIntervalSince(last) < 600 { return }
         asked[folder] = Date()
         guard let claude = Self.claudePath else { return }
         DispatchQueue.global(qos: .utility).async {

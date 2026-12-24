@@ -146,17 +146,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     var quitWithoutAsking = false
     private(set) var askingToQuit = false
 
+    private var openPanes: [UUID] { model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs) }
+
     /// Whether quitting now stops something, or loses changes: it's asked about first.
     var wouldAskToQuit: Bool {
-        let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs), (working, commands) = model.interrupted(by: panes)
+        let panes = openPanes, (working, commands) = model.interrupted(by: panes)
         return !quitWithoutAsking && (!working.isEmpty || !commands.isEmpty || model.hasUnsaved(panes))
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateLater }
         if wouldAskToQuit {
-            let panes = model.layout.windows.flatMap(\.tabs).flatMap(\.paneIDs)
-            let (working, commands) = model.interrupted(by: panes)
+            let panes = openPanes, (working, commands) = model.interrupted(by: panes)
             // Asked in the window, once however often you press ⌘Q; saying yes quits again, without asking.
             guard !askingToQuit else { return .terminateCancel }
             askingToQuit = true
@@ -475,27 +476,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if t.isSplit { model.requestClosePane(t.focusedPaneID) } else { model.requestCloseTab(t.id) }
     }
 
-    @objc func splitRight(_ sender: Any?) { showSession(); if let id = keyWindowID { model.splitPane(inWindow: id, axis: .horizontal) } }
-    @objc func splitLeft(_ sender: Any?) { showSession(); if let t = activeTab { model.splitPane(t.focusedPaneID, toward: .left) } }
-    @objc func splitUp(_ sender: Any?) { showSession(); if let t = activeTab { model.splitPane(t.focusedPaneID, toward: .up) } }
+    @objc func splitRight(_ sender: Any?) { split(.right) }
+    @objc func splitLeft(_ sender: Any?) { split(.left) }
+    @objc func splitUp(_ sender: Any?) { split(.up) }
+    @objc func splitDown(_ sender: Any?) { split(.down) }
+    private func split(_ side: PaneDirection) { showSession(); if let t = activeTab { model.splitPane(t.focusedPaneID, toward: side) } }
     @objc func toggleTabPlacement(_ sender: Any?) { model.tabsOnLeft.toggle() }
-    @objc func splitDown(_ sender: Any?) { showSession(); if let id = keyWindowID { model.splitPane(inWindow: id, axis: .vertical) } }
-    @objc func selectNextPane(_ sender: Any?) {
+    @objc func selectNextPane(_ sender: Any?) { selectPane(by: 1) }
+    @objc func selectPreviousPane(_ sender: Any?) { selectPane(by: -1) }
+    /// On a page, forward and back.
+    private func selectPane(by offset: Int) {
         showSession()
-        if let page = browsingWindow { page.goForward(); return }
-        if let id = keyWindowID { model.focusPane(inWindow: id, by: 1) }
+        if let page = browsingWindow { return offset > 0 ? page.goForward() : page.goBack() }
+        if let id = keyWindowID { model.focusPane(inWindow: id, by: offset) }
     }
-    @objc func selectPreviousPane(_ sender: Any?) {
-        showSession()
-        if let page = browsingWindow { page.goBack(); return }
-        if let id = keyWindowID { model.focusPane(inWindow: id, by: -1) }
-    }
-    @objc func selectPaneLeft(_ sender: Any?) { showSession(); if let id = keyWindowID { model.focusPane(inWindow: id, toward: .left) } }
-    @objc func selectPaneRight(_ sender: Any?) { showSession(); if let id = keyWindowID { model.focusPane(inWindow: id, toward: .right) } }
-    @objc func selectPaneUp(_ sender: Any?) { showSession(); if let id = keyWindowID { model.focusPane(inWindow: id, toward: .up) } }
+    @objc func selectPaneLeft(_ sender: Any?) { selectPane(.left) }
+    @objc func selectPaneRight(_ sender: Any?) { selectPane(.right) }
+    @objc func selectPaneUp(_ sender: Any?) { selectPane(.up) }
+    @objc func selectPaneDown(_ sender: Any?) { selectPane(.down) }
+    private func selectPane(_ side: PaneDirection) { showSession(); if let id = keyWindowID { model.focusPane(inWindow: id, toward: side) } }
     @objc func toggleReader(_ sender: Any?) { showSession(); if let tab = activeTab { model.toggleReader(tab.focusedPaneID) } }
-
-    @objc func selectPaneDown(_ sender: Any?) { showSession(); if let id = keyWindowID { model.focusPane(inWindow: id, toward: .down) } }
 
     @objc func closeWindow(_ sender: Any?) { NSApp.keyWindow?.performClose(nil) }
 
@@ -503,12 +503,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc func groupActiveTab(_ sender: Any?) {
         showSession()
-        guard let t = activeTabID, let wid = keyWindowID else { return }
-        if let g = model.window(wid)?.tab(t)?.groupID {
-            model.editingGroupID = g
-        } else {
-            model.createGroup(with: t)
-        }
+        guard let tab = activeTab else { return }
+        if let g = tab.groupID { model.editingGroupID = g } else { model.createGroup(with: tab.id) }
     }
 
     @objc func removeActiveTabFromGroup(_ sender: Any?) {
@@ -518,9 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc func toggleActiveGroup(_ sender: Any?) {
         showSession()
-        guard let t = activeTabID, let wid = keyWindowID,
-              let g = model.window(wid)?.tab(t)?.groupID else { return }
-        model.toggleCollapsed(g)
+        if let g = activeTab?.groupID { model.toggleCollapsed(g) }
     }
 
     @objc func shiftTabLeft(_ sender: Any?) { showSession(); shiftActive(-1) }
@@ -538,16 +532,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let t = activeTabID { model.moveTabToNewWindow(t) }
     }
 
-    @objc func selectNextTab(_ sender: Any?) {
+    @objc func selectNextTab(_ sender: Any?) { selectTab(by: 1) }
+    @objc func selectPreviousTab(_ sender: Any?) { selectTab(by: -1) }
+    private func selectTab(by offset: Int) {
         showSession()
-        if let page = browsingWindow { page.selectAdjacentTab(1); return }
-        if let id = keyWindowID { model.selectSidebarTab(offset: 1, in: id); clearActive() }
-    }
-
-    @objc func selectPreviousTab(_ sender: Any?) {
-        showSession()
-        if let page = browsingWindow { page.selectAdjacentTab(-1); return }
-        if let id = keyWindowID { model.selectSidebarTab(offset: -1, in: id); clearActive() }
+        if let page = browsingWindow { page.selectAdjacentTab(offset); return }
+        if let id = keyWindowID { model.selectSidebarTab(offset: offset, in: id); clearActive() }
     }
 
     @objc func selectTabByNumber(_ sender: NSMenuItem) {
@@ -560,20 +550,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let t = activeTabID { model.clearIndicators(t); model.followLink(ofChat: t) }
     }
 
-    @objc func biggerFont(_ sender: Any?) {
-        if model.pointerOnChrome { model.zoomInterface(by: 0.1); return }
-        if let page = browsingWindow { page.zoom(0.1); return }
-        model.sessions.setFontSize(model.sessions.fontSize + 1)
-    }
-    @objc func smallerFont(_ sender: Any?) {
-        if model.pointerOnChrome { model.zoomInterface(by: -0.1); return }
-        if let page = browsingWindow { page.zoom(-0.1); return }
-        model.sessions.setFontSize(model.sessions.fontSize - 1)
-    }
-    @objc func resetFont(_ sender: Any?) {
-        if model.pointerOnChrome { model.zoomInterface(by: nil); return }
-        if let page = browsingWindow { page.zoom(nil); return }
-        model.sessions.setFontSize(nil)
+    @objc func biggerFont(_ sender: Any?) { zoom(by: 1) }
+    @objc func smallerFont(_ sender: Any?) { zoom(by: -1) }
+    @objc func resetFont(_ sender: Any?) { zoom(by: nil) }
+    /// The sidebar or the web tabs with the pointer over them, the page you're on, else the terminals and Chat.
+    private func zoom(by step: Double?) {
+        if model.pointerOnChrome { model.zoomInterface(by: step.map { $0 / 10 }); return }
+        if let page = browsingWindow { page.zoom(step.map { $0 / 10 }); return }
+        model.sessions.setFontSize(step.map { model.sessions.fontSize + $0 })
     }
 
     @objc func toggleSidebar(_ sender: Any?) {
@@ -589,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let wid = keyWindowID
-        let tab = activeTabID.flatMap { t in wid.flatMap { model.window($0)?.tab(t) } }
+        let tab = activeTab
         switch item.action {
         case #selector(checkForUpdates(_:)):
             return Updater.canCheck
@@ -626,7 +610,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(toggleTabPlacement(_:)):
             item.state = model.tabsOnLeft ? .on : .off
             return true
-        case #selector(splitRight(_:)), #selector(splitDown(_:)), #selector(splitLeft(_:)), #selector(splitUp(_:)):
+        case #selector(splitRight(_:)), #selector(splitDown(_:)), #selector(splitLeft(_:)), #selector(splitUp(_:)),
+             #selector(renameTab(_:)), #selector(groupActiveTab(_:)), #selector(clearScrollback(_:)), #selector(shiftTabLeft(_:)), #selector(shiftTabRight(_:)):
             return tab != nil
         case #selector(selectNextPane(_:)), #selector(selectPreviousPane(_:)):
             return browsingWindow != nil || tab?.isSplit == true // on the page, back and forward
@@ -646,12 +631,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(toggleQuitWarning(_:)):
             item.state = QuitWatch.warns ? .on : .off
             return true
-        case #selector(renameTab(_:)), #selector(groupActiveTab(_:)), #selector(clearScrollback(_:)):
-            return tab != nil
         case #selector(removeActiveTabFromGroup(_:)), #selector(toggleActiveGroup(_:)):
             return tab?.groupID != nil
-        case #selector(shiftTabLeft(_:)), #selector(shiftTabRight(_:)):
-            return tab != nil
         case #selector(moveTabToNewWindow(_:)):
             return (wid.flatMap { model.window($0)?.tabs.count } ?? 0) > 1
         case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)), #selector(selectTabByNumber(_:)):

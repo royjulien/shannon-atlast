@@ -97,11 +97,7 @@ extension AppModel {
     private static func isInPlace(_ responder: NSResponder?) -> Bool {
         var view = responder as? NSView
         if let editor = view as? NSTextView, editor.isFieldEditor { view = editor.delegate as? NSView ?? editor }
-        while let now = view {
-            if now.identifier?.rawValue == PlaceKeys.identifier { return true }
-            view = now.superview
-        }
-        return false
+        return view?.upward.contains { $0.identifier?.rawValue == PlaceKeys.identifier } == true
     }
 
     func place(of windowID: UUID) -> WindowStage.Place? { stage(windowID).place }
@@ -191,13 +187,9 @@ extension AppModel {
 
     /// You're typing on a page, in its address bar or another small field: only you move the keyboard from there.
     func pageHasKeyboard(in windowID: UUID) -> Bool {
-        var view = nsWindow(windowID)?.firstResponder as? NSView
+        let view = nsWindow(windowID)?.firstResponder as? NSView
         if let editor = view as? NSTextView, editor.isFieldEditor { return true }
-        while let now = view {
-            if AtlastHost.isPage(now) { return true }
-            view = now.superview
-        }
-        return false
+        return view?.upward.contains { AtlastHost.isPage($0) } == true
     }
 
     /// The keyboard where you are in a window: the page, or the chat's message field, or its terminal.
@@ -348,10 +340,19 @@ extension AppModel {
         return true
     }
 
+    /// For a sign-in, before it opens its page: puts every window back as it is now, without that page.
+    func wayBack() -> () -> Void {
+        let tabs = AtlastHost.openTabs, stages = stages
+        return { [weak self] in
+            AtlastHost.closeSignInTabs(notIn: tabs)
+            for (window, stage) in stages where self?.window(window) != nil { self?.stages[window] = stage }
+        }
+    }
+
     /// A page a chat opened while you were elsewhere, shown now that you're on that chat.
     func showWaitingPage(ofChat tabID: UUID) {
         guard !pagesWaiting.isEmpty, let wid = windowID(containingTab: tabID),
-              let tab = window(wid)?.tabs.first(where: { $0.id == tabID }) else { return }
+              let tab = window(wid)?.tab(tabID) else { return }
         for pane in tab.paneIDs {
             guard let page = pagesWaiting.removeValue(forKey: pane) else { continue }
             atlast(wid).showTab(page)
@@ -445,8 +446,7 @@ extension AppModel: ProfileKeeper {
     }
 
     func setBrowserProfile(_ profile: String?, tab id: UUID) {
-        guard let wid = windowID(containingTab: id) else { return }
-        update(wid) { $0.updateTab(id) { $0.browserProfile = profile } }
+        updateTab(id) { $0.browserProfile = profile }
     }
 
     /// A window for web tabs alone, with no session: a tab dragged out of another window. `fill` puts them in.
