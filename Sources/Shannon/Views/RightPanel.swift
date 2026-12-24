@@ -46,7 +46,7 @@ struct SidebarPanel: View {
         dragStart = start
         let wanted = start - dx
         if wanted < 150 { dragStart = nil; model.setSidebar(windowID, open: false); return }
-        width = min(Self.maxWidth, max(Self.minWidth, wanted))
+        width = Self.width(wanted)
     }
 }
 
