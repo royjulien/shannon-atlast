@@ -607,7 +607,7 @@ final class DebugChannel {
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
         case "split":
             // split [down]: splits the focused pane of the active tab.
-            if let w = keyWindowID { model.splitPane(inWindow: w, axis: a1 == "down" ? .vertical : .horizontal) }
+            if let t = activeTab { model.splitPane(t.focusedPaneID, toward: a1 == "down" ? .down : .right) }
         case "closePane":
             if let t = activeTab { model.closePane(t.focusedPaneID) }
         case "focusPane":
