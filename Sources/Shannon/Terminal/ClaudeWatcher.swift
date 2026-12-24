@@ -6,7 +6,7 @@ import ShannonCore
 /// the session JSON is tiny, and the transcript is tailed from a byte offset.
 @MainActor
 final class ClaudeWatcher {
-    static let claudeDir: URL = {
+    nonisolated static let claudeDir: URL = {
         if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: dir, isDirectory: true)
         }
@@ -27,9 +27,9 @@ final class ClaudeWatcher {
     private var scanGeneration = 0
     /// Its titles are being looked for in the background: nothing is tailed meanwhile.
     private var catchingUp = false
-    /// Hints about the window from `~/.claude.json` and Claude's model catalog, per model;
-    /// read at most once a minute.
-    private var lastUsedWindow: (model: String, window: Int?, catalog: Int?, read: Date)?
+    /// How much the model can hold, as `~/.claude.json` and Claude's model catalog have it: read again once a minute.
+    private var window: (model: String, lastUsed: Int?, catalog: Int?, read: Date)?
+    private var readingWindow = false
     private var lastLookup = Date.distantPast
 
     /// Returns the snapshot for the foreground process group, or nil when it is not Claude.
@@ -40,7 +40,7 @@ final class ClaudeWatcher {
         let claudePID = Self.claudeProcess(inGroup: pgid)
         if claudePID != pid { reset(); pid = claudePID; arguments = ProcessInspector.arguments(of: claudePID) ?? [] }
 
-        record = readRecord(pid: claudePID)
+        record = Self.sessionRecord(pid: claudePID)
         let osc = titleNeedsRecord && record == nil ? nil : terminalTitle.flatMap(ClaudeTitle.parse)
         guard record != nil || osc != nil else { return nil }
 
@@ -104,11 +104,9 @@ final class ClaudeWatcher {
     }
 
     private func reset() {
-        pid = 0; arguments = []; record = nil; forgetTranscript(); lastUsedWindow = nil
+        pid = 0; arguments = []; record = nil; forgetTranscript(); window = nil
         ownSeen = false; carriesOn = false; lastLookup = .distantPast
     }
-
-    private func readRecord(pid: pid_t) -> ClaudeSessionRecord? { Self.sessionRecord(pid: pid) }
 
     /// The Claude process of a foreground group: usually its leader, but a wrapper
     /// (`zsh -c 'claude …; exec bash'`, as tmux panes often run) leads the group with
@@ -190,19 +188,31 @@ final class ClaudeWatcher {
     private func usageWithHints() -> ClaudeUsage? {
         guard var u = usage else { return nil }
         if u.declaredWindow == nil || u.declaredWindowIsGuess, let model = u.model, let folder = record?.cwd {
-            if lastUsedWindow?.model != model || Date().timeIntervalSince(lastUsedWindow!.read) > 60 {
-                let json = try? Data(contentsOf: Self.claudeJSON)
-                lastUsedWindow = (model, json.flatMap { ClaudeUsage.lastUsedWindow(claudeJSON: $0, folder: folder, model: model) },
-                                  Self.modelCatalog().flatMap { ClaudeUsage.catalogWindow(catalogJSON: $0, model: model) }, Date())
-            }
-            u.lastUsedWindow = lastUsedWindow?.window
-            u.catalogWindow = lastUsedWindow?.catalog
+            if window?.model != model || window!.read.timeIntervalSinceNow < -60 { readWindow(of: model, in: folder) }
+            guard let window else { return nil } // still loading
+            u.lastUsedWindow = window.lastUsed
+            u.catalogWindow = window.catalog
         }
         return u
     }
 
+    /// In the background: the files are long, and every open chat reads them (16 at once froze Shannon).
+    private func readWindow(of model: String, in folder: String) {
+        guard !readingWindow else { return }
+        readingWindow = true
+        let pid = pid
+        Task {
+            let (lastUsed, catalog) = await Task.detached(priority: .userInitiated) {
+                ((try? Data(contentsOf: Self.claudeJSON)).flatMap { ClaudeUsage.lastUsedWindow(claudeJSON: $0, folder: folder, model: model) },
+                 Self.modelCatalog().flatMap { ClaudeUsage.catalogWindow(catalogJSON: $0, model: model) })
+            }.value
+            readingWindow = false
+            if pid == self.pid { window = (model, lastUsed, catalog, .now) }
+        }
+    }
+
     /// Claude Code's state file: `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`.
-    private static var claudeJSON: URL {
+    private nonisolated static var claudeJSON: URL {
         if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: dir).appendingPathComponent(".claude.json")
         }
@@ -210,7 +220,7 @@ final class ClaudeWatcher {
     }
 
     /// The models Claude Code offers this account, as it last fetched them (one file per account).
-    static func modelCatalog() -> Data? {
+    nonisolated static func modelCatalog() -> Data? {
         let folder = claudeDir.appendingPathComponent("cache/model-catalog", isDirectory: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         func modified(_ url: URL) -> Date {

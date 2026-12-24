@@ -212,7 +212,8 @@ final class MacPermissions {
                 Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .speech where SFSpeechRecognizer.authorizationStatus() == .notDetermined:
-            SFSpeechRecognizer.requestAuthorization { _ in
+            // macOS answers on a thread of its own: without `@Sendable`, Swift stops the app there.
+            SFSpeechRecognizer.requestAuthorization { @Sendable _ in
                 Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .location where locator.authorizationStatus == .notDetermined && CLLocationManager.locationServicesEnabled():
