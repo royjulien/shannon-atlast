@@ -63,13 +63,11 @@ struct PlaceView: View {
     }
 
     @ViewBuilder private var pages: some View {
-        Group {
-            switch place {
-            case .library: LibraryPage(windowID: windowID, model: model)
-            case .design: DesignPage(windowID: windowID, model: model)
-            case .scheduled: ScheduledPage(windowID: windowID, model: model)
-            case .plugins: PluginsPage(windowID: windowID, model: model)
-            }
+        switch place {
+        case .library: LibraryPage(windowID: windowID, model: model)
+        case .design: DesignPage(windowID: windowID, model: model)
+        case .scheduled: ScheduledPage(windowID: windowID, model: model)
+        case .plugins: PluginsPage(windowID: windowID, model: model)
         }
     }
 }
