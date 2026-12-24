@@ -224,11 +224,11 @@ enum StatusStyle {
     }
 
     static func describe(_ agent: AgentSnapshot) -> [String] {
-        var lines: [String]
-        switch agent.status {
-        case .busy: lines = ["\((agent.ai ?? .claude).name) is working"]
-        case .waiting: lines = ["\((agent.ai ?? .claude).name) needs your answer" + (agent.waitingFor.map { ": \($0)" } ?? "")]
-        case .idle: lines = ["\((agent.ai ?? .claude).name) is " + (agent.backgroundSummary ?? "waiting for you")]
+        let ai = (agent.ai ?? .claude).name
+        var lines = switch agent.status {
+        case .busy: ["\(ai) is working"]
+        case .waiting: ["\(ai) needs your answer" + (agent.waitingFor.map { ": \($0)" } ?? "")]
+        case .idle: ["\(ai) is " + (agent.backgroundSummary ?? "waiting for you")]
         }
         if let p = agent.lastPrompt { lines.append("You asked: " + String(p.prefix(140))) }
         if let n = agent.prNumber { lines.append("Pull request #\(n)" + (agent.prURL.map { ", \($0)" } ?? "")) }
