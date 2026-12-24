@@ -344,6 +344,7 @@ struct ProjectRail: View {
     private func tile(_ project: Project, active: Bool) -> some View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(project.id))
         let tabs = model.window(windowID)?.tabs(inProject: project.id) ?? []
+        let words = "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")"
         // Not a Button: a button keeps the mouse to itself while it's down, so the tile could never be
         // dragged to a new place. A tap does what the button did.
         let toggle = { shown = shown == project.id ? nil : project.id }
@@ -354,8 +355,8 @@ struct ProjectRail: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
         .onHover { rest(on: project.id.uuidString, $0) }
-        .help(hinted ? "Move to \(project.name)" : "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
-        .accessibilityLabel("\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
+        .help(hinted ? "Move to \(project.name)" : words)
+        .accessibilityLabel(words)
         .popover(isPresented: Binding(get: { shown == project.id }, set: { if !$0, shown == project.id { shown = nil } }),
                  arrowEdge: .trailing) {
             ScrollView(.vertical, showsIndicators: false) {
@@ -377,13 +378,14 @@ struct ProjectRail: View {
     private func looseTile(_ items: [StripItem], active: Bool) -> some View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
         let tabs = items.compactMap { if case .tab(let tab) = $0 { tab } else { nil } }
+        let words = "\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project"
         return Button { showLoose.toggle() } label: {
             label("\(tabs.count)", active: active, ring: ring(tabs), hinted: hinted)
         }
         .buttonStyle(.pointer)
         .onHover { rest(on: "loose", $0) }
-        .help(hinted ? "Take it out of its project" : "\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project")
-        .accessibilityLabel("\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project")
+        .help(hinted ? "Take it out of its project" : words)
+        .accessibilityLabel(words)
         .popover(isPresented: $showLoose, arrowEdge: .trailing) {
             ScrollView(.vertical, showsIndicators: false) {
                 LooseTabs(windowID: windowID, items: items, model: model).padding(8)
