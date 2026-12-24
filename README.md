@@ -14,6 +14,8 @@ Claude · ChatGPT · Grok · Gemini
 [![CI](https://github.com/royjulien/shannon-atlast/actions/workflows/ci.yml/badge.svg)](https://github.com/royjulien/shannon-atlast/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+<img src="docs/images/window.webp" width="900" alt="Shannon Atlast on a Mac: projects and chats on the left, a chat with Claude in the middle, and the shop page Claude is building on the right.">
+
 </div>
 
 ## Right job. Wrong account.
@@ -26,7 +28,7 @@ chat, and the first one ends up in the wrong account. Nobody tells you.
 One person kept count with Claude in Chrome: **244 times in 16 days**
 ([public report](https://github.com/anthropics/claude-code/issues/88057)). People say the same about
 [Codex](https://github.com/openai/codex/issues/40467), the ChatGPT coding app. Both reports were still open on
-December 19, 2026. When they're fixed, we'll change this page.
+December 23, 2026. When they're fixed, we'll change this page.
 
 ## Pick the account once
 
