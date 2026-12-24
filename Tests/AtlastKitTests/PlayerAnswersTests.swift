@@ -18,12 +18,17 @@ import Testing
       getAttribute(name) { return name === 'aria-label' ? this.label : null; }
       matches(css) { return this.kind === 'body' ? false : css.split(', ').includes(this.kind); } }
     class HTMLMediaElement extends Element {}
+    class Event { constructor(type, how) { this.type = type; this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } stopImmediatePropagation() {} }
+    class MouseEvent extends Event {}
+    var dispatchEvent = e => { fire(e.type, e); return !e.defaultPrevented; };
     var body = new Element('body');
     var video = new HTMLMediaElement('video');
     Object.assign(video, { paused: false, readyState: 4, isConnected: true, ended: false, muted: false, loop: false,
       top: 0, getBoundingClientRect() { return { left: 0, top: this.top, right: 1000, bottom: this.top + 600 }; },
-      play() { this.paused = false; fire('play', { target: this }); return { catch() {} }; }, pause() { this.paused = true; fire('pause', { target: this }); } });
-    var document = { querySelectorAll: () => [video], activeElement: body };
+      play() { if (this.paused) { this.paused = false; fire('play', { target: this }); } return { catch() {} }; }, pause() { if (!this.paused) { this.paused = true; fire('pause', { target: this }); } },
+      volume: 1, currentTime: 2000, src: 'blob:film', dispatchEvent(e) { e.target = this; return dispatchEvent(e); } });
+    var buttons = [], middle = null;
+    var document = { querySelectorAll: css => css === 'video' ? [video] : buttons, activeElement: body, addEventListener() {}, hasFocus: () => true, elementFromPoint: () => middle };
     var fire = (type, e) => { for (const run of listeners[type] || []) run(e); };
     var person = (at, more) => Object.assign({ isTrusted: true, button: 0, clientX: 500, clientY: 300, detail: 1, composedPath: () => [at, body] }, more);
     var answers = true;   // whether the page's own player listens
@@ -94,7 +99,8 @@ import Testing
     @Test func theMacsKeyAnswersToo() {
         let c = start("""
         var set = {}; class MediaSession { setActionHandler(action, run) { set[action] = run; } }; window.MediaSession = MediaSession;
-        \(PlayerAnswers.mediaKeyScript)
+        \(PlayerAnswers.pageScript)
+        \(PlayerAnswers.script)
         var session = new MediaSession(), asked = [];
         for (const action of ['play', 'pause', 'nexttrack']) session.setActionHandler(action, () => { asked.push(action); if (answers) action === 'play' ? video.play() : video.pause(); });
         """)
@@ -110,5 +116,61 @@ import Testing
         #expect(c.evaluateScript("set.nexttrack({}); asked.join()").toString() == "pause,pause,play,nexttrack")
         #expect(c.evaluateScript("session.setActionHandler('pause', null); String(set.pause)").toString() == "null")
         #expect(c.evaluateScript("String(MediaSession.prototype.setActionHandler).includes('mainVideo')").toBool() == false)
+    }
+
+    /// Netflix, as far as a page can ask it: its own player, with its own idea of whether you're watching, and the next
+    /// episode waiting beside it.
+    private static let netflix = """
+    var asked = [], minds = {};
+    var player = (id, at) => { minds[id] = { paused: id !== 'watch-1' }; return {
+      getCurrentTime: () => at === null ? video.currentTime * 1000 + 40 : at, isPaused: () => minds[id].paused,
+      play() { asked.push(id + ' play'); minds[id].paused = false; if (id === 'watch-1') video.play(); },
+      pause() { asked.push(id + ' pause'); minds[id].paused = true; if (id === 'watch-1') video.pause(); } }; };
+    var players = { 'watch-2': player('watch-2', 2000), 'watch-1': player('watch-1', null) };
+    var netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: { getAllPlayerSessionIds: () => Object.keys(players), getVideoPlayerBySessionId: id => players[id] } }) } } } };
+    \(PlayerAnswers.pageScript)
+    \(PlayerAnswers.script)
+    answers = false;
+    """
+
+    @Test func theSitesOwnPlayerIsTold() {
+        let c = start(Self.netflix)
+        #expect(paused(c, after: "space(); pass(600)"))
+        #expect(c.evaluateScript("asked.join()").toString() == "watch-1 pause")
+        #expect(!paused(c, after: "pass(500); space(); pass(600)"))
+        #expect(c.evaluateScript("asked.join() + minds['watch-1'].paused").toString() == "watch-1 pause,watch-1 playfalse")
+        #expect(c.evaluateScript("minds['watch-2'].paused").toBool()) // the next episode still waits
+    }
+
+    @Test func aPlayerThatThinksOtherwiseIsPutRight() {
+        let c = start(Self.netflix)
+        #expect(paused(c, after: "minds['watch-1'].paused = true; space(); pass(600); pass(500)"))
+        #expect(c.evaluateScript("minds['watch-1'].paused").toBool())
+        // Pressed again right after, and the page answers that one: it isn't undone.
+        #expect(paused(c, after: "space(); pass(500); fire('keydown', person(body, { key: ' ' })); video.pause(); pass(80); fire('keyup', person(body, { key: ' ' })); pass(3000)"))
+        // Its player does nothing at all: the video is moved.
+        #expect(!paused(c, after: "players['watch-1'].play = players['watch-1'].pause = () => {}; space(); pass(600); pass(500)"))
+    }
+
+    @Test func playedFromElsewhereTheSiteIsTold() {
+        let c = start(Self.netflix)
+        #expect(c.evaluateScript("minds['watch-1'].paused = true; video.paused = true; video.play(); pass(1100); minds['watch-1'].paused").toBool() == false)
+        #expect(!paused(c, after: "pass(5000)"))
+        // Paused again in the meantime: it stays so.
+        #expect(paused(c, after: "minds['watch-1'].paused = true; video.pause(); video.play(); pass(500); video.pause(); pass(5000)"))
+        #expect(c.evaluateScript("asked.join()").toString() == "watch-1 play")
+    }
+
+    @Test func aPlayerShutInTheMiddleOfTheFilmStartsAgain() {
+        let shut = "video.paused = false; fire('timeupdate', { target: video }); video.volume = 0; video.muted = true; fire('volumechange', { target: video }); pass(1100); pass(1600)"
+        let button = "var pressed = 0; var play = new Element('button', 'Play'); play.getBoundingClientRect = () => ({ left: 460, top: 260, right: 540, bottom: 340, width: 80, height: 80 }); play.click = () => { pressed++; }; buttons = [play];"
+        let c = start(PlayerAnswers.script + ";" + "answers = false; pass(5000);" + button)
+        #expect(paused(c, after: shut)) // its button did nothing: at least the picture stops with the sound
+        #expect(c.evaluateScript("pressed").toInt32() == 1)
+        // You turned the sound off yourself.
+        #expect(!paused(c, after: "video.muted = false; video.volume = 1; pass(3000); fire('keydown', person(body, { key: 'm' })); \(shut)"))
+        #expect(c.evaluateScript("pressed").toInt32() == 1)
+        // The site only turned it down: no play button in sight.
+        #expect(!paused(c, after: "buttons = []; video.muted = false; video.volume = 1; pass(3000); \(shut)"))
     }
 }

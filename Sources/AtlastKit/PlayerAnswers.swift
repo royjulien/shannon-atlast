@@ -3,19 +3,45 @@ import WebKit
 /// Space, a click on play or pause, and the Mac's play/pause key always answer. A site's own player can stop
 /// listening while its video plays on (Netflix does now and then, until you reload): the key reaches the page, and
 /// nothing happens. So when one of them should have played or paused the page's main video and, a moment later,
-/// nothing at all has changed, the browser plays or pauses it itself. A page that answers never notices.
+/// nothing at all has changed, the browser does it. A page that answers never notices.
+///
+/// The site's own player is told, where it has a way to (Netflix), rather than its video moved behind its back: one
+/// that goes on thinking it's paused shuts itself after half an hour, in the middle of the film: no sound, a play
+/// button, and the picture still going. A site that shuts it all the same is started again where it was.
 @MainActor
-enum PlayerAnswers {
+final class PlayerAnswers: NSObject, WKScriptMessageHandler {
+    static let shared = PlayerAnswers()
     static let world = WKContentWorld.world(name: "atlast-player")
 
     static func install(in content: WKUserContentController) {
         content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world))
-        content.addUserScript(WKUserScript(source: mediaKeyScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        content.addUserScript(WKUserScript(source: pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        content.add(shared, contentWorld: world, name: "atlastPlayer")
+    }
+
+    /// When the browser had to answer for a page, or start its player again: the site, what was pressed and what came
+    /// of it, to find out why a player stopped listening. Nothing from a private window.
+    static let file = Atlast.support.appending(path: "player-answers.log")
+
+    nonisolated func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        MainActor.assumeIsolated {
+            guard let words = message.body as? String, let webView = message.webView,
+                  let tab = AppState.shared.allTabs.first(where: { $0.webView === webView }), !tab.isPrivate else { return }
+            SmallLog.add("\(message.frameInfo.securityOrigin.host) \(words.prefix(200))", to: Self.file)
+        }
+    }
+
+    /// Plays or pauses the page's main video through the site's own player; false where the site has no way to ask.
+    static func tell(_ webView: WKWebView, play: Bool) async -> Bool {
+        let told = try? await webView.callAsyncJavaScript("return globalThis.atlastTell ? atlastTell(play) : false", arguments: ["play": play], in: nil, contentWorld: world)
+        return told as? Bool ?? false
     }
 
     /// How long the page has to answer before the browser does: a key, then a click (which may first wait for a
     /// second one, for full screen).
     static let keyWait = 450, clickWait = 700
+    /// How long the site's own player has, once told, before its video is moved for it.
+    static let toldWait = 400
 
     /// The page's main video, in both scripts: the biggest one on screen, big enough to be what you're watching. Not a
     /// call (its picture isn't something you pause), nor a silent one going round and round behind a page's words.
@@ -39,14 +65,34 @@ enum PlayerAnswers {
       for (const type of ['play', 'pause', 'ended', 'emptied', 'seeking', 'waiting', 'ratechange']) {
         addEventListener(type, e => { if (e.target instanceof HTMLMediaElement) changed = performance.now(); }, true);
       }
+      const note = words => { try { window.webkit.messageHandlers.atlastPlayer.postMessage(words); } catch {} };
+      const say = (v, play) => !v.dispatchEvent(new Event(play ? 'atlastplay' : 'atlastpause', { cancelable: true })); // the page's side answers it, below
+      const move = (v, play) => { if (v.isConnected && !v.ended && v.paused === play) play ? v.play().catch(() => {}) : v.pause(); };
+      let thought = '', shown = performance.now();
+      addEventListener('atlastthinks', () => { thought = ', it thought so already'; }, true);
+      document.addEventListener('visibilitychange', () => { shown = performance.now(); });
+      let settling = null;
+      const answer = (v, play, how) => {
+        thought = '';
+        clearTimeout(settling);
+        const since = performance.now(), told = say(v, play), at = document.activeElement;
+        const what = `${how} ${play ? 'play' : 'pause'}${thought}, shown ${Math.round((performance.now() - shown) / 1000)} s ago${document.hasFocus() ? '' : ', no keyboard'}, in ${at ? at.tagName : '-'}`;
+        // Not once it moved, or you pressed again: that's the last word.
+        if (told) settling = setTimeout(() => { note(`${what}: told, ${v.paused === play ? 'nothing came' : 'done'}`); if (changed < since) move(v, play); }, \(toldWait));
+        else { note(`${what}: moved`); move(v, play); }
+      };
+      globalThis.atlastTell = play => { const v = main(); return !!v && v.paused === play && say(v, play); };
+      addEventListener('atlastkeyplay', e => answer(e.target, true, 'key'), true);
+      addEventListener('atlastkeypause', e => answer(e.target, false, 'key'), true);
+
       let misses = 0;             // presses in a row the page didn't answer
       let pictureAnswers = false; // a click on the picture has played or paused it here
       let waiting = null, pressed = null;
-      const forget = () => { clearTimeout(waiting); waiting = pressed = null; };
+      const forget = () => { clearTimeout(waiting); clearTimeout(settling); waiting = pressed = null; };
 
       // A press: the video as it was then. Held down, it means something else (twice the speed), so it's nothing.
       const press = v => ({ v, paused: v.paused, at: performance.now(), y: scrollY, top: v.getBoundingClientRect().top });
-      const watch = (was, wait, act, answered) => {
+      const watch = (was, wait, act, how, answered) => {
         clearTimeout(waiting);
         waiting = setTimeout(() => {
           waiting = null;
@@ -55,14 +101,14 @@ enum PlayerAnswers {
           if (!v.isConnected || v.ended || main() !== v) return;
           if (scrollY !== was.y || Math.abs(v.getBoundingClientRect().top - was.top) > 2) return; // it scrolled the page, or the part of it the video is in
           misses++;
-          if (act()) was.paused ? v.play().catch(() => {}) : v.pause();
+          if (act()) answer(v, was.paused, how);
         }, wait);
       };
 
       const words = el => (el.getAttribute('aria-label') || el.title || el.textContent || '').trim();
       const names = el => [el.id, el.getAttribute('class'), el.getAttribute('data-uia'), el.getAttribute('data-testid')].join(' ');
       const pressable = el => el instanceof Element && el.matches('button, a[href], [role=button], summary, input, select, [role^=menuitem], [role=option], [role=tab], [role=slider], [role=checkbox], [role=switch]');
-      const isPlay = el => /^(play|pause)( video)?( \\(\\w+\\)| keyboard shortcut \\w+)?$/i.test(words(el)) || /(play-?pause|play-button|play-control|playbutton|control-(play|pause))\\b/i.test(names(el));
+      const isPlay = el => /^(play|pause)( video)?( \\(\\w+\\)| keyboard shortcut \\w+)?$/i.test(words(el)) || /(play-?pause|play-button|play-control|playbutton|control-(play|pause)|blocked-play)\\b/i.test(names(el));
       const typing = el => el instanceof Element && (el.isContentEditable || el.matches('input, textarea, select, [role=textbox], [role=searchbox], [role=combobox]'));
       const plain = e => e.isTrusted && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
 
@@ -77,7 +123,7 @@ enum PlayerAnswers {
         const was = pressed;
         if (e.key !== ' ' || !was) return;
         pressed = null;
-        if (performance.now() - was.at < 400) watch(was, \(keyWait), () => !typing(document.activeElement));
+        if (performance.now() - was.at < 400) watch(was, \(keyWait), () => !typing(document.activeElement), 'space');
       }, true);
 
       const inside = (r, x, y, by) => x >= r.left - by && x <= r.right + by && y >= r.top - by && y <= r.bottom + by;
@@ -91,23 +137,92 @@ enum PlayerAnswers {
         pressed = null;
         if (!was || !plain(e) || e.button || performance.now() - was.at > 400) return;
         const button = e.composedPath().find(pressable);
-        if (button) { if (isPlay(button) && !button.disabled) watch(was, \(clickWait), () => true); return; }
+        if (button) { if (isPlay(button) && !button.disabled) watch(was, \(clickWait), () => true, 'button'); return; }
         if (typing(e.composedPath()[0]) || !inside(was.v.getBoundingClientRect(), e.clientX, e.clientY, 0)) return;
         if (e.detail > 1) { forget(); return; } // a double click: full screen
         // One click may only have closed a menu, so the browser steps in at the second that did nothing.
-        watch(was, \(clickWait), () => pictureAnswers && misses > 1, () => { pictureAnswers = true; });
+        watch(was, \(clickWait), () => pictureAnswers && misses > 1, 'picture', () => { pictureAnswers = true; });
       }, true);
       addEventListener('dblclick', forget, true);
+
+      // The site shut its player while the film ran: it silences the video, shows a play button, and forgets about the
+      // picture. Its button starts it again where it was. Not when you did something just then: M silences it too.
+      const heard = new WeakSet();
+      let person = -1e9;
+      for (const type of ['keydown', 'pointerdown', 'click']) addEventListener(type, e => { if (e.isTrusted) person = performance.now(); }, true);
+      for (const type of ['playing', 'timeupdate']) addEventListener(type, e => { const v = e.target; if (v instanceof HTMLMediaElement && !v.muted && v.volume > 0) heard.add(v); }, true);
+      const silent = v => v.muted && v.volume === 0 && !v.paused && v.isConnected;
+      addEventListener('volumechange', e => {
+        const v = e.target;
+        if (!(v instanceof HTMLMediaElement) || !heard.has(v) || !silent(v) || !(v.mediaKeys || String(v.src).startsWith('blob:')) || performance.now() - person < 1500) return;
+        heard.delete(v);
+        setTimeout(() => {
+          if (!silent(v)) return;
+          const r = v.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+          const size = el => { const b = el.getBoundingClientRect(); return b.width * b.height; };
+          const button = [...document.querySelectorAll('button, [role=button]')].find(b => {
+            const at = b.getBoundingClientRect();
+            return size(b) > 0 && !b.disabled && isPlay(b) && !/pause/i.test(words(b)) && inside(r, at.left + at.width / 2, at.top + at.height / 2, 0);
+          });
+          // Or whatever is drawn in the middle of the picture, if it's small enough to be a button.
+          const middle = document.elementFromPoint(x, y), drawn = middle && middle !== v && size(middle) < size(v) / 10 ? middle : null;
+          note(`shut while playing: ${button ? 'its button' : drawn ? 'the middle' : 'no button'}, ${middle ? middle.tagName + ' ' + names(middle).trim().slice(0, 80) : '-'}`);
+          if (!button && !drawn) return;
+          if (button) button.click(); else drawn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
+          setTimeout(() => { if (silent(v)) v.pause(); }, 1500);
+        }, 1000);
+      }, true);
     })();
     """
 
-    /// The Mac's play/pause key, and Control Center: they go to what the page set for them. The same watch, around that,
-    /// for the video that played last here: a page's handler may be for something else.
-    static let mediaKeyScript = """
+    /// The page's side. First, the site's own player, where it has one that can be asked: played or paused by it, its
+    /// picture, its buttons and its idea of whether you're watching stay together. Then the Mac's play/pause key and
+    /// Control Center, which go to what the page set for them: the same watch, around that, for the video that played
+    /// last here: a page's handler may be for something else.
+    static let pageScript = """
     (() => {
+      \(mainVideo)
+      // Netflix: the one whose place is the video's, as the next episode waits beside it.
+      const own = v => {
+        try {
+          const all = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+          const players = all.getAllPlayerSessionIds().map(id => all.getVideoPlayerBySessionId(id)).filter(p => p && typeof p.play === 'function' && typeof p.pause === 'function');
+          const off = p => { const at = Number(p.getCurrentTime()); return isFinite(at) ? Math.abs(at - v.currentTime * 1000) : Infinity; };
+          const near = players.sort((a, b) => off(a) - off(b))[0];
+          return near && off(near) < 5000 ? near : null;
+        } catch { return null; }
+      };
+      const thinksPaused = p => { try { return Boolean(p.isPaused ? p.isPaused() : p.getPaused()); } catch { return null; } };
+      const tell = (p, play) => {
+        // Already so, in its mind: the other way first, or it does nothing.
+        if (thinksPaused(p) === !play) { dispatchEvent(new Event('atlastthinks')); play ? p.pause() : p.play(); }
+        play ? p.play() : p.pause();
+      };
+      for (const play of [true, false]) addEventListener(play ? 'atlastplay' : 'atlastpause', e => {
+        e.stopImmediatePropagation();
+        const p = own(e.target);
+        if (!p) return;
+        try { tell(p, play); e.preventDefault(); } catch {}
+      }, true);
+
+      // Played from elsewhere (Control Center, headphones): a player that still thinks it's paused is told.
+      let look = null;
+      addEventListener('play', e => {
+        const v = e.target;
+        if (!(v instanceof HTMLMediaElement) || !window.netflix) return;
+        let tries = 0;
+        const check = () => {
+          const p = v.paused || v.ended || !v.isConnected ? null : own(v);
+          if (!p || thinksPaused(p) !== true) return;
+          try { p.play(); } catch {}
+          if (++tries < 3) look = setTimeout(check, 2000);
+        };
+        clearTimeout(look);
+        look = setTimeout(check, 1000);
+      }, true);
+
       const proto = window.MediaSession && MediaSession.prototype, set = proto && proto.setActionHandler;
       if (!set) return;
-      \(mainVideo)
       let changed = -1, last = null, waiting = null;
       for (const type of ['play', 'playing', 'pause', 'ended', 'emptied', 'seeking', 'waiting', 'ratechange']) {
         addEventListener(type, e => {
@@ -124,7 +239,7 @@ enum PlayerAnswers {
             const v = main(), wanted = action === 'pause', at = performance.now();
             clearTimeout(waiting);
             if (v && v === last && v.paused !== wanted) waiting = setTimeout(() => {
-              if (changed < at && v.isConnected && !v.ended && v.paused !== wanted) wanted ? v.pause() : v.play().catch(() => {});
+              if (changed < at && v.isConnected && !v.ended && v.paused !== wanted) v.dispatchEvent(new Event(wanted ? 'atlastkeypause' : 'atlastkeyplay'));
             }, \(clickWait));
             return handler.apply(this, details);
           }]);

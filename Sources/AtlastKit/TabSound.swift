@@ -69,13 +69,35 @@ final class SoundWatch: NSObject {
         tab.muted = on
     }
 
+    /// Goes up at each press: only the last one counts.
+    private var asked = 0
+
+    /// The site's own player first (PlayerAnswers), so it knows; then whatever still plays.
     func pause() {
-        webView.pauseAllMediaPlayback { [weak self] in MainActor.assumeIsolated { self?.refresh() } }
+        asked += 1
+        Task { [weak self, webView, asked] in
+            if await PlayerAnswers.tell(webView, play: false) { try? await Task.sleep(for: .milliseconds(PlayerAnswers.toldWait)) }
+            guard self?.asked == asked else { return }
+            await webView.pauseAllMediaPlayback()
+            self?.refresh()
+        }
     }
 
     /// Plays again what was paused: what WebKit takes for the page's main media, else the page's own media
     /// that had started.
     func play() {
+        asked += 1
+        Task { [weak self, webView, asked] in
+            if await PlayerAnswers.tell(webView, play: true) {
+                try? await Task.sleep(for: .milliseconds(PlayerAnswers.toldWait))
+                if await webView.requestMediaPlaybackState() == .playing { self?.refresh(); return }
+            }
+            guard self?.asked == asked else { return }
+            self?.playAnyway()
+        }
+    }
+
+    private func playAnyway() {
         if webView.responds(to: Self.playMedia) {
             typealias Player = @convention(c) (AnyObject, Selector, @escaping @convention(block) (Bool) -> Void) -> Void
             unsafeBitCast(webView.method(for: Self.playMedia), to: Player.self)(webView, Self.playMedia) { [weak self] played in
