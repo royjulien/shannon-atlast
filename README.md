@@ -7,11 +7,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5B9FE6" alt="License: MIT"></a>
 </p>
 
-<h2 align="center">A Mac browser with your AIs inside.</h2>
+<h2 align="center">Every AI and every Chrome profile, in one window.</h2>
 
 <p align="center">
-  Run Claude Code, Codex, Grok and Gemini side by side, next to the pages they work on.<br>
-  Each project stays signed in to its own accounts, so your AI opens the right one.
+  <b>Your AI CLIs and your browser, fused into one Mac app.</b><br>
+  Run Claude Code, Codex, Grok and Gemini side by side, in a chat you can read.<br>
+  Each project’s AI works on the web, signed in to the right account.
 </p>
 
 <p align="center">
@@ -28,7 +29,21 @@
   <img src="docs/images/window.webp" width="960" alt="Shannon Atlast on a Mac: projects and chats on the left, a chat with Claude in the middle, and the shop page Claude is building on the right.">
 </p>
 
-## Your AI keeps opening the wrong account
+## Today, you're the go-between
+
+Your AIs live in terminals. Your accounts live in Chrome. And you carry things from one to the other, all day long.
+
+<img src="assets/one-window.gif" alt="On the left, three terminals: claude, codex and grok. On the right, Chrome, signed in to the wrong account. You run back and forth between them. Then they slide together into one Shannon Atlast window: the chats, the answer, and the page, signed in as Work.">
+
+| Today | With Shannon Atlast |
+| --- | --- |
+| A terminal for Claude Code, one for Codex, one for Grok | **Every AI in one list.** The one that needs you goes to the top |
+| Answers in small gray type, scrolling by | **A chat you can read,** with pictures and buttons. The terminal is one click away |
+| Copy the command, run it, paste the error back | **You click Run.** Your AI hears how it went |
+| Type `/chrome` to pick which browser Claude gets | **Each project keeps its own account.** You pick it once |
+| Look for the tab your AI was in | **The page is next to the chat.** Watch it work |
+
+## Your AI stays in the right account
 
 You have a work account and a personal one. You ask your AI to answer your work email. Then you start a second chat,
 and the first one ends up in the wrong account. Nobody tells you.
@@ -48,20 +63,6 @@ In Shannon you pick the account once, for the whole project. Three jobs, three a
 <tr>
 <td width="50%" valign="middle">
 
-### The right account, every time
-
-Give each project its own browser profile: work, home, each client. Every chat in the project opens the web signed in as that one. An AI has to ask you before it uses another.
-
-[Docs →](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/right-account/)
-
-</td>
-<td width="50%">
-  <a href="https://royjulien.github.io/shannon-atlast/docs/web-for-ai/right-account/"><img src="assets/readme/account.webp" alt="A project’s settings. Signed in as: Shop. Claude asks before it uses another." width="100%"></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
 ### All your AIs, side by side
 
 Claude, ChatGPT, Grok and Gemini, each with the plan or key you already have. Start as many chats as you like. The one that needs you moves to the top.
@@ -71,6 +72,34 @@ Claude, ChatGPT, Grok and Gemini, each with the plan or key you already have. St
 </td>
 <td width="50%">
   <a href="https://royjulien.github.io/shannon-atlast/docs/window/sessions/"><img src="assets/readme/side-by-side.webp" alt="The sidebar: one chat needs you, two are working, the others are done" width="100%"></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Click Run. That’s it.
+
+Your AI gives you a command. You click, a terminal opens under the chat and runs it, and your AI hears how it went. When it works, the terminal closes.
+
+[Docs →](https://royjulien.github.io/shannon-atlast/docs/ai/run-commands/)
+
+</td>
+<td width="50%">
+  <a href="https://royjulien.github.io/shannon-atlast/docs/ai/run-commands/"><img src="assets/readme/run.webp" alt="A command in the chat, running in a terminal under it" width="100%"></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### The right account, every time
+
+Give each project its own browser profile: work, home, each client. Every chat in the project opens the web signed in as that one. An AI has to ask you before it uses another.
+
+[Docs →](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/right-account/)
+
+</td>
+<td width="50%">
+  <a href="https://royjulien.github.io/shannon-atlast/docs/web-for-ai/right-account/"><img src="assets/readme/account.webp" alt="A project’s settings. Signed in as: Shop. Claude asks before it uses another." width="100%"></a>
 </td>
 </tr>
 <tr>
@@ -99,20 +128,6 @@ It opens pages, clicks and types in tabs of its own, while you go on in yours. W
 </td>
 <td width="50%">
   <a href="https://royjulien.github.io/shannon-atlast/docs/web-for-ai/how-it-works/"><img src="assets/readme/own-tabs.webp" alt="Claude is using 3 tabs, shown live, with a button to pause them all" width="100%"></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Click Run. That’s it.
-
-Your AI gives you a command. You click, a terminal opens under the chat and runs it, and your AI hears how it went. When it works, the terminal closes.
-
-[Docs →](https://royjulien.github.io/shannon-atlast/docs/ai/run-commands/)
-
-</td>
-<td width="50%">
-  <a href="https://royjulien.github.io/shannon-atlast/docs/ai/run-commands/"><img src="assets/readme/run.webp" alt="A command in the chat, running in a terminal under it" width="100%"></a>
 </td>
 </tr>
 <tr>
@@ -250,7 +265,10 @@ You need Swift 6.2 and Xcode 26. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest
 
 ## Why the name?
 
-Claude and Chrome had a baby. Put "Claude" in front of each word: **Claude Shannon** worked out how to measure
+Claude and Chrome had a baby. It began as two apps: Shannon ran the AIs, and Atlast was a browser with profiles. Each one needed the other all day
+long, so we made them one.
+
+Put "Claude" in front of each word: **Claude Shannon** worked out how to measure
 information in 1948, and **Claude Atlast** sounds like Cloud Atlas. It means your AI can use all your Chrome profiles, at
 last.
 

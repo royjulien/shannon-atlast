@@ -10,13 +10,13 @@ web
 Plain files in `public/`, made from the canvas boards in `boards/` (see `README.md`). Hosted on GitHub Pages.
 
 ## Users
-People who use Chrome and an AI on a Mac, many of them not terminal users, who have more than one account (a shop, a client, their own).
+People who run AI CLIs (Claude Code, Codex, Grok, Gemini) on a Mac, several at a time, for more than one project or account: a job, a client, a shop, their own. What hurts today: a terminal window per AI, answers that are hard to read, copying commands and errors back and forth, `/chrome` to pick the browser again, and an AI that ends up in the wrong account.
 
 ## Product Purpose
-The website for Shannon Atlast, a free, open-source Mac app: a browser with Claude and ChatGPT inside. Success is a download or a GitHub star.
+The website for Shannon Atlast, a free, open-source Mac app: the AI CLIs and a browser with Chrome's profiles, fused into one window. Success is a download or a GitHub star.
 
 ## Positioning
-Each project has its own browser profile, so its AI always opens the right account, and many can work at once.
+"Every AI and every Chrome profile, in one window." It isn't a browser with an AI added, and it isn't a terminal with a web view: it began as two apps (Shannon ran the AIs, Atlast was a browser with profiles), and one needs the other. The story: today, you're the go-between; with Shannon Atlast, nobody has to be. Then the proof, in this order: one window for every AI, a terminal made nice to use, a browser of its own for each AI, the right account every time.
 
 ## Capabilities and Constraints
 - The browser is WebKit, not Chrome. It brings Chrome profiles over. No Chrome extensions, and passkeys don't work yet.

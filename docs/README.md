@@ -42,7 +42,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 
 - [Tabs, search and pages](browser/basics.md): Open sites, sort your tabs, get back what you closed, and find your history, bookmarks and downloads.
 - [Profiles](browser/profiles.md): Keep work, home and each client apart. Every profile has its own sign-ins, tabs, history and passwords.
-- [Bring Chrome or Safari over](browser/bring-chrome-or-safari.md): Move your sign-ins, passwords, history and bookmarks into Shannon in a few minutes.
+- [Bring Chrome or Safari over](browser/bring-chrome-or-safari.md): Move your sign-ins, passwords, history and bookmarks into Shannon in a minute or two.
 - [Passwords, cards and forms](browser/passwords.md): Shannon keeps your passwords and cards in your Mac’s keychain, fills them in for you, and never shows them to your AI.
 - [Ad blocker](browser/ad-blocker.md): Ads and trackers are blocked from the start. Let them through on one site with one click.
 - [Private browsing](browser/private.md): Tabs that forget. No history, no saved passwords, and every sign-in is gone when you close the last one.
