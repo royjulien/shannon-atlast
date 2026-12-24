@@ -11,6 +11,8 @@ final class Session: Identifiable {
         let text: String
         /// A line under the question.
         var detail: String?
+        /// What you do there, one thing after the other (request_user's `steps`).
+        var steps: [String] = []
         let choices: [String]
         /// Set when the choices are profiles, in the same order; the answer is then the profile's id.
         var profiles: [Profile] = []
@@ -71,7 +73,7 @@ final class Session: Identifiable {
 
     /// Shows the question to the user and waits for the answer (10 minutes at most).
     /// One question at a time: the next waits for the answer to this one.
-    func ask(_ text: String, detail: String? = nil, choices: [String], profiles: [Profile] = [], permission: Bool = false,
+    func ask(_ text: String, detail: String? = nil, steps: [String] = [], choices: [String], profiles: [Profile] = [], permission: Bool = false,
              tab: UUID? = nil) async -> String {
         while question != nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard state != .ended else { return "The session ended." }
@@ -79,7 +81,7 @@ final class Session: Identifiable {
         state = .needsYou
         record("Needs you: \(text)", inTab: false)
         return await withCheckedContinuation { continuation in
-            question = Question(text: text, detail: detail, choices: choices, profiles: profiles, permission: permission, tab: tab,
+            question = Question(text: text, detail: detail, steps: steps, choices: choices, profiles: profiles, permission: permission, tab: tab,
                                 continuation: continuation)
             let asked = question?.id
             Task { @MainActor [weak self] in

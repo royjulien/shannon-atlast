@@ -485,10 +485,10 @@ struct PageWithChat<Page: View>: View {
                 ClearOfInspector(atlast: atlast) {
                     VStack(spacing: 8) {
                         // Watching Claude at work: what it does, and the way back to your page.
-                        if atlast.showsPagePill { atlast.pagePill.padding(.bottom, alone && model.pageChat == .floating ? 0 : 16) }
+                        if atlast.showsPagePill, !model.cardSpeaksForPage(in: windowID, place: !alone ? .shared : model.pageChat == .hidden ? .alone : .page) { atlast.pagePill.padding(.bottom, alone && model.pageChat == .floating ? 0 : 16) }
                         if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
-                        if alone, model.pageChat == .hidden {
-                            AttentionLine(windowID: windowID, model: model, place: .alone).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 16)
+                        if !alone || model.pageChat == .hidden {
+                            AttentionLine(windowID: windowID, model: model, place: alone ? .alone : .shared).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 16)
                         }
                     }
                 }

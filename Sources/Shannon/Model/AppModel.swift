@@ -105,6 +105,9 @@ final class AppModel {
         }
     }
     /// ⌘J: away, and back where it was.
+    /// Questions you folded to one line, in every window, until you open them again.
+    var foldedQuestions: Set<UUID> = []
+
     func togglePageChat() {
         pageChat = pageChat == .hidden ? PageChat(rawValue: UserDefaults.standard.string(forKey: "pageChatShown") ?? "") ?? .floating : .hidden
     }

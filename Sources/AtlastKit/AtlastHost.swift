@@ -178,6 +178,17 @@ public final class AtlastWindow {
     public func showPage(of question: BrowserQuestion, at index: Int = 0) {
         if question.pages.indices.contains(index) { watch(tab: question.pages[index].id) }
     }
+    /// Whether the page on show is one it's about.
+    public func isShowing(_ question: BrowserQuestion) -> Bool {
+        guard browser.seen == nil, let id = browser.focusedClaudeTabID ?? browser.currentProfile.selectedTab?.id else { return false }
+        return question.pages.contains { $0.id == id }
+    }
+    /// The page on show is one of an AI's own tabs: you can make it yours, or go back to your page.
+    public var watchesAITab: Bool { browser.focusedClaudeTab != nil }
+    public func takeOverWatched() { if let tab = browser.focusedClaudeTab { browser.takeOver(tab) } }
+    public func backToYourPage() { browser.focusedClaudeTabID = nil }
+    /// Whether that profile is the one this window is in.
+    public func isIn(profile id: String) -> Bool { browser.currentProfile.home.id == id }
     private func watch(tab id: UUID) {
         if let tab = browser.sessions.lazy.flatMap(\.tabs).first(where: { $0.id == id }) { return browser.focusClaudeTab(tab) }
         showTab(id)

@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+Better:
+
+- When an AI needs you in the browser, its card stays with you. It follows you to the page it's about, side by side and stacked too, and it's the same in every window and profile. Before, on the page itself, only a small "Needs you" was left, without what to do.
+- That card is easier to read: who asks, what it needs, then what to do, step by step. The next thing to click stands out: Show the page first, Done once you're there.
+- Fold it to one line with the arrow in its corner. It stays folded everywhere until you open it.
+
 ## 0.2.4
 
 New:
