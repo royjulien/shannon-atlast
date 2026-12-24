@@ -54,14 +54,9 @@ enum SavedLogins {
     private static func file(_ profile: String) -> URL { Atlast.directory(for: profile).appending(path: "logins.json") }
 
     /// nil when the profile's passwords were imported before this list existed.
-    static func read(profile: String) -> [SavedLogin]? {
-        (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([SavedLogin].self, from: $0) }
-    }
+    static func read(profile: String) -> [SavedLogin]? { Atlast.read(file(profile)) }
 
-    static func write(_ logins: [SavedLogin], profile: String) {
-        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(logins).write(to: file(profile), options: .atomic)
-    }
+    static func write(_ logins: [SavedLogin], profile: String) { Atlast.write(logins, to: file(profile)) }
 }
 
 enum CardVault {
@@ -69,8 +64,7 @@ enum CardVault {
 
     static func save(_ cards: [SavedCard], profile: String) throws {
         try PasswordVault.store(cards, service: PasswordVault.cards, profile: profile)
-        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(cards.map(\.summary)).write(to: file(profile), options: .atomic)
+        Atlast.write(cards.map(\.summary), to: file(profile))
     }
 
     /// Adds a browser's cards to the ones saved, which stay; one that's in both takes the browser's date and name.
@@ -87,9 +81,7 @@ enum CardVault {
     static func all(profile: String) throws -> [SavedCard] { try PasswordVault.read(service: PasswordVault.cards, profile: profile) ?? [] }
     static func load(profile: String) -> [SavedCard] { (try? all(profile: profile)) ?? [] }
 
-    static func summaries(profile: String) -> [CardSummary] {
-        (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([CardSummary].self, from: $0) } ?? []
-    }
+    static func summaries(profile: String) -> [CardSummary] { Atlast.read(file(profile)) ?? [] }
 }
 
 /// Clicking a sign-in or card field shows the saved accounts or cards for it in a small menu under the

@@ -102,7 +102,7 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
 
     override init() {
         super.init()
-        let records = Atlast.defaults.data(forKey: Self.kept).flatMap { try? JSONDecoder().decode([Record].self, from: $0) } ?? []
+        let records: [Record] = Atlast.read(key: Self.kept) ?? []
         items = records.map { record in
             let item = DownloadItem(name: record.name, secret: false, started: record.date)
             item.destination = URL(fileURLWithPath: record.path)

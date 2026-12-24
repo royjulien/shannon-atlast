@@ -27,6 +27,19 @@ import Testing
         #expect(two.count == 1 && two[0].count == 2)
     }
 
+    @Test func whatIsKeptInAFileReadsBack() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "kept-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "Profiles/a/entries.json"), all = [entry("a.com", "id", "42", ago: 0.5)]
+        let missing: [FormEntry]? = Atlast.read(file)
+        #expect(missing == nil)
+        #expect(Atlast.write(all, to: file)) // making its folders
+        #expect(Atlast.read(file) == all)
+        try Data("{".utf8).write(to: file)
+        let broken: [FormEntry]? = Atlast.read(file)
+        #expect(broken == nil)
+    }
+
     @Test func cardNumbersAndParagraphsAreNotKept() {
         #expect(!FormEntries.worthKeeping("4242 4242 4242 4242"))
         #expect(!FormEntries.worthKeeping("line one\nline two"))

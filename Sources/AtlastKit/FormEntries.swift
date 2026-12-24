@@ -23,7 +23,7 @@ enum FormEntries {
     static func all(profile: String) -> [FormEntry] {
         lock.lock(); defer { lock.unlock() }
         if let known = cache[profile] { return known }
-        let read = (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([FormEntry].self, from: $0) } ?? []
+        let read: [FormEntry] = Atlast.read(file(profile)) ?? []
         cache[profile] = read
         return read
     }
@@ -31,8 +31,7 @@ enum FormEntries {
     private static func write(_ entries: [FormEntry], profile: String) {
         let kept = Array(entries.sorted { $0.lastUsed > $1.lastUsed }.prefix(limit))
         lock.lock(); cache[profile] = kept; lock.unlock()
-        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(kept).write(to: file(profile), options: .atomic)
+        Atlast.write(kept, to: file(profile))
     }
 
     /// A form was sent: what was in its fields is kept (or counted again).

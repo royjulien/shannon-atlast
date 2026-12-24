@@ -179,6 +179,18 @@ enum Atlast {
     static func directory(for profile: String) -> URL {
         support.appending(path: "Profiles/\(profile)")
     }
+
+    /// What's kept as JSON in a file, or under a key of the settings; nil if it's not there or can't be read.
+    static func read<T: Decodable>(_ file: URL) -> T? { decode(try? Data(contentsOf: file)) }
+    static func read<T: Decodable>(key: String) -> T? { decode(defaults.data(forKey: key)) }
+    private static func decode<T: Decodable>(_ data: Data?) -> T? { data.flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+
+    /// Keeps it in a file, whole or not at all; whether it did.
+    @discardableResult static func write(_ value: some Encodable, to file: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? data.write(to: file, options: .atomic)) != nil
+    }
 }
 
 extension WKWebView {
@@ -438,8 +450,7 @@ final class Profile: Identifiable {
         dataStore = WKWebsiteDataStore(forIdentifier: record.store)
         Atlast.signInsLikeChrome(dataStore)
         let folder = Atlast.directory(for: record.id)
-        ownBookmarks = (try? Data(contentsOf: folder.appending(path: "bookmarks.json")))
-            .flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) } ?? []
+        ownBookmarks = Atlast.read(folder.appending(path: "bookmarks.json")) ?? []
         ownPicture = NSImage(contentsOf: folder.appending(path: "picture.png"))
     }
 
@@ -494,11 +505,7 @@ final class Profile: Identifiable {
     var record: ProfileRecord { ProfileRecord(id: home.id, name: name, color: color, store: storeID, chrome: chromeID) }
     var selectedTab: BrowserTab? { tabs.first { $0.id == selectedTabID } }
 
-    func saveBookmarks() {
-        let folder = Atlast.directory(for: home.id)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(bookmarks).write(to: folder.appending(path: "bookmarks.json"), options: .atomic)
-    }
+    func saveBookmarks() { Atlast.write(bookmarks, to: Atlast.directory(for: home.id).appending(path: "bookmarks.json")) }
 }
 
 /// What every window shares: profiles and their tabs, Claude's sessions, history, settings.
@@ -637,8 +644,7 @@ final class Browser {
         }
         app.loaded = true
         AdBlocking.shared.start()
-        let saved = (try? Data(contentsOf: Self.profilesFile))
-            .flatMap { try? JSONDecoder().decode([ProfileRecord].self, from: $0) } ?? []
+        let saved: [ProfileRecord] = Atlast.read(Self.profilesFile) ?? []
         // The file used to hold only Chrome profiles; now it holds every profile, built-in ones included.
         let complete = Atlast.defaults.bool(forKey: Self.profilesComplete)
         let records = complete ? saved : ProfileRecord.builtIn.filter { own in !saved.contains { $0.id == own.id } } + saved
@@ -1152,8 +1158,7 @@ final class Browser {
     private static let profilesComplete = "profiles.complete"
 
     private func saveProfiles() {
-        try? FileManager.default.createDirectory(at: Atlast.support, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(profiles.map(\.record)).write(to: Self.profilesFile, options: .atomic)
+        Atlast.write(profiles.map(\.record), to: Self.profilesFile)
         Atlast.defaults.set(true, forKey: Self.profilesComplete)
     }
 
@@ -1288,9 +1293,7 @@ final class Browser {
         let defaults = Atlast.defaults
         let records = defaults.array(forKey: "tabs.v2.\(profile.id)") as? [[String: String]]
             ?? (defaults.stringArray(forKey: "tabs.\(profile.id)") ?? []).map { ["url": $0, "title": ""] }
-        let groups = defaults.data(forKey: "groups.\(profile.id)")
-            .flatMap { try? JSONDecoder().decode([TabGroup].self, from: $0) } ?? []
-        restore(profile, records: records, groups: groups, selected: defaults.integer(forKey: "selected.\(profile.id)"))
+        restore(profile, records: records, groups: Atlast.read(key: "groups.\(profile.id)") ?? [], selected: defaults.integer(forKey: "selected.\(profile.id)"))
     }
 
     func restore(_ profile: Profile, records: [[String: String]], groups: [TabGroup], selected: Int) {

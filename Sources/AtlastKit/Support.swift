@@ -247,7 +247,7 @@ final class HistoryStore {
            FileManager.default.fileExists(atPath: shared.path) {
             file = shared
         }
-        let list = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Visit].self, from: $0) } ?? []
+        let list: [Visit] = Atlast.read(file) ?? []
         visits[profile] = list
         return list
     }
@@ -266,11 +266,8 @@ final class HistoryStore {
     }
 
     private nonisolated static func write(_ list: [Visit], profile: String) {
-        let folder = Atlast.directory(for: profile)
-        guard let data = try? JSONEncoder().encode(list) else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: "history.json"), options: .atomic)
-        if profile == "personal" { try? FileManager.default.removeItem(at: Atlast.support.appending(path: "history.json")) }
+        guard Atlast.write(list, to: Atlast.directory(for: profile).appending(path: "history.json")), profile == "personal" else { return }
+        try? FileManager.default.removeItem(at: Atlast.support.appending(path: "history.json"))
     }
 
     /// The app is quitting: what hasn't been written yet is, now.

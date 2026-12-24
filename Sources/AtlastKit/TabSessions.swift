@@ -56,8 +56,7 @@ extension Browser {
     private func closedStack(_ profile: Profile) -> [[ClosedTab]] {
         if let stack = app.closedTabs[profile.home.id] { return stack }
         if profile.isPrivate { return [] }
-        let stack = Atlast.defaults.data(forKey: "closed.\(profile.home.id)")
-            .flatMap { try? JSONDecoder().decode([[ClosedTab]].self, from: $0) } ?? []
+        let stack: [[ClosedTab]] = Atlast.read(key: "closed.\(profile.home.id)") ?? []
         app.closedTabs[profile.home.id] = stack
         return stack
     }
@@ -168,16 +167,13 @@ extension Browser {
             backup.groups[profile.id] = profile.groups
             backup.selected[profile.id] = Atlast.defaults.integer(forKey: "selected.\(profile.id)")
         }
-        guard let data = try? JSONEncoder().encode(backup) else { return }
-        try? FileManager.default.createDirectory(at: Atlast.support, withIntermediateDirectories: true)
-        try? data.write(to: Self.backupFile, options: .atomic)
+        Atlast.write(backup, to: Self.backupFile)
     }
 
     /// If the saved tabs are gone (settings lost, a crash mid-write) but the backup still has them, every
     /// one of them comes back. Closing all your tabs empties both, so that never brings anything back.
     func recoverLostTabs() {
-        guard let data = try? Data(contentsOf: Self.backupFile),
-              let backup = try? JSONDecoder().decode(Backup.self, from: data) else { return }
+        guard let backup: Backup = Atlast.read(Self.backupFile) else { return }
         for profile in profiles where profile.tabs.isEmpty {
             // Those its other windows had, too, unless they're back already.
             let sets = [profile.id] + backup.tabs.keys.filter { id in

@@ -135,9 +135,7 @@ final class DeviceCanvas {
         let handler = SyncHandler()
         self.handler = handler
         handler.canvas = self
-        let record = (Atlast.defaults.data(forKey: Self.saved))
-            .flatMap { try? JSONDecoder().decode(CanvasRecord.self, from: $0) }
-        if let record, !record.items.isEmpty {
+        if let record: CanvasRecord = Atlast.read(key: Self.saved), !record.items.isEmpty {
             record.items.prefix(Self.limit).forEach { devices.append(makeDevice($0)) }
         } else {
             for preset in [DevicePreset.all[0], .standard(.tablet), .standard(.phone)] { devices.append(makeDevice(.init(preset))) }
