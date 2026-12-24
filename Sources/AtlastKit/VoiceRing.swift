@@ -213,19 +213,17 @@ public final class VoiceRingView: NSView {
         return layer
     }
 
-    func ring(radius: Double, width: Double, _ color: NSColor) -> CAShapeLayer {
-        let layer = stroke(VoiceRingFilm.circle(radius: radius, side: side), width: width, color)
+    func ring(radius: Double, width: Double, _ color: NSColor, at centre: CGPoint = CGPoint(x: 50, y: 50)) -> CAShapeLayer {
+        let around = CGRect(x: (centre.x - radius) * unit, y: (centre.y - radius) * unit, width: 2 * radius * unit, height: 2 * radius * unit)
+        let layer = stroke(CGPath(ellipseIn: around, transform: nil), width: width, color)
         layer.position = CGPoint(x: frame.midX, y: frame.midY)
         return layer
     }
 
+    /// The same, filled.
     func dot(radius: Double, _ color: NSColor, at centre: CGPoint = CGPoint(x: 50, y: 50)) -> CAShapeLayer {
-        let layer = CAShapeLayer()
-        layer.frame = CGRect(origin: .zero, size: frame.size)
-        layer.position = CGPoint(x: frame.midX, y: frame.midY)
-        layer.contentsScale = scale
-        layer.fillColor = color.cgColor
-        layer.path = CGPath(ellipseIn: CGRect(x: (centre.x - radius) * unit, y: (centre.y - radius) * unit, width: 2 * radius * unit, height: 2 * radius * unit), transform: nil)
+        let layer = ring(radius: radius, width: 0, color, at: centre)
+        (layer.strokeColor, layer.fillColor) = (nil, color.cgColor)
         return layer
     }
 
@@ -301,28 +299,23 @@ enum VoiceRingFilm {
         case (.quiet, true): [0x6E675F]
         case (.quiet, false): [0x8C857E]
         }
-        return hex.map { NSColor(srgbRed: CGFloat($0 >> 16 & 0xFF) / 255, green: CGFloat($0 >> 8 & 0xFF) / 255, blue: CGFloat($0 & 0xFF) / 255, alpha: 1) }
+        return hex.map(Look.color)
     }
 
     /// One line: a circle of `radius` that rises and dips `waves` times by `amplitude`, most at the angle `loose`
-    /// (`least` of that, opposite).
+    /// (`least` of that, opposite). `from`: left open there, so it can be drawn bit by bit.
     static func loop(_ line: Int, radius: Double, amplitude: Double, waves: Double = 3, phase: Double = 0, loose: Double = .pi,
-                     least: Double = 0.25, side: CGFloat, points: Int = 120) -> CGPath {
-        let path = CGMutablePath(), unit = Double(side) / 100
-        for j in 0..<points {
-            let t = 2 * .pi * Double(j) / Double(points)
+                     least: Double = 0.25, from: Double? = nil, side: CGFloat) -> CGPath {
+        let path = CGMutablePath(), unit = Double(side) / 100, points = 120
+        for j in 0..<(from == nil ? points : points + 1) {
+            let t = (from ?? 0) + 2 * .pi * Double(j) / Double(points)
             let envelope = least + (1 - least) * (1 + cos(t - loose)) / 2
             let r = radius + amplitude * envelope * sin(waves * t + 2 * .pi * Double(line) / 3 - phase)
             let p = CGPoint(x: (50 + r * cos(t)) * unit, y: (50 - r * sin(t)) * unit)
             if j == 0 { path.move(to: p) } else { path.addLine(to: p) }
         }
-        path.closeSubpath()
+        if from == nil { path.closeSubpath() }
         return path
-    }
-
-    static func circle(radius: Double, side: CGFloat) -> CGPath {
-        let unit = side / 100
-        return CGPath(ellipseIn: CGRect(x: (50 - radius) * unit, y: (50 - radius) * unit, width: 2 * radius * unit, height: 2 * radius * unit), transform: nil)
     }
 
     /// The opening: for each line, its shape frame after frame, evenly spaced over `duration`; how much of it is
@@ -341,20 +334,7 @@ enum VoiceRingFilm {
     /// the one before, turning clockwise, and settle into one full circle. Then, for as long as Shannon is still
     /// opening, the circle swells into the three lines and settles again.
     static func loading(_ side: CGFloat) -> Opening {
-        let fps = 20.0, frames = Int(settling * fps), points = 120
-        /// One line from the top round to the top again, open so it can be drawn bit by bit.
-        func line(_ i: Int, amplitude: Double, from: Double, loose: Double, travel: Double) -> CGPath {
-            let unit = Double(side) / 100
-            let path = CGMutablePath()
-            for j in 0...points {
-                let t = from + 2 * .pi * Double(j) / Double(points)
-                let envelope = 0.25 + 0.75 * (1 + cos(t - loose)) / 2
-                let r = 36 + amplitude * envelope * sin(3 * t + 2 * .pi * Double(i) / 3 - travel)
-                let p = CGPoint(x: (50 + r * cos(t)) * unit, y: (50 - r * sin(t)) * unit)
-                if j == 0 { path.move(to: p) } else { path.addLine(to: p) }
-            }
-            return path
-        }
+        let fps = 20.0, frames = Int(settling * fps)
         func settle(_ time: Double) -> Double { let e = min(1, time / settling); return e * e * (3 - 2 * e) }
         // How far the waves have travelled by then: they slow down as the circle settles.
         var travel = [0.0], loose = [Double.pi]
@@ -367,8 +347,8 @@ enum VoiceRingFilm {
         let lines = (0..<3).map { i in
             (0...frames).map { f -> CGPath in
                 let s = settle(Double(f) / fps)
-                return line(i, amplitude: 6 * pow(1 - s, 1.3), from: top + 0.9 * s, loose: loose[f],
-                            travel: travel[f] * (1 + Double(i) * 0.12))
+                return loop(i, radius: 36, amplitude: 6 * pow(1 - s, 1.3), phase: travel[f] * (1 + Double(i) * 0.12), loose: loose[f],
+                            from: top + 0.9 * s, side: side)
             }
         }
         let growth = (0..<3).map { i in
@@ -382,8 +362,8 @@ enum VoiceRingFilm {
             (0...frames).map { f -> CGPath in
                 let time = Double(f) / fps
                 let swell = min(1, max(0, (time - Double(i) * 0.15) / (settling - 0.3)))
-                return line(i, amplitude: 6 * pow(sin(.pi * swell), 1.5), from: end, loose: .pi + 0.7 * time,
-                            travel: 1.9 * time * (1 + Double(i) * 0.12))
+                return loop(i, radius: 36, amplitude: 6 * pow(sin(.pi * swell), 1.5), phase: 1.9 * time * (1 + Double(i) * 0.12), loose: .pi + 0.7 * time,
+                            from: end, side: side)
             }
         }
         return Opening(lines: lines, duration: settling, then: then, growth: growth)

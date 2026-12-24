@@ -52,7 +52,7 @@ public enum Look {
     public static let running = pair(dark: 0x4FD1A5, light: 0x0F7D62)
     /// Failed, or can't be undone.
     public static let danger = pair(dark: 0xFF8F86, light: 0xB3261E)
-    public static let dangerFill = NSColor(srgbRed: 0xB3 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1)
+    public static let dangerFill = color(0xB3362B)
     public static let quiet = pair(dark: 0x6E675F, light: 0x8C857E)
 
     // MARK: Text sizes
@@ -86,10 +86,11 @@ public enum Look {
     public static let target: CGFloat = 28
     public static let button: CGFloat = 32
 
+    static func color(_ hex: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+
     public static func pair(dark: UInt32, light: UInt32) -> NSColor {
-        func color(_ hex: UInt32) -> NSColor {
-            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        }
         let dark = color(dark), light = color(light)
         return NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
