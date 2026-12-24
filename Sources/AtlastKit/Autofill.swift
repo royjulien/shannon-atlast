@@ -300,11 +300,12 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private func sync() {
         guard let field, let webView = field.webView else { return }
         let shown = menu.visible
-        Task {
-            _ = try? await webView.callAsyncJavaScript("window.__atlastAutofill && window.__atlastAutofill.state(shown, highlighted)",
-                                                       arguments: ["shown": shown, "highlighted": highlighted],
-                                                       in: field.frame, contentWorld: Self.world)
-        }
+        Task { await run("window.__atlastAutofill && window.__atlastAutofill.state(shown, highlighted)", ["shown": shown, "highlighted": highlighted], in: webView, field.frame) }
+    }
+
+    /// One of the page script's steps, in a frame.
+    private func run(_ step: String, _ values: [String: Any], in webView: WKWebView, _ frame: WKFrameInfo) async {
+        _ = try? await webView.callAsyncJavaScript(step, arguments: values, in: frame, contentWorld: Self.world)
     }
 
     private func key(_ key: String) {
@@ -381,8 +382,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             case .entry(let entry):
                 let site = FormEntries.site(of: field.host)
                 Task.detached { FormEntries.record([(entry.field, entry.value)], site: site, profile: profile) }
-                _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillEntry(value)",
-                                                           arguments: ["value": entry.value], in: field.frame, contentWorld: Self.world)
+                await run("return window.__atlastAutofill.fillEntry(value)", ["value": entry.value], in: webView, field.frame)
 
             case .card(let summary):
                 guard await verify("fill your \(summary.network) ending in \(summary.last4)") else { return }
@@ -395,19 +395,14 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 frames += (cardFrames[ObjectIdentifier(webView)] ?? []).filter {
                     $0.securityOrigin.host == origin.host && $0.securityOrigin.protocol == origin.protocol && $0.securityOrigin.port == origin.port
                 }
-                for frame in frames {
-                    _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillCard(card)",
-                                                               arguments: ["card": values], in: frame, contentWorld: Self.world)
-                }
+                for frame in frames { await run("return window.__atlastAutofill.fillCard(card)", ["card": values], in: webView, frame) }
             }
         }
     }
 
     private func fill(_ username: String, _ password: String, in webView: WKWebView, frame: WKFrameInfo) async {
         if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: frame)) }
-        _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillLogin(username, password)",
-                                                   arguments: ["username": username, "password": password],
-                                                   in: frame, contentWorld: Self.world)
+        await run("return window.__atlastAutofill.fillLogin(username, password)", ["username": username, "password": password], in: webView, frame)
     }
 
     /// After unlocking, the menu comes back under the same field.
