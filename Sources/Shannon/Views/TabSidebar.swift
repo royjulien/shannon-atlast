@@ -291,11 +291,7 @@ struct SidebarTabRow: View {
     /// Over the close button, whose click the row gets too: closing a tab isn't opening it.
     @State private var overClose = false
     @State private var height: CGFloat = 30
-    @State private var draft = ""
     @AppStorage(SidebarDensity.key) private var compact = false
-    @FocusState private var fieldFocused: Bool
-
-    private var isRenaming: Bool { model.renamingTabID == tab.id }
 
     var body: some View {
         let status = model.status(ofTab: tab)
@@ -305,7 +301,7 @@ struct SidebarTabRow: View {
                 .padding(.top, asks ? 2 * scale : 0)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8 * scale) {
-                    if isRenaming { nameField } else {
+                    if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
                         Text(tab.displayTitle)
                             .font(.system(size: 13 * scale, weight: asks || status == .finished ? .semibold : .regular))
                             .foregroundStyle(.look(Look.text))
@@ -374,20 +370,6 @@ struct SidebarTabRow: View {
         .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
         .help(([subtitle] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
             .compactMap { $0 }.joined(separator: "\n"))
-    }
-
-    private var nameField: some View {
-        TextField("Name", text: $draft)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13 * scale))
-            .focused($fieldFocused)
-            .onSubmit(commitRename)
-            .onExitCommand { model.renamingTabID = nil }
-            .onChange(of: fieldFocused) { _, focused in if !focused { commitRename() } }
-            .onAppear {
-                draft = tab.customTitle ?? tab.displayTitle
-                DispatchQueue.main.async { fieldFocused = true }
-            }
     }
 
     /// Small, after the name: another AI, pinned, split.
@@ -465,13 +447,6 @@ struct SidebarTabRow: View {
     }
 
     private var hint: DropTarget? { model.dropTarget(in: windowID) }
-
-    private func commitRename() {
-        guard isRenaming else { return }
-        let value = draft == tab.autoTitle ? nil : draft
-        model.rename(tab: tab.id, to: value)
-        model.renamingTabID = nil
-    }
 }
 
 /// A group's chip (click to collapse, double-click to edit, drag to move) with its

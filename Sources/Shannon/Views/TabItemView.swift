@@ -14,8 +14,6 @@ struct TabItemView: View {
     let model: AppModel
 
     @State private var hovering = false
-    @State private var draft = ""
-    @FocusState private var fieldFocused: Bool
 
     private var isRenaming: Bool { model.renamingTabID == tab.id }
     private var tint: Color { group?.color.color ?? Color(Theme.accent) }
@@ -29,18 +27,7 @@ struct TabItemView: View {
     var body: some View {
         HStack(spacing: 0) {
             if isRenaming {
-                TextField("Session name", text: $draft)
-                    .textFieldStyle(.plain)
-                    .font(Theme.ui(13 * scale))
-                    .focused($fieldFocused)
-                    .onSubmit(commitRename)
-                    .onExitCommand { model.renamingTabID = nil }
-                    .onChange(of: fieldFocused) { _, focused in if !focused { commitRename() } }
-                    .onAppear {
-                        draft = tab.customTitle ?? tab.displayTitle
-                        DispatchQueue.main.async { fieldFocused = true }
-                    }
-                    .padding(.horizontal, 12)
+                SessionNameField(prompt: "Session name", tab: tab, model: model).padding(.horizontal, 12)
             } else if tab.isSplit {
                 // One segment per pane, so you can see what each one is doing and go to it.
                 ForEach(Array(tab.paneIDs.enumerated()), id: \.element) { i, pane in
@@ -121,9 +108,34 @@ struct TabItemView: View {
         .foregroundStyle(Color(Theme.textFaint))
         .help("Close session (⌘W)")
     }
+}
 
-    private func commitRename() {
-        guard isRenaming else { return }
+/// A session's name while you change it, in the strip and in the sidebar: Return or a click elsewhere keeps it,
+/// Escape leaves it as it was.
+struct SessionNameField: View {
+    @Environment(\.interfaceScale) private var scale
+    let prompt: String
+    let tab: TerminalTab
+    let model: AppModel
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(prompt, text: $draft)
+            .textFieldStyle(.plain)
+            .font(Theme.ui(13 * scale))
+            .focused($focused)
+            .onSubmit(commit)
+            .onExitCommand { model.renamingTabID = nil }
+            .onChange(of: focused) { _, focused in if !focused { commit() } }
+            .onAppear {
+                draft = tab.customTitle ?? tab.displayTitle
+                DispatchQueue.main.async { focused = true }
+            }
+    }
+
+    private func commit() {
+        guard model.renamingTabID == tab.id else { return }
         // Renaming to the automatic title (or blank) clears the custom name.
         let value = draft == tab.autoTitle ? nil : draft
         model.rename(tab: tab.id, to: value)
