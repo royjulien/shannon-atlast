@@ -45,8 +45,7 @@ extension AppModel {
     }
 
     func setImportant(_ tabID: UUID, _ on: Bool) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.updateTab(tabID) { $0.important = on ? true : nil } }
+        updateTab(tabID) { $0.important = on ? true : nil }
     }
 
     /// Something in the tab waits for you (a dot in blue or amber).

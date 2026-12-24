@@ -360,7 +360,7 @@ extension AppModel {
     /// A page a chat opened while you were elsewhere, shown now that you're on that chat.
     func showWaitingPage(ofChat tabID: UUID) {
         guard !pagesWaiting.isEmpty, let wid = windowID(containingTab: tabID),
-              let tab = window(wid)?.tabs.first(where: { $0.id == tabID }) else { return }
+              let tab = window(wid)?.tab(tabID) else { return }
         for pane in tab.paneIDs {
             guard let page = pagesWaiting.removeValue(forKey: pane) else { continue }
             atlast(wid).showTab(page)
@@ -454,8 +454,7 @@ extension AppModel: ProfileKeeper {
     }
 
     func setBrowserProfile(_ profile: String?, tab id: UUID) {
-        guard let wid = windowID(containingTab: id) else { return }
-        update(wid) { $0.updateTab(id) { $0.browserProfile = profile } }
+        updateTab(id) { $0.browserProfile = profile }
     }
 
     /// A window for web tabs alone, with no session: a tab dragged out of another window. `fill` puts them in.

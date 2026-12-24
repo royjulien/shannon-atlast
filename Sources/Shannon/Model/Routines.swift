@@ -151,7 +151,7 @@ extension AppModel {
         for window in layout.windows {
             for tab in window.tabs where tab.routineID == nil {
                 guard let r = routines.first(where: { tab.id == $0.lastTab || (tab.customTitle == $0.name && tab.projectID == $0.projectID) }) else { continue }
-                update(window.id) { $0.updateTab(tab.id) { $0.routineID = r.id } }
+                updateTab(tab.id) { $0.routineID = r.id }
             }
         }
     }

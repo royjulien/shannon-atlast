@@ -585,6 +585,11 @@ final class AppModel {
         mutate { $0.update(windowID, change) }
     }
 
+    func updateTab(_ tabID: UUID, _ change: (inout TerminalTab) -> Void) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.updateTab(tabID, change) }
+    }
+
     func updatePane(_ paneID: UUID, _ change: (inout TerminalPane) -> Void) {
         guard let (wid, tab) = layout.location(ofPane: paneID) else { return }
         update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID, change) } }
@@ -892,8 +897,7 @@ final class AppModel {
     }
 
     func setPaneRatio(_ ratio: Double, at path: [Int], inTab tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.updateTab(tabID) { $0.setPaneRatio(ratio, at: path) } }
+        updateTab(tabID) { $0.setPaneRatio(ratio, at: path) }
     }
 
     /// The tab's automatic name comes from its focused pane's shell.
@@ -901,7 +905,7 @@ final class AppModel {
         guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID),
               tab.pane(tab.focusedPaneID)?.filePath == nil, // a file pane's shell is hidden
               let title = sessions.existing(tab.focusedPaneID)?.autoTitle, title != tab.autoTitle else { return }
-        update(wid) { $0.updateTab(tabID) { $0.autoTitle = title } }
+        updateTab(tabID) { $0.autoTitle = title }
     }
 
     func moveTabToNewWindow(_ tabID: UUID) {

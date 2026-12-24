@@ -12,8 +12,7 @@ extension AppModel {
 
     /// Keeps `url` with the chat, or nothing (`nil`).
     func link(_ tabID: UUID, to url: URL?) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.updateTab(tabID) { $0.linkedPage = url?.absoluteString } }
+        updateTab(tabID) { $0.linkedPage = url?.absoluteString }
     }
 
     /// The chat was picked: its page goes to the front of the browser, beside it if the page shows.
