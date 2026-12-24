@@ -447,8 +447,9 @@ final class Profile: Identifiable {
         storeID = record.store
         chromeID = record.chrome
         isPrivate = false
+        // Tracking prevention stays on, as in Safari: claude.ai's artifacts need it to reach their own sign-in
+        // from inside the page (turning it off left them saying "Couldn't load artifact").
         dataStore = WKWebsiteDataStore(forIdentifier: record.store)
-        Atlast.signInsLikeChrome(dataStore)
         let folder = Atlast.directory(for: record.id)
         ownBookmarks = Atlast.read(folder.appending(path: "bookmarks.json")) ?? []
         ownPicture = NSImage(contentsOf: folder.appending(path: "picture.png"))
@@ -476,7 +477,6 @@ final class Profile: Identifiable {
         chromeID = nil
         isPrivate = true
         dataStore = .nonPersistent()
-        Atlast.signInsLikeChrome(dataStore)
     }
     static let privateID = "private"
     /// Between a profile's id and what tells one of its spaces from another.

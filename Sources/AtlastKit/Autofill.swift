@@ -182,7 +182,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             let typed = fields.compactMap { $0.count == 2 ? (field: $0[0], value: $0[1]) : nil }
             let site = FormEntries.site(of: host)
             Task.detached { FormEntries.record(typed, site: site, profile: profile) }
-        case "gone": PasswordSaver.shared.formGone(webView)
+        case "gone": PasswordSaver.shared.succeeded(webView)
         case "page":
             if message.frameInfo.isMainFrame {
                 PasswordSaver.shared.pageLoaded(webView, asksForPassword: body["password"] as? Bool ?? false)

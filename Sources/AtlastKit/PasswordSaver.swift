@@ -76,9 +76,6 @@ final class PasswordSaver {
                                                      host: origin.host, username: username, password: password)
     }
 
-    /// The form went away without a new page: the sign-in worked.
-    func formGone(_ webView: WKWebView) { succeeded(webView) }
-
     /// A new page loaded after a sign-in: it worked unless the page asks for a password again.
     func pageLoaded(_ webView: WKWebView, asksForPassword: Bool) {
         guard pending[ObjectIdentifier(webView)] != nil else { return }
@@ -89,10 +86,8 @@ final class PasswordSaver {
         }
     }
 
-    /// A sign-in pop-up closed itself after sending the form.
-    func closed(_ webView: WKWebView) { succeeded(webView) }
-
-    private func succeeded(_ webView: WKWebView) {
+    /// The sign-in worked: also when the form went away without a new page, or its pop-up closed itself.
+    func succeeded(_ webView: WKWebView) {
         guard let entry = pending.removeValue(forKey: ObjectIdentifier(webView)),
               Date().timeIntervalSince(entry.time) < 90 else { return }
         let site = PasswordVault.site(of: entry.host)
