@@ -24,18 +24,6 @@ struct TerminalProfile {
         return TerminalAppImporter.defaultProfile() ?? smart
     }
 
-    static func builtIn(dark: Bool) -> TerminalProfile {
-        TerminalProfile(
-            name: dark ? "Built-in Dark" : "Built-in Light",
-            font: .monospacedSystemFont(ofSize: 13, weight: .regular),
-            background: dark ? NSColor(hex: 0x1E1E1E) : .white,
-            text: dark ? NSColor(hex: 0xE6E6E6) : NSColor(hex: 0x1D1D1F),
-            boldText: nil,
-            selection: dark ? NSColor(hex: 0x3F638B) : NSColor(hex: 0xB3D7FF),
-            cursor: dark ? NSColor(hex: 0xA0A0A0) : NSColor(hex: 0x7F7F7F),
-            ansi: nil, blur: false, optionAsMeta: false)
-    }
-
     /// Colors that follow the mode (Smart's) are fixed to the app's current one; apply
     /// again when it changes.
     @MainActor func apply(to view: TerminalView, fontSize: CGFloat?) {
@@ -73,22 +61,18 @@ enum TerminalAppImporter {
             (p[key] as? Data).flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: $0) }
         }
         let font = (p["Font"] as? Data).flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSFont.self, from: $0) }
-        let fallback = TerminalProfile.builtIn(dark: true)
-
-        let ansiKeys = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]
-        let normal = ansiKeys.map { color("ANSI\($0)Color") }
-        let bright = ansiKeys.map { color("ANSIBright\($0)Color") }
-        let ansi = (normal + bright).allSatisfy { $0 != nil } ? (normal + bright).map { $0! } : nil
+        let names = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]
+        let ansi = (names + names.map { "Bright" + $0 }).compactMap { color("ANSI\($0)Color") }
 
         return TerminalProfile(
             name: name,
-            font: font ?? fallback.font,
-            background: color("BackgroundColor") ?? fallback.background,
-            text: color("TextColor") ?? fallback.text,
+            font: font ?? .monospacedSystemFont(ofSize: 13, weight: .regular),
+            background: color("BackgroundColor") ?? NSColor(hex: 0x1E1E1E),
+            text: color("TextColor") ?? NSColor(hex: 0xE6E6E6),
             boldText: color("TextBoldColor"),
-            selection: color("SelectionColor") ?? fallback.selection,
-            cursor: color("CursorColor") ?? color("TextColor") ?? fallback.cursor,
-            ansi: ansi,
+            selection: color("SelectionColor") ?? NSColor(hex: 0x3F638B),
+            cursor: color("CursorColor") ?? color("TextColor") ?? NSColor(hex: 0xA0A0A0),
+            ansi: ansi.count == 16 ? ansi : nil,
             blur: ((p["BackgroundBlur"] as? Double) ?? 0) > 0,
             optionAsMeta: (p["useOptionAsMetaKey"] as? Bool) ?? false)
     }
