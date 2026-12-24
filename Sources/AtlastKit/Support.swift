@@ -3,6 +3,13 @@ import SwiftUI
 import WebKit
 import Observation
 
+extension NSObject {
+    /// Turns one of WebKit's private switches on or off, if this macOS has it.
+    func setPrivate(_ key: String, _ on: Bool) {
+        if responds(to: NSSelectorFromString("_set" + key.prefix(1).uppercased() + key.dropFirst() + ":")) { setValue(on, forKey: key) }
+    }
+}
+
 /// Holds Claude's web views in a hidden window so they keep a real size and keep working
 /// while you look at something else. Your own background tabs are simply detached, which lets
 /// WebKit throttle them the way Safari does.
@@ -33,11 +40,9 @@ enum Offscreen {
         setAwake(webView, false)
         let preferences = webView.configuration.preferences
         preferences.inactiveSchedulingPolicy = .suspend
-        for key in ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"] {
-            let setter = "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
-            if preferences.responds(to: NSSelectorFromString(setter)) { preferences.setValue(true, forKey: key) }
-        }
+        for key in slowing { preferences.setPrivate(key, true) }
     }
+    private static let slowing = ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"]
 
     /// Back to work: Claude is using the browser again.
     static func wake(_ webView: WKWebView) {
@@ -54,20 +59,13 @@ enum Offscreen {
     /// (document.visibilityState, requestAnimationFrame, full-speed timers), so sites that wait for a
     /// visible tab (QuickBooks reports, lazy dashboards) load in the background. Without this, a parked
     /// view counts as hidden: no animation frames and timers slowed to a few a second.
-    /// WebKit has no public switch for the occlusion part; the private one is used only if it exists.
-    static func setAwake(_ webView: WKWebView, _ awake: Bool) {
-        if webView.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
-            webView.setValue(!awake, forKey: "windowOcclusionDetectionEnabled")
-        }
-    }
+    /// WebKit has no public switch for the occlusion part.
+    static func setAwake(_ webView: WKWebView, _ awake: Bool) { webView.setPrivate("windowOcclusionDetectionEnabled", !awake) }
 
     /// The same for a Claude tab's settings, before its web view is made.
     static func keepAwake(_ preferences: WKPreferences) {
         preferences.inactiveSchedulingPolicy = .none
-        for key in ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"] {
-            let setter = "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
-            if preferences.responds(to: NSSelectorFromString(setter)) { preferences.setValue(false, forKey: key) }
-        }
+        for key in slowing { preferences.setPrivate(key, false) }
     }
 
     /// Called when a web view leaves the screen.

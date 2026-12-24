@@ -10,10 +10,7 @@ import WebKit
     public enum Part: Sendable { case toggle, pickElement, console }
 
     /// On for a page's settings: the inspector, and "Inspect Element" in its right-click menu.
-    static func enable(_ preferences: WKPreferences) {
-        let key = "developerExtrasEnabled"
-        if preferences.responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) { preferences.setValue(true, forKey: key) }
-    }
+    static func enable(_ preferences: WKPreferences) { preferences.setPrivate("developerExtrasEnabled", true) }
 
     static func show(_ part: Part, for page: WKWebView) {
         guard let inspector = inspector(of: page) else { return }

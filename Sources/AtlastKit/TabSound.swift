@@ -124,9 +124,7 @@ extension Atlast {
     /// switch to another tab, as in Chrome. WebKit lets go of a video once its page is out of sight, which
     /// left a show playing in a tab you'd left with no key or control that could stop it.
     static func mediaLikeChrome(_ preferences: WKPreferences) {
-        if preferences.responds(to: NSSelectorFromString("_setRequiresPageVisibilityForVideoToBeNowPlayingForTesting:")) {
-            preferences.setValue(false, forKey: "requiresPageVisibilityForVideoToBeNowPlayingForTesting")
-        }
+        preferences.setPrivate("requiresPageVisibilityForVideoToBeNowPlayingForTesting", false)
     }
 }
 
