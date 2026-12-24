@@ -40,14 +40,7 @@ struct DevicePreset: Identifiable, Hashable {
 enum BrowserStyle: String, Codable, CaseIterable {
     case safari, chrome, firefox, edge
 
-    var title: String {
-        switch self {
-        case .safari: "Safari"
-        case .chrome: "Chrome"
-        case .firefox: "Firefox"
-        case .edge: "Edge"
-        }
-    }
+    var title: String { rawValue.capitalized }
 }
 
 extension DevicePreset.Kind {

@@ -49,7 +49,7 @@ struct DeviceBody: View {
                 VStack {
                     Spacer()
                     SafariPhoneBar(device: device, s: s)
-                    HomeIndicator(s: s, width: 150, dark: true).padding(.bottom, 8 * s).padding(.top, 6 * s)
+                    HomeIndicator(s: s, width: 150).padding(.bottom, 8 * s).padding(.top, 6 * s)
                 }
             }
         case .android:
@@ -57,7 +57,7 @@ struct DeviceBody: View {
         case .tablet:
             VStack {
                 Spacer()
-                HomeIndicator(s: s, width: 200, dark: true).padding(.bottom, 7 * s)
+                HomeIndicator(s: s, width: 200).padding(.bottom, 7 * s)
             }
             .allowsHitTesting(false)
         case .desktop:
@@ -110,13 +110,9 @@ private struct TabCount: View {
 
 private struct HomeIndicator: View {
     let s: Double
-    var width = 140.0
-    var dark = true
+    let width: Double
 
-    var body: some View {
-        Capsule().fill(dark ? Color.black.opacity(0.85) : Color.white)
-            .frame(width: width * s, height: 5 * s)
-    }
+    var body: some View { Capsule().fill(Color.black.opacity(0.85)).frame(width: width * s, height: 5 * s) }
 }
 
 private struct TrafficLights: View {

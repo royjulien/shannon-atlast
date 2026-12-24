@@ -68,7 +68,11 @@ struct CSSColor: Equatable {
     var red: Double, green: Double, blue: Double
 
     static let white = CSSColor(red: 1, green: 1, blue: 1)
+    var color: Color { Color(red: red, green: green, blue: blue) }
+    var isDark: Bool { 0.299 * red + 0.587 * green + 0.114 * blue < 0.6 }
+}
 
+extension CSSColor {
     /// Reads "rgb(…)", "rgba(…)", "#rgb" and "#rrggbb".
     init?(css: String) {
         let text = css.trimmingCharacters(in: .whitespaces).lowercased()
@@ -84,15 +88,6 @@ struct CSSColor: Equatable {
         if numbers.count >= 4, numbers[3] < 0.5 { return nil }
         self.init(red: numbers[0] / 255, green: numbers[1] / 255, blue: numbers[2] / 255)
     }
-
-    init(red: Double, green: Double, blue: Double) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-    }
-
-    var color: Color { Color(red: red, green: green, blue: blue) }
-    var isDark: Bool { 0.299 * red + 0.587 * green + 0.114 * blue < 0.6 }
 }
 
 /// The page on other screens: a phone, a tablet, or up to five side by side. Whatever you do on one
