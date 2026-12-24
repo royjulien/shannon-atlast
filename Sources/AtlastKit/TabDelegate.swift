@@ -140,16 +140,15 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func loadFavicon(_ webView: WKWebView) {
-        guard let host = webView.url.flatMap(FaviconStore.key) else { return }
+        guard let page = webView.url, let host = FaviconStore.key(page) else { return }
         let script = """
         const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
         const best = links.find(l => /png|svg/.test(l.type || l.href)) || links[0];
-        return best ? best.href : location.origin + '/favicon.ico';
+        return best ? best.href : null;
         """
         Task {
-            guard let href = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient) as? String,
-                  let icon = URL(string: href) else { return }
-            FaviconStore.shared.load(host: host, from: icon)
+            guard let answer = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient) else { return }
+            FaviconStore.shared.loaded(page, host: host, names: (answer as? String).flatMap { URL(string: $0) })
         }
     }
 
