@@ -1,4 +1,4 @@
-<h1 align="center"><img src="Resources/AppIcon.png" alt="" width="64" height="64" valign="middle"> Shannon Atlast</h1>
+<h1 align="center"><img src="assets/readme/icon.png" alt="" width="64" height="64" valign="middle"> Shannon Atlast</h1>
 
 <p align="center">
   <a href="https://github.com/royjulien/shannon-atlast/releases/latest"><img src="https://img.shields.io/github/v/release/royjulien/shannon-atlast?label=version&color=E0475B" alt="Latest version"></a>
