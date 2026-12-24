@@ -17,13 +17,14 @@ installed to work on the app, only to see the Claude features in action.
 ## Instances: don't test in the terminal you are using
 
 Shannon is a terminal, so it's easy to kill your own shells while testing it.
-There are three kinds of instance:
+There are four kinds of instance:
 
 | | Layout file | Debug channel | Use for |
 | --- | --- | --- | --- |
 | `scripts/bundle.sh --open` | your real one | no | using it |
 | `scripts/dev-run.sh` | `.build/dev-support/` | `dev` | trying a change by hand |
 | `scripts/test-run.sh` | `.build/test-support/` (wiped each run, `--keep` to keep it) | `test` | automated checks |
+| `scripts/onboarding.sh` | `~/Library/Application Support/Shannon Onboarding` (wiped each time it opens) | `onboarding` | trying the first steps, with stand-in AIs: its Try It menu starts over as another Mac |
 
 Each script restarts only its own instance.
 

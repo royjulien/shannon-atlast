@@ -38,6 +38,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// What one looks like, from the first steps.
+    static func sendTest() {
+        let content = UNMutableNotificationContent()
+        content.title = "Your answer is ready"
+        content.body = "This is how Shannon tells you, wherever you are on your Mac."
+        content.sound = .default
+        #if DEBUG
+        if BackgroundCopy.on { return }
+        #endif
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test", content: content, trigger: nil))
+    }
+
     func clear(tabID: UUID) {
         center.removeDeliveredNotifications(withIdentifiers: [tabID.uuidString])
     }

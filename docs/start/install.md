@@ -17,24 +17,31 @@ Shannon Atlast is a free app for the Mac. Your AIs and your browser share one wi
 3. Drag Shannon onto Applications.
 4. Open Shannon from Applications. The first time, your Mac says the app came from the internet and asks if you want to open it. Say yes.
 
-## The first steps
+## The first steps *(next version)*
 
-The first time, 5 short steps cover the window. The small dots at the bottom show where you are. **Continue** goes on, **Back** goes back, and Return does the same as the main button.
+The first time, a card with 5 short steps covers the window. **Continue** goes on and **Back** goes back. Return presses the button that matters, and Esc goes back too. Nothing here is final: all of it is in Settings later.
 
-1. **Claude and the web, in one window**. Click **Set up Shannon**. If you'd rather look around first, click **Skip for now**.
-2. **How should it look?** Pick **Light**, **Dark** or **Like my Mac**.
+1. **Which AI do you use?** Pick Claude, ChatGPT, Grok or Gemini. The best match for your Mac is already picked.
+   - It says **Not installed**? Click **Install**. Shannon gets the AI's own app for you. You can go on while it does.
+   - Then click **Sign in**. The AI's page opens inside Shannon. Once you're in, you're back at the steps.
+   - Have an API key instead? Click **Use an API key**. Gemini always needs one: click **Add a key**.
+2. **How do you want to talk to it?** **Chat** shows messages, pictures and buttons. **Terminal** shows the AI's own screen. `⇧⌘R` switches a chat any time.
 3. **Bring your browser over**. Three rows, all optional:
    - **From Chrome** brings every Chrome profile, still signed in. You see this row only if Chrome is on your Mac.
    - **From Safari** brings bookmarks, history and passwords.
    - **Open links here** makes Shannon your browser. More on that below.
-4. **Two things Claude needs**. Click **Allow** next to each one you want.
-5. **You're set** shows the circles you'll see beside your chats, and what each one means. Click **Start using Shannon**.
+4. **Make it feel like home**. Pick **Light**, **Dark** or **Like my Mac**, and where the tabs go. The window behind the card changes as you pick.
+5. **Know when it needs you**. This shows the circles you'll see beside your chats, and what each one means. Click **Allow** next to each thing you want, then **Send a test** to see a notification. Click **Start using Shannon**.
 
-Skipped them, or want them again? Go to **Settings › Get started** and click **Show them** beside **The first steps**.
+![The first of the 5 first steps](../images/first-steps.webp)
 
-Next, sign in to your AI and start a chat. [Your first day](first-day.md) goes through it click by click.
+Your first chat starts by itself. Then 4 small cards point at the places to know in the window. **Next** goes on, and Esc ends it.
 
-![The third of the 5 first steps](../images/first-steps.webp)
+The sidebar has a short list, **Get started**. Click a line to do it. Lines get a check mark by themselves once they're done. **Hide this list** takes it away.
+
+Not now? Click **Set up later** on any step. Want them again? Go to **Settings › Get started**. Beside **The first steps**, click **Show them**, or **Show me around** for the small cards.
+
+Next, [your first day](first-day.md) shows how two AIs work for you at once, each in its own account.
 
 ## What your Mac asks you
 

@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import SQLite3
 import CommonCrypto
 import Security
@@ -547,5 +547,38 @@ private enum SessionFile {
             let units = stride(from: start, to: start + count, by: 2).map { UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8 }
             return String(decoding: units, as: UTF16.self)
         }
+    }
+}
+
+/// Chrome's profiles as you know them there, for the first steps: read once, not each time the window redraws.
+public struct ChromeFaces: View {
+    private let profiles: [ChromeProfile]
+    private let pictures: [String: NSImage]
+    let size: CGFloat
+
+    @MainActor public init(size: CGFloat = 22) {
+        self.size = size
+        (profiles, pictures) = Self.read
+    }
+
+    @MainActor private static let read: ([ChromeProfile], [String: NSImage]) = {
+        let all = ChromeProfile.all()
+        return (all, Dictionary(uniqueKeysWithValues: all.compactMap { p in p.picture.flatMap(NSImage.init(contentsOf:)).map { (p.id, $0) } }))
+    }()
+
+    /// "Work, Home and Shop", or how many when that's long.
+    @MainActor public static var names: String {
+        let names = read.0.map(\.name)
+        return names.count == 1 ? "1 profile" : names.count <= 3 ? names.formatted(.list(type: .and)) : "\(names.count) profiles"
+    }
+
+    public var body: some View {
+        HStack(spacing: -size * 0.28) {
+            ForEach(profiles.prefix(4)) { p in
+                ProfileAvatar(name: p.name, tint: Color(argb: p.color), picture: pictures[p.id], size: size)
+                    .overlay(Circle().strokeBorder(.look(Look.raised), lineWidth: 1.5).padding(-1.5))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

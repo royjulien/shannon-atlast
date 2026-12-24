@@ -542,6 +542,7 @@ final class AppState {
     @ObservationIgnored weak var profileKeeper: (any ProfileKeeper)?
     /// Shannon: a new session with this as its first message.
     @ObservationIgnored var askClaude: ((String, Browser) -> Void)?
+    @ObservationIgnored var askedName: () -> String = { "Claude" }
     /// Shannon: the chats to go back to from a new tab.
     @ObservationIgnored var pickUp: ((Browser) -> [RecentChat])?
     /// Shannon: what to do with a picture of this page, if it wants one.

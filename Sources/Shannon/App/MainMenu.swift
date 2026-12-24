@@ -192,8 +192,13 @@ enum MainMenu {
         // Help
         NSApp.helpMenu = submenu("Help", [
             item("What Shannon Can Do", #selector(AppDelegate.showFeatures(_:))),
+            item("Show Me Around", #selector(AppDelegate.showAround(_:))),
+            item("The First Steps", #selector(AppDelegate.showFirstSteps(_:))),
             item("Set Up \(appName)…", #selector(AppDelegate.showSetup(_:))),
         ]).submenu
+        #if DEBUG
+        if FirstRunCopy.on { main.addItem(FirstRunCopy.menu()) }
+        #endif
         return main
     }
 }

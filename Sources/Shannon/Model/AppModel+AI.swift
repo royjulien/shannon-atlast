@@ -45,6 +45,12 @@ extension AppModel {
         return nil
     }
 
+    /// Who answers what you ask from a new tab, a page or the search: Claude, or your own AI when Claude isn't here.
+    var askedAI: AIProvider {
+        let accounts = AIAccounts.shared, yours = accounts.defaultAI
+        return accounts.ready(.claude) || !accounts.status(yours).ready ? .claude : yours
+    }
+
     /// The AIs ready to start a session with, for menus: "New Session with Grok".
     var readyAIs: [AIProvider] { AIAccounts.shared.added.filter { AIAccounts.shared.ready($0) } }
 

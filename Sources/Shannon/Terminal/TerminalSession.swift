@@ -747,10 +747,14 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
                     "ATLAST_SUPPORT_DIR"] { // the last, so a dev copy's tools talk to its own browser
             if let v = inherited[key] { env[key] = v }
         }
+        #if DEBUG
+        if FirstRunCopy.standIns { env["ZDOTDIR"] = inherited["ZDOTDIR"] }
+        #endif
         env["HOME"] = Self.homeDirectory
         env["USER"] = env["USER"] ?? NSUserName()
         env["LOGNAME"] = env["LOGNAME"] ?? NSUserName()
-        env["PATH"] = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        // Last, so your own settings go first: Claude Code's installer puts it there, and a new Mac's terminal doesn't look.
+        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + ":" + Self.homeDirectory + "/.local/bin"
         env["SHELL"] = shell
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"

@@ -42,7 +42,7 @@ struct TabStrip: View {
                                    shift: browser.shift(in: .tabs, ids), in: max(room, 0))
             let fits = row.width <= room + 0.5
             HStack(alignment: look == .chrome ? .bottom : .center, spacing: 0) {
-                if !profile.isPrivate { ProfileBadge().padding(.trailing, 4).padding(.bottom, look == .chrome ? 3 : 0) }
+                if !profile.isPrivate { ProfileBadge().landmark(.profile).padding(.trailing, 4).padding(.bottom, look == .chrome ? 3 : 0) }
                 if pinsWidth > 0 {
                     HStack(spacing: 2) {
                         ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in

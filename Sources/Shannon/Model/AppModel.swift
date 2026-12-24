@@ -56,8 +56,8 @@ final class AppModel {
     var launching = true
     /// The window showing the welcome, the first time Shannon opens (Welcome.swift).
     var welcoming: UUID?
-    /// A new Shannon's one session, until Claude starts in it (`startFirstChat`).
-    @ObservationIgnored var firstChat: UUID?
+    /// A new Shannon's one session, until your AI starts in it (`startFirstChat`).
+    var firstChat: UUID?
     /// The chats resumed as Shannon opened, which the opening waits for.
     @ObservationIgnored var resumingAtLaunch: [UUID] = []
     /// The chats out of sight as Shannon opened, waiting their turn to resume behind the ones you see.

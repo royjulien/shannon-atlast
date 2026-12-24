@@ -188,7 +188,7 @@ extension AppModel {
         newTab(in: windowID)
         guard let tab = window(windowID)?.activeTab, tab.id != active?.id else { return }
         if message?.isEmpty == false { askedAtStart.insert(tab.focusedPaneID) }
-        sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: Self.start("claude", with: message) + "\r")
+        sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: Self.start(AIAccounts.shared.command(.claude), with: message) + "\r")
     }
 
     /// The project's +: with its own AI, or its own way of starting Claude. With `message`, that's its first one.
@@ -203,7 +203,7 @@ extension AppModel {
         let launcher = message?.isEmpty == false ? project(id).flatMap(freshClaudeLauncher)
             : project(id).flatMap { p in p.launchers.first { $0.ai == AIProvider.claude.rawValue }.map { Launcher.chain($0.command, then: "claude") }
                 ?? p.launchers.first { $0.ai == nil && $0.command.contains("claude") }?.command }
-        let pane = newTab(inProject: id, windowID: windowID, command: Self.start(launcher ?? "claude", with: message))
+        let pane = newTab(inProject: id, windowID: windowID, command: Self.start(launcher ?? AIAccounts.shared.command(.claude), with: message))
         if message?.isEmpty == false, let pane { askedAtStart.insert(pane) }
     }
 

@@ -325,6 +325,12 @@ final class DebugChannel {
                 item.tag = Int(a2) ?? 0
                 _ = debugWindow?.firstResponder?.tryToPerform(Selector(a1), with: item)
             }
+        case "menu":
+            // menu <name>: the menu command with that name, picked.
+            for item in (NSApp.mainMenu?.items ?? []).flatMap({ $0.submenu?.items ?? [] }) where item.title == a1 {
+                if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+                return
+            }
         case "enabled?":
             // enabled? <path>: every menu command, and whether it's on now.
             var lines: [String] = []
@@ -1142,11 +1148,15 @@ final class DebugChannel {
                 RoutineBook.shared.runWhatsDue()
             }
         case "welcome":
-            // welcome [none]: the first-run welcome in the first window, or away.
-            if a1 == "none" { model.endWelcome() } else if let w = model.layout.windows.first?.id { model.welcome(in: w) }
+            // welcome [none|finish]: the first steps in the first window, left for later, or gone through.
+            if a1 == "none" || a1 == "finish" { model.endWelcome(finished: a1 == "finish") } else if let w = model.layout.windows.first?.id { model.welcome(in: w) }
         case "welcomeStep":
-            // welcomeStep <0-4>: posts the step for the open welcome to show.
-            NotificationCenter.default.post(name: .init("welcomeStep"), object: Int(a1) ?? 0)
+            // welcomeStep <0-4>: the step the open welcome shows.
+            if let step = Int(a1).flatMap(Onboarding.Step.init(rawValue:)) { Onboarding.shared.step = step }
+        case "tour":
+            // tour [next|end]: the look around in the first window, on, or over.
+            if a1 == "next" { Onboarding.shared.next(model) } else if a1 == "end" { Onboarding.shared.endTour(model) }
+            else if let w = model.layout.windows.first?.id { Onboarding.shared.showAround(in: w, model) }
         case "newRoutine":
             if let w = model.layout.windows.first?.id { RoutineBook.shared.startNew(in: w) }
         case "pref":

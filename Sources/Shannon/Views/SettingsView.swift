@@ -3,7 +3,7 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// Opens Settings. The first time Shannon opens, the welcome shows instead (Welcome.swift).
+/// Opens Settings.
 struct SettingsButton: View {
     let windowID: UUID
     let model: AppModel
@@ -11,17 +11,6 @@ struct SettingsButton: View {
 
     var body: some View {
         LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { panel.toggle(windowID: windowID, model: model) }
-            .onAppear {
-                // Back after macOS had Shannon reopen in the middle of it: the welcome goes on where it was.
-                if !Welcome.resumed, UserDefaults.standard.object(forKey: Welcome.resumeKey) != nil {
-                    Welcome.resumed = true
-                    return model.welcome(in: windowID)
-                }
-                guard !UserDefaults.standard.bool(forKey: "featuresShown") else { return }
-                UserDefaults.standard.set(true, forKey: "featuresShown")
-                model.firstChat = model.window(windowID)?.activeTab?.focusedPaneID
-                model.welcome(in: windowID)
-            }
     }
 }
 

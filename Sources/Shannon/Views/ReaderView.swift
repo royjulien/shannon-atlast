@@ -782,6 +782,7 @@ struct ReaderView: View {
             .overlay(RoundedRectangle(cornerRadius: Composer.radius, style: .continuous)
                 .strokeBorder(.look(Look.text), lineWidth: 1.5).opacity(dropTargeted ? 1 : 0))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { fieldWidth = $0 }
+            .landmark(.message)
         }
         .contentShape(Rectangle())
         .onTapGesture { focusRequest += 1 }

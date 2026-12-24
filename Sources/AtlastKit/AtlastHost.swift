@@ -43,8 +43,10 @@ public enum AtlastHost {
         return AnyView(SettingsView(pane: pane).environment(browser).defaultAppStorage(Atlast.defaults))
     }
 
-    /// Shannon: starts a chat with this as its first message, in the window that asks.
-    public static func onAskClaude(_ ask: @escaping (String, AtlastWindow) -> Void) {
+    /// Shannon: starts a chat with this as its first message, in the window that asks; and the name of the AI that
+    /// answers, for someone who doesn't have Claude.
+    public static func onAskClaude(_ name: @escaping () -> String, _ ask: @escaping (String, AtlastWindow) -> Void) {
+        AppState.shared.askedName = name
         AppState.shared.askClaude = { text, browser in ask(text, AtlastWindow(existing: browser)) }
     }
 
@@ -76,18 +78,22 @@ public enum AtlastHost {
         }
     }
 
-    /// How many profiles were brought over from Chrome.
+    /// An AI has opened a page, in tabs of its own.
+    public static var hasTabsOfAIs: Bool { AppState.shared.sessions.contains { $0.activeTab != nil } }
+
     /// Chrome is on this Mac, with at least one profile.
     public static var hasChrome: Bool { !ChromeProfile.all().isEmpty }
+    /// How many profiles were brought over from Chrome; and whether Safari's things were.
     public static var importedProfiles: Int { AppState.shared.profiles.filter { $0.chromeID != nil }.count }
+    public static var broughtSafariOver: Bool { Atlast.defaults.bool(forKey: SafariImport.doneKey) }
 
     /// The user's tabs open now, to tell later which are new.
     public static var openTabs: Set<UUID> { Set(AppState.shared.profiles.flatMap(\.tabs).map(\.id)) }
 
-    /// Closes the pages Claude's sign-in opened since: their job is done.
+    /// Closes the pages an AI's sign-in opened since: their job is done.
     public static func closeSignInTabs(notIn before: Set<UUID>) {
         for profile in AppState.shared.profiles {
-            for tab in profile.tabs where !before.contains(tab.id) && isSignInPage(tab.url) { primary?.close(tab, in: profile) }
+            for tab in profile.tabs where !before.contains(tab.id) && isSignInPage(tab.url) { primary?.close(tab, in: profile, keep: false) }
         }
     }
 
@@ -96,7 +102,9 @@ public enum AtlastHost {
 
     static func isSignInPage(_ url: URL?) -> Bool {
         guard let url, let host = url.host() else { return false }
-        if host == "localhost" || host == "127.0.0.1" { return url.path().hasPrefix("/callback") }
+        // Where each one's app waits for the answer, on this Mac.
+        if host == "localhost" || host == "127.0.0.1" { return ["/stand-in", "/callback", "/auth/callback", "/success"].contains(url.path()) }
+        if ["auth.openai.com", "accounts.x.ai", "auth.x.ai"].contains(host) { return true }
         let claude = ["claude.ai", "claude.com", "anthropic.com"].contains { host == $0 || host.hasSuffix("." + $0) }
         return claude && url.path().contains("/oauth/")
     }

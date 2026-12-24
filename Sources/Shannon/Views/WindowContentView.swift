@@ -35,11 +35,14 @@ struct WindowContentView: View {
         layout(atlast)
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
             .overlay { ElsewhereCard(windowID: windowID, model: model) }
-            .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID).padding(.top, 100) }
-            // Under the browser's own sheets: importing from Chrome opens one over it.
+            .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID, model: model).padding(.top, 100) }
+            .overlay { TourCard(windowID: windowID, model: model) }
+            // Under the browser's own sheets: importing from Chrome opens one over it. Away on a page it sent you to,
+            // it makes room for it.
             .overlay {
-                ZStack { if model.welcoming == windowID { Welcome(windowID: windowID, model: model).transition(.opacity) } }
-                    .animation(.easeOut(duration: 0.22), value: model.welcoming)
+                let shows = model.welcoming == windowID && !Onboarding.shared.away
+                ZStack { if shows { Welcome(windowID: windowID, model: model).transition(.opacity) } }
+                    .animation(.easeOut(duration: 0.22), value: shows)
             }
             .overlay { atlast.layers }
             .overlay { if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID { SessionCard(paneID: pane, model: model) } }
@@ -58,6 +61,9 @@ struct WindowContentView: View {
             .background(Color(Theme.chrome))
             .ignoresSafeArea()
             .frame(minWidth: 560, minHeight: 420)
+            .onAppear { Onboarding.shared.begin(in: windowID, model) }
+            // The first steps sent you to a page: it has the window to itself until they're back.
+            .onChange(of: Onboarding.shared.away) { _, away in if model.welcoming == windowID { model.pick(away ? .web : .chat, in: windowID) } }
             // Another session picked (⌘2, the next one): the card about the one before goes with it.
             .onChange(of: model.window(windowID)?.activeTabID) { _, _ in
                 if let pane = model.sessionCard, model.layout.location(ofPane: pane)?.windowID == windowID, model.window(windowID)?.activeTab?.paneIDs.contains(pane) != true { model.sessionCard = nil }
@@ -362,6 +368,7 @@ struct ViewSwitch: View {
 
     var body: some View {
         LookSwitch(stage.offered.map(Self.item), on: stage.place == nil ? stage.view : nil, box: box, iconsOnly: iconsOnly, pick: pick)
+            .landmark(.views)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("View")
     }
