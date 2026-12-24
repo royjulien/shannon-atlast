@@ -100,17 +100,8 @@ final class ClaudeAccount {
     func chatSignedOut() { refresh(ifOlderThan: 2) }
 
     nonisolated private static func ask(_ claude: String) -> ClaudeAccountStatus? {
-        let process = Process(), out = Pipe()
-        process.executableURL = URL(fileURLWithPath: claude)
-        process.arguments = ["auth", "status"]
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { if process.isRunning { process.terminate() } }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return ClaudeAccountStatus(json: data) // signed out exits 1, with the same answer
+        let done = Shell.output(of: claude, ["auth", "status"], timeout: 20, lateCounts: true)
+        return ClaudeAccountStatus(json: Data(done.out.utf8)) // signed out exits 1, with the same answer
     }
 
     // MARK: Signing in

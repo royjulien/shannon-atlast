@@ -132,7 +132,7 @@ final class AIAccounts {
             let signedIn = !out.localizedCaseInsensitiveContains("not authenticated")
             return (signedIn, AIProvider.grokModels(listed: out, cache: try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser.appending(path: ".grok/models_cache.json"))))
         case .openai:
-            guard let (out, status) = run(program, ["login", "status"]) else { return nil }
+            guard let (_, status) = run(program, ["login", "status"]) else { return nil }
             // "Logged in using ChatGPT" or "API key configured", exit 0; "Not logged in", exit 1.
             return (status == 0, AIProvider.codexModels())
         case .google:
@@ -146,33 +146,12 @@ final class AIAccounts {
 
     /// Runs an app's own command for at most 20 s, its output and exit status.
     nonisolated private static func run(_ program: String, _ arguments: [String]) -> (String, Int32)? {
-        let process = Process(), out = Pipe()
-        process.executableURL = URL(fileURLWithPath: program)
-        process.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         env["BROWSER"] = "/usr/bin/true"
         env["NO_COLOR"] = "1"
         env["PATH"] = ([URL(fileURLWithPath: program).deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"] + (env["PATH"].map { [$0] } ?? [])).joined(separator: ":")
-        process.environment = env
-        process.standardOutput = out
-        process.standardError = out
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { if process.isRunning { process.terminate() } }
-        // Read on the side: a helper it leaves behind can keep the pipe open long after it's done.
-        let read = Output()
-        DispatchQueue.global().async { read.set(out.fileHandleForReading.readDataToEndOfFile()) }
-        process.waitUntilExit()
-        _ = read.done.wait(timeout: .now() + 1)
-        return (String(decoding: read.data, as: UTF8.self), process.terminationStatus)
-    }
-
-    private final class Output: @unchecked Sendable {
-        private let lock = NSLock()
-        private var bytes = Data()
-        let done = DispatchSemaphore(value: 0)
-        var data: Data { lock.withLock { bytes } }
-        func set(_ data: Data) { lock.withLock { bytes = data }; done.signal() }
+        let done = Shell.output(of: program, arguments, environment: env, timeout: 20, lateCounts: true)
+        return done.status.map { (done.said + "\n" + done.out, $0) }
     }
 
     /// The app's program: on the PATH a terminal has, or where its installer puts it.
