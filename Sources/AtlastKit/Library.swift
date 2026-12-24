@@ -92,6 +92,7 @@ struct LibraryView: View {
 
     @ViewBuilder private var history: some View {
         let visits = browser.history.search(query.trimmingCharacters(in: .whitespaces), profile: profile.id)
+        let kept = Set(profile.bookmarks.flatMap(\.links).map(\.url))
         if visits.isEmpty {
             empty("clock", query.isEmpty ? "No pages yet" : "Nothing found", query.isEmpty ? "Pages you visit in \(profile.name) show up here." : "No page in \(profile.name)’s history matches.")
         }
@@ -100,7 +101,7 @@ struct LibraryView: View {
                 heading(day.title)
                 ForEach(day.visits) { visit in
                     LibraryRow(title: visit.title.isEmpty ? Self.host(visit.url) : visit.title, detail: Self.host(visit.url), url: visit.url,
-                               trailing: visit.date.formatted(date: .omitted, time: .shortened), starred: profile.hasBookmark(visit.url),
+                               trailing: visit.date.formatted(date: .omitted, time: .shortened), starred: kept.contains(visit.url),
                                star: { profile.toggleBookmark(visit.url, title: visit.title) }, open: { open(visit.url) })
                         .contextMenu { Button("Remove from History") { browser.history.remove(visit, profile: profile.id) } }
                 }
