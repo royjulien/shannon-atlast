@@ -534,6 +534,7 @@ private struct EntriesPane: View {
                     }
                 }
             } else {
+                let shown = shown
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         if shown.isEmpty { Text("Nothing matches “\(search)”.").font(Look.body).foregroundStyle(.look(Look.muted)) }
