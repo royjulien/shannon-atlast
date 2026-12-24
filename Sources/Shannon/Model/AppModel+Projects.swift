@@ -222,7 +222,7 @@ extension AppModel {
     static func start(_ command: String, with message: String?) -> String {
         guard let message, !message.isEmpty else { return command }
         // One shell word, line breaks and all. A launcher ending in claude takes it as its prompt.
-        return command + " '" + message.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return command + " " + RunScript.quoted(message)
     }
 
     /// A start button: its AI, after what it runs first; or only its command.
