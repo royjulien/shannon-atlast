@@ -200,40 +200,46 @@ final class HistoryStore {
         for prefix in ["https://", "http://"] where query.hasPrefix(prefix) { query.removeFirst(prefix.count) }
         if query.hasPrefix("www.") { query.removeFirst(4) }
         guard !query.isEmpty, !query.contains(" ") else { return nil }
-        let index = completionIndex(profile)
-        let pool = query.contains("/") ? index.addresses : index.sites
-        guard let best = pool.first(where: { $0.hasPrefix(query) && $0 != query }) else { return nil }
+        guard let best = mostVisited(profile, whole: query.contains("/")).first(where: { $0.hasPrefix(query) && $0 != query }) else { return nil }
         // Keep what was typed as it was typed; add the rest.
         return typed + best.dropFirst(query.count)
     }
 
-    @ObservationIgnored private var completionIndexes: [String: (revision: Int, sites: [String], addresses: [String])] = [:]
+    /// Each address taken apart once: a page visited doesn't mean reading the twenty thousand before it again.
+    @ObservationIgnored private var parts: [String: (site: String, address: String)?] = [:]
+    @ObservationIgnored private var ranked: [String: (revision: Int, list: [String])] = [:]
 
-    /// Sites and addresses (without scheme or "www."), most visited first.
-    private func completionIndex(_ profile: String) -> (sites: [String], addresses: [String]) {
-        if let cached = completionIndexes[profile], cached.revision == revision { return (cached.sites, cached.addresses) }
-        var sites: [String: (count: Int, order: Int)] = [:]
-        var addresses: [String: (count: Int, order: Int)] = [:]
+    /// Sites, or whole addresses (both without scheme or "www."), most visited first.
+    private func mostVisited(_ profile: String, whole: Bool) -> [String] {
+        let kind = profile + (whole ? "/" : "")
+        if let known = ranked[kind], known.revision == revision { return known.list }
+        var table: [String: (count: Int, order: Int)] = [:]
         for (order, visit) in load(profile).enumerated() {
-            guard let url = URL(string: visit.url), var host = url.host()?.lowercased() else { continue }
-            if host.hasPrefix("www.") { host.removeFirst(4) }
-            sites[host, default: (0, order)].count += 1
-            var address = host + url.path()
+            guard let (site, address) = part(visit.url), !whole || address != site else { continue }
+            table[whole ? address : site, default: (0, order)].count += 1
+        }
+        let list = table.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.value.order < $1.value.order }.map(\.key)
+        ranked[kind] = (revision, list)
+        return list
+    }
+
+    private func part(_ url: String) -> (site: String, address: String)? {
+        if let known = parts[url] { return known }
+        var part: (site: String, address: String)?
+        if let parsed = URL(string: url), var site = parsed.host()?.lowercased() {
+            if site.hasPrefix("www.") { site.removeFirst(4) }
+            var address = site + parsed.path()
             if address.hasSuffix("/") { address.removeLast() }
-            if address != host { addresses[address, default: (0, order)].count += 1 }
+            part = (site, address)
         }
-        func ranked(_ table: [String: (count: Int, order: Int)]) -> [String] {
-            table.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.value.order < $1.value.order }.map(\.key)
-        }
-        let result = (sites: ranked(sites), addresses: ranked(addresses))
-        completionIndexes[profile] = (revision, result.sites, result.addresses)
-        return result
+        parts[url] = .some(part)
+        return part
     }
 
     /// The sites you go to most in a profile, most first.
     func topSites(profile: String, limit: Int) -> [String] {
         _ = revision
-        return Array(completionIndex(profile).sites.prefix(limit))
+        return Array(mostVisited(profile, whole: false).prefix(limit))
     }
 
     func remove(_ visit: Visit, profile: String) {
