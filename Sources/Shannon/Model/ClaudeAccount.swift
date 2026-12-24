@@ -27,10 +27,9 @@ final class ClaudeAccount {
     @ObservationIgnored weak var model: AppModel?
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var page: URL?
-    @ObservationIgnored private var tabsBefore: Set<UUID> = []
-    @ObservationIgnored private var stagesBefore: [UUID: WindowStage] = [:]
+    /// Without the page it opened.
+    @ObservationIgnored private var backWhereYouWere: () -> Void = {}
     @ObservationIgnored private var checkedAt = Date.distantPast
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     var status: ClaudeAccountStatus? { if case .known(let status) = state { status } else { nil } }
 
@@ -71,15 +70,12 @@ final class ClaudeAccount {
     func start(_ model: AppModel) {
         self.model = model
         refresh()
-        let center = NotificationCenter.default, workspace = NSWorkspace.shared.notificationCenter
-        observers = [
-            center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh(ifOlderThan: 300) }
-            },
-            workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
-            },
-        ]
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ClaudeAccount.shared.refresh(ifOlderThan: 300) }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ClaudeAccount.shared.refresh() }
+        }
         Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { _ in MainActor.assumeIsolated { ClaudeAccount.shared.refresh() } }
     }
 
@@ -110,8 +106,7 @@ final class ClaudeAccount {
         guard !signingIn, let claude = Self.claude else { return }
         problem = nil
         page = nil
-        tabsBefore = AtlastHost.openTabs
-        stagesBefore = model?.stages ?? [:]
+        backWhereYouWere = model?.wayBack() ?? {}
         let process = Process(), out = Pipe()
         process.executableURL = URL(fileURLWithPath: claude)
         process.arguments = ["auth", "login", "--claudeai"]
@@ -147,12 +142,6 @@ final class ClaudeAccount {
         signingIn = false
         running?.terminate()
         backWhereYouWere()
-    }
-
-    /// Without the page it opened.
-    private func backWhereYouWere() {
-        AtlastHost.closeSignInTabs(notIn: tabsBefore)
-        for (window, stage) in stagesBefore where model?.window(window) != nil { model?.stages[window] = stage }
     }
 
     private func signInEnded(_ worked: Bool, process ended: Process) {

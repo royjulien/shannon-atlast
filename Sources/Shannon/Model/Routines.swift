@@ -15,7 +15,6 @@ final class RoutineBook {
     struct Editing { var routine: Routine; var windowID: UUID }
     var editing: Editing?
     @ObservationIgnored private var store: RoutineStore?
-    @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private weak var model: AppModel?
 
     func start(_ model: AppModel) {
@@ -24,7 +23,7 @@ final class RoutineBook {
         self.store = store
         routines = store.load()
         model.tagRoutineRuns(routines)
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { RoutineBook.shared.runWhatsDue() }
         }
         // After the windows are back, so a missed run lands in one.

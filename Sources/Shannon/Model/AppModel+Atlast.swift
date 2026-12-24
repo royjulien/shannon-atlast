@@ -348,6 +348,15 @@ extension AppModel {
         return true
     }
 
+    /// For a sign-in, before it opens its page: puts every window back as it is now, without that page.
+    func wayBack() -> () -> Void {
+        let tabs = AtlastHost.openTabs, stages = stages
+        return { [weak self] in
+            AtlastHost.closeSignInTabs(notIn: tabs)
+            for (window, stage) in stages where self?.window(window) != nil { self?.stages[window] = stage }
+        }
+    }
+
     /// A page a chat opened while you were elsewhere, shown now that you're on that chat.
     func showWaitingPage(ofChat tabID: UUID) {
         guard !pagesWaiting.isEmpty, let wid = windowID(containingTab: tabID),

@@ -178,11 +178,13 @@ final class AISetup {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var folders = [bin.path, "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.volta/bin", "\(home)/.local/bin"]
         folders += (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        let nvm = "\(home)/.nvm/versions/node"
-        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvm) {
-            folders += versions.sorted().reversed().map { "\(nvm)/\($0)/bin" }
-        }
-        return folders.map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return (folders + nodeFolders).map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    /// Where nvm keeps the programs of each Node it has.
+    nonisolated static var nodeFolders: [String] {
+        let nvm = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".nvm/versions/node").path
+        return ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? []).sorted().reversed().map { "\(nvm)/\($0)/bin" }
     }
 
     // MARK: Signing in and out
@@ -198,12 +200,8 @@ final class AISetup {
         AIAccounts.shared.add(ai)
         logs[ai] = ""
         jobs[ai] = Job(kind: .signingIn, step: "Opening \(ai.maker)’s sign-in page…")
-        let tabs = AtlastHost.openTabs, model = AIAccounts.shared.model, stages = model?.stages ?? [:]
         // Without the page it opened, once its job is done or you gave up.
-        let backWhereYouWere = {
-            AtlastHost.closeSignInTabs(notIn: tabs)
-            for (window, stage) in stages where model?.window(window) != nil { model?.stages[window] = stage }
-        }
+        let backWhereYouWere = AIAccounts.shared.model?.wayBack() ?? {}
         tasks[ai] = Task {
             do {
                 try await run(program, ["login"], for: ai, signingIn: true)

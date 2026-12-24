@@ -163,18 +163,8 @@ final class AIAccounts {
         }
         #endif
         let env = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        var folders = ai.knownFolders + env + [AISetup.bin.path]
-        let nvm = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".nvm/versions/node").path
-        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvm) {
-            folders += versions.sorted().reversed().map { "\(nvm)/\($0)/bin" }
-        }
-        for folder in folders {
-            for program in ai.programs {
-                let path = "\(folder)/\(program)"
-                if FileManager.default.isExecutableFile(atPath: path) { return path }
-            }
-        }
-        return nil
+        let folders = ai.knownFolders + env + [AISetup.bin.path] + AISetup.nodeFolders
+        return folders.flatMap { folder in ai.programs.map { "\(folder)/\($0)" } }.first(where: FileManager.default.isExecutableFile)
     }
 
     // MARK: API keys
