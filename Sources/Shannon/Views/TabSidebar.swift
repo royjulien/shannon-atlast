@@ -340,8 +340,7 @@ struct SidebarTabRow: View {
                 try? await Task.sleep(for: .milliseconds(question == nil ? 250 : 1000))
             }
         }
-        .background(GeometryReader { g in Color.clear.onAppear { height = g.size.height }
-            .onChange(of: g.size.height) { _, h in height = h } })
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // Where a dragged session would land, the rows move apart to make room for it, as in Finder.
         .opacity(model.currentDrag == .tab(tab.id) ? 0.4 : 1)
         .padding(.top, hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0)
