@@ -129,7 +129,7 @@ private struct PageMenu: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        let devices = browser.canvas != nil && browser.focusedClaudeTab == nil
+        let devices = browser.canvas != nil
         if narrow, let tab = browser.navTab {
             if tab.canGoForward { LookMenuRow("Forward", symbol: "chevron.right") { LookKey("⌘]") } action: { close(); browser.goForward() } }
             if let address = tab.address, address.scheme?.hasPrefix("http") == true {

@@ -322,8 +322,7 @@ final class BrowserTab: Identifiable {
         guard let window = view.window, view.fullscreenState == .notInFullscreen else { return }
         if NSApp.isActive, !window.isKeyWindow, window.isVisible { window.makeKeyAndOrderFront(nil) }
         let current = window.firstResponder
-        let inPage = (current as? NSView).map { $0 === view || $0.isDescendant(of: view) } ?? false
-        if !inPage, current == nil || current === window || current is NSWindow { window.makeFirstResponder(view) }
+        if current == nil || current is NSWindow { window.makeFirstResponder(view) }
     }
 
     /// The website's background color, for what shows beside the page (Safari full browser).
@@ -519,6 +518,7 @@ final class AppState {
     var pointers: [BrowserTab.ID: ClaudePointer] = [:]
     let history = HistoryStore()
     let connector = ClaudeConnector()
+    /// Closed tabs, newest last, for ⌘⇧T. Tabs closed together (a group, "Close Other Tabs") come back together.
     @ObservationIgnored var closedTabs: [String: [[ClosedTab]]] = [:]
     @ObservationIgnored var sessionBackup: Task<Void, Never>?
     @ObservationIgnored var preloaded = Set<String>()
@@ -598,20 +598,7 @@ final class Browser {
     @ObservationIgnored var tabRows: [TabRowPlace.Kind: TabRowPlace] = [:]
     @ObservationIgnored var tabStrip: CGRect?
     @ObservationIgnored var tabStripID: UUID?
-    /// Closed tabs, newest last, for ⌘⇧T. Tabs closed together (a group, "Close Other Tabs") come back together.
-    var closedTabs: [String: [[ClosedTab]]] {
-        get { app.closedTabs }
-        set { app.closedTabs = newValue }
-    }
     @ObservationIgnored var closingBatch: [ClosedTab]?
-    var sessionBackup: Task<Void, Never>? {
-        get { app.sessionBackup }
-        set { app.sessionBackup = newValue }
-    }
-    var preloaded: Set<String> {
-        get { app.preloaded }
-        set { app.preloaded = newValue }
-    }
     /// The new or edit profile sheet.
     var profileEditor: ProfileEditRequest?
     /// The new or edit tab group sheet.
@@ -763,14 +750,14 @@ final class Browser {
     /// What the back, forward and reload buttons act on: a Claude tab being watched, the Devices
     /// canvas (its device in use stands for all of them), or the selected tab.
     var navTab: BrowserTab? {
-        if focusedClaudeTab == nil, let canvas { return canvas.leader?.tab }
+        if let canvas { return canvas.leader?.tab }
         return currentTab
     }
 
-    func goBack() { if focusedClaudeTab == nil, let canvas { canvas.goBack() } else { currentTab?.webView.goBack() } }
-    func goForward() { if focusedClaudeTab == nil, let canvas { canvas.goForward() } else { currentTab?.webView.goForward() } }
+    func goBack() { if let canvas { canvas.goBack() } else { currentTab?.webView.goBack() } }
+    func goForward() { if let canvas { canvas.goForward() } else { currentTab?.webView.goForward() } }
     func reload() {
-        if focusedClaudeTab == nil, let canvas { return canvas.reload() }
+        if let canvas { return canvas.reload() }
         guard !retry(), let tab = currentTab else { return }
         // Reloaded again within a minute: what the site keeps on the Mac (its service worker, its cache) may be
         // what's stuck, as an old service worker left Facebook's Ads Manager on "Loading" for good. So this
@@ -815,7 +802,7 @@ final class Browser {
         tab.webView.load(URLRequest(url: failure.url))
         return true
     }
-    func stopLoading() { if focusedClaudeTab == nil, let canvas { canvas.stop() } else { currentTab?.webView.stopLoading() } }
+    func stopLoading() { if let canvas { canvas.stop() } else { currentTab?.webView.stopLoading() } }
 
     var focusedClaudeTab: BrowserTab? {
         guard let id = focusedClaudeTabID else { return nil }
@@ -1026,7 +1013,7 @@ final class Browser {
             forgetIfEmpty(session)
             return
         }
-        guard let profile = profile ?? tabLists.first(where: { $0.tabs.contains { $0.id == tab.id } }),
+        guard let profile = profile ?? self.profile(holding: tab.id),
               let index = profile.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         if keep { remember(tab, at: index, in: profile) }
         Autofill.shared.navigated(tab.webView)
@@ -1251,7 +1238,7 @@ final class Browser {
     func go(_ text: String) {
         guard let url = Atlast.url(from: text) else { return }
         if takeAhead(for: url) { return }
-        if focusedClaudeTab == nil, let canvas {
+        if let canvas {
             canvas.load(url)
         } else if let tab = currentTab {
             tab.webView.load(URLRequest(url: url))
@@ -1263,7 +1250,7 @@ final class Browser {
     func focusAddress() { addressFocusTick += 1 }
 
     func zoom(_ step: Double?) {
-        if focusedClaudeTab == nil, let canvas {
+        if let canvas {
             switch step {
             case nil: canvas.fit()
             case let step? where step > 0: canvas.zoomIn()

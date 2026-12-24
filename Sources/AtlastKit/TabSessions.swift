@@ -49,16 +49,16 @@ extension Browser {
 
     /// Private tabs can be reopened while private browsing lasts; they're never written down.
     private func keep(_ stack: [[ClosedTab]], for profile: Profile) {
-        closedTabs[profile.home.id] = stack
+        app.closedTabs[profile.home.id] = stack
         if !profile.isPrivate { Atlast.defaults.set(try? JSONEncoder().encode(stack), forKey: "closed.\(profile.home.id)") }
     }
 
     private func closedStack(_ profile: Profile) -> [[ClosedTab]] {
-        if let stack = closedTabs[profile.home.id] { return stack }
+        if let stack = app.closedTabs[profile.home.id] { return stack }
         if profile.isPrivate { return [] }
         let stack = Atlast.defaults.data(forKey: "closed.\(profile.home.id)")
             .flatMap { try? JSONDecoder().decode([[ClosedTab]].self, from: $0) } ?? []
-        closedTabs[profile.home.id] = stack
+        app.closedTabs[profile.home.id] = stack
         return stack
     }
 
@@ -153,8 +153,8 @@ extension Browser {
 
     /// Every profile's tabs, also kept in a file of their own, written a moment after each change.
     func scheduleSessionBackup() {
-        sessionBackup?.cancel()
-        sessionBackup = Task { [weak self] in
+        app.sessionBackup?.cancel()
+        app.sessionBackup = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { self?.backUpSession() }
         }
@@ -199,7 +199,7 @@ extension Browser {
     /// time, so going to a neighbour is instant; the rest load when you go to them (their icons and titles are
     /// kept, so the row looks the same), and don't take memory until then.
     func preload(_ profile: Profile) {
-        guard preloaded.insert(profile.id).inserted else { return }
+        guard app.preloaded.insert(profile.id).inserted else { return }
         let tabs = profile.tabs
         let selected = tabs.firstIndex { $0.id == profile.selectedTabID } ?? 0
         let nearest = tabs.indices.filter { $0 != selected }
