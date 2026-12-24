@@ -60,7 +60,7 @@ final class ClaudeLibrary {
             if !wasLoaded, let saved, let data = try? Data(contentsOf: saved),
                let kept = try? JSONDecoder().decode(MadeIndex.self, from: data), kept.version == MadeIndex.version {
                 index = kept
-                await MainActor.run { ClaudeLibrary.shared.show(index, loaded: true) }
+                await MainActor.run { ClaudeLibrary.shared.show(index) }
             }
             let changed = index.refresh(root: Self.chats)
             if changed, let saved {
@@ -69,7 +69,7 @@ final class ClaudeLibrary {
             }
             await MainActor.run {
                 let library = ClaudeLibrary.shared
-                library.show(index, loaded: true)
+                library.show(index)
                 library.reading = false
                 library.firstLook = false
                 if library.again { library.again = false; library.refresh() }
@@ -77,9 +77,9 @@ final class ClaudeLibrary {
         }
     }
 
-    private func show(_ index: MadeIndex, loaded: Bool) {
+    private func show(_ index: MadeIndex) {
         self.index = index
-        self.loaded = loaded
+        loaded = true
         let things = index.things, tasks = index.cloudTasks
         var titles: [String: String] = [:]
         for id in Set(things.map(\.session) + tasks.map(\.session)) { titles[id] = index.title(ofSession: id) }
