@@ -117,6 +117,7 @@ final class OtherAIWatcher {
         snap.waitingFor = waitingFor
         snap.startedAt = started
         snap.cwd = mirror.cwd ?? cwd
+        snap.workFolder = mirror.cwd
         snap.usage = usage
         snap.transcriptPath = (mirrorURL ?? kept)?.path
         // Looked for everywhere at once: not found in a few seconds, it isn't there.

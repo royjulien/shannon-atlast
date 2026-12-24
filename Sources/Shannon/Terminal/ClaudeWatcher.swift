@@ -261,6 +261,7 @@ final class ClaudeWatcher {
             partialLine = buffer
             return
         }
+        if let folder = ClaudeTranscriptState.folder(in: buffer, known: transcript.folder) { transcript.folder = folder }
         for line in buffer.split(separator: UInt8(ascii: "\n")) {
             if let s = TranscriptLine.text(line) { ingest(s) }
         }

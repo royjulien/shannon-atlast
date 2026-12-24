@@ -6,8 +6,29 @@ import ShannonCore
 extension AppModel {
     /// The project of the chat on screen, once the panel or a page asked for it.
     func projectDesk(in windowID: UUID) -> ProjectDesk? {
-        guard let tab = window(windowID)?.activeTab, let folder = currentDirectory(of: tab) else { return nil }
+        guard let tab = window(windowID)?.activeTab, let folder = projectFolder(ofPane: tab.focusedPaneID) else { return nil }
         return PullRequestDesk.shared.project(at: folder)
+    }
+
+    /// Where a chat's project is worked on. An AI often makes a copy of the project to work in (a git worktree), and
+    /// that's where its changes and its pull request are, not in the folder the chat was started in. Nil: not known yet.
+    func projectFolder(ofPane paneID: UUID) -> String? {
+        guard let at = layout.location(ofPane: paneID), let start = sessions.currentDirectory(of: paneID) ?? at.tab.pane(paneID)?.cwd else { return nil }
+        let desks = PullRequestDesk.shared
+        // It goes to another copy while you're reading this one: what you read stays.
+        if let shown = panelShows[paneID], shown.from == start, let desk = desks.project(at: shown.folder),
+           reviews[at.windowID]?[desk.root] != nil || desk.viewing != nil || desk.working != nil || desk.writing { return shown.folder }
+        return desks.folder(from: start, working: agents[paneID]?.workFolder)
+    }
+
+    /// The panel's look at a chat's project, every few seconds: at where the chat started and where it works.
+    func lookAtProject(ofPane paneID: UUID, now: Bool = false) {
+        guard let tab = layout.location(ofPane: paneID)?.tab, let start = sessions.currentDirectory(of: paneID) ?? tab.pane(paneID)?.cwd else { return }
+        let folder = projectFolder(ofPane: paneID)
+        PullRequestDesk.shared.find([start, agents[paneID]?.workFolder].compactMap { $0 }.filter { $0 != folder })
+        guard let folder else { return }
+        panelShows[paneID] = (start, folder)
+        PullRequestDesk.shared.refresh(folder, now: now)
     }
 
     /// What the window shows of a project's changes: only over a chat of that project, and there again when you
@@ -19,6 +40,7 @@ extension AppModel {
 
     func showReview(_ path: String, of source: Reviewing.Source = .here, whole: Bool = false, in windowID: UUID, desk: ProjectDesk) {
         let review = review(in: windowID) ?? Reviewing(desk: desk, source: source)
+        if let pane = window(windowID)?.activeTab?.focusedPaneID { lookAtProject(ofPane: pane) }
         if review.source != source { review.source = source; review.opened = [] }
         review.show(path, whole: whole)
         if place(of: windowID) != nil { leavePlace(in: windowID) }
@@ -31,11 +53,16 @@ extension AppModel {
     /// From a chat: what it changed in a file, beside it. False when the project's own changes don't have it (sent
     /// since, or the file isn't in a project): the chat shows its lines itself.
     func showChange(_ path: String, from pane: UUID) async -> Bool {
-        guard let windowID = layout.location(ofPane: pane)?.windowID, let folder = agents[pane]?.cwd else { return false }
+        guard let windowID = layout.location(ofPane: pane)?.windowID else { return false }
         let desks = PullRequestDesk.shared
-        desks.refresh(folder, now: true)
+        var asked: String?
         for turn in 0..<30 {
             if turn > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let folder = projectFolder(ofPane: pane) else {
+                if turn == 0 { lookAtProject(ofPane: pane) }
+                continue
+            }
+            if asked != folder { asked = folder; desks.refresh(folder, now: true) }
             switch desks.place(of: folder) {
             case .nothing: return false
             case .looking: continue

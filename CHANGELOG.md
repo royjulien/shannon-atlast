@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+New:
+
+- The right panel has a third list, Pull requests: the ones waiting for a look, and the ones merged lately. It's always there, also with nothing changed. For a project that isn't on GitHub it says so, and your AI can put it there.
+
+Fixed:
+
+- The right panel showed the folder a chat started in, so a chat whose AI works in a copy of the project (a git worktree) had no changes and no pull request to show. It follows the AI to its copy.
+- The list you pick in the right panel is remembered per project. Picking All files in one hid the changes and the pull request in the others.
+
 ## 0.2.1
 
 New:

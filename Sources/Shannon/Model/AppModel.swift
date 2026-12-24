@@ -515,6 +515,8 @@ final class AppModel {
 
     /// The changes page of each window, by project (AppModel+Review.swift).
     var reviews: [UUID: [String: Reviewing]] = [:]
+    /// By pane, the folder the right panel shows of its project, and the one the chat started in.
+    @ObservationIgnored var panelShows: [UUID: (from: String, folder: String)] = [:]
 
     /// Editors of panes that show a file (AppModel+Files.swift).
     @ObservationIgnored var fileEditors: [UUID: FileEditorView] = [:]

@@ -82,8 +82,36 @@ public struct ClaudeTranscriptState: Equatable, Sendable {
     public var lastPrompt: String?
     public var prURL: String?
     public var prNumber: String?
+    /// The folder Claude works in by now: it can have gone to another than it was started in (a copy of the project,
+    /// a git worktree), which its session file doesn't say.
+    public var folder: String?
 
     public init() {}
+
+    /// The folder the last of these lines was written in, from the end back; nil when none says. `known`: the one it
+    /// was, so that nothing is decoded while it stays. Text that quotes such a line has its quotes escaped, and isn't one.
+    public static func folder(in data: Data, known: String? = nil) -> String? {
+        let key = Array("\"cwd\":\"".utf8), same = known.map { Array("\"cwd\":\"\($0)\"".utf8) }
+        return data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            func reads(_ word: [UInt8], at i: Int) -> Bool { i + word.count <= bytes.count && word.indices.allSatisfy { bytes[i + $0] == word[$0] } }
+            var i = bytes.count - key.count, tries = 0
+            while i >= 0, tries < 40 {
+                guard bytes[i] == key[0], reads(key, at: i) else { i -= 1; continue }
+                if let same, reads(same, at: i) { return known }
+                tries += 1
+                var start = i, end = i
+                while start > 0, bytes[start - 1] != 0x0A { start -= 1 }
+                while end < bytes.count, bytes[end] != 0x0A { end += 1 }
+                // Cut off at either end, it doesn't decode. An agent's own folder isn't the chat's.
+                if let line = TranscriptLine.text(Data(bytes[start..<end])),
+                   let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                   object["isSidechain"] as? Bool != true, let folder = object["cwd"] as? String, folder.hasPrefix("/") { return folder }
+                i = start - 1
+            }
+            return nil
+        }
+    }
 
     /// Cheap prefilter: only lines of these types are decoded.
     static let markers = ["\"custom-title\"", "\"ai-title\"", "\"agent-name\"", "\"last-prompt\"", "\"pr-link\""]
@@ -119,6 +147,7 @@ public struct ClaudeTranscriptState: Equatable, Sendable {
                 state.ingest(line: line)
             }
         }
+        state.folder = folder(in: data)
         return state
     }
 
@@ -692,6 +721,8 @@ public struct AgentSnapshot: Equatable, Sendable {
     public var transcriptPath: String?
     /// Claude's working folder, from its session file.
     public var cwd: String?
+    /// Where it works by now, when that's known: its project's other copy, say.
+    public var workFolder: String?
     /// Claude answered, but what it started (agents, shells, a workflow, a monitor) still runs beside the chat.
     public var backgroundWork = false
     /// The AI answering, when it isn't Claude (its session read through `AIMirror`).
@@ -741,6 +772,7 @@ public struct AgentSnapshot: Equatable, Sendable {
         if status == .waiting { snap.waitingFor = record?.waitingFor }
         snap.startedAt = record?.startDate
         snap.cwd = record?.cwd
+        snap.workFolder = transcript?.folder
         snap.usage = usage
         snap.backgroundWork = backgroundWork
         snap.resumed = arguments.contains { ["--resume", "-r", "--continue", "-c"].contains($0) }

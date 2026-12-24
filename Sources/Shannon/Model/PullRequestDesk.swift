@@ -37,6 +37,8 @@ final class ProjectDesk: Identifiable {
         var pastMerge = false
         /// The project's own form for a pull request's description.
         var template: String?
+        /// Not the project's first folder but another copy of it (a git worktree): its main branch is out in the first.
+        var isCopy = false
         /// Changes when a file's text may have, even with the same number of lines.
         var stamp = 0
         var ahead: Int { commits.count }
@@ -66,6 +68,8 @@ final class ProjectDesk: Identifiable {
     /// This branch's pull request, and the repository's open ones.
     private(set) var mine: PullRequest?
     private(set) var open: [PullRequest] = []
+    /// The last ones that went in, once the panel asked for them.
+    private(set) var merged: [PullRequest]?
     /// GitHub is being read.
     private(set) var reading = false
 
@@ -95,6 +99,20 @@ final class ProjectDesk: Identifiable {
     /// The one you're looking at from the list of open ones.
     var viewing: PullRequest?
 
+    enum List: String { case changes, files, pulls }
+    /// The list you picked in this project, whichever of its copies; nil until you do.
+    var list: List? {
+        get { Picks.shared.lists[project].flatMap(List.init) }
+        set { Picks.shared.lists[project] = newValue?.rawValue }
+    }
+    @Observable @MainActor final class Picks {
+        fileprivate static let shared = Picks()
+        private static let key = "projectPanelLists"
+        var lists = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:] {
+            didSet { if lists != oldValue { UserDefaults.standard.set(lists, forKey: Self.key) } }
+        }
+    }
+
     /// As the panel lists them, and the page beside it: what's new first, then what's committed.
     var changes: (new: [ChangedFile], committed: [ChangedFile]) {
         let files = local?.files ?? []
@@ -114,7 +132,13 @@ final class ProjectDesk: Identifiable {
 
     /// A folder git doesn't know: its files, and nothing to send.
     let plain: Bool
-    init(root: String, plain: Bool = false) { self.root = root; self.plain = plain }
+    /// What all copies of the project share.
+    let project: String
+    init(root: String, project: String? = nil, plain: Bool = false) {
+        self.root = root
+        self.project = project ?? root
+        self.plain = plain
+    }
 
     // MARK: What's sent
 
@@ -152,7 +176,7 @@ final class ProjectDesk: Identifiable {
     func readLocal(fresh: TimeInterval = 4) {
         if plain {
             if local == nil { local = Local(); github = .notThere }
-            if Date.now.timeIntervalSince(listedAt) > (fresh == 0 ? 2 : 60) { list() }
+            if Date.now.timeIntervalSince(listedAt) > (fresh == 0 ? 2 : 60) { listFiles() }
             return
         }
         // Asked for while it reads: once more after, or what just happened would wait for the next look.
@@ -195,11 +219,12 @@ final class ProjectDesk: Identifiable {
             repository = nil
             mine = nil
             open = []
+            merged = nil
             viewing = nil
             readAt = nil
         }
         if local != read { local = read }
-        if Date.now.timeIntervalSince(listedAt) > 60 || paths == nil { list() }
+        if Date.now.timeIntervalSince(listedAt) > 60 || paths == nil { listFiles() }
         if readAt == nil { readGitHub(fresh: 0) }
     }
 
@@ -228,14 +253,25 @@ final class ProjectDesk: Identifiable {
         }
     }
 
+    /// The ones that went in lately, newest first: asked for only while they're on screen.
+    func readMerged() {
+        guard github == .ready, let slug = local?.slug else { return }
+        Task.detached(priority: .utility) {
+            let said = GitTools.github(["pr", "list", "--repo", slug, "--state", "merged", "--limit", "10", "--json", PullRequest.mergedFields])
+            guard said.ok else { return }
+            let found = PullRequest.parse(list: Data(said.out.utf8)).sorted { ($0.mergedAt ?? .distantPast) > ($1.mergedAt ?? .distantPast) }
+            await MainActor.run { if slug == self.local?.slug, self.merged != found { self.merged = found } }
+        }
+    }
+
     /// Everything, now.
     func refresh() {
         readLocal(fresh: 0)
         readGitHub(fresh: 0)
-        list()
+        listFiles()
     }
 
-    private func list() {
+    private func listFiles() {
         listedAt = .now
         let root = root, plain = plain
         Task.detached(priority: .utility) {
@@ -314,6 +350,7 @@ final class ProjectDesk: Identifiable {
         if let dir = GitTools.line(["rev-parse", "--absolute-git-dir"], in: root) {
             let marks = [("MERGE_HEAD", "merge"), ("rebase-merge", "rebase"), ("rebase-apply", "rebase"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert")]
             l.unfinished = marks.first { FileManager.default.fileExists(atPath: dir + "/" + $0.0) }?.1
+            l.isCopy = FileManager.default.fileExists(atPath: dir + "/commondir")
         }
         l.template = [".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "docs/pull_request_template.md"]
             .lazy.compactMap { try? String(contentsOfFile: root + "/" + $0, encoding: .utf8) }.first
@@ -743,7 +780,7 @@ final class ProjectDesk: Identifiable {
     /// After a merge: the main branch, with what was merged in it. Your uncommitted changes come along, or git refuses
     /// and nothing moves.
     func backToBase() {
-        guard working == nil, let local, !local.onBase, let mine else { return }
+        guard working == nil, let local, !local.onBase, !local.isCopy, let mine else { return }
         begin("Going back to \(local.base)")
         let root = root, theirs = "refs/remotes/\(local.remote)/\(local.base)"
         Task.detached(priority: .userInitiated) {
@@ -841,28 +878,46 @@ final class PullRequestDesk {
         }
     }
 
-    /// By the folder a chat is in: its project's top folder, or nil for none.
-    private var roots: [String: String?] = [:]
+    /// Where the folders chats are in are, once git said.
+    private var spots: [String: ProjectSpot] = [:]
     private(set) var projects: [String: ProjectDesk] = [:]
 
     func place(of folder: String) -> Place {
-        switch roots[folder] {
-        case .none: .looking
-        case .some(.none): Self.isAProject(folder) ? projects[folder].map { .project($0) } ?? .looking : .nothing
-        case .some(.some(let root)): projects[root].map { .project($0) } ?? .looking
+        guard let spot = spots[folder] else { return .looking }
+        guard let root = spot.root else { return Self.isAProject(folder) ? projects[folder].map { .project($0) } ?? .looking : .nothing }
+        return projects[root].map { .project($0) } ?? .looking
+    }
+
+    /// The folder to show for a chat that started in `start` and works in `working`; nil until git said where both are.
+    func folder(from start: String, working: String?) -> String? {
+        guard let working, working != start else { return start }
+        guard let here = spots[start], let there = spots[working] else { return nil }
+        return here.follows(to: there, from: start) ? working : start
+    }
+
+    /// Asks git where these folders are.
+    func find(_ folders: [String]) {
+        for folder in Set(folders) {
+            Task {
+                let spot = await Self.spot(folder)
+                if spots[folder] != spot { spots[folder] = spot }
+            }
         }
+    }
+    private static func spot(_ folder: String) async -> ProjectSpot {
+        await Task.detached(priority: .userInitiated) { ProjectSpot(said: GitTools.line(["rev-parse", "--show-toplevel", "--git-common-dir"], in: folder), in: folder) }.value
     }
     func project(at folder: String) -> ProjectDesk? { if case .project(let desk) = place(of: folder) { desk } else { nil } }
 
     /// Looks at the project again, and at GitHub when it's been a while. `now`: something just happened there.
     func refresh(_ folder: String, now: Bool = false) {
         Task {
-            let root = await Task.detached(priority: .userInitiated) { GitTools.line(["rev-parse", "--show-toplevel"], in: folder) }.value
-            if roots[folder] != .some(root) { roots[folder] = .some(root) }
+            let spot = await Self.spot(folder), root = spot.root
+            if spots[folder] != spot { spots[folder] = spot }
             guard root != nil || Self.isAProject(folder) else { return }
             let plain = root == nil, top = root ?? folder
             // Git was started in it since, or taken away: another desk.
-            let desk = projects[top].flatMap { $0.plain == plain ? $0 : nil } ?? ProjectDesk(root: top, plain: plain)
+            let desk = projects[top].flatMap { $0.plain == plain ? $0 : nil } ?? ProjectDesk(root: top, project: spot.shared, plain: plain)
             if projects[top] !== desk { projects[top] = desk }
             desk.readLocal(fresh: now ? 0 : 4)
             desk.readGitHub(fresh: now ? 5 : 55)

@@ -213,6 +213,29 @@ public enum ShipBlock: Error, Equatable, Sendable {
     case movedOn
 }
 
+/// Where a folder is in git: the top of its copy of the project, and what all the project's copies (worktrees) share.
+public struct ProjectSpot: Equatable, Sendable {
+    public var root: String?
+    public var shared: String?
+    public init(root: String? = nil, shared: String? = nil) { self.root = root; self.shared = shared }
+
+    /// What git says to `rev-parse --show-toplevel --git-common-dir` in `folder`: the second can be written from there.
+    public init(said: String?, in folder: String) {
+        let lines = said?.split(separator: "\n").map(String.init) ?? []
+        guard lines.count == 2 else { self.init(); return }
+        let shared = lines[1].hasPrefix("/") ? URL(fileURLWithPath: lines[1]) : URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(lines[1])
+        self.init(root: lines[0], shared: shared.standardizedFileURL.resolvingSymlinksInPath().path)
+    }
+
+    /// Whether a chat started at this spot, in `folder`, is followed to where its AI works: another copy of the same
+    /// project, or a project inside a folder that isn't one. Anywhere else, it's still this project's chat.
+    public func follows(to other: ProjectSpot, from folder: String) -> Bool {
+        guard let root = other.root else { return false }
+        guard let shared else { return root.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") }
+        return shared == other.shared
+    }
+}
+
 public enum Shipping {
     public static func steps(_ s: ShipState, leavingOut: Set<String> = []) -> Result<[ShipStep], ShipBlock> {
         if let unfinished = s.unfinished { return .failure(.unfinished(unfinished)) }

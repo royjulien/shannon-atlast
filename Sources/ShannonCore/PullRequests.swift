@@ -15,6 +15,8 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     public let review: Review
     public let checks: Checks
     public let updatedAt: Date?
+    /// When it went in.
+    public var mergedAt: Date?
     /// GitHub's merge state (CLEAN, BLOCKED, BEHIND, DIRTY, UNSTABLE…), when asked for.
     public let mergeState: String?
     /// Its description, the branch it goes into and its last commit, when asked for.
@@ -40,6 +42,8 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     /// The fields asked of `gh`, for these to be filled.
     public static let listFields = "number,title,url,state,isDraft,author,headRefName,reviewDecision,statusCheckRollup,updatedAt"
     public static let viewFields = listFields + ",mergeStateStatus,body,baseRefName,headRefOid"
+    /// For those that went in: nothing about tests, which takes GitHub longer.
+    public static let mergedFields = "number,title,url,state,author,headRefName,updatedAt,mergedAt"
 
     /// One pull request from `gh pr view --json`; nil if it isn't one.
     public static func parse(one data: Data) -> PullRequest? {
@@ -65,11 +69,13 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
         let author = (o["author"] as? [String: Any])?["login"] as? String ?? ""
         let updated = (o["updatedAt"] as? String).flatMap { try? Date.ISO8601FormatStyle().parse($0) }
         let merge = (o["mergeStateStatus"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return PullRequest(number: number, title: title, url: url, state: state, author: author,
+        var pull = PullRequest(number: number, title: title, url: url, state: state, author: author,
                            branch: o["headRefName"] as? String ?? "", review: review,
                            checks: checks(o["statusCheckRollup"] as? [[String: Any]] ?? []), updatedAt: updated, mergeState: merge,
                            body: (o["body"] as? String ?? "").replacingOccurrences(of: "\r\n", with: "\n"),
                            base: o["baseRefName"] as? String ?? "", head: o["headRefOid"] as? String ?? "")
+        pull.mergedAt = (o["mergedAt"] as? String).flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        return pull
     }
 
     /// Whether GitHub would merge it now: nothing required is missing, and it doesn't conflict.
