@@ -538,14 +538,6 @@ enum DropGap {
     static func size(_ compact: Bool) -> CGFloat { compact ? 24 : 32 }
 }
 
-/// The horizontal insertion marker while dragging in the sidebar.
-struct DropLine: View {
-    @Environment(\.interfaceScale) private var scale
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.radius).fill(Color(Theme.accent)).frame(height: 3 * scale).padding(.horizontal, 6).offset(y: -1.5)
-    }
-}
-
 /// A small icon in the sidebar.
 struct SidebarButton: View {
     @Environment(\.interfaceScale) private var scale

@@ -11,7 +11,6 @@ enum Theme {
     static let terminal = Look.card
     /// A row or box raised from what it sits on: the pane you're in, a message, a step.
     static let raised = Look.raised
-    static let raisedHover = Look.on
     static let hairline = Look.hairline
 
     static let text = Look.text
@@ -25,8 +24,6 @@ enum Theme {
     /// The cursor, switches and what's picked (Settings → Appearance). Plain, the text's own color, unless you
     /// pick another. Never a status.
     static var accent: NSColor { Appearance.shared.accent == Appearance.plain ? Look.main : .themed(Appearance.shared.accent) }
-    /// What's written on it.
-    static var accentInk: NSColor { Look.mainInk }
     /// Needs you: Claude asks something, or a bell rang.
     static let amber = Look.needsYou
     /// Claude finished while you weren't looking.
@@ -158,19 +155,6 @@ extension View {
             .onContinuousHover { phase in
                 if case .active = phase { NSCursor.pointingHand.set() }
             }
-    }
-}
-
-/// A text field in the app's frame.
-struct FieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<Self._Label>) -> some View {
-        configuration
-            .textFieldStyle(.plain)
-            .font(Look.body)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
-            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
     }
 }
 
