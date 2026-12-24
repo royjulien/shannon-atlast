@@ -159,10 +159,8 @@ final class FileEditorView: NSView {
         ruler.textDidChange()
         highlight(now: true)
         if keepPlace {
-            let length = (text as NSString).length
-            textView.selectedRanges = selection.filter { NSMaxRange($0.rangeValue) <= length }.isEmpty
-                ? [NSValue(range: NSRange(location: 0, length: 0))]
-                : selection.filter { NSMaxRange($0.rangeValue) <= length }
+            let length = (text as NSString).length, kept = selection.filter { NSMaxRange($0.rangeValue) <= length }
+            textView.selectedRanges = kept.isEmpty ? [NSValue(range: NSRange(location: 0, length: 0))] : kept
             scroll.contentView.scroll(to: scrolled)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
