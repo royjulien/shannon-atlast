@@ -68,15 +68,14 @@ final class MediaResume: NSObject, WKScriptMessageHandler {
 
     static func isYouTube(_ url: URL) -> Bool {
         guard let host = url.host()?.lowercased() else { return false }
-        return host == "youtu.be" || ((host == "youtube.com" || host.hasSuffix(".youtube.com")) && url.path.hasPrefix("/watch"))
+        return host == "youtu.be" || (AdBlocking.covers(["youtube.com"], host) && url.path.hasPrefix("/watch"))
     }
 
     /// Sites that go back to where you were by themselves, on any device.
     private static let remembers = ["netflix.com", "primevideo.com", "disneyplus.com", "hulu.com", "max.com", "hbomax.com", "tv.apple.com",
                                     "peacocktv.com", "paramountplus.com", "crunchyroll.com"]
     static func remembersItself(_ url: URL?) -> Bool {
-        guard let host = url?.host()?.lowercased() else { return false }
-        return remembers.contains { host == $0 || host.hasSuffix("." + $0) }
+        url?.host().map { AdBlocking.covers(remembers, $0.lowercased()) } ?? false
     }
 
     /// Moves the page's main video to `seconds` once it knows its length.

@@ -111,8 +111,7 @@ public enum AtlastHost {
         // Where each one's app waits for the answer, on this Mac.
         if host == "localhost" || host == "127.0.0.1" { return ["/stand-in", "/callback", "/auth/callback", "/success"].contains(url.path()) }
         if ["auth.openai.com", "accounts.x.ai", "auth.x.ai"].contains(host) { return true }
-        let claude = ["claude.ai", "claude.com", "anthropic.com"].contains { host == $0 || host.hasSuffix("." + $0) }
-        return claude && url.path().contains("/oauth/")
+        return AdBlocking.covers(["claude.ai", "claude.com", "anthropic.com"], host) && url.path().contains("/oauth/")
     }
 
     /// How Atlast opens its settings ("Manage…" under a password box): Shannon shows its own panel.

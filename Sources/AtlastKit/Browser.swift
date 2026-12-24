@@ -790,16 +790,13 @@ final class Browser {
     /// which works for that visit. Reloading twice did the same for any site, but no one should have to know that.
     static let noLastServiceWorker = ["facebook.com"]
 
-    static func startsWithoutServiceWorker(_ host: String) -> Bool {
-        let host = host.lowercased()
-        return noLastServiceWorker.contains { host == $0 || host.hasSuffix("." + $0) }
-    }
+    static func startsWithoutServiceWorker(_ host: String) -> Bool { AdBlocking.covers(noLastServiceWorker, host.lowercased()) }
 
     static func forgetServiceWorkers(ofHost host: String, in store: WKWebsiteDataStore) async {
         let host = host.lowercased()
         let types: Set<String> = [WKWebsiteDataTypeServiceWorkerRegistrations]
         let records = await store.dataRecords(ofTypes: types)
-        let site = records.filter { host == $0.displayName || host.hasSuffix("." + $0.displayName) }
+        let site = records.filter { AdBlocking.covers([$0.displayName], host) }
         if !site.isEmpty { await store.removeData(ofTypes: types, for: site) }
     }
     /// A page that didn't open has nothing to reload: it's asked for again.
