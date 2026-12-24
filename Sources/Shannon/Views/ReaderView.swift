@@ -743,9 +743,7 @@ struct ReaderView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 if !attachments.isEmpty {
-                    AttachmentTray(files: attachments, limit: Self.attachmentLimit,
-                                   remove: { url in withAnimation(.snappy(duration: 0.2)) { attachments.removeAll { $0 == url } } },
-                                   add: chooseFiles)
+                    AttachmentTray(files: $attachments, attach: attach)
                         .padding(.leading, 6)
                         .padding(.top, 4)
                 }
@@ -790,7 +788,7 @@ struct ReaderView: View {
     }
 
     private var addMenu: some View {
-        AddMenu(model: model, room: Self.attachmentLimit - attachments.count, chooseFiles: chooseFiles, attach: { attach($0) }, insert: insert) { command in
+        AddMenu(model: model, room: AttachmentTray.limit - attachments.count, attach: attach, insert: insert) { command in
             // Not while it asks something: what's sent then is the answer.
             if question == nil, dialog == nil { deliver(command, []) } else { insert(command) }
         }
@@ -937,24 +935,10 @@ struct ReaderView: View {
         return Date().timeIntervalSince(asked) > 8
     }
 
-    /// Claude Code takes a handful of images or files per message.
-    static let attachmentLimit = 5
-
     private func attach(_ urls: [URL]) {
-        let room = Self.attachmentLimit - attachments.count
-        let new = urls.filter { $0.isFileURL && !attachments.contains($0) }.prefix(max(0, room))
-        guard !new.isEmpty else { if room <= 0 { NSSound.beep() }; return }
-        withAnimation(.snappy(duration: 0.2)) { attachments.append(contentsOf: new) }
+        guard let new = AttachmentTray.new(urls, beside: attachments) else { return }
+        withAnimation(.snappy(duration: 0.2)) { attachments += new }
         focusRequest += 1
-    }
-
-    private func chooseFiles() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.message = "Attach up to \(Self.attachmentLimit - attachments.count) more"
-        panel.prompt = "Attach"
-        if panel.runModal() == .OK { attach(panel.urls) }
     }
 
     // MARK: - Completion
@@ -1313,12 +1297,28 @@ private struct CompletionList: View {
 /// Files waiting to go with the next message: a preview each (× to remove), then a
 /// dashed tile to add more, saying how many still fit.
 struct AttachmentTray: View {
-    let files: [URL]
-    let limit: Int
-    let remove: (URL) -> Void
-    let add: () -> Void
+    @Binding var files: [URL]
+    let attach: ([URL]) -> Void
 
-    static let tile: CGFloat = 64
+    private static let tile: CGFloat = 64
+    /// Claude Code takes a handful of images or files per message.
+    static let limit = 5
+
+    /// The files among `urls` that can go with the message too, as many as still fit; nil for none (it beeps when full).
+    static func new(_ urls: [URL], beside files: [URL]) -> [URL]? {
+        guard files.count < limit else { NSSound.beep(); return nil }
+        let new = urls.filter { $0.isFileURL && !files.contains($0) }.prefix(limit - files.count)
+        return new.isEmpty ? nil : Array(new)
+    }
+
+    static func choose(_ room: Int) -> [URL] {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Attach up to \(room) more"
+        panel.prompt = "Attach"
+        return panel.runModal() == .OK ? panel.urls : []
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -1331,7 +1331,7 @@ struct AttachmentTray: View {
                             .clipShape(RoundedRectangle(cornerRadius: Look.small, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.hairline)))
                             .overlay(alignment: .topTrailing) {
-                                Button { remove(url) } label: {
+                                Button { withAnimation(.snappy(duration: 0.2)) { files.removeAll { $0 == url } } } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(Theme.reader(15))
                                         .symbolRenderingMode(.palette)
@@ -1350,11 +1350,11 @@ struct AttachmentTray: View {
                     .help(url.path)
                     .transition(.scale.combined(with: .opacity))
                 }
-                if files.count < limit {
-                    Button(action: add) {
+                if files.count < Self.limit {
+                    Button { attach(Self.choose(Self.limit - files.count)) } label: {
                         VStack(spacing: 3) {
                             Image(systemName: "plus").font(Theme.reader(15, .medium))
-                            Text("\(limit - files.count) more").font(Theme.reader(12))
+                            Text("\(Self.limit - files.count) more").font(Theme.reader(12))
                         }
                         .foregroundStyle(.look(Look.muted))
                         .frame(width: Self.tile, height: Self.tile)
