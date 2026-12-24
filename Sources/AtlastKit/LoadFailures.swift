@@ -14,7 +14,14 @@ enum LoadFailures {
     static let file = Atlast.support.appending(path: "load-failures.log")
 
     static func note(url: URL, error: NSError) {
-        let line = "\(ISO8601DateFormatter().string(from: .now)) \(url.host() ?? "-") \(error.domain) \(error.code) \(error.localizedDescription)\n"
+        SmallLog.add("\(url.host() ?? "-") \(error.domain) \(error.code) \(error.localizedDescription)", to: file)
+    }
+}
+
+/// A file of lines, each with its time, that starts over when it gets long.
+enum SmallLog {
+    static func add(_ words: String, to file: URL) {
+        let line = "\(ISO8601DateFormatter().string(from: .now)) \(words)\n"
         let path = file.path
         DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
