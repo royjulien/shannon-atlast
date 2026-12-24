@@ -141,7 +141,7 @@ final class CardSaver {
     }
 
     private func offer(_ card: TypedCard, on host: String, in webView: WKWebView, profile: String) async {
-        let site = PasswordVault.site(of: host)
+        let site = host.site
         guard !Self.never(profile: profile).contains(site) else { return }
         let browser = PasswordSaver.browser(showing: webView)
         var known: SavedCard?
@@ -173,7 +173,7 @@ final class CardSaver {
 
     func never(_ offer: Offer) {
         dismiss(offer)
-        Self.setNever(Self.never(profile: offer.profile) + [PasswordVault.site(of: offer.host)], profile: offer.profile)
+        Self.setNever(Self.never(profile: offer.profile) + [offer.host.site], profile: offer.profile)
         changes += 1
     }
 

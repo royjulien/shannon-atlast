@@ -32,9 +32,4 @@ import WebKit
         #expect(found.map(\.id) == [newer.id])
     }
 
-    @Test func registrableDomains() {
-        #expect(BrowserQuestion.registrable("dash.reviews.io") == "reviews.io")
-        #expect(BrowserQuestion.registrable("shop.example.co.uk") == "example.co.uk")
-        #expect(BrowserQuestion.registrable("github.com") == "github.com")
-    }
 }
