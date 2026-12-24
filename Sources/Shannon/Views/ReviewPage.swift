@@ -396,8 +396,7 @@ final class DiffTextView: NSTextView {
             switch row.kind {
             case .added: DiffColors.addedRow.setFill(); full.fill()
             case .removed: DiffColors.removedRow.setFill(); full.fill()
-            case .header: Look.raised.setFill(); full.fill()
-            case .gap: Look.raised.setFill(); full.fill()
+            case .header, .gap: Look.raised.setFill(); full.fill()
             case .context, .note, .space: break
             }
             guard first else { return }
