@@ -65,18 +65,8 @@ enum FormEntries {
         guard !value.isEmpty, value.count <= 200, !value.contains("\n") else { return false }
         let digits = value.filter(\.isNumber)
         let onlyDigits = value.allSatisfy { $0.isNumber || $0 == " " || $0 == "-" }
-        if onlyDigits, (13...19).contains(digits.count), luhn(digits) { return false } // a card number
+        if onlyDigits, CardEntry.valid(digits) { return false } // a card number
         return true
-    }
-
-    static func luhn(_ digits: String) -> Bool {
-        var sum = 0
-        for (i, c) in digits.reversed().enumerated() {
-            guard var d = c.wholeNumberValue else { return false }
-            if i % 2 == 1 { d *= 2; if d > 9 { d -= 9 } }
-            sum += d
-        }
-        return sum % 10 == 0
     }
 
     /// What to offer under a field: what was typed in it on this site first, then in fields of that name
