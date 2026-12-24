@@ -876,7 +876,7 @@ final class DebugChannel {
             let agent = ClaudeSubagent(id: a2, description: "Subagent activity", type: "general-purpose",
                                        background: true, status: .completed, startedAt: nil)
             let w = NSWindow(contentViewController: NSHostingController(rootView:
-                SubagentPopover(agent: agent, stale: false, transcriptPath: a1)))
+                SubagentPopover(agent: agent, transcriptPath: a1)))
             w.title = "Subagent"
             w.makeKeyAndOrderFront(nil)
             debugWindows.append(w)

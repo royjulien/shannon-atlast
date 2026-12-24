@@ -1223,9 +1223,8 @@ final class Browser {
         profile.tabs = []
         profiles.remove(at: index)
         saveProfiles()
-        Atlast.defaults.removeObject(forKey: "tabs.v2.\(profile.id)")
-        Atlast.defaults.removeObject(forKey: "selected.\(profile.id)")
-        Atlast.defaults.removeObject(forKey: "groups.\(profile.id)")
+        for kept in ["tabs.v2", "selected", "groups", "closed", "passwords.never", "cards.never"] { Atlast.defaults.removeObject(forKey: "\(kept).\(profile.id)") }
+        app.closedTabs[profile.id] = nil
         history.forget(profile: profile.id)
         try? FileManager.default.removeItem(at: Atlast.directory(for: profile.id))
         let id = profile.id, store = profile.storeID

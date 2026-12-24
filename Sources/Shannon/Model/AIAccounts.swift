@@ -235,13 +235,13 @@ final class AIAccounts {
         let program = paths[ai] ?? Self.find(ai)
         var start = ai.startCommand(program: ai == .claude ? nil : program, model: model, effort: effort)
         if let program, program.hasPrefix(AISetup.bin.path) {
-            start = "PATH=" + AIProvider.shellWord(AISetup.bin.path) + ":\"$PATH\" " + start
+            start = "PATH=" + AgentSessionRef.shellQuote(AISetup.bin.path) + ":\"$PATH\" " + start
         }
         // Codex takes the browser (Shannon's tools for pages) for this run only; Grok finds it where Claude
         // Code has it.
         if ai == .openai {
             let shim = Bundle.main.bundleURL.appending(path: "Contents/MacOS/atlast-mcp").path
-            start += " -c " + AIProvider.shellWord("mcp_servers.atlast.command=\"\(shim)\"")
+            start += " -c " + AgentSessionRef.shellQuote("mcp_servers.atlast.command=\"\(shim)\"")
         }
         guard status(ai) == .apiKey else { return start }
         return "'\(Self.runner())' \(ai.rawValue) " + start

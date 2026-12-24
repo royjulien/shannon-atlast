@@ -581,7 +581,7 @@ private struct ToolRow: View {
                 if let path = filePath { LookLink("Open the file", font: Theme.reader(13)) { actions.openFile?(path) } }
                 if let (agent, transcript) = actions.agent?(call.id) {
                     LookLink("See what it did", font: Theme.reader(13)) { showsAgent = true }
-                        .popover(isPresented: $showsAgent, arrowEdge: .bottom) { SubagentPopover(agent: agent, stale: false, transcriptPath: transcript) }
+                        .popover(isPresented: $showsAgent, arrowEdge: .bottom) { SubagentPopover(agent: agent, transcriptPath: transcript) }
                 }
             }
         }

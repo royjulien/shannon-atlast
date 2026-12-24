@@ -50,12 +50,6 @@ public struct ChoiceQuestion: Equatable, Sendable {
                       text: body.replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces),
                       recommended: recommended)
     }
-
-    /// The answer ends by asking something you'd answer yes or no ("Should I go ahead?").
-    public static func endsWithQuestion(_ markdown: String) -> Bool {
-        guard let last = MarkdownBlock.parse(markdown).last, case .paragraph(let text) = last else { return false }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")
-    }
 }
 
 /// Commands Claude gives you to run yourself, and whether their output looks like a failure.

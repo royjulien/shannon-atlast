@@ -49,17 +49,15 @@ final class SubagentFeed {
 /// newest.
 struct SubagentPopover: View {
     let agent: ClaudeSubagent
-    let stale: Bool
     @State private var feed: SubagentFeed
 
-    init(agent: ClaudeSubagent, stale: Bool, transcriptPath: String) {
+    init(agent: ClaudeSubagent, transcriptPath: String) {
         self.agent = agent
-        self.stale = stale
         _feed = State(initialValue: SubagentFeed(transcriptPath: transcriptPath, toolUseID: agent.id))
     }
 
     private static let bottom = "bottom"
-    private var running: Bool { agent.status == .running && !stale }
+    private var running: Bool { agent.status == .running }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -98,7 +96,7 @@ struct SubagentPopover: View {
         .task {
             while !Task.isCancelled {
                 feed.poll()
-                if agent.status != .running || stale, feed.found { break } // finished: nothing more will come
+                if !running, feed.found { break } // finished: nothing more will come
                 try? await Task.sleep(for: .seconds(1))
             }
         }

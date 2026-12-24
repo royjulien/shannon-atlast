@@ -5,11 +5,9 @@ import SwiftTerm
 /// `defaults write com.julienroy.shannon useTerminalAppProfile -bool true` it is
 /// imported from Terminal.app's default profile (font, colors, translucency, option-as-meta).
 struct TerminalProfile {
-    var name: String
     var font: NSFont
     var background: NSColor
     var text: NSColor
-    var boldText: NSColor?
     var selection: NSColor
     var cursor: NSColor
     /// 16 ANSI colors (normal 0-7, bright 8-15), nil = SwiftTerm defaults.
@@ -65,11 +63,9 @@ enum TerminalAppImporter {
         let ansi = (names + names.map { "Bright" + $0 }).compactMap { color("ANSI\($0)Color") }
 
         return TerminalProfile(
-            name: name,
             font: font ?? .monospacedSystemFont(ofSize: 13, weight: .regular),
             background: color("BackgroundColor") ?? NSColor(hex: 0x1E1E1E),
             text: color("TextColor") ?? NSColor(hex: 0xE6E6E6),
-            boldText: color("TextBoldColor"),
             selection: color("SelectionColor") ?? NSColor(hex: 0x3F638B),
             cursor: color("CursorColor") ?? color("TextColor") ?? NSColor(hex: 0xA0A0A0),
             ansi: ansi.count == 16 ? ansi : nil,

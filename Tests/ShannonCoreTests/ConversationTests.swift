@@ -236,8 +236,6 @@ struct ConversationTests {
         #expect(ChoiceQuestion.parse(real).map(\.pick) == ["a", "b"])
         // A plain numbered list isn't a set of choices.
         #expect(ChoiceQuestion.parse("1. Fix the bug\n2. Add a test").isEmpty)
-        #expect(ChoiceQuestion.endsWithQuestion("Done.\n\nShould I commit it?"))
-        #expect(!ChoiceQuestion.endsWithQuestion("Done. Committed."))
     }
 
     @Test func recognizesCommandsAndFailures() {

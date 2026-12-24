@@ -156,7 +156,7 @@ struct DiffPage: @unchecked Sendable {
 
     static let showLong = "shannon-long:"
 
-    static func make(_ entries: [Entry], font: NSFont, headers: Bool, root: String?) -> DiffPage {
+    static func make(_ entries: [Entry], font: NSFont, root: String?) -> DiffPage {
         var page = DiffPage()
         let out = NSMutableAttributedString()
         let wrap = NSMutableParagraphStyle()
@@ -182,16 +182,13 @@ struct DiffPage: @unchecked Sendable {
         for entry in entries {
             guard let diff = entry.diff else { continue }
             page.files.append(entry.path)
+            if page.files.count > 1 { row(.space); put("\n", words(8, .regular, Look.muted, small)) }
             page.firstRows.append(page.rows.count)
-            if headers {
-                if page.files.count > 1 { row(.space); put("\n", words(8, .regular, Look.muted, small)) }
-                page.firstRows[page.firstRows.count - 1] = page.rows.count
-                row(.header)
-                let name = (entry.path as NSString).lastPathComponent, folder = (entry.path as NSString).deletingLastPathComponent
-                put(name, words(13, .semibold, Look.text, title, raise: 10))
-                let was = diff.oldPath.map { "  was \($0)" } ?? (diff.kind == .deleted ? "  deleted" : diff.kind == .added ? "  new" : "")
-                put((folder.isEmpty ? "" : "  " + folder) + was + "\n", words(12, .regular, Look.muted, title, raise: 10))
-            }
+            row(.header)
+            let name = (entry.path as NSString).lastPathComponent, folder = (entry.path as NSString).deletingLastPathComponent
+            put(name, words(13, .semibold, Look.text, title, raise: 10))
+            let was = diff.oldPath.map { "  was \($0)" } ?? (diff.kind == .deleted ? "  deleted" : diff.kind == .added ? "  new" : "")
+            put((folder.isEmpty ? "" : "  " + folder) + was + "\n", words(12, .regular, Look.muted, title, raise: 10))
             if let why = entry.note {
                 row(.note)
                 switch why {

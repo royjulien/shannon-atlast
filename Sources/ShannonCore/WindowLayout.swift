@@ -123,15 +123,6 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         if let g = t.groupID, groups[g]?.isCollapsed == true { groups[g]?.isCollapsed = false }
     }
 
-    /// Selects the visible tab at `offset` from the active one, wrapping.
-    public mutating func selectRelative(_ offset: Int) {
-        let visible = visibleTabs
-        guard !visible.isEmpty else { return }
-        let current = visible.firstIndex { $0.id == activeTabID } ?? 0
-        let n = visible.count
-        select(visible[((current + offset) % n + n) % n].id)
-    }
-
     /// ⌘1…⌘8 pick the nth visible tab; ⌘9 always picks the last.
     public mutating func selectNumber(_ number: Int) {
         let visible = visibleTabs
@@ -172,12 +163,6 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         }
         normalize()
         return removed
-    }
-
-    public mutating func closeOthers(keeping id: UUID) -> [TerminalTab] {
-        let others = tabs.filter { $0.id != id }
-        others.forEach { removeTab($0.id) }
-        return others
     }
 
     // MARK: - Moving
@@ -405,11 +390,6 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     /// Takes tabs out of a project that's gone (they stay where they are, in no project).
     public mutating func removeProject(_ id: UUID) {
         for i in tabs.indices where tabs[i].projectID == id { tabs[i].projectID = nil }
-    }
-
-    /// Clears project ids that aren't in `known`.
-    public mutating func dropUnknownProjects(_ known: Set<UUID>) {
-        for i in tabs.indices where tabs[i].projectID.map({ !known.contains($0) }) == true { tabs[i].projectID = nil }
     }
 
     /// Assigns projects wholesale (migration): `pick` gives each tab's project; a group

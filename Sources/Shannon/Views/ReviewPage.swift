@@ -84,13 +84,13 @@ struct ReviewPage: View {
             guard let local = review.desk.local else { return }
             let changes = review.desk.changes, files = changes.new + changes.committed, root = review.desk.root
             made = await Task.detached(priority: .userInitiated) {
-                DiffPage.make(Reviewing.diffs(files, whole: whole, opened: opened, from: local.from, root: root), font: font.value, headers: true, root: root)
+                DiffPage.make(Reviewing.diffs(files, whole: whole, opened: opened, from: local.from, root: root), font: font.value, root: root)
             }.value
         case .pull(let pr):
             guard let pulled = review.desk.pulled[ProjectDesk.key(pr)], pulled != .reading else { return }
             let files: [FileDiff] = if case .files(let files) = pulled { files } else { [] }
             made = await Task.detached(priority: .userInitiated) {
-                DiffPage.make(Reviewing.diffs(files, opened: opened), font: font.value, headers: true, root: nil)
+                DiffPage.make(Reviewing.diffs(files, opened: opened), font: font.value, root: nil)
             }.value
         }
         guard !Task.isCancelled else { return }

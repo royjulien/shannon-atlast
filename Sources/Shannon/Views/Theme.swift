@@ -176,11 +176,9 @@ extension TerminalProfile {
             0x57606A, 0xA40E26, 0x1A7F37, 0x633C01, 0x218BFF, 0x6639BA, 0x3192AA, 0x8C959F, // bright
         ]
         return TerminalProfile(
-            name: "Smart",
             font: NSFont(name: "SFMono-Regular", size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular),
             background: Theme.terminal,
             text: Theme.text,
-            boldText: .mode(dark: 0xFFFFFF, light: 0x000000),
             selection: .mode(dark: 0x45403B, light: 0xDDD0C2),
             cursor: Theme.accent,
             ansi: zip(dark, light).map { NSColor.mode(dark: $0, light: $1) },

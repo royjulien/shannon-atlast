@@ -220,7 +220,7 @@ struct HelperRow: View {
         .accessibilityElement(children: .combine)
         .popover(isPresented: $open, arrowEdge: .top) {
             switch helper {
-            case .agent(let agent): if let transcriptPath { SubagentPopover(agent: agent, stale: false, transcriptPath: transcriptPath) }
+            case .agent(let agent): if let transcriptPath { SubagentPopover(agent: agent, transcriptPath: transcriptPath) }
             case .shell(let shell): if let output { ShellPopover(shell: shell, output: output) }
             case .task, .planned: EmptyView()
             }

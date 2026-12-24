@@ -398,8 +398,7 @@ public final class AtlastWindow {
         // A file on this Mac (a page Claude made): the same file.
         if a.isFileURL || b.isFileURL { return a.isFileURL && b.isFileURL && trim(a.standardizedFileURL.path) == trim(b.standardizedFileURL.path) }
         guard let hostA = a.host()?.lowercased(), let hostB = b.host()?.lowercased() else { return false }
-        return hostA.replacingOccurrences(of: "www.", with: "") == hostB.replacingOccurrences(of: "www.", with: "")
-            && trim(a.path()) == trim(b.path())
+        return hostA.withoutWWW == hostB.withoutWWW && trim(a.path()) == trim(b.path())
     }
 
     /// Puts the page in the browser's front tab: its tab if one is open in this profile, else a new one. The

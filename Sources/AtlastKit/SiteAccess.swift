@@ -115,7 +115,7 @@ final class SiteAccess {
         if kind.parts.contains(where: { refused.contains("\(profile) \(site) \($0.rawValue)") }) { return decide(false) }
         // One question at a time on a page: an older one still open is a no.
         asks.removeValue(forKey: ObjectIdentifier(page))?.answer(false)
-        let label = site == "file" || site == Self.local ? "This page on your Mac" : (page.url?.host() ?? site).replacingOccurrences(of: "www.", with: "")
+        let label = site == "file" || site == Self.local ? "This page on your Mac" : (page.url?.host() ?? site).withoutWWW
         asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, answer: decide)
     }
 

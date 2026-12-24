@@ -195,7 +195,7 @@ public struct LineTail: Equatable, Sendable {
     /// The file's next piece, for one that isn't read from the disk as it is (packed).
     public mutating func feed(_ chunk: Data, _ take: (UnsafeRawBufferPointer, UInt64) -> Void) {
         var skip = false
-        feed(chunk, skipFirst: &skip, take)
+        autoreleasepool { feed(chunk, skipFirst: &skip, take) }
     }
 
     private mutating func feed(_ chunk: Data, skipFirst skip: inout Bool, _ take: (UnsafeRawBufferPointer, UInt64) -> Void) {
