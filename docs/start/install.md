@@ -12,7 +12,7 @@ Shannon Atlast is a free app for the Mac. Your AIs and your browser share one wi
 
 ## Install the app
 
-1. Open the [download page](https://github.com/royjulien/shannon-atlast/releases/latest) and click the file that ends in `.dmg`.
+1. [Download Shannon](https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg). The file is called `Shannon.dmg`.
 2. Open the file. A window shows Shannon and your Applications folder.
 3. Drag Shannon onto Applications.
 4. Open Shannon from Applications. The first time, your Mac says the app came from the internet and asks if you want to open it. Say yes.

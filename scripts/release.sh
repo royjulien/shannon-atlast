@@ -110,6 +110,8 @@ echo "==> $DMG ready"
 if [[ $PUBLISH == 1 ]]; then
     echo "==> GitHub release v$VERSION"
     awk -v v="## $VERSION" '$0 == v || index($0, v " ") == 1 {on=1; next} on && /^## / {exit} on' CHANGELOG.md > "$DIST/notes.md"
-    gh release create "v$VERSION" "$DMG" "$DMG.sha256" "$DIST/appcast.xml" -R "$REPO" --title "Shannon $VERSION" --notes-file "$DIST/notes.md"
+    # The same file under a name that never changes: the Download buttons ask for the latest release's Shannon.dmg.
+    cp "$DMG" "$DIST/Shannon.dmg"
+    gh release create "v$VERSION" "$DMG" "$DMG.sha256" "$DIST/Shannon.dmg" "$DIST/appcast.xml" -R "$REPO" --title "Shannon $VERSION" --notes-file "$DIST/notes.md"
     rm -f "$DIST/notes.md"
 fi
