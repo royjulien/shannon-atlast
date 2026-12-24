@@ -178,7 +178,19 @@ final class HistoryStore {
         let list = load(profile)
         guard !text.isEmpty else { return Array(list.prefix(300)) }
         let query = text.lowercased()
-        return Array(list.lazy.filter { $0.url.lowercased().contains(query) || $0.title.lowercased().contains(query) }.prefix(300))
+        // Most visits don't have it, and their bytes say so much faster than their letters: with a full history, every
+        // key typed in ⌘K waited an eighth of a second. Not for what can be written in more than one way: accents,
+        // and the two signs Greek has a twin of.
+        let plain = query.utf8.allSatisfy { $0 < 0x80 && $0 != UInt8(ascii: ";") && $0 != UInt8(ascii: "`") }
+        var bytes = query
+        return bytes.withUTF8 { bytes in
+            func says(_ text: String) -> Bool {
+                var text = text.lowercased()
+                if plain, text.withUTF8({ memmem($0.baseAddress, $0.count, bytes.baseAddress, bytes.count) }) == nil { return false }
+                return text.contains(query)
+            }
+            return Array(list.lazy.filter { says($0.url) || says($0.title) }.prefix(300))
+        }
     }
 
     /// What typing in the address bar completes to: the most visited site starting with what's typed
