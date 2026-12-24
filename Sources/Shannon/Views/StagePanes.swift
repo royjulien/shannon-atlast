@@ -212,7 +212,7 @@ private struct ChatCard: View {
     @ViewBuilder private var terminalBackground: some View {
         let profile = model.sessions.profile
         if profile.isTranslucent && profile.blur {
-            VisualEffectBackground()
+            Blur(material: .hudWindow, of: .behindWindow)
         }
     }
 }

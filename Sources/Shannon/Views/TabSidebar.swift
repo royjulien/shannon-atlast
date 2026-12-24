@@ -37,7 +37,7 @@ struct TabSidebar: View {
         .background {
             if over != nil {
                 ZStack {
-                    if over == .page { BehindBlur() }
+                    if over == .page { Blur(material: .popover, of: .withinWindow) }
                     Rectangle().fill(.look(Look.card)).opacity(over == .page ? 0.94 : 1)
                 }
                 .clipShape(shape)
@@ -163,12 +163,15 @@ extension [StripItem] {
     }
 }
 
-/// What's behind the window's own content, blurred: under the sidebar floating on a page.
-struct BehindBlur: NSViewRepresentable {
+/// What's behind, blurred: the page under a sidebar floating on it, or what's under the window.
+struct Blur: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let of: NSVisualEffectView.BlendingMode
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .withinWindow
+        view.material = material
+        view.blendingMode = of
         view.state = .active
         return view
     }

@@ -535,17 +535,6 @@ struct PageWithChat<Page: View>: View {
     }
 }
 
-struct VisualEffectBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .hudWindow
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
 /// Offered after a restart when Claude Code, or a tmux session, was running in this session.
 struct ResumeBar: View {
     let recovery: TabRecovery
