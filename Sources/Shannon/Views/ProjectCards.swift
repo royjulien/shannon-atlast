@@ -84,7 +84,7 @@ struct ProjectCard: View {
             if hovering {
                 LookMenu("ellipsis", "More for \(project.name)") { ProjectMenu(windowID: windowID, project: project, model: model) }
             }
-            SidebarButton(symbol: "plus", help: "New session in \(project.name)") {
+            LookIcon("plus", "New session in \(project.name)", size: 12) {
                 model.newSession(inProject: project.id, windowID: windowID)
             }
             .contextMenu {

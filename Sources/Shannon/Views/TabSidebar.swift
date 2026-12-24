@@ -501,7 +501,7 @@ struct GroupRow: View {
             .buttonStyle(.pointer)
             .help(group.isCollapsed ? "Expand group" : "Collapse group")
             Spacer()
-            SidebarButton(symbol: "plus", help: "New session in this group") { model.newTab(inGroup: group.id) }
+            LookIcon("plus", "New session in this group", size: 12) { model.newTab(inGroup: group.id) }
                 .opacity(hovering ? 1 : 0)
         }
         .padding(.top, compact ? 2 : 6)
@@ -533,16 +533,6 @@ struct EndDropArea: View {
 /// The room the sidebar opens where a dragged session or project would land.
 enum DropGap {
     static func size(_ compact: Bool) -> CGFloat { compact ? 24 : 32 }
-}
-
-/// A small icon in the sidebar.
-struct SidebarButton: View {
-    @Environment(\.interfaceScale) private var scale
-    let symbol: String
-    let help: String
-    let action: () -> Void
-
-    var body: some View { LookIcon(symbol, help, size: 12, action: action) }
 }
 
 /// Group chips and tabs, in order.
