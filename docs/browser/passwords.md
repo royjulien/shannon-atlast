@@ -23,7 +23,7 @@ Changed your password on a site? The card offers to **Update** the one you have.
 2. Pick one. With many, type a few letters, or use the arrow keys and `Return`.
 3. Use Touch ID, or type your Mac password.
 
-What you saved on one part of a site is offered on all of it: `accounts.google.com` and `mail.google.com` are one site. Pages that only share an ending, like 2 people's pages at `github.io`, each have their own, and so do 2 addresses like `192.168.0.1` *(next version)*.
+What you saved on one part of a site is offered on all of it: `accounts.google.com` and `mail.google.com` are one site. Pages that only share an ending, like 2 people's pages at `github.io`, each have their own, and so do 2 addresses like `192.168.0.1`.
 
 If a password comes from Chrome and isn't in Shannon yet, it's in the list too, with "from Chrome" beside it. That works in a profile you [brought over from Chrome](bring-chrome-or-safari.md).
 

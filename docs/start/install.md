@@ -82,7 +82,7 @@ To go back to another browser, pick it in your Mac's own settings, under the def
 
 Shannon keeps itself up to date. Once a day it checks for a new version and downloads it in the background. The new version goes in the next time you quit.
 
-When one is ready, **Update ready** shows at the bottom of the sidebar *(next version)*. Click it, and Shannon restarts with your chats and tabs open again. If an AI is working or a command is running, it asks first.
+When one is ready, **Update ready** shows at the bottom of the sidebar. Click it, and Shannon restarts with your chats and tabs open again. If an AI is working or a command is running, it asks first.
 
 Don't want to wait? Pick **Shannon › Check for Updates…**. Every update is signed, and Shannon refuses one that isn't.
 

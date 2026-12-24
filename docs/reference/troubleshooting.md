@@ -152,7 +152,7 @@ Go to **Settings › Get started**. Next to **Open links here**, press **Make it
 
 ### Shannon doesn't update
 
-Shannon looks once a day, and puts the new version in place when you quit. If you never quit, click **Update ready** at the bottom of the sidebar when it shows *(next version)*.
+Shannon looks once a day, and puts the new version in place when you quit. If you never quit, click **Update ready** at the bottom of the sidebar when it shows.
 
 - Pick **Shannon › Check for Updates…** to do it now.
 - Is **Check for Updates…** not in the menu? Then you have a copy built from source, and those never update.
