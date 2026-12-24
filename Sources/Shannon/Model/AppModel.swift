@@ -1427,6 +1427,9 @@ final class AppModel {
 struct ReaderPlace {
     let path: String
     let y: CGFloat
+    /// It stopped by itself at the start of a long answer: it goes on by itself from there too.
+    var held = false
+    var read: QuietChat.Mark?
 }
 
 /// A message being written in Chat: its text and attached files.

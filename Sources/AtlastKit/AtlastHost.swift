@@ -588,7 +588,7 @@ public final class AtlastWindow {
             default: "\(option)"
             }
         }
-        try? (["visible \(Autofill.shared.menuVisible)"] + rows).joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        try? (["visible \(Autofill.shared.menuVisible) \(Autofill.shared.menuPlace)"] + rows).joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
     }
 
     public func debugFocus(to path: String) {

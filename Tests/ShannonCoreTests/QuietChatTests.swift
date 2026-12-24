@@ -65,6 +65,27 @@ struct QuietChatTests {
         #expect(rows([you("hi"), #"{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}"#]).last?.turn.kind == .compacted)
     }
 
+    @Test("a new answer is what the chat stops at, until you've read it") func unreadAnswer() {
+        func unread(_ lines: [String], after read: QuietChat.Mark?) -> [String]? { QuietChat.unread(rows(lines), after: read)?.turn.answer }
+        let first = [you("fix it"), says("Fixed."), ended(5)]
+        let read = QuietChat.mark(rows(first))
+        #expect(unread(first, after: read) == nil)
+        #expect(unread(first, after: nil) == ["Fixed."])
+        // Your next message, its steps, then its answer, which may go on.
+        let next = first + [you("and that?")] + edits("a.swift")
+        #expect(unread(next, after: read) == nil)
+        #expect(unread(next + [says("Done.")], after: read) == ["Done."])
+        // Read as far as it went: more of it isn't new, what comes after more work is.
+        let some = QuietChat.mark(rows(next + [says("Done.")]))
+        #expect(unread(next + [says("Done."), says("More.")], after: some) == nil)
+        #expect(unread(next + [says("Done.")] + edits("b.swift") + [says("All of it.")], after: some) == ["All of it."])
+        #expect(unread(next + [says("Done.")], after: QuietChat.mark(rows(next))) == ["Done."])
+        // One you haven't read stays the place, whatever Claude does next; your own next message moves on.
+        #expect(unread(next + [says("Done."), ended(5), task("Tests ended"), says("Also this.")], after: read) == ["Done."])
+        #expect(unread(next + [says("Done."), ended(5), you("ok")], after: read) == nil)
+        #expect(QuietChat.unread([], after: nil) == nil)
+    }
+
     @Test("a page that starts there shows what Claude did after it") func atTheTop() {
         #expect(rows(madeRoom()).isEmpty)
         #expect(rows(madeRoom() + edits("a.swift") + [says("Fixed.")]).map(\.turn.answer) == [["Fixed."]])

@@ -85,6 +85,8 @@ Selecting is enough to copy. To turn that off, use **Settings › Chat** and swi
 
 ## Long chats
 
+When a new answer is longer than the window, Chat stops at its first line, with your message above it. The rest is written below while you read down. Click the round arrow to follow the end instead. *(next version)*
+
 A long chat opens at its end. Scroll up and earlier messages load by themselves. The round arrow button takes you back to the latest one.
 
 Go to another chat and come back: you're at the same place.

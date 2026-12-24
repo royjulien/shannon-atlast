@@ -55,6 +55,20 @@ extension [SavedLogin] {
     func on(_ site: String) -> [SavedLogin] {
         filter { $0.host.site == site }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
     }
+
+    /// In the order the menu shows them: the account the page names, then the ones of this very address, then the rest of
+    /// the site's. One account saved at several of its addresses is there once: this address's, else the last used. A name
+    /// that isn't an email address ("support") can be someone else's at another address, so those stay.
+    func ordered(at host: String, named: Set<String> = []) -> [SavedLogin] {
+        func rank(_ login: SavedLogin) -> Int { named.contains(login.username.lowercased()) ? 0 : login.host == host ? 1 : 2 }
+        var seen = Set<String>()
+        return [true, false].flatMap { here in filter { ($0.host == host) == here }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) } }
+            .filter { login in
+                let name = login.username.lowercased()
+                return seen.insert(name.contains("@") ? name : name + "\n" + login.host).inserted
+            }
+            .enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
 }
 
 enum SavedLogins {
@@ -131,7 +145,10 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         let card: Bool
         let profile: String
         let host: String
+        /// The field on screen.
         let anchor: NSRect
+        /// The email addresses the page shows beside a password field: whose password it asks for.
+        var named: Set<String> = []
         var password: Bool
         /// Its name, which what was typed in it is kept under.
         var key = ""
@@ -144,8 +161,16 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private var typed = ""
     private(set) var options: [Option] = []
     private(set) var highlighted = -1
+    /// The one the arrow keys went to: scrolled to. The pointer moves nothing.
+    private(set) var arrowed: Int?
+    /// Another list than before: it starts at its top.
+    private(set) var list = UUID()
+    /// The address of the page's field.
+    var host: String { field?.host ?? "" }
     var menuVisible: Bool { menu.visible }
     var menuPicture: Data? { menu.picture() }
+    /// For the debug channel: where the menu and its field are.
+    var menuPlace: String { menu.place }
     private let menu = AutofillMenu()
     /// Frames that said they hold card fields, by web view: payment forms often split the number, the
     /// date and the code across frames.
@@ -231,7 +256,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             all = PasswordVault.exists(profile: profile) ? [.unlock(host)] : []
         }
         field = Field(webView: webView, frame: frame, card: card, profile: profile, host: host, anchor: anchor,
-                      password: password, key: key)
+                      named: Set((body["named"] as? [String] ?? []).map { $0.lowercased() }), password: password, key: key)
         filter(body["value"] as? String ?? "", password: password)
         if !card && !entryOnly { addFromChrome() }
     }
@@ -257,34 +282,42 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         guard let field, let window = field.webView?.window else { return hide() }
         self.typed = typed
         let text = typed.lowercased()
-        options = all.filter { option in
+        options = arranged(all, field).filter { option in
             guard let name = option.login?.username.lowercased(), !password, !text.isEmpty else { return true }
             return name.hasPrefix(text) && name != text
         }
-        let usernames = Set(options.compactMap(\.login?.username))
+        let usernames = Set(options.compactMap { ($0.login?.username).map(FormEntries.same) })
         options += FormEntries.suggestions(entries, field: field.key, site: field.host.site, typed: typed)
-            .filter { !usernames.contains($0.value) }.map(Option.entry)
+            .filter { !usernames.contains(FormEntries.same($0.value)) }.map(Option.entry)
         // Typing in the password field puts the menu away.
         if options.isEmpty || (password && !typed.isEmpty) { return hide(keepField: true) }
         highlighted = min(highlighted, options.count - 1)
+        arrowed = nil
+        list = UUID()
         menu.show(self, below: field.anchor, in: window)
         sync()
     }
 
-    /// The field's bottom-left corner and width on screen.
+    /// Accounts in the menu's order, one row for each; anything else as it is.
+    private func arranged(_ all: [Option], _ field: Field) -> [Option] {
+        let byLogin = Dictionary(all.compactMap { option in option.login.map { ($0, option) } }, uniquingKeysWith: { mine, _ in mine })
+        return byLogin.isEmpty ? all : Array(byLogin.keys).ordered(at: field.host, named: field.named).compactMap { byLogin[$0] }
+    }
+
+    /// The field on screen.
     private func anchor(_ body: [String: Any], frame: WKFrameInfo, in webView: WKWebView) -> NSRect? {
         guard let window = webView.window else { return nil }
         let scale = webView.pageZoom * webView.magnification
-        let width = (body["width"] as? Double ?? 240) * scale
+        let width = (body["width"] as? Double ?? 240) * scale, height = (body["height"] as? Double ?? 0) * scale
         if frame.isMainFrame, let left = body["left"] as? Double, let bottom = body["bottom"] as? Double {
             let point = NSPoint(x: left * scale, y: webView.isFlipped ? bottom * scale : webView.bounds.height - bottom * scale)
             let screen = window.convertPoint(toScreen: webView.convert(point, to: nil))
-            return NSRect(x: screen.x, y: screen.y, width: width, height: 0)
+            return NSRect(x: screen.x, y: screen.y, width: width, height: height)
         }
         // In a frame, the field's place is worked out from the click on it.
         guard let dx = body["dx"] as? Double, let dy = body["dy"] as? Double else { return nil }
         let mouse = NSEvent.mouseLocation
-        return NSRect(x: mouse.x + dx * scale, y: mouse.y - dy * scale, width: width, height: 0)
+        return NSRect(x: mouse.x + dx * scale, y: mouse.y - dy * scale, width: width, height: height)
     }
 
     func hide() { hide(keepField: false) }
@@ -317,6 +350,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         case "Escape": hide(keepField: true); return
         default: return
         }
+        arrowed = highlighted
         menu.refresh(self)
         sync()
     }
@@ -331,6 +365,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     func hover(_ index: Int) {
         guard highlighted != index else { return }
         highlighted = index
+        arrowed = nil
         menu.refresh(self)
         sync()
     }
@@ -412,7 +447,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         guard let webView = old.webView, let logins = SavedLogins.read(profile: old.profile) else { return }
         all = logins.on(old.host.site).map(Option.login)
         field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host,
-                      anchor: old.anchor, password: old.password)
+                      anchor: old.anchor, named: old.named, password: old.password)
         filter("", password: false)
         addFromChrome()
     }
@@ -509,6 +544,12 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       };
 
       let current = null, last = null, shown = false, highlighted = -1, clicked = 0, tabbed = 0;
+      // Whose password it asks for: a page that asked for the email first says it again above the password.
+      const named = () => {
+        const mail = /[^\\s@<>()"',;:]+@[^\\s@<>()"',;:]+\\.[a-z]{2,}/gi;
+        const said = [...document.querySelectorAll('input')].filter(el => ['text', 'email', 'hidden'].includes(el.type)).map(el => el.value.slice(0, 200));
+        return [...new Set([...said, (document.body ? document.body.innerText : '').slice(0, 20000)].flatMap(t => t.match(mail) || []))].slice(0, 20);
+      };
       const report = (el, ev) => {
         const k = kind(el);
         if (!k) { if (shown) post({ type: 'hide' }); return; }
@@ -516,7 +557,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         const r = el.getBoundingClientRect();
         post({ type: 'show', kind: k, field: el.type === 'password' ? 'password' : 'username', value: el.value,
                key: el.type === 'password' ? '' : entryKey(el),
-               left: r.left, bottom: r.bottom, width: r.width,
+               named: el.type === 'password' ? named() : [],
+               left: r.left, bottom: r.bottom, width: r.width, height: r.height,
                dx: ev ? r.left - ev.clientX : null, dy: ev ? r.bottom - ev.clientY : null });
       };
       document.addEventListener('mousedown', e => {
@@ -792,22 +834,25 @@ private final class AutofillMenu {
         panel.orderFront(nil)
     }
 
+    var place: String { panel.map { "menu y \(Int($0.frame.minY))–\(Int($0.frame.maxY)) field y \(Int(anchor.minY))–\(Int(anchor.maxY))" } ?? "" }
+
     func refresh(_ autofill: Autofill) {
         guard let panel else { return }
         let width = min(max(anchor.width, 304), 380)
-        let view = ClickThroughHost(rootView: AutofillMenuView(options: autofill.options, highlighted: autofill.highlighted,
-                                                                 choose: { autofill.choose($0) }, hover: { autofill.hover($0) },
-                                                                 forget: { autofill.forget($0) })
-            .frame(width: width))
-        let size = view.fittingSize
-        panel.contentView = view
-        var frame = NSRect(x: anchor.minX, y: anchor.minY - 6 - size.height, width: size.width, height: size.height)
-        // Not enough room below the field: keep it on screen.
-        if let screen = panel.parent?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
-            frame.origin.y = max(frame.origin.y, screen.minY + 4)
-            frame.origin.x = min(max(frame.origin.x, screen.minX + 4), screen.maxX - frame.width - 4)
-        }
-        panel.setFrame(frame, display: true)
+        let whole = AutofillMenuView.height(autofill.options, host: autofill.host), gap: CGFloat = 6, edge: CGFloat = 4
+        // Under the field, always, as tall as there's room for: the rest is a scroll away. Over it only for a field at
+        // the very foot of the screen.
+        let screen = panel.parent?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? anchor.insetBy(dx: 0, dy: -400)
+        let below = anchor.minY - gap - screen.minY - edge, above = screen.maxY - anchor.maxY - gap - edge
+        let under = below >= min(whole, 150) || below >= above
+        let height = min(whole, AutofillMenuView.tallest, max(under ? below : above, 80))
+        let view = AutofillMenuView(options: autofill.options, host: autofill.host, highlighted: autofill.highlighted, arrowed: autofill.arrowed,
+                                    list: autofill.list, size: CGSize(width: width, height: height),
+                                    choose: { autofill.choose($0) }, hover: { autofill.hover($0) }, forget: { autofill.forget($0) })
+        // The same view with other rows, or the list would jump back to its top as the pointer moves over it.
+        if let host = panel.contentView as? ClickThroughHost<AutofillMenuView> { host.rootView = view } else { panel.contentView = ClickThroughHost(rootView: view) }
+        let x = min(max(anchor.minX, screen.minX + edge), screen.maxX - width - edge)
+        panel.setFrame(NSRect(x: x, y: under ? anchor.minY - gap - height : anchor.maxY + gap, width: width, height: height), display: true)
     }
 
     func hide() {
@@ -819,27 +864,68 @@ private final class AutofillMenu {
 
 private struct AutofillMenuView: View {
     let options: [Autofill.Option]
+    let host: String
     let highlighted: Int
+    let arrowed: Int?
+    let list: UUID
+    let size: CGSize
     let choose: (Int) -> Void
     let hover: (Int) -> Void
     let forget: (Int) -> Void
 
+    /// Six rows and a half over the foot: the cut one says there's more.
+    static let tallest: CGFloat = 287
+    private static let pad: CGFloat = 6, heading: CGFloat = 28, foot: CGFloat = 41
+
+    private static func asks(_ options: [Autofill.Option]) -> Bool { options.contains { !$0.isEntry } }
+
+    static func height(_ options: [Autofill.Option], host: String) -> CGFloat {
+        2 * pad + options.reduce(0) { $0 + rowHeight($1, host: host) } + (elsewhere(options, host: host) == nil ? 0 : heading) + (asks(options) ? foot : 0)
+    }
+
+    private static func rowHeight(_ option: Autofill.Option, host: String) -> CGFloat { subtitle(option, host: host) == nil ? 36 : 46 }
+
+    /// Where the accounts of the site's other addresses start, after some of this one's.
+    private static func elsewhere(_ options: [Autofill.Option], host: String) -> Int? {
+        guard options.first?.login != nil, let i = options.indices.dropFirst().first(where: { i in options[i].login.map { $0.host != host } ?? false }),
+              options[..<i].contains(where: { $0.login?.host == host }) else { return nil }
+        return i
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let elsewhere = Self.elsewhere(options, host: host)
         VStack(spacing: 0) {
-            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                Button { choose(index) } label: { row(option, selected: index == highlighted) }
-                    .buttonStyle(.plain)
-                    .onHover { if $0 { hover(index) } }
-                    .overlay(alignment: .trailing) {
-                        if option.isEntry, index == highlighted {
-                            LookIcon("xmark", "Forget this one", size: 11, box: 28) { forget(index) }.padding(.trailing, 6)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                            if index == elsewhere {
+                                Text("Elsewhere on \(host.site)").font(Look.label).foregroundStyle(.look(Look.muted))
+                                    .padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading).frame(height: Self.heading, alignment: .center)
+                            }
+                            Button { choose(index) } label: { row(option, selected: index == highlighted) }
+                                .buttonStyle(.plain)
+                                .onHover { if $0 { hover(index) } }
+                                .overlay(alignment: .trailing) {
+                                    if option.isEntry, index == highlighted {
+                                        LookIcon("xmark", "Forget this one", size: 11, box: 28) { forget(index) }.padding(.trailing, 6)
+                                    }
+                                }
+                                .id(index)
                         }
                     }
+                    .padding(.horizontal, Self.pad)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .id(list)
+                .onChange(of: arrowed) { if let arrowed { scroll.scrollTo(arrowed) } }
             }
-            if options.contains(where: { !$0.isEntry }) { footer }
+            .padding(.top, Self.pad)
+            .padding(.bottom, Self.asks(options) ? 0 : Self.pad)
+            if Self.asks(options) { footer.padding(.horizontal, Self.pad).padding(.bottom, Self.pad) }
         }
-        .padding(6)
+        .frame(width: size.width, height: size.height)
         .background(shape.fill(.look(Look.card)))
         .overlay(shape.strokeBorder(.look(Look.hairline)))
         .clipShape(shape)
@@ -847,7 +933,7 @@ private struct AutofillMenuView: View {
 
     private var footer: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(.look(Look.hairline)).frame(height: 1).padding(.vertical, 6)
+            Rectangle().fill(.look(Look.hairline)).frame(height: 1).padding(.bottom, 6)
             HStack(spacing: 8) {
                 Image(systemName: "touchid").font(.system(size: 13)).accessibilityHidden(true)
                 Text("Your Mac checks it’s you first").font(Look.label)
@@ -857,6 +943,7 @@ private struct AutofillMenuView: View {
             }
             .foregroundStyle(.look(Look.muted))
             .padding(.leading, 10)
+            .frame(height: 28)
         }
     }
 
@@ -865,13 +952,12 @@ private struct AutofillMenuView: View {
             Image(systemName: symbol(option)).font(.system(size: 14)).foregroundStyle(.look(Look.muted)).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title(option)).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.middle)
-                Text(subtitle(option)).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1)
+                if let subtitle = Self.subtitle(option, host: host) { Text(subtitle).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1) }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(minHeight: 44)
+        .frame(height: Self.rowHeight(option, host: host))
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(selected ? 1 : 0))
         .contentShape(.rect)
     }
@@ -896,15 +982,14 @@ private struct AutofillMenuView: View {
         }
     }
 
-    private func subtitle(_ option: Autofill.Option) -> String {
+    private static func subtitle(_ option: Autofill.Option, host: String) -> String? {
         switch option {
-        case .login: "••••••••••"
-        case .chrome: "•••••••••• from Chrome"
+        case .login(let login), .chrome(let login): login.host == host ? nil : login.host
         case .passwordsApp(let host): "Nothing saved here or in Chrome for \(host)"
         case .card(let card):
             [String(format: "Expires %02d/%02d", card.month, card.year % 100), card.name].filter { !$0.isEmpty }.joined(separator: ", ")
         case .unlock(let host): "Unlock to see your accounts for \(host)"
-        case .entry(let entry): entry.site.map { "Typed on \($0)" } ?? "From Chrome"
+        case .entry: nil
         }
     }
 }

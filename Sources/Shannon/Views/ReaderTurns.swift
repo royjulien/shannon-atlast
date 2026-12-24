@@ -26,6 +26,8 @@ struct TurnView: View, Equatable {
     var asks = false
     /// The zoom it was drawn at: a change redraws it (it's otherwise skipped when equal).
     var zoom = ReaderZoom.shared.scale
+    /// Told where its answer starts.
+    var frames: ReaderView.FrameBox?
     /// How many of its last steps are drawn: a turn of hundreds (a long ChatGPT run) drew them all
     /// again with each new one, most of a CPU, and made a list tens of thousands of points tall.
     @State private var shownSteps = TurnView.stepPage
@@ -55,7 +57,7 @@ struct TurnView: View, Equatable {
                 ForEach(Array(turn.messagesWithImages.enumerated()), id: \.offset) { _, m in MidTurnMessage(text: m.text, images: m.images) }
             }
             if asks, !told { ForEach(Array(turn.saidLast.enumerated()), id: \.offset) { _, text in MarkdownView(text: text) } }
-            ForEach(Array(turn.answer.enumerated()), id: \.offset) { _, text in MarkdownView(text: text) }
+            ForEach(Array(turn.answer.enumerated()), id: \.offset) { i, text in MarkdownView(text: text).modifier(AnswerTop(box: i == 0 ? frames : nil, turn: turn.id)) }
             // What its app said beside the answer: a command's result, a limit, a lost connection.
             if !told { ForEach(Array(turn.notes.enumerated()), id: \.offset) { _, note in NoteRow(text: note.text, isError: note.isError) } }
             if steps, !first, !early { work(all: false) }
@@ -118,6 +120,18 @@ struct TurnView: View, Equatable {
                 .transition(.opacity)
             }
         }
+    }
+}
+
+/// Notes where a turn's answer starts, from the top of the whole conversation: scrolling doesn't change it.
+private struct AnswerTop: ViewModifier {
+    let box: ReaderView.FrameBox?
+    let turn: Int
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ReaderView.whole)).minY } action: { [box, turn] in box?.answers[turn] = $0 }
+            .onDisappear { [box, turn] in box?.answers[turn] = nil }
     }
 }
 
