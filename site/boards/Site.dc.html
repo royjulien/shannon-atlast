@@ -94,6 +94,7 @@ body{margin:0;background:#000}
 .one .fu-l,.one .fu-r,.one .fu-bk{transform:none}.one .fu-l .fu-p{border-radius:14px 0 0 14px}.one .fu-r .fu-p{border-radius:0 14px 14px 0}
 .fu-rows{margin-top:64px}.fu-row{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:baseline;padding:19px 0;border-top:1px solid var(--s-line)}.fu-row:last-child{border-bottom:1px solid var(--s-line)}.fu-row>span{color:var(--s-mut);font-size:17px;text-wrap:pretty}.fu-row>b{font:600 26px/1.2 Jost,sans-serif;letter-spacing:-.015em;text-wrap:balance}.fu-row.fu-hr{border-top:0;padding:0 0 14px}.fu-row.fu-hr>*{font:500 15px/1.3 -apple-system,system-ui,sans-serif;letter-spacing:0;color:var(--s-faint)}
 .s-site code{font:400 .92em/1 ui-monospace,"SF Mono",Menlo,monospace}
+@media (prefers-reduced-motion:reduce){.fu-b,.fu-you,.fu-bk{transition:opacity .3s}}
 @media (prefers-reduced-motion:no-preference){.fu-l,.fu-r,.fu-bk{transition:transform .9s cubic-bezier(.65,0,.15,1),opacity .4s}.fu-p{transition:border-radius .3s .6s}.fu-b{transition:opacity .45s .4s}.fu-you{transition:opacity .25s}.apart .fu-you span{animation:fu-run 1.5s cubic-bezier(.6,0,.4,1) infinite alternate}.apart .fu-cur{animation:fu-bl 1.1s steps(1) infinite}@keyframes fu-run{from{transform:translateX(-62px)}to{transform:translateX(62px)}}@keyframes fu-bl{50%{opacity:0}}}
 
 /* a whole browser */
@@ -139,7 +140,7 @@ body{margin:0;background:#000}
 
 /* size */
 .s-szg{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:72px;align-items:start}
-.s-bars{display:grid;gap:26px}.s-br{display:grid;gap:10px}.s-br .l{display:flex;align-items:baseline;gap:12px;font-size:18px}.s-br .l b{font-weight:600;flex:1}.s-br .l span{font:600 30px/1 Jost,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.s-br .b{height:44px;border-radius:10px;background:var(--s-edge)}.s-br.s-me .b{background:#F3F1EF;width:9.1%}.s-br.s-cl .b{width:98.3%}
+.s-bars{display:grid;gap:26px}.s-br{display:grid;gap:10px}.s-br .l{display:flex;align-items:baseline;gap:12px;font-size:18px}.s-br .l b{font-weight:600;flex:1}.s-br .l span{font:600 30px/1 Jost,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.s-br .b{height:44px;border-radius:10px;background:var(--s-edge)}.s-br.s-me .b{background:#F3F1EF;width:9.3%}.s-br.s-cl .b{width:98.3%}
 .s-why{border-top:1px solid var(--s-line);padding:18px 0}.s-why:last-child{border-bottom:1px solid var(--s-line)}.s-why b{font-weight:600;display:block}.s-why span{color:var(--s-mut);font-size:16px}
 
 /* moving in */
@@ -324,10 +325,10 @@ body{margin:0;background:#000}
 <section class="s-w s-sec" id="size">
 <div class="s-mid"><h2 class="s-h2">Two big apps out. One small one in.</h2><p class="s-lead">Chrome and Claude’s app each pack a whole browser. Shannon uses the web engine your Mac already has.</p></div>
 <div class="s-szg"><div class="s-bars">
-<div class="s-br s-me"><div class="l"><b>Shannon</b><span>68 MB</span></div><div class="b"></div></div>
+<div class="s-br s-me"><div class="l"><b>Shannon</b><span>70 MB</span></div><div class="b"></div></div>
 <div class="s-br s-cl"><div class="l"><b>Claude for Mac</b><span>736 MB</span></div><div class="b"></div></div>
 <div class="s-br"><div class="l"><b>Google Chrome</b><span>749 MB</span></div><div class="b"></div></div>
-<p class="s-fine">Space on our Mac, December 23, 2026. Chrome 159, counted once (it often keeps two versions), Claude 19.39, Shannon 0.2.1.</p>
+<p class="s-fine">Space on our Mac, December 23, 2026. Chrome 159, counted once (it often keeps two versions), Claude 19.39, Shannon 0.2.2.</p>
 </div>
 <div>
 <p class="s-why"><b>Made for the Mac</b><span>Written in Swift, Apple’s own language for Mac apps.</span></p>

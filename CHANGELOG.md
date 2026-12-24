@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## 0.2.2
 
 New:
 
@@ -16,7 +16,7 @@ Fixed:
 - On a Mac where Claude had just been installed, a new chat couldn't find it until you had set up your terminal yourself.
 - If you only use ChatGPT, Shannon asked you to sign in to Claude for good, and what you asked from a page or a new tab went to Claude. It goes to the AI you use.
 - The right panel showed the folder a chat started in, so a chat whose AI works in a copy of the project (a git worktree) had no changes and no pull request to show. It follows the AI to its copy.
-- Netflix could go silent in the middle of a film, with a play button over it and the picture still going. It thought it had been paused for half an hour, because the browser had started the video again without its player knowing. The browser now asks Netflix's own player to play and pause, tells it when the video was started from elsewhere, and starts the film again where it was should it still close.
+- Netflix could go silent in the middle of a film, with a play button over it and the picture still going. It thought it had been paused for half an hour, because the browser had started the video again without its player knowing. The browser now asks Netflix's own player to play and pause, tells it when the video was started from elsewhere, and starts the film again where it was should it still close. Does it still happen to you? Tell us.
 - The list you pick in the right panel is remembered per project. Picking All files in one hid the changes and the pull request in the others.
 - The window could stop answering for seconds while a Chrome with many sites was brought over.
 - Some sites showed a letter instead of their icon in tabs, for good: the ones with no icon at the usual address, like pages on GitHub Pages. And a site that got a new icon kept its old one. The icon a page names now always wins.

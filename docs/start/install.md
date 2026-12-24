@@ -17,7 +17,7 @@ Shannon Atlast is a free app for the Mac. Your AIs and your browser share one wi
 3. Drag Shannon onto Applications.
 4. Open Shannon from Applications. The first time, your Mac says the app came from the internet and asks if you want to open it. Say yes.
 
-## The first steps *(next version)*
+## The first steps
 
 The first time, a card with 5 short steps covers the window. **Continue** goes on and **Back** goes back. Return presses the button that matters, and Esc goes back too. Nothing here is final: all of it is in Settings later.
 

@@ -29,7 +29,7 @@ The play key on your keyboard pauses and plays the video, even after you went to
 
 Some sites' players stop listening after a while. Netflix does that. Then the space bar, a click on play, and the play key do nothing. Shannon notices, and plays or pauses the video itself.
 
-Netflix also closes its player after half an hour of pause. If it does that while your film is running, Shannon starts it again at the same place. *(next version)*
+Netflix also closes its player after half an hour of pause. If it does that while your film is running, Shannon starts it again at the same place.
 
 ## Watch full screen
 

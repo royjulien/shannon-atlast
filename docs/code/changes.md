@@ -11,13 +11,13 @@ Press `⌃⌘S`. Or click the button at the right end of the top row. Or pick **
 
 The panel shows the project of the chat you're in. Go to a chat in another project, and the panel changes with it. At the top you see the project's name and the branch it's on.
 
-An AI often works in a copy of the project (git calls it a worktree), so its work stays apart until it's done. The panel follows it there: you see the copy's branch, its changes and its pull request. *(next version)*
+An AI often works in a copy of the project (git calls it a worktree), so its work stays apart until it's done. The panel follows it there: you see the copy's branch, its changes and its pull request.
 
 - Drag the panel's left edge to make it wider or narrower.
 - Drag it almost shut to close it, or press `⌃⌘S` again.
 - In a small window, the panel takes the whole place. **Back to the chat** closes it.
 
-The panel has 3 lists: **Changed**, **All files** and **Pull requests** *(next version)*. This page is about the first one. For the others, see [Files](files.md) and [Pull requests](pull-requests.md).
+The panel has 3 lists: **Changed**, **All files** and **Pull requests**. This page is about the first one. For the others, see [Files](files.md) and [Pull requests](pull-requests.md).
 
 ## Read the list
 
