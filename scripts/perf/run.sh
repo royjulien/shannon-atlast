@@ -16,7 +16,7 @@ cd "$(dirname "$0")/../.."
 ROOT=$PWD
 SRC=${1:?a Codex rollout or Claude transcript .jsonl}
 LABEL=${2:-run}
-WORK=${TMPDIR:-/tmp}/shannon-perf; mkdir -p $WORK/home/.codex/sessions/2026/12/21 $WORK/claude
+WORK=${TMPDIR:-/tmp}/shannon-perf; mkdir -p $WORK
 out=$WORK/$LABEL.txt; : > $out
 
 # The session, under another id: Dev must never resume (or fork) the real one.
@@ -51,6 +51,8 @@ send() { $WORK/send "$@"; }
 pkill -f "$ROOT/scripts/perf/(codex|claude)" 2>/dev/null
 old=$(pgrep -f "Shannon Dev.app/Contents/MacOS/Shannon")
 [ -n "$old" ] && { send quitNow; for _ in {1..30}; do kill -0 $old 2>/dev/null || break; sleep .2; done; kill $old 2>/dev/null; sleep .5; }
+# The stand-in's copies from earlier runs (hundreds of MB each).
+rm -rf "${WORK:?}/home/.codex" "${WORK:?}/claude"; mkdir -p $WORK/home/.codex/sessions/2026/12/21 $WORK/claude
 python3 - <<'PY'
 import json
 p = ".build/dev-support/layout.json"
