@@ -321,13 +321,12 @@ final class LineNumberRuler: NSRulerView {
 
     func textDidChange() {
         guard let text else { return }
-        let s = text.string.utf16
+        // Its characters all at once: one by one out of the text view takes fifteen times as long, at every key.
+        let string = text.string as NSString
+        var units = [unichar](repeating: 0, count: string.length)
+        string.getCharacters(&units, range: NSRange(location: 0, length: units.count))
         var out = [0]
-        var i = 0
-        for unit in s {
-            i += 1
-            if unit == 10 { out.append(i) }
-        }
+        for (i, unit) in units.enumerated() where unit == 10 { out.append(i + 1) }
         starts = out
         (text as? CodeTextView)?.editor?.state.lines = out.count
         let digits = max(3, String(out.count).count)
