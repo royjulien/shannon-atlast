@@ -496,36 +496,34 @@ struct GuideCard: View {
         return a
     }
 
-    /// Shannon, ready to drag, nudging up toward the list.
-    private var tile: some View {
+    /// Shannon as the list in System Settings has it: its icon, a name, and what's at the row's end.
+    private func row(_ name: String, @ViewBuilder end: () -> some View) -> some View {
         HStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 26, height: 26)
-            Text(appName).font(.system(size: 13, weight: .medium))
+            Text(name).font(.system(size: 13, weight: .medium))
             Spacer(minLength: 0)
-            Image(systemName: "line.3.horizontal").font(.system(size: 12)).foregroundStyle(.look(Look.faint))
+            end()
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
         .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
-        .offset(y: lift ? -3 : 0)
-        .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lift = true } }
+    }
+
+    /// Shannon, ready to drag, nudging up toward the list.
+    private var tile: some View {
+        row(appName) { Image(systemName: "line.3.horizontal").font(.system(size: 12)).foregroundStyle(.look(Look.faint)) }
+            .offset(y: lift ? -3 : 0)
+            .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { lift = true } }
     }
 
     /// A switch turning itself on, over and over.
     private var switchHint: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 26, height: 26)
-            Text(permission == .notifications ? "Allow notifications" : appName).font(.system(size: 13, weight: .medium))
-            Spacer(minLength: 0)
+        row(permission == .notifications ? "Allow notifications" : appName) {
             Capsule().fill(.look(lift ? Look.main : Look.fieldEdge))
                 .frame(width: 32, height: 18)
                 .overlay(alignment: lift ? .trailing : .leading) { Circle().fill(lift ? .look(Look.mainInk) : .white).frame(width: 14).padding(2) }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
-        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
         .onAppear { withAnimation(.easeInOut(duration: 0.35).delay(0.6).repeatForever(autoreverses: true)) { lift = true } }
     }
 
