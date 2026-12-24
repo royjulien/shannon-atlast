@@ -163,6 +163,9 @@ Bump `VERSION`, move the Unreleased notes under `## [X.Y.Z]`, then run
 under the hardened runtime, notarizes and staples the app and the DMG, and checks
 both with Gatekeeper. It refuses to run without a changelog entry for the version.
 
+The Download buttons on the website and in the README ask for the latest release's `Shannon.dmg`. `scripts/release.sh
+--publish` puts it in the release next to `Shannon-X.Y.Z.dmg`; it's the same file. Making a release by hand? Add it too.
+
 In the same pull request, make the docs say it's out: set `released` in `site/docs.json` to the version, and take the
 *(next version)* marks and `next: true` lines out of `docs/`. The home page names the size and the version it was measured
 on, in `site/boards/Site.dc.html`; `cd site && npm run build` puts it in `site/public`.

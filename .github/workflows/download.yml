@@ -1,0 +1,24 @@
+name: Download button
+
+# The Download buttons on the website and in the README ask for the latest release's Shannon.dmg. scripts/release.sh
+# puts it there; if a release was made by hand without it, this adds it, so the buttons never lead nowhere.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  same-name:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Shannon.dmg; then exit 0; fi
+          gh release download "$TAG" --pattern 'Shannon-*.dmg'
+          mv Shannon-*.dmg Shannon.dmg
+          gh release upload "$TAG" Shannon.dmg
