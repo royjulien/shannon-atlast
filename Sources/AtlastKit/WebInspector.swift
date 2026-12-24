@@ -82,9 +82,7 @@ import WebKit
     /// where the page was, or out of the window with a tab that went out of sight.
     static func dockedView(of page: WKWebView) -> NSView? {
         guard let inspector = inspector(of: page), flag(inspector, "visible") else { return nil }
-        let selector = NSSelectorFromString("inspectorWebView")
-        guard inspector.responds(to: selector), let view = inspector.perform(selector)?.takeUnretainedValue() as? NSView else { return nil }
-        guard view.superview == nil || view.superview is WebContainer else { return nil }
+        guard let view = get(inspector, "inspectorWebView") as? NSView, view.superview == nil || view.superview is WebContainer else { return nil }
         return view
     }
 
@@ -125,10 +123,11 @@ import WebKit
         call(inspector, "show")
     }
 
-    private static func inspector(of page: WKWebView) -> NSObject? {
-        let selector = NSSelectorFromString("_inspector")
-        guard page.responds(to: selector) else { return nil }
-        return page.perform(selector)?.takeUnretainedValue() as? NSObject
+    private static func inspector(of page: WKWebView) -> NSObject? { get(page, "_inspector") }
+
+    private static func get(_ object: NSObject, _ name: String) -> NSObject? {
+        let selector = NSSelectorFromString(name)
+        return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() as? NSObject : nil
     }
 
     private static func call(_ object: NSObject, _ name: String) {
@@ -146,8 +145,7 @@ import WebKit
     /// The inspector's own page: where it is, and how much it shows.
     public static func debugState(of page: WKWebView, js: String? = nil) async -> String {
         guard let inspector = inspector(of: page) else { return "no inspector" }
-        let selector = NSSelectorFromString("inspectorWebView")
-        guard inspector.responds(to: selector), let ui = inspector.perform(selector)?.takeUnretainedValue() as? WKWebView else {
+        guard let ui = get(inspector, "inspectorWebView") as? WKWebView else {
             return "visible \(flag(inspector, "visible")) connected \(flag(inspector, "connected")), no web view"
         }
         if let js { return ((try? await ui.evaluateJavaScript(js)) as? String) ?? "no answer" }
