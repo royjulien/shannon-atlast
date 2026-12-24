@@ -116,7 +116,7 @@ struct AddressRow: View {
         }
         guard let host = url.host(), !host.isEmpty else { return url.absoluteString }
         let path = url.path()
-        let site = (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) + (url.port.map { ":\($0)" } ?? "")
+        let site = host.withoutWWW + (url.port.map { ":\($0)" } ?? "")
         return site + (path == "/" ? "" : path)
     }
 }

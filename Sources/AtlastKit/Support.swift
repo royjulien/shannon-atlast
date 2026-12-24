@@ -10,6 +10,11 @@ extension NSObject {
     }
 }
 
+extension String {
+    /// A site's name without the "www." nobody says.
+    var withoutWWW: String { hasPrefix("www.") ? String(dropFirst(4)) : self }
+}
+
 /// Holds Claude's web views in a hidden window so they keep a real size and keep working
 /// while you look at something else. Your own background tabs are simply detached, which lets
 /// WebKit throttle them the way Safari does.
@@ -196,7 +201,7 @@ final class HistoryStore {
     func completion(for typed: String, profile: String) -> String? {
         var query = typed.lowercased()
         for prefix in ["https://", "http://"] where query.hasPrefix(prefix) { query.removeFirst(prefix.count) }
-        if query.hasPrefix("www.") { query.removeFirst(4) }
+        query = query.withoutWWW
         guard !query.isEmpty, !query.contains(" ") else { return nil }
         guard let best = mostVisited(profile, whole: query.contains("/")).first(where: { $0.hasPrefix(query) && $0 != query }) else { return nil }
         // Keep what was typed as it was typed; add the rest.
@@ -224,8 +229,7 @@ final class HistoryStore {
     private func part(_ url: String) -> (site: String, address: String)? {
         if let known = parts[url] { return known }
         var part: (site: String, address: String)?
-        if let parsed = URL(string: url), var site = parsed.host()?.lowercased() {
-            if site.hasPrefix("www.") { site.removeFirst(4) }
+        if let parsed = URL(string: url), let site = parsed.host()?.lowercased().withoutWWW {
             var address = site + parsed.path()
             if address.hasSuffix("/") { address.removeLast() }
             part = (site, address)

@@ -153,7 +153,7 @@ final class AdBlocking {
 
     static func site(_ url: URL?) -> String? {
         guard let host = url?.host()?.lowercased(), url?.scheme?.hasPrefix("http") == true else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return host.withoutWWW
     }
 
     func allowed(inPrivate secret: Bool) -> Set<String> { secret ? allowed.symmetricDifference(flippedInPrivate) : allowed }

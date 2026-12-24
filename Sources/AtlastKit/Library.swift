@@ -178,8 +178,7 @@ struct LibraryView: View {
     nonisolated static func host(_ address: String) -> String {
         guard let url = URL(string: address) else { return address }
         if url.isFileURL { return url.lastPathComponent }
-        guard let host = url.host() else { return address }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return url.host()?.withoutWWW ?? address
     }
 }
 

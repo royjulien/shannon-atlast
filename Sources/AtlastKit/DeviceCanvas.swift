@@ -57,10 +57,7 @@ final class Device: Identifiable {
     var outer: CGSize { CGSize(width: width + look.bezel * 2, height: height + look.bezel * 2) }
     /// What it is, in a word; its own name (iPhone 16) is in its menu.
     var word: String { kind.isPhone ? "Phone" : kind == .tablet ? "Tablet" : width >= 1800 ? "Big screen" : "Laptop" }
-    var host: String {
-        guard let host = tab.url?.host() else { return "" }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
+    var host: String { tab.url?.host()?.withoutWWW ?? "" }
 }
 
 /// A CSS colour as the page reports it.

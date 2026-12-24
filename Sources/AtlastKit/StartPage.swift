@@ -213,8 +213,7 @@ enum SiteName {
     private static let pairs: Set<String> = ["co", "com", "org", "net", "gov", "ac", "edu"]
 
     static func of(_ host: String) -> String {
-        var host = host.lowercased()
-        if host.hasPrefix("www.") { host.removeFirst(4) }
+        let host = host.lowercased().withoutWWW
         if let name = known[host] { return name }
         let parts = host.split(separator: ".").map(String.init)
         guard parts.count > 1, Int(parts.last!) == nil else { return host }
