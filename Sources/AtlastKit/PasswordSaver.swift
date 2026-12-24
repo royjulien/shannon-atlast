@@ -128,15 +128,11 @@ final class PasswordSaver {
         let profile = offer.profile, site = PasswordVault.site(of: offer.host)
         let entry = SavedPassword(site: offer.origin, username: offer.username, password: offer.password, lastUsed: Date())
         Task {
-            do {
-                try await Task.detached {
-                    var all = try PasswordVault.load(profile: profile)
-                    all.removeAll { PasswordVault.site(of: $0.host) == site && $0.username == entry.username }
-                    all.insert(entry, at: 0)
-                    try PasswordVault.save(all, profile: profile)
-                }.value
-            } catch {
-                PasswordVault.report(error)
+            await PasswordVault.away {
+                var all = try PasswordVault.load(profile: profile)
+                all.removeAll { PasswordVault.site(of: $0.host) == site && $0.username == entry.username }
+                all.insert(entry, at: 0)
+                try PasswordVault.save(all, profile: profile)
             }
         }
     }

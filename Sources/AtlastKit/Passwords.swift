@@ -141,6 +141,11 @@ enum PasswordVault {
         Task { await Dialogs.shared.tell("\(what) aren’t available", error.localizedDescription) }
     }
 
+    /// Reads or changes the keychain away from the window. When it can't, says why: then nil.
+    @discardableResult @MainActor static func away<T: Sendable>(_ work: @escaping @Sendable () throws -> T, _ what: String = "Passwords") async -> T? {
+        do { return try await Task.detached(operation: work).value } catch { report(error, what); return nil }
+    }
+
     /// Asks for Touch ID or the Mac password.
     static func verify(_ reason: String) async -> Bool {
         let context = LAContext()

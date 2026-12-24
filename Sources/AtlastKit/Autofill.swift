@@ -353,25 +353,17 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             switch option {
             case .unlock:
                 guard await verify("see your saved passwords for \(field.host)") else { return }
-                do {
-                    let passwords = try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                    SavedLogins.write(passwords.map(\.login), profile: profile)
-                } catch {
-                    return PasswordVault.report(error)
-                }
+                guard let passwords = await PasswordVault.away({ try PasswordVault.load(profile: profile) }) else { return }
+                SavedLogins.write(passwords.map(\.login), profile: profile)
                 verifiedAt = Date()
                 // Back to the field, now with its accounts.
                 reshow(field)
 
             case .login(let login):
                 guard await verify("fill your password on \(field.host)") else { return }
-                do {
-                    let passwords = try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                    guard let saved = passwords.first(where: { $0.site == login.site && $0.username == login.username }) else { return }
-                    await fill(saved.username, saved.password, in: webView, frame: field.frame)
-                } catch {
-                    PasswordVault.report(error)
-                }
+                guard let saved = await PasswordVault.away({ try PasswordVault.load(profile: profile) })?
+                    .first(where: { $0.site == login.site && $0.username == login.username }) else { return }
+                await fill(saved.username, saved.password, in: webView, frame: field.frame)
 
             case .chrome(let login):
                 guard await verify("fill your password on \(field.host)"),

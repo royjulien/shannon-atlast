@@ -268,12 +268,7 @@ private struct PasswordsPane: View {
         let profile = profile
         Task {
             guard await Unlock.verify("see your saved passwords") else { return }
-            do {
-                let all = try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                SavedLogins.write(all.map(\.login), profile: profile)
-            } catch {
-                PasswordVault.report(error)
-            }
+            if let all = await PasswordVault.away({ try PasswordVault.load(profile: profile) }) { SavedLogins.write(all.map(\.login), profile: profile) }
             load()
         }
     }
@@ -281,13 +276,8 @@ private struct PasswordsPane: View {
     private func password(for login: SavedLogin, _ reason: String) async -> String? {
         guard await Unlock.verify(reason) else { return nil }
         let profile = profile
-        do {
-            return try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                .first { $0.site == login.site && $0.username == login.username }?.password
-        } catch {
-            PasswordVault.report(error)
-            return nil
-        }
+        return await PasswordVault.away { try PasswordVault.load(profile: profile) }?
+            .first { $0.site == login.site && $0.username == login.username }?.password
     }
 
     private func reveal(_ login: SavedLogin) {
@@ -307,14 +297,10 @@ private struct PasswordsPane: View {
         let profile = profile
         revealed[login] = nil
         Task {
-            do {
-                try await Task.detached {
-                    var all = try PasswordVault.load(profile: profile)
-                    all.removeAll { $0.site == login.site && $0.username == login.username }
-                    try PasswordVault.save(all, profile: profile)
-                }.value
-            } catch {
-                PasswordVault.report(error)
+            await PasswordVault.away {
+                var all = try PasswordVault.load(profile: profile)
+                all.removeAll { $0.site == login.site && $0.username == login.username }
+                try PasswordVault.save(all, profile: profile)
             }
             load()
         }
@@ -401,10 +387,7 @@ private struct CardsPane: View {
     private func add(_ card: SavedCard) {
         let profile = profile
         Task {
-            do {
-                try await Task.detached { try CardVault.save(CardVault.all(profile: profile) + [card], profile: profile) }.value
-                adding = false
-            } catch { PasswordVault.report(error, "Cards") }
+            if await PasswordVault.away({ try CardVault.save(CardVault.all(profile: profile) + [card], profile: profile) }, "Cards") != nil { adding = false }
             load()
         }
     }
@@ -423,8 +406,7 @@ private struct CardsPane: View {
     private func delete(_ card: CardSummary) {
         let profile = profile
         Task {
-            do { try await Task.detached { try CardVault.save(CardVault.all(profile: profile).filter { $0.id != card.id }, profile: profile) }.value }
-            catch { PasswordVault.report(error, "Cards") }
+            await PasswordVault.away({ try CardVault.save(CardVault.all(profile: profile).filter { $0.id != card.id }, profile: profile) }, "Cards")
             load()
         }
     }
