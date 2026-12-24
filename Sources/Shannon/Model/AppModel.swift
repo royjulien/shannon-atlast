@@ -436,6 +436,12 @@ final class AppModel {
         }
     }
 
+    /// Gives a command to a pane's shell, started in the pane's folder if it isn't yet.
+    func enter(_ command: String, in paneID: UUID) {
+        sessions.session(for: paneID, cwd: layout.location(ofPane: paneID)?.tab.pane(paneID)?.cwd)
+            .view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+    }
+
     /// Esc, as Claude Code's "esc to interrupt".
     func interrupt(pane paneID: UUID) {
         sessions.existing(paneID)?.view.send(txt: "\u{1b}")
@@ -1273,8 +1279,7 @@ final class AppModel {
         resumeLaunched.insert(paneID)
         tmuxAlive[paneID] = nil
         keptConversation[paneID] = nil
-        let session = sessions.session(for: paneID, cwd: pane.cwd)
-        session.view.send(txt: recovery.command(cwd: pane.cwd) + "\r") // the shell buffers it until its prompt is up
+        enter(recovery.command(cwd: pane.cwd), in: paneID)
     }
 
     /// Every pane, in every window, that offers to resume or reattach.

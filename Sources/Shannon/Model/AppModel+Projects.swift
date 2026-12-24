@@ -164,8 +164,7 @@ extension AppModel {
         showNewChat(in: windowID)
         if self.project(id)?.isCollapsed == true { updateProject(id) { $0.isCollapsed = false } }
         guard let command, !command.trimmingCharacters(in: .whitespaces).isEmpty else { return tab.focusedPaneID }
-        let session = sessions.session(for: tab.focusedPaneID, cwd: project.folder)
-        session.view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+        enter(command, in: tab.focusedPaneID)
         return tab.focusedPaneID
     }
 
@@ -188,7 +187,7 @@ extension AppModel {
         newTab(in: windowID)
         guard let tab = window(windowID)?.activeTab, tab.id != active?.id else { return }
         if message?.isEmpty == false { askedAtStart.insert(tab.focusedPaneID) }
-        sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: Self.start(AIAccounts.shared.command(.claude), with: message) + "\r")
+        enter(Self.start(AIAccounts.shared.command(.claude), with: message), in: tab.focusedPaneID)
     }
 
     /// The project's +: with its own AI, or its own way of starting Claude. With `message`, that's its first one.

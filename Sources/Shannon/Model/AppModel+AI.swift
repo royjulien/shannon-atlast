@@ -28,7 +28,7 @@ extension AppModel {
             newTab(in: windowID)
             if let tab = window(windowID)?.activeTab, tab.id != active?.id {
                 pane = tab.focusedPaneID
-                sessions.session(for: tab.focusedPaneID, cwd: tab.pane(tab.focusedPaneID)?.cwd).view.send(txt: command + "\r")
+                enter(command, in: tab.focusedPaneID)
             }
         }
         guard let pane else { return }
