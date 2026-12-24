@@ -110,8 +110,6 @@ final class MacPermissions {
     private(set) var waiting: MacPermission?
     /// The last one turned on, for its check to bounce.
     private(set) var justAllowed: MacPermission?
-    /// Allow All: the ones still to go, one after another.
-    private var queue: [MacPermission] = []
     @ObservationIgnored private var poll: Timer?
     /// Asks for location, and hears the answer: macOS tells only a manager that's still there.
     @ObservationIgnored private let locator = CLLocationManager()
@@ -130,8 +128,6 @@ final class MacPermissions {
             MainActor.assumeIsolated { if id == SettingsGuide.settingsApp { MacPermissions.shared.stopWaiting() } }
         })
     }
-
-    var missing: [MacPermission] { MacPermission.allCases.filter { !allowed.contains($0) } }
 
     func refresh() {
         var now = Set<MacPermission>()
@@ -208,16 +204,16 @@ final class MacPermissions {
         switch p {
         case .notifications where !declined.contains(.notifications):
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                Task { @MainActor in MacPermissions.shared.answered() }
+                Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .microphone where AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined,
              .camera where AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined:
             AVCaptureDevice.requestAccess(for: p == .camera ? .video : .audio) { _ in
-                Task { @MainActor in MacPermissions.shared.answered() }
+                Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .speech where SFSpeechRecognizer.authorizationStatus() == .notDetermined:
             SFSpeechRecognizer.requestAuthorization { _ in
-                Task { @MainActor in MacPermissions.shared.answered() }
+                Task { @MainActor in MacPermissions.shared.refresh() }
             }
         case .location where locator.authorizationStatus == .notDetermined && CLLocationManager.locationServicesEnabled():
             // Its answer comes to `LocationWatch`.
@@ -225,12 +221,6 @@ final class MacPermissions {
         default:
             openSettings(for: p)
         }
-    }
-
-    /// Each one still off, one after another: macOS's own questions first, then System Settings for the rest.
-    func allowAll() {
-        queue = missing.sorted { !$0.settingsOnly && $1.settingsOnly }
-        next()
     }
 
     /// Notifications for anyone who skipped the welcome, as Shannon always asked before it had one.
@@ -241,20 +231,9 @@ final class MacPermissions {
         }
     }
 
-    private func next() {
-        guard !queue.isEmpty else { return }
-        let p = queue.removeFirst()
-        if allowed.contains(p) { next() } else { ask(p) }
-    }
-
     func locationAnswered() {
         guard locator.authorizationStatus != .notDetermined else { return }
-        answered()
-    }
-
-    private func answered() {
         refresh()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MacPermissions.shared.next() }
     }
 
     private func openSettings(for p: MacPermission) {
@@ -271,12 +250,11 @@ final class MacPermissions {
     }
 
     private func granted(_ p: MacPermission) {
-        stopWaiting(keepQueue: true)
+        stopWaiting()
         // Screen recording and Full Disk Access: macOS may ask to reopen Shannon; coming forward would cover that.
         if !p.reopens, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == SettingsGuide.settingsApp {
             NSApp.activate()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { MacPermissions.shared.next() }
     }
 
     /// Back in Shannon without turning it on: leave it for now.
@@ -289,8 +267,7 @@ final class MacPermissions {
         }
     }
 
-    func stopWaiting(keepQueue: Bool = false) {
-        if !keepQueue { queue = [] }
+    func stopWaiting() {
         waiting = nil
         poll?.invalidate(); poll = nil
         SettingsGuide.shared.close()
