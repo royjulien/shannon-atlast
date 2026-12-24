@@ -48,8 +48,7 @@ struct ProjectCard: View {
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
             .fill(.look(Look.on)).opacity(hinted ? 1 : 0).padding(.top, 8))
         .contentShape(Rectangle())
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(project.id) })
+        .stripDrop(windowID, model) { _ in .intoProject(project.id) }
     }
 
     private func header(open: Bool) -> some View {
@@ -63,7 +62,7 @@ struct ProjectCard: View {
                     .font(.system(size: 12 * scale, weight: .semibold))
                     .foregroundStyle(.look(Look.faint))
                     .lineLimit(1)
-                if status > .idle { StatusDot(status: status, active: false, tint: Color(Theme.blue)) }
+                if status > .idle { StatusDot(status: status) }
                 if !alwaysOpen {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11 * scale, weight: .medium))
@@ -84,7 +83,7 @@ struct ProjectCard: View {
             if hovering {
                 LookMenu("ellipsis", "More for \(project.name)") { ProjectMenu(windowID: windowID, project: project, model: model) }
             }
-            SidebarButton(symbol: "plus", help: "New session in \(project.name)") {
+            LookIcon("plus", "New session in \(project.name)", size: 12) {
                 model.newSession(inProject: project.id, windowID: windowID)
             }
             .contextMenu {
@@ -141,7 +140,6 @@ struct ProjectCard: View {
 
 /// The project's right-click menu, on its card and its rail tile.
 struct ProjectMenu: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let project: Project
     let model: AppModel
@@ -201,8 +199,7 @@ struct LooseTabs: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hinted ? 1 : 0))
         .contentShape(Rectangle())
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(nil) })
+        .stripDrop(windowID, model) { _ in .intoProject(nil) }
     }
 }
 
@@ -347,6 +344,7 @@ struct ProjectRail: View {
     private func tile(_ project: Project, active: Bool) -> some View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(project.id))
         let tabs = model.window(windowID)?.tabs(inProject: project.id) ?? []
+        let words = "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")"
         // Not a Button: a button keeps the mouse to itself while it's down, so the tile could never be
         // dragged to a new place. A tap does what the button did.
         let toggle = { shown = shown == project.id ? nil : project.id }
@@ -357,8 +355,8 @@ struct ProjectRail: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
         .onHover { rest(on: project.id.uuidString, $0) }
-        .help(hinted ? "Move to \(project.name)" : "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
-        .accessibilityLabel("\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")")
+        .help(hinted ? "Move to \(project.name)" : words)
+        .accessibilityLabel(words)
         .popover(isPresented: Binding(get: { shown == project.id }, set: { if !$0, shown == project.id { shown = nil } }),
                  arrowEdge: .trailing) {
             ScrollView(.vertical, showsIndicators: false) {
@@ -373,21 +371,21 @@ struct ProjectRail: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(project.id) })
+        .stripDrop(windowID, model) { _ in .intoProject(project.id) }
         .contextMenu { ProjectMenu(windowID: windowID, project: project, model: model) }
     }
 
     private func looseTile(_ items: [StripItem], active: Bool) -> some View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
         let tabs = items.compactMap { if case .tab(let tab) = $0 { tab } else { nil } }
+        let words = "\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project"
         return Button { showLoose.toggle() } label: {
             label("\(tabs.count)", active: active, ring: ring(tabs), hinted: hinted)
         }
         .buttonStyle(.pointer)
         .onHover { rest(on: "loose", $0) }
-        .help(hinted ? "Take it out of its project" : "\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project")
-        .accessibilityLabel("\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project")
+        .help(hinted ? "Take it out of its project" : words)
+        .accessibilityLabel(words)
         .popover(isPresented: $showLoose, arrowEdge: .trailing) {
             ScrollView(.vertical, showsIndicators: false) {
                 LooseTabs(windowID: windowID, items: items, model: model).padding(8)
@@ -398,8 +396,7 @@ struct ProjectRail: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .intoProject(nil) })
+        .stripDrop(windowID, model) { _ in .intoProject(nil) }
     }
 }
 
@@ -407,7 +404,6 @@ struct ProjectRail: View {
 /// this one (top half) or after it (bottom half). Only there during a project drag, so it
 /// takes the drop wherever the pointer is on the card, over its tabs too.
 struct ProjectDropZone: View {
-    @Environment(\.interfaceScale) private var scale
     let project: UUID
     let model: AppModel
     /// The room open beside it now (after it, or before), which isn't the project's own height.
@@ -535,7 +531,7 @@ struct ScheduledRuns: View {
                         .rotationEffect(.degrees(open ? 0 : -90))
                         .opacity(hovering || !open ? 1 : 0)
                     Spacer(minLength: 4)
-                    if !open, status > .idle { StatusDot(status: status, active: false, tint: Color(Theme.blue)) }
+                    if !open, status > .idle { StatusDot(status: status) }
                 }
                 .padding(.horizontal, 8)
                 .frame(height: (compact ? 26 : 32) * scale)

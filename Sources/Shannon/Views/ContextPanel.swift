@@ -17,7 +17,7 @@ struct ContextPanel: View {
 
     struct Row: Identifiable {
         var name: String
-        var tokens: Int?
+        var tokens: Int
         var color: NSColor
         var help: String? = nil
         var faint = false
@@ -48,9 +48,9 @@ struct ContextPanel: View {
     private func bar(_ rows: [Row], window: Int) -> some View {
         GeometryReader { geo in
             HStack(spacing: 1.5) {
-                ForEach(rows.filter { ($0.tokens ?? 0) > 0 }) { r in
+                ForEach(rows.filter { $0.tokens > 0 }) { r in
                     Rectangle().fill(.look(r.color))
-                        .frame(width: max(3, geo.size.width * CGFloat(r.tokens ?? 0) / CGFloat(max(1, window))))
+                        .frame(width: max(3, geo.size.width * CGFloat(r.tokens) / CGFloat(max(1, window))))
                 }
                 Spacer(minLength: 0)
             }
@@ -68,9 +68,9 @@ struct ContextPanel: View {
             Text(Self.title(r.name)).lineLimit(1).truncationMode(.tail)
                 .foregroundStyle(.look(r.faint ? Look.faint : Look.text))
             Spacer(minLength: 4)
-            Text(r.tokens.map(Self.tokens) ?? "—")
+            Text(Self.tokens(r.tokens))
                 .foregroundStyle(.look(r.faint ? Look.faint : Look.muted))
-            Text(r.faint ? "—" : r.tokens.map { Self.share($0, of: window) } ?? "—")
+            Text(r.faint ? "—" : Self.share(r.tokens, of: window))
                 .foregroundStyle(.look(r.faint ? Look.faint : Look.muted))
                 .frame(width: 48, alignment: .trailing)
         }
@@ -145,7 +145,7 @@ struct ContextPanel: View {
     // MARK: The numbers
 
     static func rows(usage: ClaudeUsage?, probe: ContextReport?, used: Int, window: Int)
-        -> (used: [Row], buffer: Row, free: Row, deferred: [Row], total: Int) {
+        -> (used: [Row], buffer: Row, free: Row, deferred: [Row]) {
         let own = usage?.contextReport
         var fixed: [Row]
         if let own, !own.fixedCategories.isEmpty {
@@ -155,18 +155,17 @@ struct ContextPanel: View {
             let parts = ["MCP server instructions", "Skills", "Memory files"].compactMap { name in
                 probe?.tokens(name).map { Row(name: name, tokens: $0, color: color(name)) }
             }
-            let rest = max(0, base - parts.reduce(0) { $0 + ($1.tokens ?? 0) })
+            let rest = max(0, base - parts.reduce(0) { $0 + $1.tokens })
             fixed = [Row(name: "System prompt & tools", tokens: rest, color: color("System tools"),
                          help: "Measured from this session’s first answer. Type /context in the chat to see it split.")] + parts
         } else {
             fixed = (probe?.fixedCategories ?? []).map { Row(name: $0.name, tokens: $0.tokens, color: color($0.name)) }
         }
-        let fixedTotal = fixed.reduce(0) { $0 + ($1.tokens ?? 0) }
+        let fixedTotal = fixed.reduce(0) { $0 + $1.tokens }
         let used = used > 0 ? used : fixedTotal // before the first reply: what's there already
         let messages = Row(name: "Messages", tokens: max(0, used - fixedTotal), color: color("Messages"),
                            help: "What you and Claude wrote, and what its tools found")
-        let usedRows = (fixed + [messages]).filter { ($0.tokens ?? 0) > 0 }
-            .sorted { ($0.tokens ?? 0) > ($1.tokens ?? 0) }
+        let usedRows = (fixed + [messages]).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
         let bufferTokens = own?.tokens("Autocompact buffer") ?? probe?.tokens("Autocompact buffer") ?? 33_000
         let buffer = Row(name: "Autocompact buffer", tokens: bufferTokens, color: color("Autocompact buffer"),
                          help: "When the conversation reaches this, Claude sums up its start and goes on")
@@ -174,7 +173,7 @@ struct ContextPanel: View {
         let deferred = ((own?.categories.contains { $0.name.contains("(deferred)") } == true ? own : probe)?.categories ?? [])
             .filter { $0.name.contains("(deferred)") }
             .map { Row(name: $0.name, tokens: $0.tokens, color: color("deferred"), help: "Takes no room until Claude looks them up", faint: true) }
-        return (usedRows, buffer, free, deferred, used)
+        return (usedRows, buffer, free, deferred)
     }
 
     /// The parts are told apart by how bright they are: every color in the window means something else already.

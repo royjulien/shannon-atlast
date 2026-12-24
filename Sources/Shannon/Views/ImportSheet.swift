@@ -70,7 +70,7 @@ struct ImportSheet: View {
         let place = c.cwd.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? c.tty
         switch c.kind {
         case .claude(_, _, let busy):
-            return (busy ? "Claude is working now. Bringing it over stops that. " : "A Claude session, in ") + (busy ? "In " : "") + place
+            return (busy ? "Claude is working now. Bringing it over stops that. In " : "A Claude session, in ") + place
         case .tmux: return "tmux, in " + place
         case .shell(let cmd):
             if let cmd, !cmd.isEmpty { return "A new terminal here, in \(place). “\(cmd)” stays in Terminal" }

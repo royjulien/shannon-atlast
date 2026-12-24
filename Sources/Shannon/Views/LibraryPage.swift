@@ -111,7 +111,7 @@ private struct MadeCard: View {
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Look.medium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Look.medium, style: .continuous), from = Made.from(thing, model: model)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 10) {
                 Color.look(Look.raised)
@@ -128,13 +128,13 @@ private struct MadeCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thing.title).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1)
-                    Text(Made.from(thing, model: model)).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
+                    Text(from).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
                 }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.pointer)
-        .accessibilityLabel("\(thing.title). \(Made.from(thing, model: model))")
+        .accessibilityLabel("\(thing.title). \(from)")
         // Over the picture, a button of its own: back to the chat.
         .overlay(alignment: .top) {
             Color.clear.aspectRatio(16 / 10, contentMode: .fit).allowsHitTesting(false).overlay(alignment: .bottomTrailing) {
@@ -150,10 +150,7 @@ private struct MadeCard: View {
             Button("Open", action: open)
             Button("Open Its Chat", action: openChat)
             Divider()
-            Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(thing.url.absoluteString, forType: .string)
-            }
+            Button("Copy Link") { NSPasteboard.copy(thing.url.absoluteString) }
             Divider()
             Button("Remove from Library") { withAnimation(.snappy(duration: 0.15)) { ClaudeLibrary.shared.remove(thing) } }
         }

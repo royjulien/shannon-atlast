@@ -35,7 +35,7 @@ struct WindowContentView: View {
         layout(atlast)
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
             .overlay { ElsewhereCard(windowID: windowID, model: model) }
-            .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID, model: model).padding(.top, 100) }
+            .overlay(alignment: .top) { ClaudeAccountCard(model: model).padding(.top, 100) }
             .overlay { TourCard(windowID: windowID, model: model) }
             // Under the browser's own sheets: importing from Chrome opens one over it. Away on a page it sent you to,
             // it makes room for it.
@@ -533,17 +533,6 @@ struct PageWithChat<Page: View>: View {
     private func toggle() {
         withAnimation(.snappy(duration: 0.2)) { model.pageChatHeight = model.pageChatHeight > 0 ? 0 : min(380, room / 2) }
     }
-}
-
-struct VisualEffectBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .hudWindow
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
 /// Offered after a restart when Claude Code, or a tmux session, was running in this session.

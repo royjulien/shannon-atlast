@@ -249,16 +249,17 @@ private struct SettingsList: View {
         }
     }
 
+    /// A setting that's on or off. `said`: its name to VoiceOver, where the title alone doesn't say enough.
+    private func switchLine(_ title: String, _ detail: String?, _ on: Binding<Bool>, said: String? = nil) -> some View {
+        SettingsLine(title, detail) { Toggle(said ?? title, isOn: on).settingsSwitch() }
+    }
+
     /// What Shannon does when it opens, and as the Mac's browser.
     private var general: some View {
         SettingsPage("General") {
             SettingsGroup("When Shannon opens") {
-                SettingsLine("Pick up where you left off", "Windows, chats and pages come back") {
-                    Toggle("Pick up where you left off", isOn: $model.resumeOnLaunch).settingsSwitch()
-                }
-                SettingsLine("Open new sessions in Chat", "Off shows the terminal") {
-                    Toggle("Open new sessions in Chat", isOn: $model.startInGodMode).settingsSwitch()
-                }
+                switchLine("Pick up where you left off", "Windows, chats and pages come back", $model.resumeOnLaunch)
+                switchLine("Open new sessions in Chat", "Off shows the terminal", $model.startInGodMode)
             }
             AtlastHost.settingsView("general.browser", in: model.atlast(windowID))
             SettingsGroup("Long jobs") {
@@ -306,8 +307,8 @@ private struct SettingsList: View {
                 }
             }
             SettingsGroup("Sessions") {
-                SettingsLine("On the left", "Off puts them in a row at the top") { Toggle("Sessions on the left", isOn: $model.tabsOnLeft).settingsSwitch() }
-                SettingsLine("Smaller rows") { Toggle("Smaller rows", isOn: $compactSidebar).settingsSwitch() }
+                switchLine("On the left", "Off puts them in a row at the top", $model.tabsOnLeft, said: "Sessions on the left")
+                switchLine("Smaller rows", nil, $compactSidebar)
             }
         }
     }
@@ -315,14 +316,10 @@ private struct SettingsList: View {
     private var chat: some View {
         SettingsPage("Chat") {
             SettingsGroup {
-                SettingsLine("Answer Claude’s questions in Chat", "Off shows them in the terminal") {
-                    Toggle("Answer Claude’s questions in Chat", isOn: $model.dialogsInGodMode).settingsSwitch()
-                }
-                SettingsLine("Show agents", "Under the session that started them") { Toggle("Show agents", isOn: $model.showAgentStrip).settingsSwitch() }
-                SettingsLine("Show how much of your plan is used", "Under the message field, for Claude and ChatGPT") {
-                    Toggle("Show how much of your plan is used", isOn: $showsPlanUsage).settingsSwitch()
-                }
-                SettingsLine("Copy what I select") { Toggle("Copy what I select", isOn: $model.copyOnSelect).settingsSwitch() }
+                switchLine("Answer Claude’s questions in Chat", "Off shows them in the terminal", $model.dialogsInGodMode)
+                switchLine("Show agents", "Under the session that started them", $model.showAgentStrip)
+                switchLine("Show how much of your plan is used", "Under the message field, for Claude and ChatGPT", $showsPlanUsage)
+                switchLine("Copy what I select", nil, $model.copyOnSelect)
             }
             SettingsGroup("Terminal") {
                 SettingsLine("Height of the lower pane", "The one ⇧⌘D and Run in terminal open") {

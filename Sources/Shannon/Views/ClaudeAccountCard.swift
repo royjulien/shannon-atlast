@@ -6,7 +6,6 @@ import ShannonCore
 /// Over the window when your AI's account needs you: to install it or sign in, to renew Claude's before it ends, or to
 /// go on with chats a lapsed sign-in left unanswered.
 struct ClaudeAccountCard: View {
-    let windowID: UUID
     let model: AppModel
     private var account: ClaudeAccount { .shared }
 

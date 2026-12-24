@@ -26,8 +26,7 @@ struct PaneHeader: View {
         // Beside a page, the link between the two sits over the end of this row.
         let linked = model.view(of: windowID) == .both
         return HStack(spacing: 8) {
-            StatusDot(status: status, active: focused && tab.isSplit, tint: Color(Theme.accent),
-                      background: model.hasBackgroundWork(pane: paneID))
+            StatusDot(status: status, background: model.hasBackgroundWork(pane: paneID))
             Text(title)
                 .font(Look.readingStrong)
                 .foregroundStyle(.look(focused || !tab.isSplit ? Look.text : Look.muted))

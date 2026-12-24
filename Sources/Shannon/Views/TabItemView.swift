@@ -14,8 +14,6 @@ struct TabItemView: View {
     let model: AppModel
 
     @State private var hovering = false
-    @State private var draft = ""
-    @FocusState private var fieldFocused: Bool
 
     private var isRenaming: Bool { model.renamingTabID == tab.id }
     private var tint: Color { group?.color.color ?? Color(Theme.accent) }
@@ -29,18 +27,7 @@ struct TabItemView: View {
     var body: some View {
         HStack(spacing: 0) {
             if isRenaming {
-                TextField("Session name", text: $draft)
-                    .textFieldStyle(.plain)
-                    .font(Theme.ui(13 * scale))
-                    .focused($fieldFocused)
-                    .onSubmit(commitRename)
-                    .onExitCommand { model.renamingTabID = nil }
-                    .onChange(of: fieldFocused) { _, focused in if !focused { commitRename() } }
-                    .onAppear {
-                        draft = tab.customTitle ?? tab.displayTitle
-                        DispatchQueue.main.async { fieldFocused = true }
-                    }
-                    .padding(.horizontal, 12)
+                SessionNameField(prompt: "Session name", tab: tab, model: model).padding(.horizontal, 12)
             } else if tab.isSplit {
                 // One segment per pane, so you can see what each one is doing and go to it.
                 ForEach(Array(tab.paneIDs.enumerated()), id: \.element) { i, pane in
@@ -52,7 +39,7 @@ struct TabItemView: View {
                 .padding(.horizontal, 3)
             } else {
                 HStack(spacing: 8) {
-                    StatusDot(status: status, active: isActive, tint: tint, background: model.hasBackgroundWork(tab))
+                    StatusDot(status: status, background: model.hasBackgroundWork(tab))
                     TabLabel(title: tab.displayTitle, active: isActive, alert: alertColor)
                     if hovering || isActive { closeButton }
                 }
@@ -83,10 +70,7 @@ struct TabItemView: View {
         } preview: {
             TabDragPreview(title: tab.displayTitle, color: group?.color.color)
         }
-        .onDrop(of: [.shannonTab, .shannonGroup],
-                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
-                    point.x < width / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
-                })
+        .stripDrop(windowID, model) { point in point.x < width / 2 ? .beforeTab(tab.id) : .afterTab(tab.id) }
         .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
         .help(tab.isSplit ? "" : tooltip)
     }
@@ -101,9 +85,7 @@ struct TabItemView: View {
         return lines.joined(separator: "\n")
     }
 
-    private var hint: DropTarget? {
-        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
-    }
+    private var hint: DropTarget? { model.dropTarget(in: windowID) }
 
     @ViewBuilder private var background: some View {
         if isActive {
@@ -126,9 +108,34 @@ struct TabItemView: View {
         .foregroundStyle(Color(Theme.textFaint))
         .help("Close session (⌘W)")
     }
+}
 
-    private func commitRename() {
-        guard isRenaming else { return }
+/// A session's name while you change it, in the strip and in the sidebar: Return or a click elsewhere keeps it,
+/// Escape leaves it as it was.
+struct SessionNameField: View {
+    @Environment(\.interfaceScale) private var scale
+    let prompt: String
+    let tab: TerminalTab
+    let model: AppModel
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(prompt, text: $draft)
+            .textFieldStyle(.plain)
+            .font(Theme.ui(13 * scale))
+            .focused($focused)
+            .onSubmit(commit)
+            .onExitCommand { model.renamingTabID = nil }
+            .onChange(of: focused) { _, focused in if !focused { commit() } }
+            .onAppear {
+                draft = tab.customTitle ?? tab.displayTitle
+                DispatchQueue.main.async { focused = true }
+            }
+    }
+
+    private func commit() {
+        guard model.renamingTabID == tab.id else { return }
         // Renaming to the automatic title (or blank) clears the custom name.
         let value = draft == tab.autoTitle ? nil : draft
         model.rename(tab: tab.id, to: value)
@@ -168,7 +175,7 @@ private struct PaneSegment: View {
         let focused = isActiveTab && tab.focusedPaneID == pane
         let title = model.title(ofPane: pane, in: tab)
         HStack(spacing: 7) {
-            StatusDot(status: status, active: focused, tint: Color(Theme.accent), background: model.hasBackgroundWork(pane: pane))
+            StatusDot(status: status, background: model.hasBackgroundWork(pane: pane))
             TabLabel(title: title, active: focused, alert: StatusStyle.alertColor(status))
             Button { model.requestClosePane(pane) } label: {
                 Image(systemName: "xmark")
@@ -217,11 +224,11 @@ enum StatusStyle {
     }
 
     static func describe(_ agent: AgentSnapshot) -> [String] {
-        var lines: [String]
-        switch agent.status {
-        case .busy: lines = ["\((agent.ai ?? .claude).name) is working"]
-        case .waiting: lines = ["\((agent.ai ?? .claude).name) needs your answer" + (agent.waitingFor.map { ": \($0)" } ?? "")]
-        case .idle: lines = ["\((agent.ai ?? .claude).name) is " + (agent.backgroundSummary ?? "waiting for you")]
+        let ai = (agent.ai ?? .claude).name
+        var lines = switch agent.status {
+        case .busy: ["\(ai) is working"]
+        case .waiting: ["\(ai) needs your answer" + (agent.waitingFor.map { ": \($0)" } ?? "")]
+        case .idle: ["\(ai) is " + (agent.backgroundSummary ?? "waiting for you")]
         }
         if let p = agent.lastPrompt { lines.append("You asked: " + String(p.prefix(140))) }
         if let n = agent.prNumber { lines.append("Pull request #\(n)" + (agent.prURL.map { ", \($0)" } ?? "")) }
@@ -236,8 +243,6 @@ enum StatusStyle {
 struct StatusDot: View {
     @Environment(\.interfaceScale) private var scale
     let status: AppModel.PaneStatus
-    let active: Bool
-    let tint: Color
     /// What it started still runs: an answer you haven't seen stays blue, and turns as the green O does.
     var background = false
     /// Big enough for the three lines to read.
@@ -284,7 +289,6 @@ private struct TabDragPreview: View {
 }
 
 struct TabContextMenu: View {
-    @Environment(\.interfaceScale) private var scale
     let tab: TerminalTab
     let windowID: UUID
     let model: AppModel
