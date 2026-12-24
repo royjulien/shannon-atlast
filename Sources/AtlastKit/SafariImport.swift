@@ -116,6 +116,8 @@ struct SafariExport: Sendable {
         var root: [Bookmark] = []
         var pendingFolder: String?
         var opened = false
+        func put(_ item: Bookmark) { if stack.isEmpty { root.append(item) } else { stack[stack.count - 1].items.append(item) } }
+        func close() { if let folder = stack.popLast() { put(Bookmark(title: folder.title, children: folder.items)) } }
         let scanner = Scanner(string: html)
         scanner.charactersToBeSkipped = nil
         while !scanner.isAtEnd {
@@ -131,20 +133,14 @@ struct SafariExport: Sendable {
                 opened = true
                 pendingFolder = nil
             } else if upper == "/DL" {
-                guard let folder = stack.popLast() else { continue }
-                let made = Bookmark(title: folder.title, children: folder.items)
-                if stack.isEmpty { root.append(made) } else { stack[stack.count - 1].items.append(made) }
+                close()
             } else if upper.hasPrefix("A "), let href = attribute("HREF", in: tag) {
                 let title = decode(scanner.scanUpToString("</") ?? "")
-                let link = Bookmark(title: title.isEmpty ? href : title, url: href)
-                if stack.isEmpty { root.append(link) } else { stack[stack.count - 1].items.append(link) }
+                put(Bookmark(title: title.isEmpty ? href : title, url: href))
             }
         }
         // A file cut short: keep what was in the folders still open.
-        while let folder = stack.popLast() {
-            let made = Bookmark(title: folder.title, children: folder.items)
-            if stack.isEmpty { root.append(made) } else { stack[stack.count - 1].items.append(made) }
-        }
+        while !stack.isEmpty { close() }
         return root
     }
 
