@@ -41,6 +41,8 @@ final class ProjectDesk: Identifiable {
         var isCopy = false
         /// Changes when a file's text may have, even with the same number of lines.
         var stamp = 0
+        /// Uncommitted files bigger than GitHub takes, so the panel doesn't ask the disk as it's drawn.
+        var tooBig: Set<String> = []
         var ahead: Int { commits.count }
         var uncommitted: [ChangedFile] { files.filter(\.uncommitted) }
         /// In commits GitHub doesn't have yet, new files that may hold keys: they'd go with the next push.
@@ -146,13 +148,13 @@ final class ProjectDesk: Identifiable {
     nonisolated static let biggest = 100_000_000
 
     /// Ticked unless you unticked it; one that may hold secrets, or is too big for GitHub, only when you tick it.
-    nonisolated static func isTicked(_ file: ChangedFile, _ ticks: [String: Bool], in root: String) -> Bool {
-        ticks[file.path] ?? !(file.isNew && (file.mayHoldSecrets || size(file, in: root) > biggest))
+    nonisolated static func isTicked(_ file: ChangedFile, _ ticks: [String: Bool], tooBig: @autoclosure () -> Bool) -> Bool {
+        ticks[file.path] ?? !(file.isNew && (file.mayHoldSecrets || tooBig()))
     }
     nonisolated static func size(_ file: ChangedFile, in root: String) -> Int {
         (try? FileManager.default.attributesOfItem(atPath: root + "/" + file.path)[.size] as? NSNumber)?.intValue ?? 0
     }
-    func isTicked(_ file: ChangedFile) -> Bool { Self.isTicked(file, ticks, in: root) }
+    func isTicked(_ file: ChangedFile) -> Bool { Self.isTicked(file, ticks, tooBig: local?.tooBig.contains(file.path) == true) }
 
     /// So many new files that something is missing from .gitignore (a folder of packages): they aren't sent.
     nonisolated static let tooMany = 1000
@@ -354,10 +356,11 @@ final class ProjectDesk: Identifiable {
         var stamp = Hasher(), counted = 0
         for i in l.files.indices where l.files[i].uncommitted {
             let path = root + "/" + l.files[i].path
-            let about = try? FileManager.default.attributesOfItem(atPath: path)
+            let about = try? FileManager.default.attributesOfItem(atPath: path), size = (about?[.size] as? NSNumber)?.intValue
             stamp.combine(l.files[i].path)
             stamp.combine(about?[.modificationDate] as? Date)
-            guard l.files[i].untracked, counted < 400, let size = (about?[.size] as? NSNumber)?.intValue, size < 2_000_000 else { continue }
+            if let size, size > biggest { l.tooBig.insert(l.files[i].path) }
+            guard l.files[i].untracked, counted < 400, let size, size < 2_000_000 else { continue }
             counted += 1
             guard let data = FileManager.default.contents(atPath: path) else { continue }
             if data.prefix(8000).contains(0) { l.files[i].binary = true }
@@ -468,7 +471,7 @@ final class ProjectDesk: Identifiable {
                 now.pastMerge = Self.isPast(pull?.state == .merged ? pull?.head : nil, now, in: root)
             }
             let local = now
-            let out = Set(local.uncommitted.filter { !Self.isTicked($0, ticks, in: root) }.map(\.path))
+            let out = Set(local.uncommitted.filter { !Self.isTicked($0, ticks, tooBig: Self.size($0, in: root) > Self.biggest) }.map(\.path))
             let result: Result<PullRequest?, Problem>
             switch Shipping.steps(Self.state(local, pull), leavingOut: out) {
             case .failure(.nothingToSend): result = pull.map { .success($0) } ?? .failure(Problem(title: "Nothing to send", text: "No file is ticked, and GitHub has everything else."))
