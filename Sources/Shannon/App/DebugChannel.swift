@@ -913,10 +913,13 @@ final class DebugChannel {
                 model.clipboard.restore(model.clipboard.entries[i])
             }
         case "pasteClip":
-            // Pastes history entry N (0 = newest) into the active tab, as the row's context menu does.
-            if let w = keyWindowID, let i = Int(a1), model.clipboard.entries.indices.contains(i),
-               let text = model.clipboard.pasteText(for: model.clipboard.entries[i]) {
-                model.paste(text, inWindow: w)
+            // Pastes history entry N (0 = newest) into the active tab: its text, or its files' paths, each with a space after
+            // (a picture is saved as a file first).
+            if let t = activeTab, let i = Int(a1), model.clipboard.entries.indices.contains(i) {
+                let entry = model.clipboard.entries[i]
+                var text = model.clipboard.files(of: entry).map { AgentSessionRef.shellQuote($0.path) + " " }.joined()
+                if case .text(let copied) = entry.content { text = copied }
+                if !text.isEmpty { model.send(text, toPane: t.focusedPaneID, pressReturn: false) }
             }
         case "showSubagent":
             // Opens a subagent's popover content in a window, to capture it:

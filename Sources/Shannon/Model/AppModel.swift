@@ -298,13 +298,6 @@ final class AppModel {
         UserDefaults.standard.set(railByProfile, forKey: "sidebarRailByProfile")
     }
 
-    /// Types `text` into the window's focused pane as a paste (bracketed when the
-    /// program asked for it, so shells and Claude Code don't run it line by line).
-    func paste(_ text: String, inWindow windowID: UUID) {
-        guard let t = window(windowID)?.activeTab else { return }
-        send(text, toPane: t.focusedPaneID, pressReturn: false)
-    }
-
     /// Types a saved command into the window's focused pane, then presses Return if it asks to.
     func run(_ command: QuickCommand, inWindow windowID: UUID, pressReturn: Bool? = nil) {
         guard let t = window(windowID)?.activeTab else { return }

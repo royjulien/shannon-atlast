@@ -81,7 +81,7 @@ enum TerminalAppImport {
 
     private static func processes(onTTY tty: String) -> [TTYProcess] {
         let name = (tty as NSString).lastPathComponent
-        let out = run("/bin/ps", ["-t", name, "-o", "pid=,pgid=,tpgid=,comm="]) ?? ""
+        let out = Shell.run("/bin/ps", ["-t", name, "-o", "pid=,pgid=,tpgid=,comm="]) ?? ""
         return out.split(separator: "\n").compactMap { line in
             let f = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true).map(String.init)
             guard f.count == 4, let pid = pid_t(f[0]), let pgid = pid_t(f[1]), let tpgid = pid_t(f[2]) else { return nil }
@@ -91,8 +91,8 @@ enum TerminalAppImport {
 
     /// client tty → session name, from the running tmux server (if any).
     private static func tmuxClientSessions() -> [String: String] {
-        guard let tmux = which("tmux"),
-              let out = run(tmux, ["list-clients", "-F", "#{client_tty}\t#{session_name}"]) else { return [:] }
+        guard let tmux = Shell.which("tmux"),
+              let out = Shell.run(tmux, ["list-clients", "-F", "#{client_tty}\t#{session_name}"]) else { return [:] }
         var map: [String: String] = [:]
         for line in out.split(separator: "\n") {
             let f = line.split(separator: "\t").map(String.init)
@@ -136,7 +136,7 @@ enum TerminalAppImport {
                 pending += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     // Now attached here too; drop Terminal.app's client.
-                    if let tmux = which("tmux"), run(tmux, ["detach-client", "-t", c.tty]) != nil {
+                    if let tmux = Shell.which("tmux"), Shell.run(tmux, ["detach-client", "-t", c.tty]) != nil {
                         report.tmux += 1
                     } else {
                         report.failed.append("tmux \(session): could not detach Terminal.app's client")
@@ -177,11 +177,4 @@ enum TerminalAppImport {
         }
         check()
     }
-
-    // MARK: - Helpers
-
-    @discardableResult
-    static func run(_ path: String, _ args: [String]) -> String? { Shell.run(path, args) }
-
-    static func which(_ tool: String) -> String? { Shell.which(tool) }
 }
