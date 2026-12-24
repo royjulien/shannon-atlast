@@ -81,9 +81,11 @@ struct ContextPanel: View {
 
     /// MCP tools by server, memory files and skills, folded.
     @ViewBuilder private func lists(_ own: ContextReport?, _ probe: ContextReport?) -> some View {
-        let servers = Dictionary(grouping: probe?.mcpTools ?? [], by: { $0.detail ?? "?" })
-            .map { ContextReport.Item(name: $0.key, detail: $0.value.count == 1 ? "1 tool" : "\($0.value.count) tools", tokens: $0.value.reduce(0) { $0 + $1.tokens }) }
-            .sorted { $0.tokens > $1.tokens }
+        let byServer = Dictionary(grouping: probe?.mcpTools ?? [], by: { $0.detail ?? "?" })
+        let servers = byServer.map { server, tools -> ContextReport.Item in
+            let tokens = tools.reduce(0) { $0 + $1.tokens }
+            return ContextReport.Item(name: server, detail: tools.count == 1 ? "1 tool" : "\(tools.count) tools", tokens: tokens)
+        }.sorted { $0.tokens > $1.tokens }
         let memory = (probe?.memoryFiles ?? []).map {
             ContextReport.Item(name: ($0.name as NSString).lastPathComponent, detail: $0.name, tokens: $0.tokens)
         }
