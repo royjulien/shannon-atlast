@@ -1207,6 +1207,9 @@ final class DebugChannel {
                     DebugLog.write("import done tabs=\(r.tabs) handedOver=\(r.handedOver) tmux=\(r.tmux) failed=\(r.failed)")
                 }
             }
+        case "update":
+            // update <version|none>: as if that version were downloaded; update restart: the sidebar's button.
+            if a1 == "restart" { AppDelegate.restartToUpdate() } else { Updater.shared.pretend(a1 == "none" ? nil : a1) }
         case "resumeAll":
             model.resumeAll()
         case "closeChats":

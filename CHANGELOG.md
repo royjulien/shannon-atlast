@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+New:
+
+- When a new version is downloaded, Update ready shows at the bottom of the sidebar. Click it and Shannon restarts into it, with your chats and tabs open again. It asks first if an AI is working or a command is running. Before, the new version waited until you quit, which could take weeks.
+
 Fixed:
 
 - Saved passwords were offered on too many sites. Two people's pages at github.io, vercel.app and the like counted as one site, and so did some addresses on your network. Each now has its own, by the same rule that keeps their cookies apart. A site you said "Never here" to may ask once more.

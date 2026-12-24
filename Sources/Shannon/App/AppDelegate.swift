@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.notifier = Notifier(model: model)
         model.news.start(model)
         NSApp.mainMenu = MainMenu.build(target: self)
-        Updater.start()
+        Updater.shared.start()
         AtlastHost.setProfileKeeper(model)
         AtlastHost.onOpenProfileWindow { [model] in model.openProfileWindow() }
         AtlastHost.onOpenPageWindow { [model] frame, fill in model.openPageWindow(frame: frame, fill) }
@@ -157,24 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateLater }
         if wouldAskToQuit {
-            let panes = openPanes, (working, commands) = model.interrupted(by: panes)
-            // Asked in the window, once however often you press ⌘Q; saying yes quits again, without asking.
-            guard !askingToQuit else { return .terminateCancel }
-            askingToQuit = true
-            SettingsPanel.shared.close() // it would cover the question
-            Task {
-                defer { askingToQuit = false }
-                let window = keyWindowID.flatMap(model.nsWindow)
-                guard await model.confirmUnsaved(in: panes, window: window) else { return }
-                if !working.isEmpty || !commands.isEmpty {
-                    guard await Dialogs.shared.confirm("Quit Shannon?", Self.quitText(working: working, commands: commands, resumes: model.resumeOnLaunch),
-                                                       action: "Quit", danger: !working.isEmpty, in: window) else { return }
-                }
-                quitWithoutAsking = true
-                // From the run loop, not from this task: quitting waits for the sign-ins to be kept, and
-                // inside a task nothing else on the main queue would run until then.
-                RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
-            }
+            askToQuit { NSApp.terminate(nil) }
             return .terminateCancel
         }
         isTerminating = true
@@ -193,13 +176,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return .terminateLater
     }
 
+    /// Asked in the window, once however often you press ⌘Q; saying yes goes on, and quits without asking again.
+    private func askToQuit(restarting: Bool = false, _ go: @escaping @MainActor () -> Void) {
+        guard !askingToQuit else { return }
+        askingToQuit = true
+        SettingsPanel.shared.close() // it would cover the question
+        let panes = openPanes, (working, commands) = model.interrupted(by: panes), action = restarting ? "Restart" : "Quit"
+        Task {
+            defer { askingToQuit = false }
+            let window = keyWindowID.flatMap(model.nsWindow)
+            guard await model.confirmUnsaved(in: panes, window: window) else { return }
+            if !working.isEmpty || !commands.isEmpty {
+                guard await Dialogs.shared.confirm("\(action) Shannon?", Self.quitText(working: working, commands: commands, resumes: model.resumeOnLaunch),
+                                                   action: action, danger: !working.isEmpty, in: window) else { return }
+            }
+            quitWithoutAsking = true
+            // From the run loop, not from this task: quitting waits for the sign-ins to be kept, and
+            // inside a task nothing else on the main queue would run until then.
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated(go) }
+        }
+    }
+
     static func quitText(working: [AIProvider], commands: [String], resumes: Bool) -> String {
         var text: [String] = []
         if !working.isEmpty {
             text.append(AppModel.stillWorking(working) + (working.count == 1 ? " in a session, and that answer stops here." : " in \(working.count) sessions, and those answers stop here.")
                 + (resumes ? " Every session comes back when you open Shannon again." : ""))
         }
-        if !commands.isEmpty { text.append("This also stops \(commands.map(AppModel.named).formatted(.list(type: .and))).") }
+        if !commands.isEmpty { text.append("This \(working.isEmpty ? "" : "also ")stops \(commands.map(AppModel.named).formatted(.list(type: .and))).") }
         return text.joined(separator: " ")
     }
 
@@ -396,7 +400,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     static let repoURL = URL(string: "https://github.com/royjulien/shannon-atlast")!
 
-    @objc func checkForUpdates(_ sender: Any?) { Updater.checkNow() }
+    @objc func checkForUpdates(_ sender: Any?) { if Updater.shared.stage == .none { Updater.shared.check() } else { Self.restartToUpdate() } }
+
+    /// Into the version that's downloaded, asked about first when it stops something.
+    static func restartToUpdate() {
+        guard let app = NSApp.delegate as? AppDelegate, !app.isTerminating else { return }
+        if app.wouldAskToQuit { app.askToQuit(restarting: true) { Updater.shared.restart() } } else { Updater.shared.restart() }
+    }
 
     @objc func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -576,7 +586,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let tab = activeTab
         switch item.action {
         case #selector(checkForUpdates(_:)):
-            return Updater.canCheck
+            let ready = Updater.shared.stage != .none
+            item.title = ready ? "Restart to Update" : "Check for Updates…"
+            return ready || Updater.shared.canCheck
         case #selector(toggleSidebar(_:)):
             item.title = wid.map(model.isSidebarOpen) == true ? "Hide Right Panel" : "Show Right Panel"
             return wid != nil

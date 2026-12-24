@@ -137,6 +137,7 @@ struct TabSidebar: View {
             .padding(.vertical, 8)
             .overlay(alignment: .top) { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
             ElsewhereLine(windowID: windowID, model: model)
+            UpdateLine()
             AccountRow(windowID: windowID, model: model)
         }
         .padding(.top, over == nil ? 4 : 8)
