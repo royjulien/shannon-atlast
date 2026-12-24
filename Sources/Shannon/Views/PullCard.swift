@@ -60,7 +60,8 @@ struct PullCard: View {
     }
 
     private var words: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let gist = gist
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .top, spacing: 6) {
                 Text(pr.title).font(Look.readingStrong).foregroundStyle(.look(Look.text)).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
