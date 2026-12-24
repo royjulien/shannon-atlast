@@ -62,8 +62,8 @@ public final class Dialogs {
     }
 
     /// Something to know, with one button.
-    public func tell(_ title: String, _ text: String, button: String = "OK", quiet: Bool = false, in window: NSWindow? = nil) async {
-        _ = await show(title, text, choices: [Choice(id: 0, title: button, kind: .main)], safe: 0, input: nil, quiet: quiet, in: window)
+    public func tell(_ title: String, _ text: String, quiet: Bool = false, in window: NSWindow? = nil) async {
+        _ = await show(title, text, choices: [Choice(id: 0, title: "OK", kind: .main)], safe: 0, input: nil, quiet: quiet, in: window)
     }
 
     /// Several ways to go on; the first is the way out. The last is the action.

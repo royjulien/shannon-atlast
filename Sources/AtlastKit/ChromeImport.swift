@@ -570,12 +570,9 @@ private enum SessionFile {
 public struct ChromeFaces: View {
     private let profiles: [ChromeProfile]
     private let pictures: [String: NSImage]
-    let size: CGFloat
+    private let size: CGFloat = 22
 
-    @MainActor public init(size: CGFloat = 22) {
-        self.size = size
-        (profiles, pictures) = Self.read
-    }
+    @MainActor public init() { (profiles, pictures) = Self.read }
 
     @MainActor private static let read: ([ChromeProfile], [String: NSImage]) = {
         let all = ChromeProfile.all()

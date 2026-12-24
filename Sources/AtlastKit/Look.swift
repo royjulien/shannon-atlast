@@ -550,11 +550,11 @@ public struct LookEmptyIcon: View {
 public struct LookBar: View {
     let fraction: Double
     let height: CGFloat
-    let track, fill: NSColor
-    public init(_ fraction: Double, height: CGFloat = 4, track: NSColor = Look.on, fill: NSColor = Look.text) { self.fraction = fraction; self.height = height; self.track = track; self.fill = fill }
+    let fill: NSColor
+    public init(_ fraction: Double, height: CGFloat = 4, fill: NSColor = Look.text) { self.fraction = fraction; self.height = height; self.fill = fill }
     public var body: some View {
         GeometryReader { g in
-            Capsule().fill(.look(track))
+            Capsule().fill(.look(Look.on))
                 .overlay(alignment: .leading) { Capsule().fill(.look(fill)).frame(width: max(height, g.size.width * min(1, max(0, fraction)))) }
         }
         .frame(height: height)
@@ -565,15 +565,13 @@ public struct LookBar: View {
 /// A box to tick: white with its check when on, as switches are.
 public struct LookCheck: View {
     let on: Bool
-    /// Some of what it stands for, not all.
-    let some: Bool
     let fill: AnyShapeStyle
-    public init(on: Bool, some: Bool = false, fill: some ShapeStyle = Color.look(Look.main)) { self.on = on; self.some = some; self.fill = AnyShapeStyle(fill) }
+    public init(on: Bool, fill: some ShapeStyle = Color.look(Look.main)) { self.on = on; self.fill = AnyShapeStyle(fill) }
     public var body: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(on || some ? fill : AnyShapeStyle(.clear))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).opacity(on || some ? 0 : 1))
-            .overlay { Image(systemName: some && !on ? "minus" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.look(Look.mainInk)).opacity(on || some ? 1 : 0) }
+            .fill(on ? fill : AnyShapeStyle(.clear))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).opacity(on ? 0 : 1))
+            .overlay { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.look(Look.mainInk)).opacity(on ? 1 : 0) }
             .frame(width: 16, height: 16)
     }
 }
