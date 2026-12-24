@@ -286,10 +286,8 @@ final class DebugChannel {
         case "hit":
             // hit <x> <y> <path>: the views under a point of the first window.
             if let window = debugWindow, let x = Double(a1), let y = Double(a2), let path = args[nth: 3] {
-                var chain: [String] = []
-                var view = window.contentView?.superview?.hitTest(NSPoint(x: x, y: window.frame.height - y))
-                while let v = view, chain.count < 8 { chain.append("\(type(of: v)) \(v.frame) moves:\(v.mouseDownCanMoveWindow)"); view = v.superview }
-                write(chain, to: path)
+                let view = window.contentView?.superview?.hitTest(NSPoint(x: x, y: window.frame.height - y))
+                write(view?.upward.prefix(8).map { "\(type(of: $0)) \($0.frame) moves:\($0.mouseDownCanMoveWindow)" } ?? [], to: path)
             }
         case "wheel":
             // wheel <x> <y> <dy> [steps] [mouse]: scrolls at a point of the first window, in points from its top
@@ -486,10 +484,8 @@ final class DebugChannel {
         case "buttons":
             // buttons <path>: where the first window's close button and title bar are.
             if let window = debugWindow, let close = window.standardWindowButton(.closeButton) {
-                var lines = ["window \(window.frame) full screen \(window.styleMask.contains(.fullScreen)) vibe \(BrowserVibe.current)"]
-                var view: NSView? = close
-                while let v = view { lines.append("\(type(of: v)) \(v.frame)"); view = v.superview }
-                write(lines, to: a1)
+                write(["window \(window.frame) full screen \(window.styleMask.contains(.fullScreen)) vibe \(BrowserVibe.current)"]
+                    + close.upward.map { "\(type(of: $0)) \($0.frame)" }, to: a1)
             }
         case "atlastOpen":
             if let url = URL(string: a1) { browser?.open(url) }
@@ -692,21 +688,16 @@ final class DebugChannel {
             for window in NSApp.windows where window.isVisible {
                 for field in window.contentView.map({ views(BlockCursorTextView.self, in: $0) }) ?? [] {
                     lines.append("field in \(type(of: window)) \(field.frame) visible \(field.visibleRect) answers \(["documentVisibleRect", "unionRectInVisibleSelectedRange", "preferredTextAccessoryPlacement"].filter { field.responds(to: NSSelectorFromString($0)) }) docVisible \(field.documentVisibleRect) union \(field.unionRectInVisibleSelectedRange) caretOnScreen \(field.firstRect(forCharacterRange: field.selectedRange(), actualRange: nil)) inWindow \(field.window != nil) hidden \(field.isHiddenOrHasHiddenAncestor) alpha \(field.alphaValue)")
-                    var sup: NSView? = field.superview
-                    var chain: [String] = []
-                    while let v = sup { if v.alphaValue < 1 || v.isHidden || v.layer?.opacity ?? 1 < 1 { chain.append("\(type(of: v)) alpha \(v.alphaValue) layerOpacity \(v.layer?.opacity ?? 1)") }; sup = v.superview }
+                    let chain = field.upward.dropFirst().filter { $0.alphaValue < 1 || $0.isHidden || $0.layer?.opacity ?? 1 < 1 }
+                        .map { "\(type(of: $0)) alpha \($0.alphaValue) layerOpacity \($0.layer?.opacity ?? 1)" }
                     if !chain.isEmpty { lines.append("  faded above: " + chain.joined(separator: "; ")) }
                     lines.append("  indicator views: " + field.subviews.map { "\(type(of: $0)) \($0.frame) hidden \($0.isHidden)" }.joined(separator: ", "))
                     if let scroll = field.enclosingScrollView {
                         lines.append("  scroll \(scroll.frame) insets \(scroll.contentInsets) auto \(scroll.automaticallyAdjustsContentInsets) content \(scroll.contentSize)")
                     }
-                    var view: NSView? = field
-                    while let v = view {
-                        if v.clipsToBounds {
-                            let bad = v.frame.isEmpty || v.visibleRect.isEmpty
-                            lines.append("  \(bad ? "EMPTY" : "ok   ") \(type(of: v)) frame \(v.frame) visible \(v.visibleRect)")
-                        }
-                        view = v.superview
+                    for v in field.upward where v.clipsToBounds {
+                        let bad = v.frame.isEmpty || v.visibleRect.isEmpty
+                        lines.append("  \(bad ? "EMPTY" : "ok   ") \(type(of: v)) frame \(v.frame) visible \(v.visibleRect)")
                     }
                 }
             }
@@ -983,8 +974,7 @@ final class DebugChannel {
                          "nativeBG=\(v.nativeBackgroundColor) font=\(v.font)",
                          "shellTitle=\(model.sessions.existing(t.focusedPaneID)?.shellTitle ?? "nil") fg=\(model.sessions.existing(t.focusedPaneID)?.foregroundProcess ?? "nil") fgpid=\(ProcessInspector.foregroundGroup(ptyFD: v.process.childfd) ?? 0)",
                          "windowOpaque=\(v.window?.isOpaque ?? true) firstResponder=\(v.window?.firstResponder === v)"]
-            var p: NSView? = v.superview
-            while let x = p { lines.append("  ancestor \(type(of: x)) opaque=\(x.isOpaque) layerBG=\(String(describing: x.layer?.backgroundColor))"); p = x.superview }
+            lines += v.upward.dropFirst().map { "  ancestor \(type(of: $0)) opaque=\($0.isOpaque) layerBG=\(String(describing: $0.layer?.backgroundColor))" }
             write(lines, to: a1)
         case "shift":
             // Same path as the menu item (⌃←/⌃→).

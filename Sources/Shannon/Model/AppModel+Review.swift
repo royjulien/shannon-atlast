@@ -101,13 +101,10 @@ extension AppModel {
     }
 
     func reviewHasKeyboard(in windowID: UUID) -> Bool {
-        var view = nsWindow(windowID)?.firstResponder as? NSView
-        while let now = view {
-            // Its find field is in the same scroll view as its text.
-            if now.identifier?.rawValue == DiffTextView.identifier || (now as? NSScrollView)?.documentView is DiffTextView { return true }
-            view = now.superview
-        }
-        return false
+        // Its find field is in the same scroll view as its text.
+        (nsWindow(windowID)?.firstResponder as? NSView)?.upward.contains {
+            $0.identifier?.rawValue == DiffTextView.identifier || ($0 as? NSScrollView)?.documentView is DiffTextView
+        } == true
     }
 
     /// ⌘W closes it when you're in it, or when it covers what you'd close otherwise.

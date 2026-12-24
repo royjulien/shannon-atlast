@@ -97,11 +97,7 @@ extension AppModel {
     private static func isInPlace(_ responder: NSResponder?) -> Bool {
         var view = responder as? NSView
         if let editor = view as? NSTextView, editor.isFieldEditor { view = editor.delegate as? NSView ?? editor }
-        while let now = view {
-            if now.identifier?.rawValue == PlaceKeys.identifier { return true }
-            view = now.superview
-        }
-        return false
+        return view?.upward.contains { $0.identifier?.rawValue == PlaceKeys.identifier } == true
     }
 
     func place(of windowID: UUID) -> WindowStage.Place? { stage(windowID).place }
@@ -191,13 +187,9 @@ extension AppModel {
 
     /// You're typing on a page, in its address bar or another small field: only you move the keyboard from there.
     func pageHasKeyboard(in windowID: UUID) -> Bool {
-        var view = nsWindow(windowID)?.firstResponder as? NSView
+        let view = nsWindow(windowID)?.firstResponder as? NSView
         if let editor = view as? NSTextView, editor.isFieldEditor { return true }
-        while let now = view {
-            if AtlastHost.isPage(now) { return true }
-            view = now.superview
-        }
-        return false
+        return view?.upward.contains { AtlastHost.isPage($0) } == true
     }
 
     /// The keyboard where you are in a window: the page, or the chat's message field, or its terminal.
