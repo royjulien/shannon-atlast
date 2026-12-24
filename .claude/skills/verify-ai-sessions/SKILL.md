@@ -66,5 +66,4 @@ watcher looked. Both are now prevented by asking which file each app has open.
    `AISessions-<what>.cfg` (constants switched to the old behavior) if the change adds a new safeguard.
 4. Then move the sync line below forward.
 
-**Last confirmed in sync with the code:** 2026-12-20, uncommitted working tree (the repo has no commits yet).
-When there are commits, replace this with the commit hash at which you confirmed the model describes the files above.
+**Last confirmed in sync with the code:** 2026-12-24, at 8ca8432, when long sessions began to be read in the background into a file of their own.

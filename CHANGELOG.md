@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+Faster:
+
+- Many chats at once are light work. With 16 long chats open and 3 of them working, Shannon used 62% of a processor core and now uses 5%, and the window no longer stops for a second while they open, or once a minute after.
+- Long chats are read about ten times faster, a page further up comes back three times faster, and a very long one takes 50 MB of memory to read instead of 750.
+- A long ChatGPT, Grok or Gemini session opens without stopping the window, and takes a third of the memory.
+- The Library is put together four to five times faster, and searching your history as you type is twelve times faster with a long one.
+- The list that blocks ads is ready at once when Shannon opens; it was made again every time.
+
+Fixed:
+
+- Click a file an AI changed and, about one time in four with a chat working beside it, nothing opened. It always does.
+- Allowing speech recognition could close Shannon.
+- Closing the first half of a split lost what was kept for the other: a message waiting its turn, the model you had just picked, whether you looked at the chat or the terminal.
+- Removing a profile also forgets the tabs you had closed in it, and the sites it never offers to keep passwords for.
+
 ## 0.2.2
 
 New:
