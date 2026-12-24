@@ -14,8 +14,7 @@ final class SubagentFeed {
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let toolUseID: String
     @ObservationIgnored private var url: URL?
-    @ObservationIgnored private var offset: UInt64 = 0
-    @ObservationIgnored private var partial = Data()
+    @ObservationIgnored private var tail = LineTail()
 
     /// `transcriptPath` is the session's; its subagents live in `<session>/subagents/`.
     init(transcriptPath: String, toolUseID: String) {
@@ -26,21 +25,9 @@ final class SubagentFeed {
     /// Reads what's new since the last call. Cheap: only appended bytes are read.
     func poll() {
         if url == nil { url = locate() }
-        guard let url, let h = try? FileHandle(forReadingFrom: url) else { return }
-        defer { try? h.close() }
+        guard let path = url?.path else { return }
         found = true
-        let size = (try? h.seekToEnd()) ?? 0
-        guard size > offset else { return }
-        try? h.seek(toOffset: offset)
-        let data = (try? h.read(upToCount: Int(min(size - offset, 8 * 1024 * 1024)))) ?? Data()
-        offset += UInt64(data.count)
-        var buffer = partial + data
-        guard let last = buffer.lastIndex(of: UInt8(ascii: "\n")) else { partial = buffer; return }
-        partial = buffer[(last + 1)...]
-        buffer = buffer[..<last]
-        for line in buffer.split(separator: UInt8(ascii: "\n")) {
-            if let s = TranscriptLine.text(line) { activity.ingest(line: s) }
-        }
+        tail.read(path, to: tail.offset + 8 * 1024 * 1024) { line, _ in activity.ingest(line: line) }
     }
 
     private func locate() -> URL? {

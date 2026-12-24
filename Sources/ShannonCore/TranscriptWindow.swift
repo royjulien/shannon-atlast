@@ -20,13 +20,11 @@ public struct TranscriptWindow: Equatable, Sendable {
     public private(set) var conversation = Conversation()
     /// Where the first turn starts; 0 when nothing comes before it.
     public private(set) var start: UInt64 = 0
-    /// Where reading continues: the first turn after the window, or, while `following`,
+    /// Reading continues here: at the first turn after the window, or, while `following`,
     /// the end of what's been read.
-    public private(set) var end: UInt64 = 0
+    private var tail = LineTail()
     /// The window reaches the end of the file and takes in what's appended.
     public private(set) var following = true
-    /// The start of a line not finished yet.
-    private var partial = Data()
     /// Which file the window was read from: another AI's is written anew each time its session starts again.
     private var file: UInt64?
 
@@ -43,8 +41,7 @@ public struct TranscriptWindow: Equatable, Sendable {
         let page = Self.pageBefore(size, path: path)
         conversation = page.conversation
         start = page.start
-        end = page.position
-        partial = page.partial
+        tail = page.tail
         following = true
     }
 
@@ -59,17 +56,16 @@ public struct TranscriptWindow: Equatable, Sendable {
     /// Adds the page after the window; at the end of the file, it follows the file again.
     public mutating func loadLater() {
         guard !following else { return }
-        let size = Self.size(of: path)
+        let size = Self.identity(of: path).size
         var span = Self.firstSpan
         while true {
-            let to = min(size, end + span)
-            var c = Conversation()
-            let (position, carry) = Self.feed(&c, path: path, from: end, to: to)
+            let to = min(size, tail.offset + span)
+            var c = Conversation(), next = tail
+            next.read(path, to: to) { c.ingest(line: $0, at: $1) }
             if to == size {
                 conversation.setTurns(conversation.turns + c.turns)
                 if let mode = c.permissionMode { conversation.setPermissionMode(mode) }
-                end = position
-                partial = carry
+                tail = next
                 following = true
                 return
             }
@@ -77,7 +73,7 @@ public struct TranscriptWindow: Equatable, Sendable {
             let keep = Self.pageEnd(c.turns)
             if keep < c.turns.count {
                 conversation.setTurns(conversation.turns + c.turns[..<keep])
-                end = UInt64(c.turns[keep].id)
+                tail = LineTail(at: UInt64(c.turns[keep].id))
                 return
             }
             span *= 4
@@ -89,10 +85,8 @@ public struct TranscriptWindow: Equatable, Sendable {
         guard following else { return }
         let (size, now) = Self.identity(of: path)
         // Replaced, or cut short: what was read isn't what's there. (Still empty, it's about to be written.)
-        if size > 0, size < end || (file != nil && now != file) { return loadLatest() }
-        let to = min(size, end + Self.pollLimit)
-        guard to > end else { return }
-        (end, partial) = Self.feed(&conversation, path: path, from: end, to: to, partial: partial)
+        if size > 0, size < tail.offset || (file != nil && now != file) { return loadLatest() }
+        tail.read(path, to: min(size, tail.offset + Self.pollLimit)) { conversation.ingest(line: $0, at: $1) }
     }
 
     /// Lets go of the oldest turns over the limit, never the last page. Only what's over: a
@@ -113,8 +107,7 @@ public struct TranscriptWindow: Equatable, Sendable {
         while count > max(kept, 1, floor), Self.isOver(turns[..<count]) { count -= 1 }
         let cut = Self.sameLineStart(turns, count)
         guard cut < turns.count, cut > 0, cut >= floor else { return }
-        end = UInt64(turns[cut].id)
-        partial = Data()
+        tail = LineTail(at: UInt64(turns[cut].id))
         following = false
         conversation.setTurns(Array(turns[..<cut]))
     }
@@ -136,12 +129,12 @@ public struct TranscriptWindow: Equatable, Sendable {
 
     /// The page of turns that ends right before `limit`, the start of a line. Reads further
     /// back until it holds a whole page, or the start of the file.
-    private static func pageBefore(_ limit: UInt64, path: String) -> (conversation: Conversation, start: UInt64, position: UInt64, partial: Data) {
+    private static func pageBefore(_ limit: UInt64, path: String) -> (conversation: Conversation, start: UInt64, tail: LineTail) {
         var span = firstSpan
         while true {
             let from = limit > span ? limit - span : 0
-            var c = Conversation()
-            let (position, carry) = feed(&c, path: path, from: from, to: limit, skipFirstLine: from > 0)
+            var c = Conversation(), tail = LineTail(at: from)
+            tail.read(path, to: limit, skipFirst: from > 0) { c.ingest(line: $0, at: $1) }
             var turns = c.turns
             // Started in the middle of a turn: its start is in the bytes before.
             if from > 0, turns.first?.kind == .notice(Conversation.earlier) { turns.removeFirst() }
@@ -149,48 +142,11 @@ public struct TranscriptWindow: Equatable, Sendable {
                 let cut = pageStart(turns)
                 c.setTurns(Array(turns[cut...]))
                 let start = from == 0 && cut == 0 ? 0 : UInt64(turns[cut].id)
-                return (c, start, position, carry)
+                return (c, start, tail)
             }
             span *= 4
         }
     }
-
-    /// Feeds the whole lines in `from..<to` to `conversation`, 4 MB at a time, inline file data
-    /// cut out, and returns where it stopped and the start of a line not finished yet.
-    private static func feed(_ conversation: inout Conversation, path: String, from: UInt64, to: UInt64,
-                             partial: Data = Data(), skipFirstLine: Bool = false) -> (UInt64, Data) {
-        guard let file = FileHandle(forReadingAtPath: path) else { return (from, partial) }
-        defer { try? file.close() }
-        guard (try? file.seek(toOffset: from)) != nil else { return (from, partial) }
-        let newline = UInt8(ascii: "\n")
-        var position = from
-        var carry = partial
-        var skip = skipFirstLine
-        while position < to {
-            guard let chunk = try? file.read(upToCount: Int(min(to - position, 4 * 1024 * 1024))), !chunk.isEmpty else { break }
-            position += UInt64(chunk.count)
-            var buffer = Data(carry)
-            buffer.append(chunk)
-            let base = position - UInt64(buffer.count)
-            var begin = buffer.startIndex
-            if skip {
-                guard let first = buffer.firstIndex(of: newline) else { carry = Data(); continue }
-                begin = first + 1
-                skip = false
-            }
-            guard let last = buffer.lastIndex(of: newline), last >= begin else {
-                carry = Data(buffer[begin...])
-                continue
-            }
-            for line in buffer[begin..<last].split(separator: newline) {
-                if let text = TranscriptLine.text(line) { conversation.ingest(line: text, at: base + UInt64(line.startIndex)) }
-            }
-            carry = Data(buffer[(last + 1)...])
-        }
-        return (position, carry)
-    }
-
-    private static func size(of path: String) -> UInt64 { identity(of: path).size }
 
     private static func identity(of path: String) -> (size: UInt64, file: UInt64?) {
         let attributes = try? FileManager.default.attributesOfItem(atPath: path)

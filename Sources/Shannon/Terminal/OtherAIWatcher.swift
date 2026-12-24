@@ -516,17 +516,15 @@ final class OtherAIWatcher {
         handle.seekToEndOfFile()
         handle.write(Data((lines.joined(separator: "\n") + "\n").utf8))
         for line in lines {
-            digest.usage.ingest(line: line)
-            if line.contains("\"type\":\"user\""), !line.contains("tool_result"),
-               let data = line.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let text = (obj["message"] as? [String: Any])?["content"] as? String {
+            guard let line = TranscriptLine.object(line) else { continue }
+            digest.usage.ingest(line)
+            // Tool results come as blocks, not text.
+            if line["type"] as? String == "user", let text = (line["message"] as? [String: Any])?["content"] as? String {
                 if digest.firstPrompt == nil { digest.firstPrompt = text }
                 digest.lastPrompt = text
                 digest.prompts += 1
                 digest.told = []
-            } else if line.utf8.count < 8192, line.contains("\"informational\""),
-                      let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                      obj["subtype"] as? String == "informational", let text = obj["content"] as? String {
+            } else if line["subtype"] as? String == "informational", let text = line["content"] as? String {
                 digest.told.insert(text)
             }
         }

@@ -3,7 +3,7 @@ import Foundation
 /// A Claude Code session transcript as turns, for the Reader: your prompt, the work
 /// Claude did (narration and tool calls), and its answer. Built line by line from
 /// the session JSONL, like `ClaudeUsage`; subagent (sidechain) lines are skipped.
-public struct Conversation: Equatable, Sendable {
+public struct Conversation: Equatable, Sendable, TranscriptReader {
     public struct Turn: Identifiable, Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
             /// You typed this (text, or a slash command like "/effort high").
@@ -169,9 +169,11 @@ public struct Conversation: Equatable, Sendable {
     static let earlier = "Earlier"
     static let resultLines = 6
 
+    public static let words = ["\"user\"", "\"assistant\"", "\"system\"", "\"queued_command\"", "\"permission-mode\""].map { Array($0.utf8) }
+
     /// `ingest(line:)` for a line read from a file: turns it starts are numbered by where it
     /// is in the file, so a turn keeps its id however much of the file was read.
-    public mutating func ingest(line: some StringProtocol, at offset: UInt64) {
+    mutating func ingest(line: UnsafeRawBufferPointer, at offset: UInt64) {
         nextID = max(nextID, Int(offset))
         ingest(line: line)
     }
@@ -180,10 +182,8 @@ public struct Conversation: Equatable, Sendable {
     public mutating func setTurns(_ kept: [Turn]) { turns = kept; announced = [:] }
     public mutating func setPermissionMode(_ mode: String) { permissionMode = mode }
 
-    public mutating func ingest(line: some StringProtocol) {
-        guard let data = String(line).data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = obj["type"] as? String else { return }
+    public mutating func ingest(_ obj: [String: Any]) {
+        guard let type = obj["type"] as? String else { return }
         if type == "permission-mode" { permissionMode = obj["permissionMode"] as? String ?? permissionMode; return }
         guard obj["isSidechain"] as? Bool != true else { return }
         let time = (obj["timestamp"] as? String).flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }

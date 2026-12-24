@@ -18,13 +18,12 @@ final class ClaudeWatcher {
     private(set) var arguments: [String] = []
     private var record: ClaudeSessionRecord?
     private var transcriptURL: URL?
-    private var transcriptOffset: UInt64 = 0
-    private var partialLine = Data()
+    private var tail = LineTail()
     private var transcript = ClaudeTranscriptState()
     /// Token totals. Nil until the one-time background scan of the transcript so far
-    /// finishes; lines tailed meanwhile wait in `pendingUsageLines`.
+    /// finishes; lines tailed meanwhile wait in `pendingUsage`.
     private var usage: ClaudeUsage?
-    private var pendingUsageLines: [String] = []
+    private var pendingUsage: [[String: Any]] = []
     private var scanGeneration = 0
     /// Its titles are being looked for in the background: nothing is tailed meanwhile.
     private var catchingUp = false
@@ -105,9 +104,7 @@ final class ClaudeWatcher {
     }
 
     private func reset() {
-        pid = 0; arguments = []; record = nil; transcriptURL = nil; transcriptOffset = 0
-        partialLine = Data(); transcript = ClaudeTranscriptState()
-        usage = nil; pendingUsageLines = []; scanGeneration += 1; lastUsedWindow = nil; catchingUp = false
+        pid = 0; arguments = []; record = nil; forgetTranscript(); lastUsedWindow = nil
         ownSeen = false; carriesOn = false; lastLookup = .distantPast
     }
 
@@ -150,9 +147,13 @@ final class ClaudeWatcher {
             .first { fm.fileExists(atPath: $0.path) }
     }
 
+    private func forgetTranscript() {
+        transcriptURL = nil; tail = LineTail(); transcript = ClaudeTranscriptState()
+        usage = nil; pendingUsage = []; scanGeneration += 1; catchingUp = false
+    }
+
     private func attachTranscript(_ url: URL?) {
-        transcriptURL = nil; transcriptOffset = 0; partialLine = Data(); transcript = ClaudeTranscriptState()
-        usage = nil; pendingUsageLines = []; scanGeneration += 1; catchingUp = false
+        forgetTranscript()
         guard let url else { return }
         transcriptURL = url
         // Titles can be megabytes back in a transcript of hundreds: looked for in the background, and tailing
@@ -165,7 +166,7 @@ final class ClaudeWatcher {
                 guard let self, generation == self.scanGeneration else { return }
                 self.catchingUp = false
                 self.transcript = found
-                self.transcriptOffset = size
+                self.tail = LineTail(at: size)
                 self.scanUsage(url, upTo: size)
             }
         }
@@ -180,8 +181,8 @@ final class ClaudeWatcher {
             let scanned = await TranscriptScanner.shared.usage(of: url, upTo: offset, processStart: processStart)
             guard generation == scanGeneration else { return } // session changed meanwhile
             var u = scanned
-            pendingUsageLines.forEach { u.ingest(line: $0) } // the message-id set drops repeats
-            pendingUsageLines = []
+            pendingUsage.forEach { u.ingest($0) } // the message-id set drops repeats
+            pendingUsage = []
             usage = u
         }
     }
@@ -220,11 +221,6 @@ final class ClaudeWatcher {
             .flatMap { try? Data(contentsOf: $0) }
     }
 
-    private func ingest(_ line: String) {
-        transcript.ingest(line: line)
-        if usage != nil { usage!.ingest(line: line) } else { pendingUsageLines.append(line) }
-    }
-
     /// Titles repeat through the file, but can be megabytes apart: reads growing windows from the end until
     /// one turns up. Returns what it found and where tailing starts (the end).
     nonisolated static func titles(in url: URL) -> (ClaudeTranscriptState, UInt64) {
@@ -242,30 +238,17 @@ final class ClaudeWatcher {
         }
     }
 
+    private static let words = ClaudeTranscriptState.words + ClaudeUsage.words
+
     private func tailTranscript() {
-        guard !catchingUp, let url = transcriptURL, let h = try? FileHandle(forReadingFrom: url) else { return }
-        defer { try? h.close() }
-        let size = (try? h.seekToEnd()) ?? 0
-        guard size > transcriptOffset else {
-            if size < transcriptOffset { transcriptOffset = 0 } // truncated/rewritten
-            return
+        guard !catchingUp, let path = transcriptURL?.path else { return }
+        let size = LineTail.size(of: path)
+        if size < tail.offset { tail = LineTail() } // truncated/rewritten
+        tail.read(path, to: min(size, tail.offset + 8 * 1024 * 1024)) { line, _ in
+            guard let line = TranscriptLine.object(line, with: Self.words) else { return }
+            transcript.ingest(line)
+            if usage != nil { usage!.ingest(line) } else { pendingUsage.append(line) }
         }
-        try? h.seek(toOffset: transcriptOffset)
-        let data = (try? h.read(upToCount: Int(min(size - transcriptOffset, 8 * 1024 * 1024)))) ?? Data()
-        transcriptOffset += UInt64(data.count)
-        var buffer = partialLine + data
-        if let lastNewline = buffer.lastIndex(of: UInt8(ascii: "\n")) {
-            partialLine = buffer[(lastNewline + 1)...]
-            buffer = buffer[..<lastNewline]
-        } else {
-            partialLine = buffer
-            return
-        }
-        if let folder = ClaudeTranscriptState.folder(in: buffer, known: transcript.folder) { transcript.folder = folder }
-        for line in buffer.split(separator: UInt8(ascii: "\n")) {
-            if let s = TranscriptLine.text(line) { ingest(s) }
-        }
-        if partialLine.count > 16 * 1024 * 1024 { partialLine = Data() } // runaway line; not a title entry
     }
 }
 
@@ -275,26 +258,9 @@ actor TranscriptScanner {
     static let shared = TranscriptScanner()
 
     func usage(of url: URL, upTo offset: UInt64, processStart: Date? = nil) -> ClaudeUsage {
-        var usage = ClaudeUsage(processStart: processStart)
-        guard let h = try? FileHandle(forReadingFrom: url) else { return usage }
-        defer { try? h.close() }
-        var remaining = offset
-        var carry = Data()
-        while remaining > 0 {
-            // 4 MB chunks keep memory flat for large transcripts.
-            guard let chunk = try? h.read(upToCount: Int(min(remaining, 4 * 1024 * 1024))), !chunk.isEmpty else { break }
-            remaining -= UInt64(chunk.count)
-            var buffer = carry + chunk
-            if remaining > 0, let last = buffer.lastIndex(of: UInt8(ascii: "\n")) {
-                carry = buffer[(last + 1)...]
-                buffer = buffer[..<last]
-            } else {
-                carry = Data()
-            }
-            for line in buffer.split(separator: UInt8(ascii: "\n")) {
-                if let s = TranscriptLine.text(line) { usage.ingest(line: s) }
-            }
-        }
+        var usage = ClaudeUsage(processStart: processStart), tail = LineTail()
+        tail.read(url.path, to: offset) { line, _ in usage.ingest(line: line) }
+        tail.readRest { usage.ingest(line: $0) }
         return usage
     }
 }
