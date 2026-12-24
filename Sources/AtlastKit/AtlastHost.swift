@@ -111,8 +111,7 @@ public enum AtlastHost {
         // Where each one's app waits for the answer, on this Mac.
         if host == "localhost" || host == "127.0.0.1" { return ["/stand-in", "/callback", "/auth/callback", "/success"].contains(url.path()) }
         if ["auth.openai.com", "accounts.x.ai", "auth.x.ai"].contains(host) { return true }
-        let claude = ["claude.ai", "claude.com", "anthropic.com"].contains { host == $0 || host.hasSuffix("." + $0) }
-        return claude && url.path().contains("/oauth/")
+        return AdBlocking.covers(["claude.ai", "claude.com", "anthropic.com"], host) && url.path().contains("/oauth/")
     }
 
     /// How Atlast opens its settings ("Manage…" under a password box): Shannon shows its own panel.
@@ -194,12 +193,8 @@ public final class AtlastWindow {
     /// that profile if there is one, else among that profile's tabs for later). Returns the tab.
     public func openAside(_ url: URL, for opener: PageOpener, profile id: String?) -> UUID? {
         let profile = AppState.shared.profiles.first { $0.id == id } ?? browser.currentProfile.home
-        if let other = browser.currentProfile.home === profile ? browser : browser.window(showing: profile) {
-            let tab = other.newTab(url: url, in: other.currentProfile, select: false)
-            tab.opener = opener
-            return tab.id
-        }
-        let tab = browser.newTab(url: url, in: profile, select: false)
+        let other = browser.currentProfile.home === profile ? browser : browser.window(showing: profile)
+        let tab = (other ?? browser).newTab(url: url, in: other?.currentProfile ?? profile, select: false)
         tab.opener = opener
         return tab.id
     }
@@ -294,9 +289,6 @@ public final class AtlastWindow {
     }
     /// The chat Claude's tab you watch belongs to: what it does there.
     public var watchedRing: VoiceRing.Mode? { browser.focusedClaudeTab.flatMap(browser.session(owning:))?.ring }
-    /// How many tabs a chat's Claude has here, and showing them all.
-    public func claudeTabs(chat: UUID) -> Int { browser.claudeGroup(ofChat: chat).map { browser.claudeTabs(of: $0).count } ?? 0 }
-    public func seeClaudeTabs(chat: UUID) { if let session = browser.claudeGroup(ofChat: chat) { browser.see(session) } }
     /// In a chat: the tabs its Claude uses, and seeing them all. Nothing without one.
     public func claudeTabsCard(chat: UUID, scale: CGFloat) -> some View { ClaudeTabsCard(chat: chat, scale: scale).environment(browser) }
     /// That card shows.
@@ -330,7 +322,6 @@ public final class AtlastWindow {
         guard let page = browser.currentTab?.webView else { return }
         WebInspector.show(part, for: page)
     }
-    public var canInspect: Bool { browser.currentTab?.webView != nil }
     /// The room the page's docked Web Inspector takes on the right and at the bottom: what floats over the
     /// page (the message field) stays clear of it.
     public var inspectorRoom: EdgeInsets { browser.currentTab.map { WebInspector.room(for: $0.webView) } ?? .init() }
@@ -354,7 +345,6 @@ public final class AtlastWindow {
         (browser.currentTab?.webView.value(forKey: "_webProcessIdentifier") as? Int32).map(String.init) ?? "?"
     }
     #endif
-    public func hardReload() { browser.hardReload() }
     public func goBack() { browser.goBack() }
     public func goForward() { browser.goForward() }
     public func find() { browser.findVisible = true }
@@ -364,7 +354,6 @@ public final class AtlastWindow {
     public func selectAdjacentTab(_ offset: Int) { browser.selectAdjacentTab(offset) }
     /// Opens the Library on a list, or closes it if it shows that one.
     public func showLibrary(_ list: LibraryList) { browser.library = browser.library == list ? nil : list }
-    public var libraryIsOpen: Bool { browser.library != nil }
     public func hideLibrary() { browser.library = nil }
     public func toggleDevices() { browser.toggleDevices() }
     /// The sheet that brings profiles over from Chrome.
@@ -441,8 +430,6 @@ public final class AtlastWindow {
             browser.switchProfile(profile, remember: false)
         }
     }
-    /// Back to your own tab from one of Claude's.
-    public func stopWatchingClaude() { browser.focusedClaudeTabID = nil; browser.seen = nil }
     public var canReopenClosedTab: Bool { browser.canReopenClosedTab }
 
     /// This window's tabs, for search: yours, then Claude's in this profile.

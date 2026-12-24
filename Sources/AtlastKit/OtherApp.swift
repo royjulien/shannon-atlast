@@ -16,10 +16,7 @@ public enum OtherApp {
     /// A file, folder or link, in the app that opens it.
     public static func open(_ url: URL) {
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { NSWorkspace.shared.open(url); return }
-        handOver(to: app)
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration) { running, _ in
-            Task { @MainActor in running?.activate(from: .current, options: []) }
-        }
+        open(url, in: app)
     }
 
     /// A link in a given app (Safari, for a step Shannon can't do).

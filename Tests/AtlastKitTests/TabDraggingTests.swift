@@ -5,27 +5,32 @@ import Testing
 @Suite struct TabDraggingTests {
     // MARK: Along a row
 
+    /// Where tabs one wide, none apart, are drawn meanwhile, and how many more the row has room for.
+    private let ones = [CGFloat](repeating: 1, count: 7)
+    private func place(_ index: Int, _ shift: TabShift) -> Int { index + Int(shift.offset(index, ones, gap: 0, held: 1)) }
+    private func extra(_ shift: TabShift) -> Int { Int(shift.extraWidth(ones, gap: 0, held: 1)) }
+
     @Test func aRowMakesRoomWhereTheTabWouldLand() {
         // Six tabs, the second in hand, over the place after the fourth: 3 and 4 move back one, 5 and 6 stay.
         let shift = TabShift(from: 1, to: 3)
-        #expect([0, 2, 3, 4, 5].map(shift.slot) == [0, 1, 2, 4, 5])
-        #expect(shift.extra == 0)
+        #expect([0, 2, 3, 4, 5].map { place($0, shift) } == [0, 1, 2, 4, 5])
+        #expect(extra(shift) == 0)
     }
 
     @Test func aRowClosesUpBehindATabThatsOutAndOpensForOneFromElsewhere() {
         let out = TabShift(from: 1, to: nil)
-        #expect([0, 2, 3].map(out.slot) == [0, 1, 2])
-        #expect(out.extra == -1)
+        #expect([0, 2, 3].map { place($0, out) } == [0, 1, 2])
+        #expect(extra(out) == -1)
         let visitor = TabShift(from: nil, to: 1)
-        #expect([0, 1, 2].map(visitor.slot) == [0, 2, 3])
-        #expect(visitor.extra == 1)
-        #expect([0, 1, 2].map(TabShift().slot) == [0, 1, 2])
+        #expect([0, 1, 2].map { place($0, visitor) } == [0, 2, 3])
+        #expect(extra(visitor) == 1)
+        #expect([0, 1, 2].map { place($0, TabShift()) } == [0, 1, 2])
     }
 
     @Test func everyPlaceIsTakenOnceWhereverTheTabIsHeld() {
         for count in 1...7 { for from in 0..<count { for to in 0..<count {
             let shift = TabShift(from: from, to: to)
-            let slots = (0..<count).filter { $0 != from }.map(shift.slot) + [to]
+            let slots = (0..<count).filter { $0 != from }.map { place($0, shift) } + [to]
             #expect(slots.sorted() == Array(0..<count))
         } } }
     }

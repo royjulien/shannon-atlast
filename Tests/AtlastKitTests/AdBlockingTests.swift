@@ -18,6 +18,13 @@ import Testing
         #expect(rules[1]["trigger"]?["if-domain"] as? [String] == ["*shopify.com"])
     }
 
+    /// Its text says whether it's compiled already: another one at each launch, and it's compiled again each time.
+    @Test func theSameListIsTheSameText() {
+        let hosts = (0..<50).map { "ads\($0).example.com" }
+        let texts = (0..<5).map { _ in AdBlocking.ruleList(hosts: hosts, leftAlone: AdBlocking.neverOn) }
+        #expect(Set(texts).count == 1)
+    }
+
     @Test func aSiteCoversItsSubdomains() {
         #expect(AdBlocking.covers(AdBlocking.neverOn, "ads.google.com"))
         #expect(AdBlocking.covers(AdBlocking.neverOn, "admin.shopify.com"))

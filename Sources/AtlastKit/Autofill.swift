@@ -50,18 +50,20 @@ struct SavedLogin: Codable, Sendable, Hashable {
     var host: String { URL(string: site)?.host() ?? site }
 }
 
+extension [SavedLogin] {
+    /// The ones for a site ("google.com"), last used first.
+    func on(_ site: String) -> [SavedLogin] {
+        filter { PasswordVault.site(of: $0.host) == site }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+    }
+}
+
 enum SavedLogins {
     private static func file(_ profile: String) -> URL { Atlast.directory(for: profile).appending(path: "logins.json") }
 
     /// nil when the profile's passwords were imported before this list existed.
-    static func read(profile: String) -> [SavedLogin]? {
-        (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([SavedLogin].self, from: $0) }
-    }
+    static func read(profile: String) -> [SavedLogin]? { Atlast.read(file(profile)) }
 
-    static func write(_ logins: [SavedLogin], profile: String) {
-        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(logins).write(to: file(profile), options: .atomic)
-    }
+    static func write(_ logins: [SavedLogin], profile: String) { Atlast.write(logins, to: file(profile)) }
 }
 
 enum CardVault {
@@ -69,8 +71,7 @@ enum CardVault {
 
     static func save(_ cards: [SavedCard], profile: String) throws {
         try PasswordVault.store(cards, service: PasswordVault.cards, profile: profile)
-        try? FileManager.default.createDirectory(at: Atlast.directory(for: profile), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(cards.map(\.summary)).write(to: file(profile), options: .atomic)
+        Atlast.write(cards.map(\.summary), to: file(profile))
     }
 
     /// Adds a browser's cards to the ones saved, which stay; one that's in both takes the browser's date and name.
@@ -87,9 +88,7 @@ enum CardVault {
     static func all(profile: String) throws -> [SavedCard] { try PasswordVault.read(service: PasswordVault.cards, profile: profile) ?? [] }
     static func load(profile: String) -> [SavedCard] { (try? all(profile: profile)) ?? [] }
 
-    static func summaries(profile: String) -> [CardSummary] {
-        (try? Data(contentsOf: file(profile))).flatMap { try? JSONDecoder().decode([CardSummary].self, from: $0) } ?? []
-    }
+    static func summaries(profile: String) -> [CardSummary] { Atlast.read(file(profile)) ?? [] }
 }
 
 /// Clicking a sign-in or card field shows the saved accounts or cards for it in a small menu under the
@@ -122,6 +121,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         case entry(FormEntry)
 
         var isEntry: Bool { if case .entry = self { true } else { false } }
+        var login: SavedLogin? { switch self { case .login(let login), .chrome(let login): login; default: nil } }
     }
 
     private struct Field {
@@ -190,7 +190,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             let typed = fields.compactMap { $0.count == 2 ? (field: $0[0], value: $0[1]) : nil }
             let site = FormEntries.site(of: host)
             Task.detached { FormEntries.record(typed, site: site, profile: profile) }
-        case "gone": PasswordSaver.shared.formGone(webView)
+        case "gone": PasswordSaver.shared.succeeded(webView)
         case "page":
             if message.frameInfo.isMainFrame {
                 PasswordSaver.shared.pageLoaded(webView, asksForPassword: body["password"] as? Bool ?? false)
@@ -226,10 +226,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
                 .map(Option.card)
         } else if let logins = SavedLogins.read(profile: profile) {
-            let site = PasswordVault.site(of: host)
-            all = logins.filter { PasswordVault.site(of: $0.host) == site }
-                .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
-                .map(Option.login)
+            all = logins.on(PasswordVault.site(of: host)).map(Option.login)
         } else {
             all = PasswordVault.exists(profile: profile) ? [.unlock(host)] : []
         }
@@ -261,15 +258,10 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         self.typed = typed
         let text = typed.lowercased()
         options = all.filter { option in
-            let login: SavedLogin
-            switch option {
-            case .login(let saved), .chrome(let saved): login = saved
-            default: return true
-            }
-            guard !password, !text.isEmpty else { return true }
-            return login.username.lowercased().hasPrefix(text) && login.username.lowercased() != text
+            guard let name = option.login?.username.lowercased(), !password, !text.isEmpty else { return true }
+            return name.hasPrefix(text) && name != text
         }
-        let usernames = Set(options.compactMap { if case .login(let l) = $0 { l.username } else if case .chrome(let l) = $0 { l.username } else { nil } })
+        let usernames = Set(options.compactMap(\.login?.username))
         options += FormEntries.suggestions(entries, field: field.key, site: FormEntries.site(of: field.host), typed: typed)
             .filter { !usernames.contains($0.value) }.map(Option.entry)
         // Typing in the password field puts the menu away.
@@ -308,11 +300,12 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private func sync() {
         guard let field, let webView = field.webView else { return }
         let shown = menu.visible
-        Task {
-            _ = try? await webView.callAsyncJavaScript("window.__atlastAutofill && window.__atlastAutofill.state(shown, highlighted)",
-                                                       arguments: ["shown": shown, "highlighted": highlighted],
-                                                       in: field.frame, contentWorld: Self.world)
-        }
+        Task { await run("window.__atlastAutofill && window.__atlastAutofill.state(shown, highlighted)", ["shown": shown, "highlighted": highlighted], in: webView, field.frame) }
+    }
+
+    /// One of the page script's steps, in a frame.
+    private func run(_ step: String, _ values: [String: Any], in webView: WKWebView, _ frame: WKFrameInfo) async {
+        _ = try? await webView.callAsyncJavaScript(step, arguments: values, in: frame, contentWorld: Self.world)
     }
 
     private func key(_ key: String) {
@@ -361,25 +354,17 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             switch option {
             case .unlock:
                 guard await verify("see your saved passwords for \(field.host)") else { return }
-                do {
-                    let passwords = try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                    SavedLogins.write(passwords.map(\.login), profile: profile)
-                } catch {
-                    return PasswordVault.report(error)
-                }
+                guard let passwords = await PasswordVault.away({ try PasswordVault.load(profile: profile) }) else { return }
+                SavedLogins.write(passwords.map(\.login), profile: profile)
                 verifiedAt = Date()
                 // Back to the field, now with its accounts.
                 reshow(field)
 
             case .login(let login):
                 guard await verify("fill your password on \(field.host)") else { return }
-                do {
-                    let passwords = try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                    guard let saved = passwords.first(where: { $0.site == login.site && $0.username == login.username }) else { return }
-                    await fill(saved.username, saved.password, in: webView, frame: field.frame)
-                } catch {
-                    PasswordVault.report(error)
-                }
+                guard let saved = await PasswordVault.away({ try PasswordVault.load(profile: profile) })?
+                    .first(where: { $0.site == login.site && $0.username == login.username }) else { return }
+                await fill(saved.username, saved.password, in: webView, frame: field.frame)
 
             case .chrome(let login):
                 guard await verify("fill your password on \(field.host)"),
@@ -397,8 +382,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             case .entry(let entry):
                 let site = FormEntries.site(of: field.host)
                 Task.detached { FormEntries.record([(entry.field, entry.value)], site: site, profile: profile) }
-                _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillEntry(value)",
-                                                           arguments: ["value": entry.value], in: field.frame, contentWorld: Self.world)
+                await run("return window.__atlastAutofill.fillEntry(value)", ["value": entry.value], in: webView, field.frame)
 
             case .card(let summary):
                 guard await verify("fill your \(summary.network) ending in \(summary.last4)") else { return }
@@ -411,28 +395,20 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 frames += (cardFrames[ObjectIdentifier(webView)] ?? []).filter {
                     $0.securityOrigin.host == origin.host && $0.securityOrigin.protocol == origin.protocol && $0.securityOrigin.port == origin.port
                 }
-                for frame in frames {
-                    _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillCard(card)",
-                                                               arguments: ["card": values], in: frame, contentWorld: Self.world)
-                }
+                for frame in frames { await run("return window.__atlastAutofill.fillCard(card)", ["card": values], in: webView, frame) }
             }
         }
     }
 
     private func fill(_ username: String, _ password: String, in webView: WKWebView, frame: WKFrameInfo) async {
         if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: frame)) }
-        _ = try? await webView.callAsyncJavaScript("return window.__atlastAutofill.fillLogin(username, password)",
-                                                   arguments: ["username": username, "password": password],
-                                                   in: frame, contentWorld: Self.world)
+        await run("return window.__atlastAutofill.fillLogin(username, password)", ["username": username, "password": password], in: webView, frame)
     }
 
     /// After unlocking, the menu comes back under the same field.
     private func reshow(_ old: Field) {
         guard let webView = old.webView, let logins = SavedLogins.read(profile: old.profile) else { return }
-        let site = PasswordVault.site(of: old.host)
-        all = logins.filter { PasswordVault.site(of: $0.host) == site }
-            .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
-            .map(Option.login)
+        all = logins.on(PasswordVault.site(of: old.host)).map(Option.login)
         field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host,
                       anchor: old.anchor, password: old.password)
         filter("", password: false)

@@ -97,10 +97,10 @@ extension Browser {
     }
 
     /// Puts a tab in a group, moving it next to the group's other tabs.
-    func add(_ tab: BrowserTab, to groupID: String, animated: Bool = true) {
+    func add(_ tab: BrowserTab, to groupID: String) {
         let profile = currentProfile
         guard tab.groupID != groupID, let from = profile.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        withAnimation(animated ? .snappy(duration: 0.22) : nil) {
+        withAnimation(.snappy(duration: 0.22)) {
             tab.pinned = false
             profile.tabs.remove(at: from)
             if let last = profile.tabs.lastIndex(where: { $0.groupID == groupID }) {

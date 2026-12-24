@@ -73,14 +73,14 @@ final class AdBlocking {
         await apply()
     }
 
-    static func hosts(in text: String) -> [String] {
+    nonisolated static func hosts(in text: String) -> [String] {
         text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             .filter { !$0.isEmpty && !$0.hasPrefix("#") && $0.contains(".") && !$0.contains(" ") }
     }
 
     /// The rules WebKit takes: each ad server blocked when a page on another site calls it, then the sites
     /// left alone undo all of it.
-    static func ruleList(hosts: [String], leftAlone: [String]) -> String {
+    nonisolated static func ruleList(hosts: [String], leftAlone: [String]) -> String {
         var rules: [[String: Any]] = hosts.map { host in
             let pattern = "^https?://([^/]+\\.)?" + NSRegularExpression.escapedPattern(for: host) + "[:/]"
             return ["trigger": ["url-filter": pattern, "load-type": ["third-party"]], "action": ["type": "block"]]
@@ -89,7 +89,8 @@ final class AdBlocking {
         if !sites.isEmpty {
             rules.append(["trigger": ["url-filter": ".*", "if-domain": sites], "action": ["type": "ignore-previous-rules"]])
         }
-        let data = (try? JSONSerialization.data(withJSONObject: rules)) ?? Data("[]".utf8)
+        // The same text for the same list, whatever order Swift keeps keys in: that's how it's known to be compiled already.
+        let data = (try? JSONSerialization.data(withJSONObject: rules, options: .sortedKeys)) ?? Data("[]".utf8)
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -104,13 +105,16 @@ final class AdBlocking {
 
     private func compileAndPut() async {
         var compiled: WKContentRuleList?, forPrivate: WKContentRuleList?
-        if enabled, let text = try? String(contentsOf: file, encoding: .utf8) {
-            let hosts = Self.hosts(in: text)
-            let list = Self.ruleList(hosts: hosts, leftAlone: Self.neverOn + allowed.sorted())
+        // Away from the window: it's thousands of lines.
+        let made = !enabled ? nil : await Task.detached { [file, leftAlone = Self.neverOn + allowed.sorted()] () -> (hosts: [String], list: String, digest: String)? in
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+            let hosts = Self.hosts(in: text), list = Self.ruleList(hosts: hosts, leftAlone: leftAlone)
+            return (hosts, list, SHA256.hash(data: Data(list.utf8)).map { String(format: "%02x", $0) }.joined())
+        }.value
+        if let (hosts, list, digest) = made {
             // The same list as last time is already compiled, on disk: compiling it again took the first seconds
             // after each launch.
             let store = WKContentRuleListStore.default()!
-            let digest = SHA256.hash(data: Data(list.utf8)).map { String(format: "%02x", $0) }.joined()
             if Atlast.defaults.string(forKey: "adRules.digest") == digest {
                 compiled = try? await store.contentRuleList(forIdentifier: Self.identifier)
             }
@@ -149,7 +153,7 @@ final class AdBlocking {
 
     static func site(_ url: URL?) -> String? {
         guard let host = url?.host()?.lowercased(), url?.scheme?.hasPrefix("http") == true else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return host.withoutWWW
     }
 
     func allowed(inPrivate secret: Bool) -> Set<String> { secret ? allowed.symmetricDifference(flippedInPrivate) : allowed }

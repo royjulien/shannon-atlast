@@ -52,7 +52,6 @@ final class Ahead {
     let url: URL
     let tab: BrowserTab
     let profileID: String
-    let started = Date()
 
     init(url: URL, tab: BrowserTab, profileID: String) {
         self.url = url; self.tab = tab; self.profileID = profileID

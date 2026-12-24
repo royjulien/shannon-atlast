@@ -56,6 +56,13 @@ enum PasswordVault {
         return merged.count
     }
 
+    /// Adds passwords from another browser or a file: ones already saved here stay. Returns how many were new.
+    static func bring(_ new: [SavedPassword], profile: String) throws -> Int {
+        let saved = try load(profile: profile), merged = merge(saved, into: new)
+        if merged.count > saved.count { try save(merged, profile: profile) }
+        return merged.count - saved.count
+    }
+
     private struct Account: Hashable { let site, username: String }
 
     /// `new` without the ones saved here since.
@@ -141,6 +148,11 @@ enum PasswordVault {
         Task { await Dialogs.shared.tell("\(what) aren’t available", error.localizedDescription) }
     }
 
+    /// Reads or changes the keychain away from the window. When it can't, says why: then nil.
+    @discardableResult @MainActor static func away<T: Sendable>(_ work: @escaping @Sendable () throws -> T, _ what: String = "Passwords") async -> T? {
+        do { return try await Task.detached(operation: work).value } catch { report(error, what); return nil }
+    }
+
     /// Asks for Touch ID or the Mac password.
     static func verify(_ reason: String) async -> Bool {
         let context = LAContext()
@@ -155,66 +167,4 @@ enum PasswordVault {
         let keep = labels[labels.count - 2].count <= 3 && labels.last!.count == 2 ? 3 : 2
         return labels.suffix(keep).joined(separator: ".")
     }
-}
-
-extension Browser {
-    /// Fills a saved password into the current page (⌘\), after Touch ID or the Mac password.
-    func fillPassword() {
-        guard let tab = currentTab, focusedClaudeTab == nil, let host = tab.url?.host() else { return }
-        let profile = currentProfile.home
-        Task {
-            guard await PasswordVault.verify("fill your password on \(host)") else { return }
-            let id = profile.id
-            let site = PasswordVault.site(of: host)
-            do {
-                let saved = try await Task.detached { try PasswordVault.load(profile: id) }.value
-                    .filter { PasswordVault.site(of: $0.host) == site }
-                    .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
-                let chrome = await ChromePasswords.shared.logins(profile: profile, site: site, except: saved.map(\.login))
-                guard let login = await choose(from: saved.map(\.login) + chrome, host: host, profile: profile.name) else { return }
-                var password = saved.first { $0.login == login }?.password
-                if password == nil { password = try await ChromePasswords.shared.password(for: login, profile: profile) }
-                guard let password else { return }
-                _ = try? await tab.webView.callAsyncJavaScript(Self.fillScript,
-                                                                arguments: ["username": login.username, "password": password],
-                                                                in: nil, contentWorld: .defaultClient)
-            } catch {
-                PasswordVault.report(error)
-            }
-        }
-    }
-
-    private func choose(from matches: [SavedLogin], host: String, profile: String) async -> SavedLogin? {
-        guard !matches.isEmpty else {
-            let open = await Dialogs.shared.choose("No saved password for \(host)",
-                "Neither \(profile) nor its Chrome profile has one. It may be in your Mac’s Passwords app.", ["Close", "Open Passwords"], in: window)
-            if open == 1 { MacPasswords.open() }
-            return nil
-        }
-        if matches.count == 1 { return matches[0] }
-        // One button each: the dialog's way out, then the accounts.
-        let names = matches.prefix(6).map { $0.username.isEmpty ? "No username, \($0.host)" : $0.username }
-        let picked = await Dialogs.shared.pick("Which account on \(host)?", names, in: window)
-        return picked.map { matches[$0] }
-    }
-
-    /// Fills the visible password field and the username field before it (or a lone username field,
-    /// for sign-ins that ask for the password on a second page), the way a person typing would.
-    private static let fillScript = """
-    const visible = el => el && !el.disabled && el.type !== 'hidden' && el.getClientRects().length > 0;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    const set = (el, value) => {
-        el.focus();
-        setter.call(el, value);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    const inputs = [...document.querySelectorAll('input')].filter(visible);
-    const isUser = el => /username|email/.test(el.autocomplete || '') || ['email', 'text', 'tel'].includes(el.type);
-    const pass = inputs.find(el => el.type === 'password');
-    const user = pass ? inputs.slice(0, inputs.indexOf(pass)).filter(isUser).pop()
-                      : inputs.find(el => /username|email/.test(el.autocomplete || '') || el.type === 'email') || inputs.find(isUser);
-    if (user && username) set(user, username);
-    if (pass) set(pass, password);
-    """
 }

@@ -165,12 +165,7 @@ final class CardSaver {
         dismiss(offer)
         let profile = offer.profile
         Task {
-            do {
-                try await Task.detached { try CardVault.add([card], profile: profile) }.value
-                changes += 1
-            } catch {
-                PasswordVault.report(error, "Cards")
-            }
+            if await PasswordVault.away({ try CardVault.add([card], profile: profile) }, "Cards") != nil { changes += 1 }
         }
     }
 

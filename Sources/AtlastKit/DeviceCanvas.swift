@@ -57,10 +57,7 @@ final class Device: Identifiable {
     var outer: CGSize { CGSize(width: width + look.bezel * 2, height: height + look.bezel * 2) }
     /// What it is, in a word; its own name (iPhone 16) is in its menu.
     var word: String { kind.isPhone ? "Phone" : kind == .tablet ? "Tablet" : width >= 1800 ? "Big screen" : "Laptop" }
-    var host: String {
-        guard let host = tab.url?.host() else { return "" }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
+    var host: String { tab.url?.host()?.withoutWWW ?? "" }
 }
 
 /// A CSS colour as the page reports it.
@@ -68,7 +65,11 @@ struct CSSColor: Equatable {
     var red: Double, green: Double, blue: Double
 
     static let white = CSSColor(red: 1, green: 1, blue: 1)
+    var color: Color { Color(red: red, green: green, blue: blue) }
+    var isDark: Bool { 0.299 * red + 0.587 * green + 0.114 * blue < 0.6 }
+}
 
+extension CSSColor {
     /// Reads "rgb(…)", "rgba(…)", "#rgb" and "#rrggbb".
     init?(css: String) {
         let text = css.trimmingCharacters(in: .whitespaces).lowercased()
@@ -84,15 +85,6 @@ struct CSSColor: Equatable {
         if numbers.count >= 4, numbers[3] < 0.5 { return nil }
         self.init(red: numbers[0] / 255, green: numbers[1] / 255, blue: numbers[2] / 255)
     }
-
-    init(red: Double, green: Double, blue: Double) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-    }
-
-    var color: Color { Color(red: red, green: green, blue: blue) }
-    var isDark: Bool { 0.299 * red + 0.587 * green + 0.114 * blue < 0.6 }
 }
 
 /// The page on other screens: a phone, a tablet, or up to five side by side. Whatever you do on one
@@ -135,9 +127,7 @@ final class DeviceCanvas {
         let handler = SyncHandler()
         self.handler = handler
         handler.canvas = self
-        let record = (Atlast.defaults.data(forKey: Self.saved))
-            .flatMap { try? JSONDecoder().decode(CanvasRecord.self, from: $0) }
-        if let record, !record.items.isEmpty {
+        if let record: CanvasRecord = Atlast.read(key: Self.saved), !record.items.isEmpty {
             record.items.prefix(Self.limit).forEach { devices.append(makeDevice($0)) }
         } else {
             for preset in [DevicePreset.all[0], .standard(.tablet), .standard(.phone)] { devices.append(makeDevice(.init(preset))) }
@@ -215,7 +205,6 @@ final class DeviceCanvas {
     func goBack() { lastLoad = .now; shown.forEach { $0.tab.webView.goBack() } }
     func goForward() { lastLoad = .now; shown.forEach { $0.tab.webView.goForward() } }
     func reload() { lastLoad = .now; shown.forEach { $0.tab.webView.reload() } }
-    func hardReload() { lastLoad = .now; shown.forEach { $0.tab.webView.reloadFromOrigin() } }
     func stop() { shown.forEach { $0.tab.webView.stopLoading() } }
 
     // MARK: Devices

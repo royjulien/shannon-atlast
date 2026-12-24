@@ -19,7 +19,6 @@ public struct BrowserQuestion: Identifiable {
     /// The pages it's about, the first one first: one "Show the page", or a button per site when it names
     /// several.
     public let pages: [(id: UUID, site: String)]
-    var tab: UUID? { pages.first?.id }
     private let session: Session
     private let answers: [String]
 
@@ -38,8 +37,6 @@ public struct BrowserQuestion: Identifiable {
         pages = Self.pages(for: question, in: session).map { ($0.id, Self.site($0)) }
         self.session = session
     }
-
-    public var hasPage: Bool { !pages.isEmpty }
 
     /// The page each task is in. The tab Claude named, if it did. Otherwise the pages the question names, by
     /// address or title ("sign in at dash.reviews.io"), in the order it names them: with several tasks open at
@@ -68,7 +65,7 @@ public struct BrowserQuestion: Identifiable {
         var found: [(at: String.Index, tab: BrowserTab, site: String)] = []
         for tab in tabs.reversed() {
             guard let host = tab.address?.host()?.lowercased() else { continue }
-            let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            let bare = host.withoutWWW
             let title = tab.displayTitle.lowercased()
             let at = text.range(of: bare)?.lowerBound
                 ?? text.range(of: registrable(bare)).map(\.lowerBound)
@@ -87,10 +84,7 @@ public struct BrowserQuestion: Identifiable {
         return labels.suffix(short ? 3 : 2).joined(separator: ".")
     }
 
-    static func site(_ tab: BrowserTab) -> String {
-        guard let host = tab.address?.host() else { return tab.displayTitle }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
+    static func site(_ tab: BrowserTab) -> String { tab.address?.host()?.withoutWWW ?? tab.displayTitle }
     /// Only if it's still the one being asked: a late click never answers the next question.
     private var asking: Bool { session.question?.id == id }
     public func answer(_ choice: Choice) { if asking, answers.indices.contains(choice.id) { session.answer(answers[choice.id]) } }

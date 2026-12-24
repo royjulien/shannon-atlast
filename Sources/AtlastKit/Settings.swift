@@ -171,7 +171,7 @@ private struct PasswordsPane: View {
             } else {
                 LookEmpty("No passwords yet", "Sign in to a site and Shannon offers to keep the password.", symbol: "key") {
                     VStack(spacing: 12) {
-                        if let first = PasswordImport.installed.first { Button("Bring them from \(first.name)") { bring(first) }.buttonStyle(.look(.main)) }
+                        if let first = PasswordImport.installed.first { Button("Bring them from \(first.name)") { bring { await PasswordImport.fromBrowser(first, into: $0) } }.buttonStyle(.look(.main)) }
                         importMenu
                         if fromChrome > 0 { SettingsNote(chromeNote) }
                     }
@@ -200,23 +200,19 @@ private struct PasswordsPane: View {
         }
     }
 
-    private func bring(_ browser: PasswordImport.Browser) {
-        guard let target = current else { return }
-        Task { await PasswordImport.fromBrowser(browser, into: target); load() }
+    private func bring(_ from: @escaping @MainActor (Profile) async -> Void) {
+        guard let current else { return }
+        Task { await from(current); load() }
     }
 
     private var importMenu: some View {
         Menu {
-            ForEach(PasswordImport.installed) { browser in Button("From \(browser.name)…") { bring(browser) } }
-            Button("From Safari or the Passwords App…") {
-                guard let target = current else { return }
-                Task { await PasswordImport.fromPasswordsApp(into: target); load() }
+            ForEach(PasswordImport.installed) { browser in
+                Button("From \(browser.name)…") { bring { await PasswordImport.fromBrowser(browser, into: $0) } }
             }
+            Button("From Safari or the Passwords App…") { bring { await PasswordImport.fromPasswordsApp(into: $0) } }
             Divider()
-            Button("From a File (Firefox, 1Password, Bitwarden…)…") {
-                guard let target = current else { return }
-                Task { await PasswordImport.fromFile(into: target); load() }
-            }
+            Button("From a File (Firefox, 1Password, Bitwarden…)…") { bring { await PasswordImport.fromFile(into: $0) } }
         } label: { Text("From another browser") }
             .menuStyle(.button).buttonStyle(.look).menuIndicator(.hidden).fixedSize()
             .help("From another browser or password app")
@@ -268,12 +264,7 @@ private struct PasswordsPane: View {
         let profile = profile
         Task {
             guard await Unlock.verify("see your saved passwords") else { return }
-            do {
-                let all = try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                SavedLogins.write(all.map(\.login), profile: profile)
-            } catch {
-                PasswordVault.report(error)
-            }
+            if let all = await PasswordVault.away({ try PasswordVault.load(profile: profile) }) { SavedLogins.write(all.map(\.login), profile: profile) }
             load()
         }
     }
@@ -281,13 +272,8 @@ private struct PasswordsPane: View {
     private func password(for login: SavedLogin, _ reason: String) async -> String? {
         guard await Unlock.verify(reason) else { return nil }
         let profile = profile
-        do {
-            return try await Task.detached { try PasswordVault.load(profile: profile) }.value
-                .first { $0.site == login.site && $0.username == login.username }?.password
-        } catch {
-            PasswordVault.report(error)
-            return nil
-        }
+        return await PasswordVault.away { try PasswordVault.load(profile: profile) }?
+            .first { $0.site == login.site && $0.username == login.username }?.password
     }
 
     private func reveal(_ login: SavedLogin) {
@@ -307,14 +293,10 @@ private struct PasswordsPane: View {
         let profile = profile
         revealed[login] = nil
         Task {
-            do {
-                try await Task.detached {
-                    var all = try PasswordVault.load(profile: profile)
-                    all.removeAll { $0.site == login.site && $0.username == login.username }
-                    try PasswordVault.save(all, profile: profile)
-                }.value
-            } catch {
-                PasswordVault.report(error)
+            await PasswordVault.away {
+                var all = try PasswordVault.load(profile: profile)
+                all.removeAll { $0.site == login.site && $0.username == login.username }
+                try PasswordVault.save(all, profile: profile)
             }
             load()
         }
@@ -401,10 +383,7 @@ private struct CardsPane: View {
     private func add(_ card: SavedCard) {
         let profile = profile
         Task {
-            do {
-                try await Task.detached { try CardVault.save(CardVault.all(profile: profile) + [card], profile: profile) }.value
-                adding = false
-            } catch { PasswordVault.report(error, "Cards") }
+            if await PasswordVault.away({ try CardVault.save(CardVault.all(profile: profile) + [card], profile: profile) }, "Cards") != nil { adding = false }
             load()
         }
     }
@@ -423,8 +402,7 @@ private struct CardsPane: View {
     private func delete(_ card: CardSummary) {
         let profile = profile
         Task {
-            do { try await Task.detached { try CardVault.save(CardVault.all(profile: profile).filter { $0.id != card.id }, profile: profile) }.value }
-            catch { PasswordVault.report(error, "Cards") }
+            await PasswordVault.away({ try CardVault.save(CardVault.all(profile: profile).filter { $0.id != card.id }, profile: profile) }, "Cards")
             load()
         }
     }
@@ -552,6 +530,7 @@ private struct EntriesPane: View {
                     }
                 }
             } else {
+                let shown = shown
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         if shown.isEmpty { Text("Nothing matches “\(search)”.").font(Look.body).foregroundStyle(.look(Look.muted)) }

@@ -16,17 +16,7 @@ enum SafariImport {
         if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
             OtherApp.launch(app)
         }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.zip, .folder]
-        panel.canChooseDirectories = true
-        panel.message = "Choose the file Safari exported (Safari Export.zip)"
-        panel.prompt = "Import"
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        // Not modal: you can go to Safari and come back to it.
-        let chosen = await withCheckedContinuation { (done: CheckedContinuation<URL?, Never>) in
-            panel.begin { done.resume(returning: $0 == .OK ? panel.url : nil) }
-        }
-        guard let file = chosen else { return }
+        guard let file = await PasswordImport.exported([.zip, .folder], "Choose the file Safari exported (Safari Export.zip)") else { return }
         let id = profile.id
         let read: SafariExport
         do {
@@ -41,20 +31,7 @@ enum SafariImport {
             profile.saveBookmarks()
         }
         await browser.history.merge(read.history, profile: id)
-        var passwords = 0
-        if !read.passwords.isEmpty {
-            do {
-                let new = read.passwords
-                passwords = try await Task.detached {
-                    let saved = try PasswordVault.load(profile: id)
-                    let merged = PasswordVault.merge(saved, into: new)
-                    if merged.count > saved.count { try PasswordVault.save(merged, profile: id) }
-                    return merged.count - saved.count
-                }.value
-            } catch {
-                PasswordVault.report(error)
-            }
-        }
+        let passwords = read.passwords.isEmpty ? 0 : await PasswordVault.away { try PasswordVault.bring(read.passwords, profile: id) } ?? 0
 
         Atlast.defaults.set(true, forKey: doneKey)
         let links = read.bookmarks.flatMap(\.links).count
@@ -139,6 +116,8 @@ struct SafariExport: Sendable {
         var root: [Bookmark] = []
         var pendingFolder: String?
         var opened = false
+        func put(_ item: Bookmark) { if stack.isEmpty { root.append(item) } else { stack[stack.count - 1].items.append(item) } }
+        func close() { if let folder = stack.popLast() { put(Bookmark(title: folder.title, children: folder.items)) } }
         let scanner = Scanner(string: html)
         scanner.charactersToBeSkipped = nil
         while !scanner.isAtEnd {
@@ -154,20 +133,14 @@ struct SafariExport: Sendable {
                 opened = true
                 pendingFolder = nil
             } else if upper == "/DL" {
-                guard let folder = stack.popLast() else { continue }
-                let made = Bookmark(title: folder.title, children: folder.items)
-                if stack.isEmpty { root.append(made) } else { stack[stack.count - 1].items.append(made) }
+                close()
             } else if upper.hasPrefix("A "), let href = attribute("HREF", in: tag) {
                 let title = decode(scanner.scanUpToString("</") ?? "")
-                let link = Bookmark(title: title.isEmpty ? href : title, url: href)
-                if stack.isEmpty { root.append(link) } else { stack[stack.count - 1].items.append(link) }
+                put(Bookmark(title: title.isEmpty ? href : title, url: href))
             }
         }
         // A file cut short: keep what was in the folders still open.
-        while let folder = stack.popLast() {
-            let made = Bookmark(title: folder.title, children: folder.items)
-            if stack.isEmpty { root.append(made) } else { stack[stack.count - 1].items.append(made) }
-        }
+        while !stack.isEmpty { close() }
         return root
     }
 

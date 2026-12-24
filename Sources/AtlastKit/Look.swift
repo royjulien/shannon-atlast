@@ -52,7 +52,7 @@ public enum Look {
     public static let running = pair(dark: 0x4FD1A5, light: 0x0F7D62)
     /// Failed, or can't be undone.
     public static let danger = pair(dark: 0xFF8F86, light: 0xB3261E)
-    public static let dangerFill = NSColor(srgbRed: 0xB3 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1)
+    public static let dangerFill = color(0xB3362B)
     public static let quiet = pair(dark: 0x6E675F, light: 0x8C857E)
 
     // MARK: Text sizes
@@ -86,10 +86,11 @@ public enum Look {
     public static let target: CGFloat = 28
     public static let button: CGFloat = 32
 
+    static func color(_ hex: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+
     public static func pair(dark: UInt32, light: UInt32) -> NSColor {
-        func color(_ hex: UInt32) -> NSColor {
-            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        }
         let dark = color(dark), light = color(light)
         return NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
@@ -550,11 +551,11 @@ public struct LookEmptyIcon: View {
 public struct LookBar: View {
     let fraction: Double
     let height: CGFloat
-    let track, fill: NSColor
-    public init(_ fraction: Double, height: CGFloat = 4, track: NSColor = Look.on, fill: NSColor = Look.text) { self.fraction = fraction; self.height = height; self.track = track; self.fill = fill }
+    let fill: NSColor
+    public init(_ fraction: Double, height: CGFloat = 4, fill: NSColor = Look.text) { self.fraction = fraction; self.height = height; self.fill = fill }
     public var body: some View {
         GeometryReader { g in
-            Capsule().fill(.look(track))
+            Capsule().fill(.look(Look.on))
                 .overlay(alignment: .leading) { Capsule().fill(.look(fill)).frame(width: max(height, g.size.width * min(1, max(0, fraction)))) }
         }
         .frame(height: height)
@@ -565,15 +566,13 @@ public struct LookBar: View {
 /// A box to tick: white with its check when on, as switches are.
 public struct LookCheck: View {
     let on: Bool
-    /// Some of what it stands for, not all.
-    let some: Bool
     let fill: AnyShapeStyle
-    public init(on: Bool, some: Bool = false, fill: some ShapeStyle = Color.look(Look.main)) { self.on = on; self.some = some; self.fill = AnyShapeStyle(fill) }
+    public init(on: Bool, fill: some ShapeStyle = Color.look(Look.main)) { self.on = on; self.fill = AnyShapeStyle(fill) }
     public var body: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(on || some ? fill : AnyShapeStyle(.clear))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).opacity(on || some ? 0 : 1))
-            .overlay { Image(systemName: some && !on ? "minus" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.look(Look.mainInk)).opacity(on || some ? 1 : 0) }
+            .fill(on ? fill : AnyShapeStyle(.clear))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.look(Look.fieldEdge), lineWidth: 1.5).opacity(on ? 0 : 1))
+            .overlay { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.look(Look.mainInk)).opacity(on ? 1 : 0) }
             .frame(width: 16, height: 16)
     }
 }
