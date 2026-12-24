@@ -35,7 +35,7 @@ struct WindowContentView: View {
         layout(atlast)
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
             .overlay { ElsewhereCard(windowID: windowID, model: model) }
-            .overlay(alignment: .top) { ClaudeAccountCard(windowID: windowID, model: model).padding(.top, 100) }
+            .overlay(alignment: .top) { ClaudeAccountCard(model: model).padding(.top, 100) }
             .overlay { TourCard(windowID: windowID, model: model) }
             // Under the browser's own sheets: importing from Chrome opens one over it. Away on a page it sent you to,
             // it makes room for it.

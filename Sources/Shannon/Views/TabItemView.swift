@@ -52,7 +52,7 @@ struct TabItemView: View {
                 .padding(.horizontal, 3)
             } else {
                 HStack(spacing: 8) {
-                    StatusDot(status: status, active: isActive, tint: tint, background: model.hasBackgroundWork(tab))
+                    StatusDot(status: status, background: model.hasBackgroundWork(tab))
                     TabLabel(title: tab.displayTitle, active: isActive, alert: alertColor)
                     if hovering || isActive { closeButton }
                 }
@@ -168,7 +168,7 @@ private struct PaneSegment: View {
         let focused = isActiveTab && tab.focusedPaneID == pane
         let title = model.title(ofPane: pane, in: tab)
         HStack(spacing: 7) {
-            StatusDot(status: status, active: focused, tint: Color(Theme.accent), background: model.hasBackgroundWork(pane: pane))
+            StatusDot(status: status, background: model.hasBackgroundWork(pane: pane))
             TabLabel(title: title, active: focused, alert: StatusStyle.alertColor(status))
             Button { model.requestClosePane(pane) } label: {
                 Image(systemName: "xmark")
@@ -236,8 +236,6 @@ enum StatusStyle {
 struct StatusDot: View {
     @Environment(\.interfaceScale) private var scale
     let status: AppModel.PaneStatus
-    let active: Bool
-    let tint: Color
     /// What it started still runs: an answer you haven't seen stays blue, and turns as the green O does.
     var background = false
     /// Big enough for the three lines to read.
@@ -284,7 +282,6 @@ private struct TabDragPreview: View {
 }
 
 struct TabContextMenu: View {
-    @Environment(\.interfaceScale) private var scale
     let tab: TerminalTab
     let windowID: UUID
     let model: AppModel

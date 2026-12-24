@@ -477,7 +477,7 @@ private struct StackEdge: View {
 
     @ViewBuilder private func mark(_ atlast: AtlastWindow, _ chat: TerminalTab?) -> some View {
         if side == .chat {
-            if let chat { StatusDot(status: model.status(ofTab: chat), active: false, tint: Color(Theme.accent), background: model.hasBackgroundWork(chat)) }
+            if let chat { StatusDot(status: model.status(ofTab: chat), background: model.hasBackgroundWork(chat)) }
         } else if model.review(in: windowID) != nil {
             Image(systemName: "plus.forwardslash.minus").font(.system(size: 13, weight: .medium)).foregroundStyle(.look(Look.muted))
         } else if let ring = atlast.wall?.ring ?? atlast.watchedRing {

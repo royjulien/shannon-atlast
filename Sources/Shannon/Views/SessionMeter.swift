@@ -226,7 +226,7 @@ struct SessionCard: View {
                 .foregroundStyle(.look(Look.text))
                 EffortDots(efforts: efforts, effort: current) { level in
                     if ai == .claude { model.pickEffort(level, inPane: paneID) }
-                    else if let now = model.otherModel(ofPane: paneID, ai: ai) { model.pickOtherEffort(level, model: now, ai: ai, inPane: paneID) }
+                    else if model.otherModel(ofPane: paneID, ai: ai) != nil { model.pickOtherEffort(level, ai: ai, inPane: paneID) }
                 }
                 .disabled(!running)
                 Text("More effort takes longer and thinks harder.").font(Look.label).foregroundStyle(.look(Look.faint))

@@ -22,7 +22,6 @@ enum StripMetrics {
 /// Chrome-style tab strip for one window: group chips, tabs, a "+" per expanded
 /// group, a "+" for ungrouped tabs and a trailing area that accepts drops at the end.
 struct TabStripView: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     @Bindable var model: AppModel
 
@@ -154,7 +153,6 @@ private struct NewTabButton: View {
 
 /// Empty space right of the tabs: drop target for "end of strip", double-click opens a tab.
 private struct TrailingDropArea: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let model: AppModel
 

@@ -77,7 +77,7 @@ struct GroupChipView: View {
             get: { model.editingGroupID == group.id },
             set: { if !$0, model.editingGroupID == group.id { model.editingGroupID = nil } }
         ), arrowEdge: .bottom) {
-            GroupEditor(group: group, windowID: windowID, model: model)
+            GroupEditor(group: group, model: model)
         }
         .onDrag {
             model.beginDrag(.group(group.id))
@@ -88,7 +88,7 @@ struct GroupChipView: View {
                 delegate: StripDropDelegate(windowID: windowID, model: model) { point in
                     resolveDrop(at: point)
                 })
-        .contextMenu { GroupContextMenu(group: group, windowID: windowID, model: model) }
+        .contextMenu { GroupContextMenu(group: group, model: model) }
         .help(group.name.isEmpty ? "Group: click to collapse, double-click to edit" : "\(group.name): click to collapse, double-click to edit")
     }
 
@@ -110,7 +110,6 @@ struct GroupChipView: View {
 /// A group's name, its color, and what to do with all of it.
 struct GroupEditor: View {
     let group: TabGroup
-    let windowID: UUID
     let model: AppModel
     @State private var name = ""
     @FocusState private var focused: Bool
@@ -158,9 +157,7 @@ struct GroupEditor: View {
 }
 
 struct GroupContextMenu: View {
-    @Environment(\.interfaceScale) private var scale
     let group: TabGroup
-    let windowID: UUID
     let model: AppModel
 
     var body: some View {

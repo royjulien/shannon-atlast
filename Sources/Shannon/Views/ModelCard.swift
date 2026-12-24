@@ -57,7 +57,7 @@ extension AppModel {
         pick(model: id, effort: nil, ai: ai, inPane: paneID)
     }
 
-    func pickOtherEffort(_ level: String, model: AIModel, ai: AIProvider, inPane paneID: UUID) {
+    func pickOtherEffort(_ level: String, ai: AIProvider, inPane paneID: UUID) {
         pick(model: nil, effort: level, ai: ai, inPane: paneID)
     }
 }

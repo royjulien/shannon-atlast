@@ -8,7 +8,6 @@ import ShannonCore
 /// then each project with its sessions; the places (Library…), and your account with Settings at the bottom.
 /// Folded, a tile per project (ProjectRail). Drag a session onto another, a group or a project to move it.
 struct TabSidebar: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     @Bindable var model: AppModel
     /// Only the tiles: folded by you, or by a window too narrow for more.
@@ -302,8 +301,7 @@ struct SidebarTabRow: View {
         let status = model.status(ofTab: tab)
         // One line: what it's doing as a circle, and its name. What it was asked, and the folder, are in the tooltip.
         HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
-            StatusDot(status: status, active: false, tint: Color(Theme.blue),
-                      background: model.hasBackgroundWork(tab))
+            StatusDot(status: status, background: model.hasBackgroundWork(tab))
                 .padding(.top, asks ? 2 * scale : 0)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8 * scale) {
@@ -514,7 +512,6 @@ struct GroupRow: View {
 
 /// Space under the last session: drop here to move one to the end; double-click for a new terminal.
 struct EndDropArea: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let model: AppModel
     var target: DropTarget = .end
@@ -550,7 +547,6 @@ struct SidebarButton: View {
 
 /// Group chips and tabs, in order.
 struct StripRows: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let items: [StripItem]
     let model: AppModel

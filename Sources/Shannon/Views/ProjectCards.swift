@@ -63,7 +63,7 @@ struct ProjectCard: View {
                     .font(.system(size: 12 * scale, weight: .semibold))
                     .foregroundStyle(.look(Look.faint))
                     .lineLimit(1)
-                if status > .idle { StatusDot(status: status, active: false, tint: Color(Theme.blue)) }
+                if status > .idle { StatusDot(status: status) }
                 if !alwaysOpen {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11 * scale, weight: .medium))
@@ -141,7 +141,6 @@ struct ProjectCard: View {
 
 /// The project's right-click menu, on its card and its rail tile.
 struct ProjectMenu: View {
-    @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let project: Project
     let model: AppModel
@@ -407,7 +406,6 @@ struct ProjectRail: View {
 /// this one (top half) or after it (bottom half). Only there during a project drag, so it
 /// takes the drop wherever the pointer is on the card, over its tabs too.
 struct ProjectDropZone: View {
-    @Environment(\.interfaceScale) private var scale
     let project: UUID
     let model: AppModel
     /// The room open beside it now (after it, or before), which isn't the project's own height.
@@ -535,7 +533,7 @@ struct ScheduledRuns: View {
                         .rotationEffect(.degrees(open ? 0 : -90))
                         .opacity(hovering || !open ? 1 : 0)
                     Spacer(minLength: 4)
-                    if !open, status > .idle { StatusDot(status: status, active: false, tint: Color(Theme.blue)) }
+                    if !open, status > .idle { StatusDot(status: status) }
                 }
                 .padding(.horizontal, 8)
                 .frame(height: (compact ? 26 : 32) * scale)
