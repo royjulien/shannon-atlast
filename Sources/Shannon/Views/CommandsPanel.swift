@@ -54,9 +54,9 @@ struct CommandsPanel: View {
     }
 
     /// In the session behind Settings, which goes: you want to see it run.
-    private func use(_ command: QuickCommand, pressReturn: Bool = true) {
+    private func use(_ command: QuickCommand, pressReturn: Bool? = nil) {
         SettingsPanel.shared.close()
-        if pressReturn { model.run(command, inWindow: windowID) } else { model.run(command, inWindow: windowID, pressReturn: false) }
+        model.run(command, inWindow: windowID, pressReturn: pressReturn)
     }
 }
 
