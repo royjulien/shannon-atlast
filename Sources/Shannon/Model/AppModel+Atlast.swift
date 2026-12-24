@@ -49,19 +49,20 @@ extension AppModel {
         stages[windowID] ?? WindowStage(window(windowID)?.view.flatMap(WindowStage.View.init(rawValue:)) ?? .chat)
     }
 
+    /// Says a value again in a moment. Changed inside `withAnimation` from outside SwiftUI's own events (a timer, a menu,
+    /// an AppKit view), SwiftUI can draw a view in the middle of the change, before the new value is in, and never look
+    /// again: Stacked kept showing one card while the window was already on the other, and nothing could swap them.
+    func again(_ value: @escaping (AppModel) -> Void) {
+        DispatchQueue.main.async { [weak self] in if let self { value(self) } }
+    }
+
     private func stage(_ windowID: UUID, _ change: (inout WindowStage) -> Void) {
         var stage = stage(windowID)
         let before = stage
         change(&stage)
         guard stage != before else { return }
         stages[windowID] = stage
-        // Said again in a moment. Changed inside `withAnimation` from outside SwiftUI's own events (a timer, a menu, an
-        // AppKit view), SwiftUI can draw a view in the middle of the change, before the new value is in, and never look
-        // again: Stacked kept showing one card while the window was already on the other, and nothing could swap them.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let now = self.stages[windowID] else { return }
-            self.stages[windowID] = now
-        }
+        again { $0.stages[windowID] = $0.stages[windowID] }
         if window(windowID)?.view != stage.wanted.rawValue { update(windowID) { $0.view = stage.wanted.rawValue } }
         // The chat went behind the page: what you type goes to the page, not to a terminal you can't see.
         if !stage.showsChat, before.showsChat {
@@ -131,6 +132,7 @@ extension AppModel {
     /// Back to the list.
     func closeViewer(in windowID: UUID) {
         viewing.removeValue(forKey: windowID)?.page.close()
+        again { $0.viewing[windowID] = $0.viewing[windowID] }
         // The keyboard was on the page that went: back to the place itself.
         if let window = nsWindow(windowID), place(of: windowID) != nil { window.makeFirstResponder(nil) }
     }

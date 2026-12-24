@@ -48,6 +48,7 @@ extension AppModel {
         panelGivesWay(in: windowID)
         guard reviews[windowID]?[desk.root] !== review else { return }
         withAnimation(.snappy(duration: 0.2)) { reviews[windowID, default: [:]][desk.root] = review }
+        again { $0.reviews[windowID] = $0.reviews[windowID] }
     }
 
     /// From a chat: what it changed in a file, beside it. False when the project's own changes don't have it (sent
@@ -95,6 +96,7 @@ extension AppModel {
     func closeReview(in windowID: UUID) {
         guard let review = review(in: windowID) else { return }
         reviews[windowID]?[review.desk.root] = nil
+        again { $0.reviews[windowID] = $0.reviews[windowID] }
         if reviewHasKeyboard(in: windowID) || nsWindow(windowID)?.firstResponder === nsWindow(windowID) {
             DispatchQueue.main.async { [weak self] in self?.putKeyboardBack(in: windowID) }
         }
