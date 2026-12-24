@@ -90,11 +90,7 @@ enum PasswordImport {
                     found += read.passwords
                     locked += read.locked
                 }
-                let saved = try PasswordVault.load(profile: id)
-                // What's already saved here wins over the import.
-                let merged = PasswordVault.merge(saved, into: found)
-                if merged.count > saved.count { try PasswordVault.save(merged, profile: id) }
-                return (merged.count - saved.count, locked)
+                return (try PasswordVault.bring(found, profile: id), locked)
             }.value
             let more = locked > 0 ? " \(locked.formatted()) couldn’t be unlocked and stayed in \(browser.name)." : ""
             await Dialogs.shared.tell(added == 0 ? "No new passwords in \(browser.name)" : "\(added.formatted()) passwords added to \(profile.name)",
@@ -115,39 +111,38 @@ enum PasswordImport {
             "macOS doesn’t let other apps read your Mac’s passwords, so Passwords exports them to a file first:\n\n1. In Passwords, choose File > Export All Passwords to File…\n2. Save the file.\n3. Choose it in the window Shannon opens next.\n\nThey go to \(profile.name), and Shannon offers to delete the file after.",
             action: "Open Passwords")
         guard go else { return }
-        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Passwords") {
-            OtherApp.launch(app)
-        }
+        MacPasswords.open()
         await fromFile(into: profile, message: "Choose the file Passwords exported (Passwords.csv)")
     }
 
     /// A passwords file: Passwords, Safari, Chrome, Firefox, 1Password, Bitwarden… export one with url,
     /// username and password columns.
     static func fromFile(into profile: Profile, message: String = "Choose an exported passwords file (.csv)") async {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.commaSeparatedText]
-        panel.message = message
-        panel.prompt = "Import"
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        // Not modal: you can go to Passwords and come back to it.
-        let chosen = await withCheckedContinuation { (done: CheckedContinuation<URL?, Never>) in
-            panel.begin { done.resume(returning: $0 == .OK ? panel.url : nil) }
-        }
-        guard let file = chosen else { return }
+        guard let file = await exported([.commaSeparatedText], message) else { return }
         let id = profile.id
         do {
             let count = try await Task.detached {
-                let new = PasswordFile.parse(try String(contentsOf: file, encoding: .utf8))
-                let saved = try PasswordVault.load(profile: id)
-                let merged = PasswordVault.merge(saved, into: new)
-                if merged.count > saved.count { try PasswordVault.save(merged, profile: id) }
-                return merged.count - saved.count
+                try PasswordVault.bring(PasswordFile.parse(String(contentsOf: file, encoding: .utf8)), profile: id)
             }.value
             let delete = await Dialogs.shared.confirm(count == 0 ? "No new passwords in that file" : "\(count.formatted()) passwords added to \(profile.name)",
                 "The exported file holds your passwords unprotected. Delete it now?", action: "Delete file", danger: true, cancel: "Keep it")
             if delete { try FileManager.default.removeItem(at: file) }
         } catch {
             PasswordVault.report(error)
+        }
+    }
+
+    /// The file another app exported, picked by you.
+    static func exported(_ types: [UTType], _ message: String) async -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = types
+        panel.canChooseDirectories = types.contains(.folder)
+        panel.message = message
+        panel.prompt = "Import"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        // Not modal: you can go to the app and come back to it.
+        return await withCheckedContinuation { done in
+            panel.begin { done.resume(returning: $0 == .OK ? panel.url : nil) }
         }
     }
 }

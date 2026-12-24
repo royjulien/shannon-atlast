@@ -56,6 +56,13 @@ enum PasswordVault {
         return merged.count
     }
 
+    /// Adds passwords from another browser or a file: ones already saved here stay. Returns how many were new.
+    static func bring(_ new: [SavedPassword], profile: String) throws -> Int {
+        let saved = try load(profile: profile), merged = merge(saved, into: new)
+        if merged.count > saved.count { try save(merged, profile: profile) }
+        return merged.count - saved.count
+    }
+
     private struct Account: Hashable { let site, username: String }
 
     /// `new` without the ones saved here since.
