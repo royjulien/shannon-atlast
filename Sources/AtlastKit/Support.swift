@@ -13,6 +13,25 @@ extension NSObject {
 extension String {
     /// A site's name without the "www." nobody says.
     var withoutWWW: String { hasPrefix("www.") ? String(dropFirst(4)) : self }
+
+    /// The site a host belongs to: "accounts.google.com" and "mail.google.com" are both google.com, one place with one
+    /// account. Two people's pages at github.io are two sites, and so are two addresses like 192.168.0.1.
+    var site: String {
+        let host = lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        guard !host.contains(":"), host.contains("."), !host.allSatisfy({ $0.isNumber || $0 == "." }) else { return host }
+        // macOS knows which endings are open to anyone ("com", "co.uk", "github.io"); WebKit keeps cookies apart by it.
+        guard let isShared = Self.isSharedEnding, !isShared(host as CFString) else { return host }
+        var site = host[...]
+        while let dot = site.firstIndex(of: ".") {
+            let rest = site[site.index(after: dot)...]
+            if !rest.contains(".") || isShared(String(rest) as CFString) { break }
+            site = rest
+        }
+        return String(site)
+    }
+
+    private static let isSharedEnding = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_CFHostIsDomainTopLevel")
+        .map { unsafeBitCast($0, to: (@convention(c) (CFString) -> Bool).self) }
 }
 
 /// Holds Claude's web views in a hidden window so they keep a real size and keep working

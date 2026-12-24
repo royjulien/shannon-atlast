@@ -19,7 +19,7 @@ final class PasswordSaver {
         var username: String
         let password: String
         let time = Date()
-        var site: String { PasswordVault.site(of: host) }
+        var site: String { host.site }
     }
 
     @Observable
@@ -50,7 +50,7 @@ final class PasswordSaver {
 
     func username(_ username: String, frame: WKFrameInfo) {
         guard !username.isEmpty else { return }
-        usernames[PasswordVault.site(of: frame.securityOrigin.host)] = (username, Date())
+        usernames[frame.securityOrigin.host.site] = (username, Date())
     }
 
     func captured(_ body: [String: Any], frame: WKFrameInfo, in webView: WKWebView, profile: String) {
@@ -58,7 +58,7 @@ final class PasswordSaver {
         let origin = frame.securityOrigin
         guard !origin.host.isEmpty, ["http", "https"].contains(origin.protocol) else { return }
         var username = (body["username"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        if username.isEmpty, let earlier = usernames[PasswordVault.site(of: origin.host)],
+        if username.isEmpty, let earlier = usernames[origin.host.site],
            Date().timeIntervalSince(earlier.time) < 600 {
             username = earlier.username
         }
@@ -82,7 +82,7 @@ final class PasswordSaver {
         Task {
             // Unreadable now: offer anyway; saving tries again and says so.
             let saved = (await Task.detached { try? PasswordVault.load(profile: profile) }.value ?? [])
-                .filter { PasswordVault.site(of: $0.host) == site }
+                .filter { $0.host.site == site }
             var typed = sent
             // Without a username, the only account there is.
             let same = saved.first { $0.username == sent.username } ?? (sent.username.isEmpty && saved.count == 1 ? saved[0] : nil)
@@ -105,7 +105,7 @@ final class PasswordSaver {
         Task {
             await PasswordVault.away {
                 var all = try PasswordVault.load(profile: profile)
-                all.removeAll { PasswordVault.site(of: $0.host) == site && $0.username == entry.username }
+                all.removeAll { $0.host.site == site && $0.username == entry.username }
                 all.insert(entry, at: 0)
                 try PasswordVault.save(all, profile: profile)
             }

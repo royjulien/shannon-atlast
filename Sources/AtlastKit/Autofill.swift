@@ -53,7 +53,7 @@ struct SavedLogin: Codable, Sendable, Hashable {
 extension [SavedLogin] {
     /// The ones for a site ("google.com"), last used first.
     func on(_ site: String) -> [SavedLogin] {
-        filter { PasswordVault.site(of: $0.host) == site }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+        filter { $0.host.site == site }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
     }
 }
 
@@ -188,7 +188,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             let host = message.frameInfo.securityOrigin.host
             guard !host.isEmpty else { return }
             let typed = fields.compactMap { $0.count == 2 ? (field: $0[0], value: $0[1]) : nil }
-            let site = FormEntries.site(of: host)
+            let site = host.site
             Task.detached { FormEntries.record(typed, site: site, profile: profile) }
         case "gone": PasswordSaver.shared.succeeded(webView)
         case "page":
@@ -226,7 +226,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
                 .map(Option.card)
         } else if let logins = SavedLogins.read(profile: profile) {
-            all = logins.on(PasswordVault.site(of: host)).map(Option.login)
+            all = logins.on(host.site).map(Option.login)
         } else {
             all = PasswordVault.exists(profile: profile) ? [.unlock(host)] : []
         }
@@ -241,7 +241,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private func addFromChrome() {
         guard let field, let profile = AppState.shared.profiles.first(where: { $0.id == field.profile }) else { return }
         Task {
-            let site = PasswordVault.site(of: field.host)
+            let site = field.host.site
             let saved = SavedLogins.read(profile: field.profile) ?? []
             let chrome = await ChromePasswords.shared.logins(profile: profile, site: site, except: saved)
             guard self.field?.id == field.id else { return } // another field by now
@@ -262,7 +262,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             return name.hasPrefix(text) && name != text
         }
         let usernames = Set(options.compactMap(\.login?.username))
-        options += FormEntries.suggestions(entries, field: field.key, site: FormEntries.site(of: field.host), typed: typed)
+        options += FormEntries.suggestions(entries, field: field.key, site: field.host.site, typed: typed)
             .filter { !usernames.contains($0.value) }.map(Option.entry)
         // Typing in the password field puts the menu away.
         if options.isEmpty || (password && !typed.isEmpty) { return hide(keepField: true) }
@@ -364,14 +364,14 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 guard await verify("fill your password on \(field.host)") else { return }
                 guard let saved = await PasswordVault.away({ try PasswordVault.load(profile: profile) })?
                     .first(where: { $0.site == login.site && $0.username == login.username }) else { return }
-                await fill(saved.username, saved.password, in: webView, frame: field.frame)
+                await fill(saved.username, saved.password, in: field)
 
             case .chrome(let login):
                 guard await verify("fill your password on \(field.host)"),
                       let source = AppState.shared.profiles.first(where: { $0.id == profile }) else { return }
                 do {
                     guard let password = try await ChromePasswords.shared.password(for: login, profile: source) else { return }
-                    await fill(login.username, password, in: webView, frame: field.frame)
+                    await fill(login.username, password, in: field)
                 } catch {
                     PasswordVault.report(error)
                 }
@@ -380,7 +380,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 MacPasswords.open()
 
             case .entry(let entry):
-                let site = FormEntries.site(of: field.host)
+                let site = field.host.site
                 Task.detached { FormEntries.record([(entry.field, entry.value)], site: site, profile: profile) }
                 await run("return window.__atlastAutofill.fillEntry(value)", ["value": entry.value], in: webView, field.frame)
 
@@ -395,20 +395,22 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 frames += (cardFrames[ObjectIdentifier(webView)] ?? []).filter {
                     $0.securityOrigin.host == origin.host && $0.securityOrigin.protocol == origin.protocol && $0.securityOrigin.port == origin.port
                 }
-                for frame in frames { await run("return window.__atlastAutofill.fillCard(card)", ["card": values], in: webView, frame) }
+                for frame in frames { await run("return window.__atlastAutofill.fillCard(card, host)", ["card": values, "host": field.host], in: webView, frame) }
             }
         }
     }
 
-    private func fill(_ username: String, _ password: String, in webView: WKWebView, frame: WKFrameInfo) async {
-        if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: frame)) }
-        await run("return window.__atlastAutofill.fillLogin(username, password)", ["username": username, "password": password], in: webView, frame)
+    private func fill(_ username: String, _ password: String, in field: Field) async {
+        guard let webView = field.webView else { return }
+        if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: field.frame)) }
+        await run("return window.__atlastAutofill.fillLogin(username, password, host)",
+                  ["username": username, "password": password, "host": field.host], in: webView, field.frame)
     }
 
     /// After unlocking, the menu comes back under the same field.
     private func reshow(_ old: Field) {
         guard let webView = old.webView, let logins = SavedLogins.read(profile: old.profile) else { return }
-        all = logins.on(PasswordVault.site(of: old.host)).map(Option.login)
+        all = logins.on(old.host.site).map(Option.login)
         field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host,
                       anchor: old.anchor, password: old.password)
         filter("", password: false)
@@ -676,6 +678,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
       const pick = (select, test) => { const o = [...select.options].find(test); return o ? o.value : null; };
 
+      // The page can go elsewhere while your Mac checks it's you: only the site you picked on is filled in.
+      const stillAt = host => { try { return new URL(self.origin).hostname === host; } catch (e) { return false; } };
       const filledPasswords = new Set();
       window.__atlastAutofill = {
         state(isShown, index) { shown = isShown; highlighted = index; },
@@ -683,7 +687,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
           for (const el of filledPasswords) if (el.isConnected && el.value) set(el, '');
           filledPasswords.clear();
         },
-        fillLogin(username, password) {
+        fillLogin(username, password, host) {
+          if (!stillAt(host)) return false;
           const anchor = last && last.isConnected ? last : null;
           const scope = (anchor && anchor.form) || document;
           const inputs = [...scope.querySelectorAll('input')].filter(usable);
@@ -708,7 +713,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
           el.focus();
           return true;
         },
-        fillCard(card) {
+        fillCard(card, host) {
+          if (!stillAt(host)) return 0;
           const mm = String(card.month).padStart(2, '0'), yyyy = String(card.year), yy = yyyy.slice(-2);
           const parts = (card.name || '').trim().split(/\\s+/);
           let filled = 0;

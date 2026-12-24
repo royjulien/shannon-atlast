@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.4
+
+New:
+
+- When a new version is downloaded, Update ready shows at the bottom of the sidebar. Click it and Shannon restarts into it, with your chats and tabs open again. It asks first if an AI is working or a command is running. Before, the new version waited until you quit, which could take weeks.
+
+Fixed:
+
+- Saved passwords were offered on too many sites. Two people's pages at github.io, vercel.app and the like counted as one site, and so did some addresses on your network. Each now has its own, by the same rule that keeps their cookies apart. A site you said "Never here" to may ask once more.
+- A few sites with a short name, like app.fly.io, didn't offer what you had saved on another part of the same site.
+- A password only goes to the site you picked it on, also if the page goes elsewhere while your Mac checks it's you.
+
 ## 0.2.3
 
 Faster:

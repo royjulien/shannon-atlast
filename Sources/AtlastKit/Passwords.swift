@@ -158,13 +158,4 @@ enum PasswordVault {
         let context = LAContext()
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
     }
-
-    /// "accounts.google.com" and "mail.google.com" both belong to "google.com".
-    static func site(of host: String) -> String {
-        let labels = host.lowercased().split(separator: ".").filter { $0 != "www" }
-        guard labels.count > 2 else { return labels.joined(separator: ".") }
-        // Keep three labels for country domains like example.co.uk.
-        let keep = labels[labels.count - 2].count <= 3 && labels.last!.count == 2 ? 3 : 2
-        return labels.suffix(keep).joined(separator: ".")
-    }
 }

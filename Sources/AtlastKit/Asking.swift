@@ -68,20 +68,12 @@ public struct BrowserQuestion: Identifiable {
             let bare = host.withoutWWW
             let title = tab.displayTitle.lowercased()
             let at = text.range(of: bare)?.lowerBound
-                ?? text.range(of: registrable(bare)).map(\.lowerBound)
+                ?? text.range(of: bare.site).map(\.lowerBound)
                 ?? (title.count >= 6 ? text.range(of: title)?.lowerBound : nil)
             guard let at, !found.contains(where: { $0.site == bare }) else { continue }
             found.append((at, tab, bare))
         }
         return found.sorted { $0.at < $1.at }.map(\.tab)
-    }
-
-    /// "dash.reviews.io" → "reviews.io"; "shop.example.co.uk" → "example.co.uk".
-    static func registrable(_ host: String) -> String {
-        let labels = host.split(separator: ".")
-        guard labels.count > 2 else { return host }
-        let short = labels[labels.count - 1].count == 2 && labels[labels.count - 2].count <= 3
-        return labels.suffix(short ? 3 : 2).joined(separator: ".")
     }
 
     static func site(_ tab: BrowserTab) -> String { tab.address?.host()?.withoutWWW ?? tab.displayTitle }

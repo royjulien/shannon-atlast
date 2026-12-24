@@ -305,6 +305,7 @@ struct ProjectRail: View {
                 .frame(maxWidth: .infinity)
             }
             ElsewhereTile(windowID: windowID, model: model)
+            UpdateTile()
             SettingsButton(windowID: windowID, model: model).padding(.bottom, 12)
         }
         .padding(.top, floats ? 8 : 4)

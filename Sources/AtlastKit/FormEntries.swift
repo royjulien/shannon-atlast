@@ -87,11 +87,6 @@ enum FormEntries {
             .prefix(max).map { $0 }
     }
 
-    /// The site a host belongs to ("shop.example.com" → "example.com"); an address like 127.0.0.1 stays whole.
-    static func site(of host: String) -> String {
-        host.allSatisfy { $0.isNumber || $0 == "." || $0 == ":" } || host.contains(":") ? host : PasswordVault.site(of: host)
-    }
-
     static func remove(_ entry: FormEntry, profile: String) {
         write(all(profile: profile).filter { !($0.field.lowercased() == entry.field.lowercased() && $0.value == entry.value) }, profile: profile)
     }
