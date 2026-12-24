@@ -7,7 +7,7 @@ At the end of this page, two AIs work for you at the same time. One is signed in
 
 You need Shannon ([install it](install.md) first), a Claude or ChatGPT plan, and one website where you have two accounts. This page uses Gmail. Any site works.
 
-## Step 1: Sign in to your AI *(next version)*
+## Step 1: Sign in to your AI
 
 1. Open Shannon. The first step asks **Which AI do you use?** Pick yours.
 2. It says **Not installed**? Click **Install**. That's the AI's own app, the one your chats run on. It takes about a minute.

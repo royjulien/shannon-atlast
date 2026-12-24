@@ -40,7 +40,7 @@ Shannon is a terminal. If you test it in the copy you work in, you can close you
 | `scripts/dev-run.sh` | Shannon Dev, with an icon of its own. It remembers its windows | Try a change by hand |
 | `scripts/dev-watch.sh` | Shannon Dev, built again each time you save a file | Work on the look of something |
 | `scripts/test-run.sh` | A copy that starts with no windows each time. Add `--keep` to keep them | Run checks |
-| `scripts/onboarding.sh` *(next version)* | Shannon Onboarding: it opens as if for the first time, each time. Its AIs are made up, and its menu starts it over | Try the first steps |
+| `scripts/onboarding.sh` | Shannon Onboarding: it opens as if for the first time, each time. Its AIs are made up, and its menu starts it over | Try the first steps |
 
 Each one only restarts itself. The first 3 keep their files in the project's `.build` folder. You can delete that folder at any time. To take Shannon Onboarding away with all it kept, run `scripts/onboarding.sh --remove`.
 
