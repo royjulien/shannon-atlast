@@ -251,28 +251,20 @@ enum ChromeImporter {
 
     private static func passwords(in directory: URL, key: Data, tally: inout Tally) -> [SavedPassword] {
         var seen = Set<String>()
-        var result: [SavedPassword] = []
-        // "Login Data For Account" holds the passwords saved to the Google account.
-        for name in ["Login Data", "Login Data For Account"] {
-            guard let db = SQLiteCopy(directory.appending(path: name)) else { continue }
-            let rows = db.rows("""
-                SELECT origin_url, signon_realm, username_value, password_value, date_last_used
-                FROM logins WHERE blacklisted_by_user = 0
+        return passwordFiles.flatMap { name in
+            SQLiteCopy(directory.appending(path: name))?.rows("""
+                SELECT origin_url, signon_realm, username_value, password_value, date_last_used FROM logins
+                WHERE blacklisted_by_user = 0 AND length(password_value) > 3
                 """) { row in
-                (site: row.text(1).isEmpty ? row.text(0) : row.text(1), username: row.text(2),
-                 encrypted: row.blob(3), lastUsed: row.int(4))
-            }
-            for row in rows {
-                guard row.encrypted.count > 3, let password = tally.count(decrypt(row.encrypted, key: key, domain: nil)),
-                      !password.isEmpty,
-                      seen.insert("\(row.site)\u{0}\(row.username)").inserted else { continue }
-                result.append(SavedPassword(site: row.site, username: row.username, password: password,
-                                            lastUsed: chromeDate(row.lastUsed)))
-            }
+                let site = row.text(1).isEmpty ? row.text(0) : row.text(1), username = row.text(2)
+                guard let password = tally.count(decrypt(row.blob(3), key: key, domain: nil)), !password.isEmpty,
+                      seen.insert("\(site)\u{0}\(username)").inserted else { return nil }
+                return SavedPassword(site: site, username: username, password: password, lastUsed: chromeDate(row.int(4)))
+            } ?? []
         }
-        return result
     }
 
+    /// "Login Data For Account" holds the passwords saved to the Google account.
     private static let passwordFiles = ["Login Data", "Login Data For Account"]
 
     /// Every password in a profile folder of Chrome or a browser built like it, and how many wouldn't unlock.
@@ -321,19 +313,14 @@ enum ChromeImporter {
 
     private static func cards(in directory: URL, key: Data, tally: inout Tally) -> [SavedCard] {
         guard let db = SQLiteCopy(directory.appending(path: "Web Data")) else { return [] }
-        let rows = db.rows("""
+        return db.rows("""
             SELECT name_on_card, expiration_month, expiration_year, card_number_encrypted, nickname, use_date
-            FROM credit_cards
+            FROM credit_cards WHERE length(card_number_encrypted) > 3
             """) { row in
-            (name: row.text(0), month: Int(row.int(1)), year: Int(row.int(2)), encrypted: row.blob(3),
-             nickname: row.text(4), used: row.int(5))
-        }
-        return rows.compactMap { row in
-            guard row.encrypted.count > 3,
-                  let number = tally.count(decrypt(row.encrypted, key: key, domain: nil))?.filter(\.isNumber),
+            guard let number = tally.count(decrypt(row.blob(3), key: key, domain: nil))?.filter(\.isNumber),
                   number.count >= 12 else { return nil }
-            return SavedCard(name: row.name, number: number, month: row.month, year: row.year,
-                             nickname: row.nickname, lastUsed: chromeDate(row.used))
+            return SavedCard(name: row.text(0), number: number, month: Int(row.int(1)), year: Int(row.int(2)),
+                             nickname: row.text(4), lastUsed: chromeDate(row.int(5)))
         }
     }
 
