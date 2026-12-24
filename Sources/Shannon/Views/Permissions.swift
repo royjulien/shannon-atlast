@@ -160,9 +160,12 @@ final class MacPermissions {
         if declined.contains(.notifications) { no.insert(.notifications) }
         apply(now, no)
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            let status = settings.authorizationStatus
+            var status = settings.authorizationStatus
             Task { @MainActor in
                 let s = MacPermissions.shared
+                #if DEBUG
+                if FirstRunCopy.on, !s.askedHere { status = .notDetermined } // your Mac remembers the last time you tried
+                #endif
                 var now = s.allowed, no = s.declined
                 now.remove(.notifications); no.remove(.notifications)
                 if status == .authorized || status == .provisional { now.insert(.notifications) }
@@ -193,8 +196,15 @@ final class MacPermissions {
 
     // MARK: Asking
 
+    #if DEBUG
+    @ObservationIgnored private var askedHere = false
+    #endif
+
     /// Asks macOS, or opens System Settings with the guide when only that can turn it on.
     func ask(_ p: MacPermission) {
+        #if DEBUG
+        if p == .notifications { askedHere = true }
+        #endif
         switch p {
         case .notifications where !declined.contains(.notifications):
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
@@ -251,6 +261,9 @@ final class MacPermissions {
         waiting = p
         OtherApp.open(p.settingsURL)
         SettingsGuide.shared.show(p)
+        #if DEBUG
+        if p.reopens { FirstRunCopy.goOnAfterReopening() }
+        #endif
         poll?.invalidate()
         poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated { MacPermissions.shared.refresh() }
@@ -293,7 +306,7 @@ final class MacPermissions {
 // MARK: - The list, in the welcome and in Settings
 
 extension MacPermission {
-    /// What Claude works better with from the start. The rest is asked the first time a site or Claude needs it.
+    /// What your AI works better with from the start. The rest is asked the first time a site or Claude needs it.
     static let first: [MacPermission] = [.notifications, .files]
 }
 
@@ -311,7 +324,7 @@ struct PermissionGroups: View {
 /// One thing to allow: what it's for, and a button until your Mac says yes.
 struct PermissionRow: View {
     let permission: MacPermission
-    /// In the welcome: with its icon, what it's for in more words, and the button standing out.
+    /// In the first steps: with its icon, and what it's for in more words.
     var welcome = false
     private var permissions: MacPermissions { .shared }
 
@@ -330,7 +343,11 @@ struct PermissionRow: View {
             Spacer(minLength: 12)
             Group {
                 if on {
-                    SettingsValue("Allowed").transition(.opacity)
+                    HStack(spacing: 10) {
+                        if welcome, permission == .notifications { Button("Send a test") { Notifier.sendTest() }.buttonStyle(.look) }
+                        SettingsValue("Allowed")
+                    }
+                    .transition(.opacity)
                 } else if waiting {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
@@ -339,7 +356,7 @@ struct PermissionRow: View {
                     .transition(.opacity)
                 } else {
                     Button(permissions.declined.contains(permission) ? "Open System Settings" : "Allow") { permissions.ask(permission) }
-                        .buttonStyle(.look(welcome ? .main : .plain))
+                        .buttonStyle(.look)
                         .transition(.opacity)
                 }
             }
@@ -352,8 +369,8 @@ struct PermissionRow: View {
 
     private var longer: String {
         switch permission {
-        case .notifications: "So you know when Claude is done or has a question"
-        case .files: "So Claude can work in your Documents and Desktop"
+        case .notifications: "So you know when your AI is done or has a question"
+        case .files: "So your AI can work in your Documents and Desktop"
         default: permission.detail
         }
     }

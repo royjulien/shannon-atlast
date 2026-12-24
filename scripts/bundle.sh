@@ -42,6 +42,7 @@ SHIM="${ATLAST_SHIM_BINARY:-$(dirname "$BIN")/atlast-mcp}"
 cp Resources/THIRD_PARTY_NOTICES.txt "$APP/Contents/Resources/"
 cp Resources/open-in-atlast "$APP/Contents/Resources/"   # pages opened from the shells
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"    # Jost, for titles (Look.title)
+[[ -n "${SHANNON_STAND_IN:-}" ]] && cp "$SHANNON_STAND_IN" "$APP/Contents/Resources/ai"   # onboarding.sh
 # Sparkle, the updater (Updater.swift), from next to the binary: SwiftPM puts the framework there.
 SPARKLE="${SPARKLE_FRAMEWORK:-$(dirname "$BIN")/Sparkle.framework}"
 mkdir -p "$APP/Contents/Frameworks"

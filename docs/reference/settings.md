@@ -19,7 +19,7 @@ What you may still have to set up. **Shannon › Set Up Shannon…** brings you 
 | **Your browser** | **Bring it over** copies your profiles from Chrome, or your things from Safari. See [Bring Chrome or Safari](../browser/bring-chrome-or-safari.md) |
 | **Open links here** | **Make it my browser** opens links from Mail, Messages and other apps in Shannon |
 | **What your Mac allows** | Counts what you've allowed. **See the list** goes to the page **Permissions** |
-| **The first steps** | **Show them** plays the welcome again |
+| **The first steps** | **Show them** opens the 5 first steps again. **Show me around** points at the places to know in the window *(next version)* |
 
 ## General
 

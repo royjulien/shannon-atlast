@@ -39,7 +39,7 @@ final class ClaudeAccount {
 
     private static var claude: String? {
         #if DEBUG
-        if let fake = ProcessInfo.processInfo.environment["SHANNON_CLAUDE"] { return fake }
+        if let fake = ProcessInfo.processInfo.environment["SHANNON_CLAUDE"] { return FirstRunCopy.standIns && !FileManager.default.isExecutableFile(atPath: fake) ? nil : fake }
         #endif
         return QuickClaude.path
     }
@@ -132,8 +132,7 @@ final class ClaudeAccount {
         out.fileHandleForReading.readabilityHandler = { handle in
             let text = String(decoding: handle.availableData, as: UTF8.self)
             if text.isEmpty { handle.readabilityHandler = nil; return }
-            guard let found = text.split(whereSeparator: \.isWhitespace).first(where: { $0.hasPrefix("https://") }) else { return }
-            let url = URL(string: String(found))
+            guard let url = AISetup.signInPage(in: text) else { return }
             Task { @MainActor in if ClaudeAccount.shared.page == nil { ClaudeAccount.shared.page = url } }
         }
         process.terminationHandler = { ended in
@@ -156,6 +155,13 @@ final class ClaudeAccount {
         process = nil
         signingIn = false
         running?.terminate()
+        backWhereYouWere()
+    }
+
+    /// Without the page it opened.
+    private func backWhereYouWere() {
+        AtlastHost.closeSignInTabs(notIn: tabsBefore)
+        for (window, stage) in stagesBefore where model?.window(window) != nil { model?.stages[window] = stage }
     }
 
     private func signInEnded(_ worked: Bool, process ended: Process) {
@@ -164,9 +170,7 @@ final class ClaudeAccount {
         signingIn = false
         guard worked else { problem = "That didn’t go through. Try again."; refresh(); return }
         PlanWatch.shared.forget(.claude) // it may be another account
-        AtlastHost.closeSignInTabs(notIn: tabsBefore)
-        // Back where you were.
-        for (window, stage) in stagesBefore where model?.window(window) != nil { model?.stages[window] = stage }
+        backWhereYouWere()
         checkedAt = Date()
         guard let claude = Self.claude else { return }
         Task {
@@ -185,7 +189,6 @@ final class ClaudeAccount {
         UserDefaults.standard.set(snoozedUntil, forKey: "claudeRenewSnoozed")
     }
 
-    /// Claude Code's own installer, in a tab where you see it.
-    /// Out of sight, as Settings › AI shows it (AISetup).
+    /// Claude Code's own installer, out of sight, as Settings › AI shows it (AISetup).
     func install(in windowID: UUID) { AISetup.shared.install(.claude) }
 }

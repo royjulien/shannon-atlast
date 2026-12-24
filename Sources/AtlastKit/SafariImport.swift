@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// Passwords.csv. Safari opens, and the file is picked as soon as you have it.
 @MainActor
 enum SafariImport {
+    static let doneKey = "safariBroughtOver"
+
     static func run(into profile: Profile, browser: Browser) async {
         let go = await Dialogs.shared.confirm("Import from Safari",
             "macOS doesn’t let other apps read Safari’s data, so Safari exports it to a file first:\n\n1. In Safari, choose File > Export Browsing Data to File…\n2. Keep Bookmarks, History and Passwords checked, and save.\n3. Choose the file in the window Shannon opens next.\n\nEverything goes to \(profile.name), and Shannon offers to delete the file after.",
@@ -38,7 +40,7 @@ enum SafariImport {
             profile.bookmarks = profile.bookmarks.isEmpty ? read.bookmarks : profile.bookmarks + [Bookmark(title: "From Safari", children: read.bookmarks)]
             profile.saveBookmarks()
         }
-        browser.history.merge(read.history, profile: id)
+        await browser.history.merge(read.history, profile: id)
         var passwords = 0
         if !read.passwords.isEmpty {
             do {
@@ -54,6 +56,7 @@ enum SafariImport {
             }
         }
 
+        Atlast.defaults.set(true, forKey: doneKey)
         let links = read.bookmarks.flatMap(\.links).count
         let summary = ["\(links.formatted()) bookmarks", "\(read.history.count.formatted()) pages of history", "\(passwords.formatted()) new passwords"]
             .joined(separator: ", ")

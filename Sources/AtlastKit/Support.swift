@@ -157,11 +157,20 @@ final class HistoryStore {
         store(list, profile: profile, changed: false)
     }
 
-    /// Adds imported visits, newest first, without duplicating ones already there.
-    func merge(_ imported: [Visit], profile: String) {
+    /// Adds imported visits, newest first, without duplicating ones already there. There can be twenty thousand, so
+    /// they're sorted away from the window.
+    func merge(_ imported: [Visit], profile: String) async {
         let existing = load(profile)
+        let merged = await Task.detached { Self.merged(imported, into: existing) }.value
+        // Pages visited in the meantime are newer than any of them.
+        let known = Set(existing.prefix(1).map(\.id)), since = load(profile).prefix { !known.contains($0.id) }
+        store(Self.merged(Array(since), into: merged), profile: profile)
+    }
+
+    nonisolated private static func merged(_ imported: [Visit], into existing: [Visit]) -> [Visit] {
+        guard !imported.isEmpty else { return existing }
         let known = Set(existing.map(\.id))
-        store((existing + imported.filter { !known.contains($0.id) }).sorted { $0.date > $1.date }, profile: profile)
+        return (existing + imported.filter { !known.contains($0.id) }).sorted { $0.date > $1.date }
     }
 
     func search(_ text: String, profile: String) -> [Visit] {

@@ -1,0 +1,135 @@
+#!/usr/bin/perl
+# Stands in for an AI's app (claude, codex, grok, gemini, by the name it's copied to) in the copy of Shannon that
+# tries the first steps (scripts/onboarding.sh). It answers what Shannon asks each of them, signs in on a page of its
+# own, and chats a little. Nothing it's told leaves the Mac.
+use strict; use warnings;
+use IO::Select;
+use IO::Socket::INET;
+use JSON::PP;
+use POSIX qw(strftime);
+$| = 1;
+
+my $me = (split m{/}, $0)[-1];
+my $home = $ENV{SHANNON_AI_HOME} // (split m{/bin/[^/]*$}, $0)[0];
+my %name = (claude => 'Claude', codex => 'ChatGPT', grok => 'Grok', gemini => 'Gemini');
+my $mark = "$home/signed-in/$me";
+my $args = join ' ', @ARGV;
+
+if ($args eq 'auth status') {
+    unless (-e $mark) { print encode_json({ loggedIn => JSON::PP::false }), "\n"; exit 1 }
+    print encode_json({ loggedIn => JSON::PP::true, email => 'you@example.com', subscriptionType => 'max',
+                        loginExpiresAt => strftime('%Y-%m-%dT%H:%M:%SZ', gmtime(time + 28 * 86400)) }), "\n";
+    exit 0;
+}
+if ($args eq 'login status') { print -e $mark ? "Logged in using ChatGPT\n" : "Not logged in\n"; exit(-e $mark ? 0 : 1) }
+if ($args eq 'models') { print -e $mark ? "Default model: grok-4.7\nAvailable models:\n  * grok-4.7 (default)\n" : "You are not authenticated.\n"; exit 0 }
+if ($args =~ /^auth login/ or $args eq 'login') { sign_in(); exit 0 }
+if ($args =~ /^(auth )?logout/) { unlink $mark; exit 0 }
+exit 1 if $args =~ /(^| )(-p|--print|--list-models|mcp|plugin|--version)( |$)/;
+chat();
+
+# As the real ones do: a page in your browser that comes back to a small server here once you approve.
+sub sign_in {
+    my $server = IO::Socket::INET->new(Listen => 5, LocalAddr => '127.0.0.1', LocalPort => 0, ReuseAddr => 1) or exit 1;
+    my $page = 'http://localhost:' . $server->sockport . '/stand-in';
+    print "Opening your browser to sign in:\n$page\n";
+    system($ENV{BROWSER}, $page) if $ENV{BROWSER};
+    while (my $client = $server->accept) {
+        # A browser opens lines ahead of time, and says nothing on them.
+        unless (IO::Select->new($client)->can_read(0.4)) { close $client; next }
+        my $line = <$client> // '';
+        while (defined(my $h = <$client>)) { last if $h =~ /^\r?\n$/ }
+        my $done = $line =~ m{^GET /callback};
+        my $body = $done ? page("You're signed in", 'You can go back to Shannon.', '')
+                 : $line =~ m{^GET /stand-in} ? page("Sign in to $name{$me}", "This page stands in for the real one, so you can try the first steps. Nothing is sent anywhere.", '<a href="/callback">Approve</a>')
+                 : '';
+        print $client "HTTP/1.1 " . ($body ? '200 OK' : '404 Not Found') . "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " . length($body) . "\r\nConnection: close\r\n\r\n$body";
+        close $client;
+        last if $done;
+    }
+    open my $f, '>', $mark; close $f;
+}
+
+sub page {
+    my ($title, $text, $button) = @_;
+    return "<!doctype html><meta charset=utf-8><title>$title</title><style>body{font:16px/1.5 -apple-system;background:#f6f2ec;color:#22201d;display:grid;place-items:center;min-height:100vh;margin:0}"
+         . "main{max-width:360px;text-align:center}h1{font-size:26px;margin:0 0 8px}p{color:#5c554e;margin:0 0 24px}a{display:inline-block;background:#1a1715;color:#fff;text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:600}</style>"
+         . "<main><h1>$title</h1><p>$text</p>$button</main>";
+}
+
+# The files Claude Code keeps for a session, so Shannon's Chat has something to read.
+sub chat {
+    my $cwd = $ENV{PWD} // '/';
+    my $id = sprintf '%08x-0000-4000-8000-%012x', $$, time;
+    my $config = $ENV{CLAUDE_CONFIG_DIR} // "$home/.claude";
+    (my $folder = $cwd) =~ s/[^A-Za-z0-9]/-/g;
+    mkdir $_ for "$config/sessions", "$config/projects", "$config/projects/$folder";
+    my $record = "$config/sessions/$$.json";
+    my $say = sub {
+        my $line = shift;
+        open my $f, '>>', "$config/projects/$folder/$id.jsonl" or return;
+        print $f encode_json({ %$line, sessionId => $id, cwd => $cwd, uuid => sprintf('%08x-%04x-4000-8000-000000000000', rand 2**32, rand 2**16),
+                               timestamp => strftime('%Y-%m-%dT%H:%M:%S.000Z', gmtime) }), "\n";
+    };
+    my $status = sub {
+        open my $f, '>', $record or return;
+        print $f encode_json({ pid => $$ + 0, sessionId => $id, cwd => $cwd, status => shift, startedAt => $^T * 1000 });
+    };
+    my $bye = sub { unlink $record; exit 0 };
+    $SIG{$_} = $bye for qw(INT TERM HUP);
+    print "\e[2J\e[H";
+    if ($me ne 'claude') { print "$name{$me} (stand-in, to try the first steps)\n\n> "; while (<STDIN>) { sleep 1; print "This is a stand-in. Nothing was sent.\n\n> " } exit 0 }
+    $status->('idle');
+    print "Claude (stand-in, to try the first steps)\n";
+    field();
+    while (my $text = <STDIN>) {
+        $text =~ s/\e\[20[01]~//g; $text =~ s/[\r\n]+$//;
+        unless ($text =~ /\S/) { print "\e[2A\r\e[J"; field(); next }
+        utf8::decode($text);
+        print "\e[J\n✻ Thinking…\n";
+        $status->('busy');
+        $say->({ type => 'user', message => { role => 'user', content => $text } });
+        my ($site) = $text =~ m{\b((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?)}i;
+        $site =~ s/[.,;:!?]+$// if $site;
+        sleep 2;
+        my $opened = $site ? open_page($site =~ m{^http} ? $site : "https://$site") : 0;
+        sleep 2;
+        my $answer = $opened ? "I opened $site in a tab of my own. You can watch it at the right end of your web tabs.\n\nI'm a stand-in, so I can't read it for you. The real Claude would."
+                   : "Hello! I'm a stand-in, so you can try Shannon's first steps. The real Claude would answer you here.\n\nAsk me to open a site, like **wikipedia.org**, and I'll do it in a tab of my own.";
+        $say->({ type => 'assistant', message => { id => "msg_$$" . time, role => 'assistant', model => 'claude-opus-5-6', type => 'message', stop_reason => 'end_turn',
+                 content => [{ type => 'text', text => $answer }], usage => { input_tokens => 900, output_tokens => 60, cache_read_input_tokens => 0, cache_creation_input_tokens => 0 } } });
+        $status->('idle');
+        print "\e[1A\r\e[J$answer\n";
+        field();
+    }
+    $bye->();
+}
+
+# Claude Code's message field, which Shannon looks for on the screen: two lines, and you type between them.
+sub field { my $rule = '─' x 60; print "\n$rule\n❯ \n$rule\n  ? for shortcuts\e[2A\r\e[2C" }
+
+# With Shannon's own browser tools, as the real one does. They stay open, as its tabs do.
+my ($tools_out, $tools_in, $asked);
+sub open_page {
+    my $url = shift;
+    unless ($tools_in) {
+        (my $tools = $ENV{BROWSER} // return 0) =~ s{Resources/open-in-atlast$}{MacOS/atlast-mcp};
+        require IPC::Open2;
+        eval { IPC::Open2::open2($tools_out, $tools_in, '/bin/sh', '-c', 'exec "$0"', $tools) } or return 0; # its path has spaces
+        ask('initialize', { protocolVersion => '2025-06-18', capabilities => {}, clientInfo => { name => 'claude-code', version => '2.0' } });
+        print $tools_in encode_json({ jsonrpc => '2.0', method => 'notifications/initialized' }), "\n";
+    }
+    my $answer = ask('tools/call', { name => 'tab_open', arguments => { url => $url } });
+    return $answer && $answer->{result} && !$answer->{result}{isError};
+}
+
+sub ask {
+    my ($method, $params) = @_;
+    my $id = ++$asked;
+    print $tools_in encode_json({ jsonrpc => '2.0', id => $id, method => $method, params => $params }), "\n";
+    while (my $line = <$tools_out>) {
+        my $answer = eval { decode_json($line) } or next;
+        return $answer if ($answer->{id} // '') eq $id;
+    }
+    return;
+}

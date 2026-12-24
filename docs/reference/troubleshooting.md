@@ -11,12 +11,12 @@ If nothing helps, quit Shannon and open it again. Your windows, chats and pages 
 
 ### Shannon can't find your AI
 
-You see **Shannon needs Claude Code**, or your AI says **Install** in Settings.
+You see "Put Claude on this Mac", or your AI says **Install** in Settings.
 
 Shannon runs the AI's own app, and it isn't on your Mac, or it's in a place Shannon doesn't look.
 
 1. Press **Install**. It takes about a minute for Claude.
-2. Already have it? Press **Check again**.
+2. Just installed it yourself? Go to another app and come back. Shannon looks again.
 3. Still not found? Compare where it is with [the places Shannon looks](files-and-variables.md#where-it-looks-for-an-ais-app).
 
 ### Installing stops

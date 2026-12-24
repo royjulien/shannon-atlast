@@ -83,6 +83,7 @@ struct TabSidebar: View {
                         Button("New Routine…") { RoutineBook.shared.startNew(in: windowID) }
                     }
                 NavRow(symbol: "magnifyingglass", title: "Search", keys: "⌘K") { model.searching = windowID }
+                if Onboarding.shared.listed { GettingStarted(windowID: windowID, model: model).padding(.top, 10) }
             }
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
@@ -110,6 +111,7 @@ struct TabSidebar: View {
                             ScheduledRuns(windowID: windowID, project: nil, runs: looseRuns, model: model).padding(.top, 6)
                         }
                         NavRow(symbol: "folder", title: "New project", help: "A folder, its sessions, and who Claude browses as", quiet: true) { model.newProject(in: windowID) }
+                            .landmark(.project)
                             .padding(.top, 12)
                         EndDropArea(windowID: windowID, model: model, target: projects.isEmpty ? .end : .intoProject(nil))
                     }
@@ -224,7 +226,7 @@ struct SidebarHeading: View {
     }
 }
 
-/// Your Claude account, and Settings.
+/// Your account with the AI new chats start with, and Settings.
 private struct AccountRow: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
@@ -233,16 +235,21 @@ private struct AccountRow: View {
     private var account: ClaudeAccount { .shared }
 
     var body: some View {
-        let status = account.status, name = Self.name(status)
+        let status = account.status, ai = AIAccounts.shared.defaultAI, ready = AIAccounts.shared.status(ai).ready
+        // Someone who only uses ChatGPT isn't told to sign in to Claude, nor is Claude with your API key.
+        let other = status?.signedIn != true && (ai != .claude || ready)
+        let name = other ? (ready ? ai.name : "Set up \(ai.name)") : Self.name(status)
         HStack(spacing: 4) {
-            Button { SettingsPanel.shared.show(tab: "setup", model: model) } label: {
+            Button { SettingsPanel.shared.show(tab: other ? "ai" : "setup", model: model) } label: {
                 HStack(spacing: 10 * scale) {
-                    Text(String(name.prefix(1)).uppercased()).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 26 * scale, height: 26 * scale).background(Circle().fill(Color(NSColor(hex: 0x6B4E9B))))
+                    if other { AIBadge(ai: ai, size: 26 * scale) } else {
+                        Text(String(name.prefix(1)).uppercased()).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 26 * scale, height: 26 * scale).background(Circle().fill(Color(NSColor(hex: 0x6B4E9B))))
+                    }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.look(Look.text))
                         // Signed out, the name already says what to do.
-                        if status?.signedIn == true { Text("Claude account").font(.system(size: 12 * scale)).foregroundStyle(.look(Look.faint)) }
+                        if other ? ready : status?.signedIn == true { Text(other ? "Ready" : "Claude account").font(.system(size: 12 * scale)).foregroundStyle(.look(Look.faint)) }
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
@@ -254,8 +261,8 @@ private struct AccountRow: View {
             }
             .buttonStyle(.pointer)
             .onHover { hovering = $0 }
-            .help(status?.email.map { "\($0)\nYour Claude account" } ?? "Your Claude account")
-            .accessibilityLabel("Claude account: \(name)")
+            .help(other ? "Your AIs" : status?.email.map { "\($0)\nYour Claude account" } ?? "Your Claude account")
+            .accessibilityLabel(other ? name : "Claude account: \(name)")
             SettingsButton(windowID: windowID, model: model)
         }
         .padding(.trailing, 4)

@@ -3,15 +3,41 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// Over the window when your Claude account needs you: to sign in, to renew before it ends, or to go on
-/// with chats a lapsed sign-in left unanswered.
+/// Over the window when your AI's account needs you: to install it or sign in, to renew Claude's before it ends, or to
+/// go on with chats a lapsed sign-in left unanswered.
 struct ClaudeAccountCard: View {
     let windowID: UUID
+    let model: AppModel
     private var account: ClaudeAccount { .shared }
+
+    private enum Card: Equatable {
+        case claude(ClaudeAccount.Card)
+        /// The AI your chats start with isn't there yet, or not signed in; its sign-in page is open; or you're
+        /// getting its key.
+        case setUp(AIProvider), finish(AIProvider), key(AIProvider)
+    }
+
+    private var card: Card? {
+        let steps = Onboarding.shared, accounts = AIAccounts.shared, ai = accounts.defaultAI
+        if account.signingIn { return .claude(.finish) }
+        if let ai = AISetup.shared.signingIn { return .finish(ai) }
+        if let ai = steps.gettingKey { return .key(ai) }
+        // The first steps do all of it themselves, and the look around isn't talked over.
+        if model.welcoming != nil || steps.tour != nil { return nil }
+        // Only for the AI you use: Claude not being there is nothing to someone who uses ChatGPT. Another one than
+        // Claude asks until its first chat has begun; then it's in Settings.
+        if !accounts.status(ai).ready, accounts.status(ai) != .checking || AISetup.shared.job(ai) != nil {
+            if ai == .claude || model.firstChat != nil, !steps.notNow || AISetup.shared.job(ai) != nil { return .setUp(ai) }
+        }
+        switch account.card {
+        case .install, .signIn, nil: return nil
+        case let card?: return .claude(card)
+        }
+    }
 
     var body: some View {
         ZStack {
-            if let card = account.card {
+            if let card {
                 content(card)
                     .padding(18)
                     .frame(width: 400, alignment: .leading)
@@ -20,20 +46,28 @@ struct ClaudeAccountCard: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.3), value: account.card)
+        .animation(.snappy(duration: 0.3), value: card)
     }
 
-    @ViewBuilder private func content(_ card: ClaudeAccount.Card) -> some View {
+    @ViewBuilder private func content(_ card: Card) -> some View {
         switch card {
-        case .install:
-            layout("Shannon needs Claude Code", "It’s what your chats run on. This takes about a minute.") {
-                Button("Check again") { account.refresh() }
-                primary("Install") { account.install(in: windowID) }
+        case .claude(let card): claude(card)
+        case .setUp(let ai): AISetUp(ai: ai, place: .card)
+        case .finish(let ai):
+            layout("Finish signing in", "Approve in the page that opened. This goes away by itself.") {
+                Button("Cancel") { AISetup.shared.cancel(ai) }
+                Button("Open the page again") { if let page = AISetup.shared.job(ai)?.page { WebBrowser.openHere(page) } }
             }
-        case .signIn:
-            layout("Sign in to Claude", account.problem ?? "The page opens right here, in Shannon’s browser. Your chats go on once you’re in.") {
-                primary("Sign in") { account.signIn() }
+        case .key(let ai):
+            layout("Get your \(ai.maker) key", "Make one on this page and copy it. Then come back and paste it.") {
+                primary("I have it") { Onboarding.shared.gettingKey = nil }
             }
+        }
+    }
+
+    @ViewBuilder private func claude(_ card: ClaudeAccount.Card) -> some View {
+        switch card {
+        case .install, .signIn: EmptyView() // AISetUp's
         case .finish:
             layout("Finish signing in", "Approve in the page that opened. This goes away by itself.") {
                 Button("Cancel") { account.cancel() }
@@ -79,12 +113,18 @@ final class DefaultBrowser {
     private(set) var isShannon = false
 
     func check() {
+        #if DEBUG
+        if FirstRunCopy.on { return }
+        #endif
         let now = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
         if now != isShannon { isShannon = now }
     }
 
     /// Your Mac asks you to say yes.
     func make() {
+        #if DEBUG
+        if FirstRunCopy.on { isShannon = true; return } // your links stay where they are
+        #endif
         Task {
             for scheme in ["http", "https"] { try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: scheme) }
             check()
@@ -121,7 +161,11 @@ struct SetupGuide: View {
             SettingsLine("What your Mac allows", PermissionSummary.line) {
                 Button("See the list") { UserDefaults.standard.set("permissions", forKey: "settingsTab") }
             }
-            SettingsLine("The first steps", "The ones you saw when Shannon opened for the first time") {
+            SettingsLine("The first steps", "The ones you saw when Shannon opened for the first time, and the look around") {
+                Button("Show me around") {
+                    SettingsPanel.shared.close()
+                    Onboarding.shared.showAround(in: windowID, model)
+                }
                 Button("Show them") {
                     SettingsPanel.shared.close()
                     model.welcome(in: windowID)

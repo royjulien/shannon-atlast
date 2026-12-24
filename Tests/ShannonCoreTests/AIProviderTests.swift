@@ -16,6 +16,8 @@ import Testing
         #expect(AIProvider.openai.startCommand(model: "", effort: "low") == "codex -c model_reasoning_effort=low")
         #expect(AIProvider.claude.startCommand(model: "opus", effort: nil) == "claude --model opus")
         #expect(AIProvider.google.startCommand() == "gemini")
+        // Where Shannon installs them there's a space in the way: quoted once, or no terminal finds it.
+        #expect(AIProvider.openai.startCommand(program: "/Users/me/Library/Application Support/Shannon/ai/bin/codex") == "'/Users/me/Library/Application Support/Shannon/ai/bin/codex'")
     }
 
     @Test func grokModelsComeFromItsOwnList() throws {

@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import SQLite3
 import CommonCrypto
 import Security
@@ -21,8 +21,19 @@ struct ChromeProfile: Identifiable, Hashable, Sendable {
     static let root = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/Google/Chrome")
 
+    /// Whether Chrome is on this Mac: asked while drawing, so its profiles aren't read for it.
+    static var isHere: Bool {
+        #if DEBUG
+        if ChromeStandIn.on { return true }
+        #endif
+        return FileManager.default.fileExists(atPath: root.appending(path: "Local State").path)
+    }
+
     /// Every profile listed in Chrome's Local State, sorted by name.
     static func all() -> [ChromeProfile] {
+        #if DEBUG
+        if ChromeStandIn.on { return ChromeStandIn.profiles }
+        #endif
         guard let data = try? Data(contentsOf: root.appending(path: "Local State")),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let cache = (json["profile"] as? [String: Any])?["info_cache"] as? [String: [String: Any]] else { return [] }
@@ -129,6 +140,9 @@ enum ChromeImporter {
     /// The AES key Chrome encrypts cookies and passwords with. Reading it makes macOS ask the user.
     /// Brave, Edge, Arc and the other Chrome-based browsers keep theirs under their own name.
     static func safeStorageKey(service: String = "Chrome Safe Storage") throws -> Data {
+        #if DEBUG
+        if ChromeStandIn.on { return Data(count: kCCKeySizeAES128) }
+        #endif
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -153,6 +167,9 @@ enum ChromeImporter {
     }
 
     static func read(_ profile: ChromeProfile, key: Data) throws -> ChromeData {
+        #if DEBUG
+        if ChromeStandIn.on { return ChromeStandIn.data(profile) }
+        #endif
         var data = ChromeData()
         var tally = Tally()
         data.cookies = cookies(in: profile.directory, key: key, tally: &tally)
@@ -164,8 +181,7 @@ enum ChromeImporter {
         data.history = history(in: profile.directory)
         data.bookmarks = bookmarks(in: profile.directory)
         data.tabs = SessionFile.openTabs(in: profile.directory)
-        // Storage Chrome keeps per embedding site ("…^0https://other.site") can't be recreated here.
-        data.storage = ChromeLocalStorage.read(profile: profile.directory).filter { !$0.key.contains("^") }
+        data.storage = ChromeLocalStorage.read(profile: profile.directory)
         data.favicons = favicons(in: profile.directory)
         return data
     }
@@ -547,5 +563,38 @@ private enum SessionFile {
             let units = stride(from: start, to: start + count, by: 2).map { UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8 }
             return String(decoding: units, as: UTF16.self)
         }
+    }
+}
+
+/// Chrome's profiles as you know them there, for the first steps: read once, not each time the window redraws.
+public struct ChromeFaces: View {
+    private let profiles: [ChromeProfile]
+    private let pictures: [String: NSImage]
+    let size: CGFloat
+
+    @MainActor public init(size: CGFloat = 22) {
+        self.size = size
+        (profiles, pictures) = Self.read
+    }
+
+    @MainActor private static let read: ([ChromeProfile], [String: NSImage]) = {
+        let all = ChromeProfile.all()
+        return (all, Dictionary(uniqueKeysWithValues: all.compactMap { p in p.picture.flatMap(NSImage.init(contentsOf:)).map { (p.id, $0) } }))
+    }()
+
+    /// "Work, Home and Shop", or how many when that's long.
+    @MainActor public static var names: String {
+        let names = read.0.map(\.name)
+        return names.count == 1 ? "1 profile" : names.count <= 3 ? names.formatted(.list(type: .and)) : "\(names.count) profiles"
+    }
+
+    public var body: some View {
+        HStack(spacing: -size * 0.28) {
+            ForEach(profiles.prefix(4)) { p in
+                ProfileAvatar(name: p.name, tint: Color(argb: p.color), picture: pictures[p.id], size: size)
+                    .overlay(Circle().strokeBorder(.look(Look.raised), lineWidth: 1.5).padding(-1.5))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

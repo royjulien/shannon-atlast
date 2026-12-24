@@ -7,9 +7,12 @@ struct ImportRequest: Identifiable {
     var chromeID: String?
 }
 
-/// Progress of a Chrome import (one or several profiles), shown in the sheet.
+/// Progress of a Chrome import (one or several profiles). It's Shannon's, not the sheet's that shows it: the sheet
+/// can be closed and the import goes on, and opening it again shows how far it is.
 @MainActor @Observable
 final class ChromeImportJob {
+    static let shared = ChromeImportJob()
+
     enum Phase: Equatable { case choosing, running, finished, failed(String) }
     enum State { case waiting, working, done, failed }
 
@@ -32,10 +35,34 @@ final class ChromeImportJob {
     var position = 0
     var total = 0
     var results: [Result] = []
+    /// What was picked, to carry on from where it failed.
+    var sources: [ChromeProfile] = []
     /// Asked once per sheet: importing more profiles right after doesn't ask again.
     var verified = false
     /// Chrome's key, read once per sheet.
     @ObservationIgnored var key: Data?
+    /// Sheets on it, in any window.
+    @ObservationIgnored var watchers = 0
+
+    /// A sheet opens on it: on what's going on, or didn't work while nobody looked; else from the start.
+    func open() {
+        watchers += 1
+        if watchers > 1 { return }
+        switch phase {
+        case .running, .failed: return
+        case .choosing, .finished: startOver()
+        }
+    }
+
+    func close() {
+        watchers -= 1
+        if watchers == 0, phase != .running { startOver() }
+    }
+
+    private func startOver() {
+        phase = .choosing
+        (results, sources, verified, key, profile) = ([], [], false, nil, nil)
+    }
 
     func reset() {
         steps = [
@@ -62,11 +89,15 @@ extension Browser {
     /// Brings Chrome profiles over, one after another, after a single Touch ID or password check.
     /// Each becomes a profile of its own; importing the same Chrome profile again refreshes it.
     func importChrome(_ sources: [ChromeProfile], job: ChromeImportJob) async {
-        guard !sources.isEmpty else { return }
+        guard !sources.isEmpty, job.phase != .running else { return }
+        job.sources = sources
         job.results = []
         job.total = sources.count
         job.position = 1
         job.reset()
+        #if DEBUG
+        if ChromeStandIn.on { job.verified = true }
+        #endif
         if !job.verified {
             job.set("verify", .working, "Touch ID or your Mac password")
             let reason = sources.count == 1 ? "import “\(sources[0].name)” from Chrome"
@@ -77,79 +108,50 @@ extension Browser {
             }
             job.verified = true
         }
-        for (index, source) in sources.enumerated() {
-            job.position = index + 1
-            job.reset()
-            job.set("verify", .done, "")
-            if let failure = await importOne(source, job: job) {
-                job.phase = .failed(failure)
-                return
-            }
-        }
-        job.phase = .finished
-    }
-
-    /// Imports one profile; returns why it failed, if it did.
-    private func importOne(_ source: ChromeProfile, job: ChromeImportJob) async -> String? {
-        job.set("read", .working, job.key == nil ? "macOS asks to let Shannon use Chrome’s key" : "")
-        let cached = job.key
-        let key: Data, data: ChromeData
+        job.set("verify", .done, "")
         do {
-            (key, data) = try await Task.detached {
-                let key = try cached ?? ChromeImporter.safeStorageKey()
-                return (key, try ChromeImporter.read(source, key: key))
-            }.value
+            let key: Data
+            if let known = job.key { key = known } else {
+                job.set("read", .working, "macOS asks to let Shannon use Chrome’s key")
+                key = try await Task.detached { try ChromeImporter.safeStorageKey() }.value
+                job.key = key
+            }
+            // While one is put in its place, the next is read.
+            func reading(_ i: Int) -> Task<ChromeData, Error>? {
+                sources.indices.contains(i) ? Task.detached { [source = sources[i]] in try ChromeImporter.read(source, key: key) } : nil
+            }
+            var next = reading(0)
+            for (index, source) in sources.enumerated() {
+                job.position = index + 1
+                job.reset()
+                job.set("verify", .done, "")
+                job.set("read", .working, "")
+                guard let now = next else { break }
+                let data = try await now.value
+                next = reading(index + 1)
+                job.set("read", .done, "")
+                await bring(data, from: source, job: job)
+            }
+            job.phase = .finished
         } catch {
             job.set("read", .failed, "")
-            return error.localizedDescription
+            job.phase = .failed(error.localizedDescription)
+            // Nobody's looking: this needs you.
+            if job.watchers == 0 { (app.windows.compactMap(\.browser).first { $0 === self } ?? app.windows.compactMap(\.browser).first)?.importRequest = ImportRequest() }
         }
-        job.key = key
-        job.set("read", .done, "")
+    }
 
+    /// Puts what one Chrome profile has in its place here. Its parts have nothing to do with each other, so they go
+    /// side by side, and what's slow is done away from the window.
+    private func bring(_ data: ChromeData, from source: ChromeProfile, job: ChromeImportJob) async {
         let profile = adopt(source)
         job.profile = profile
+        async let sites = bringSignIns(data, into: profile, job: job)
+        async let secrets = bringPasswords(data, into: profile, job: job)
+        async let icons: Void = FaviconStore.shared.save(data.favicons)
 
-        job.set("logins", .working)
-        let store = profile.dataStore.httpCookieStore
-        var added = 0
-        for record in data.cookies {
-            guard let cookie = record.cookie else { continue }
-            await store.setCookie(cookie)
-            added += 1
-            if added % 250 == 0 { job.set("logins", .working, "\(added) of \(data.cookies.count) cookies") }
-        }
-        let sites = Set(data.cookies.map { $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }).count
-        job.set("logins", .working, "Site data for \(data.storage.count) sites")
-        let stored = await SiteStorage.write(data.storage, into: profile.dataStore)
-        job.set("logins", .done, "\(added.formatted()) cookies from \(sites.formatted()) sites, site data for \(stored.formatted())")
-        FaviconStore.shared.save(data.favicons)
-
-        job.set("passwords", .working)
-        let id = profile.id, passwords = data.passwords
-        var savedPasswords = 0
-        do {
-            // Ones saved here stay, and so do cards and bookmarks.
-            try await Task.detached { try PasswordVault.add(passwords, profile: id) }.value
-            savedPasswords = passwords.count
-        } catch {
-            job.set("passwords", .failed, error.localizedDescription)
-        }
-
-        let cards = data.cards
-        var savedCards = 0
-        do {
-            try await Task.detached { try CardVault.add(cards, profile: id) }.value
-            savedCards = cards.count
-        } catch {
-            job.set("passwords", .failed, error.localizedDescription)
-        }
-        let entries = data.entries
-        await Task.detached { FormEntries.importChrome(entries, profile: id) }.value
-        if job.steps.first(where: { $0.id == "passwords" })?.state != .failed {
-            job.set("passwords", .done, "\(savedPasswords.formatted()) passwords, \(savedCards.formatted()) cards, \(entries.count.formatted()) form entries. They show when you click a field")
-        }
-
-        history.merge(data.history, profile: profile.id)
+        job.set("history", .working)
+        await history.merge(data.history, profile: profile.id)
         job.set("history", .done, "\(data.history.count.formatted()) pages")
 
         profile.bookmarks = Bookmark.merging(data.bookmarks, into: profile.bookmarks)
@@ -157,6 +159,9 @@ extension Browser {
         let links = data.bookmarks.flatMap(\.links).count
         job.set("bookmarks", .done, "\(links.formatted()) bookmarks")
 
+        let (siteCount, (savedPasswords, savedCards), _) = await (sites, secrets, icons)
+
+        // Last: a tab opened before its sign-in is here would be signed out.
         let open = Set(profile.tabs.compactMap(\.address))
         let fresh = data.tabs.filter { !open.contains($0.url) }
         for imported in fresh {
@@ -170,10 +175,43 @@ extension Browser {
         job.set("tabs", .done, "\(fresh.count.formatted()) tabs, loaded when you open them")
 
         job.results.append(.init(profile: profile, summary: [
-            "\(sites.formatted()) sites signed in", "\(savedPasswords.formatted()) passwords", "\(savedCards.formatted()) cards",
+            "\(siteCount.formatted()) sites signed in", "\(savedPasswords.formatted()) passwords", "\(savedCards.formatted()) cards",
             "\(data.history.count.formatted()) pages", "\(links.formatted()) bookmarks", "\(fresh.count.formatted()) tabs",
         ].joined(separator: ", ")))
-        return nil
+    }
+
+    /// Cookies, and what sites keep of their own. Returns how many sites have cookies.
+    private func bringSignIns(_ data: ChromeData, into profile: Profile, job: ChromeImportJob) async -> Int {
+        job.set("logins", .working)
+        let records = data.cookies
+        let (cookies, sites) = await Task.detached {
+            (records.compactMap(\.cookie), Set(records.map { $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }).count)
+        }.value
+        if !cookies.isEmpty { await profile.dataStore.httpCookieStore.setCookies(cookies) }
+        let total = data.storage.count
+        job.set("logins", .working, "Site data for \(total.formatted()) sites")
+        let stored = await SiteStorage.write(data.storage, into: profile.dataStore) { done in
+            job.set("logins", .working, "Site data for \(done.formatted()) of \(total.formatted()) sites")
+        }
+        job.set("logins", .done, "\(cookies.count.formatted()) cookies from \(sites.formatted()) sites, site data for \(stored.formatted())")
+        return sites
+    }
+
+    /// Passwords, cards and what you typed in forms. Ones saved here stay. Returns how many passwords and cards.
+    private func bringPasswords(_ data: ChromeData, into profile: Profile, job: ChromeImportJob) async -> (Int, Int) {
+        job.set("passwords", .working)
+        let id = profile.id, passwords = data.passwords, cards = data.cards, entries = data.entries
+        let (savedPasswords, savedCards, problem) = await Task.detached {
+            var saved = (passwords: 0, cards: 0), problem: String?
+            do { try PasswordVault.add(passwords, profile: id); saved.passwords = passwords.count } catch { problem = error.localizedDescription }
+            do { try CardVault.add(cards, profile: id); saved.cards = cards.count } catch { problem = error.localizedDescription }
+            FormEntries.importChrome(entries, profile: id)
+            return (saved.passwords, saved.cards, problem)
+        }.value
+        if let problem { job.set("passwords", .failed, problem) } else {
+            job.set("passwords", .done, "\(savedPasswords.formatted()) passwords, \(savedCards.formatted()) cards, \(entries.count.formatted()) form entries")
+        }
+        return (savedPasswords, savedCards)
     }
 }
 
@@ -184,13 +222,13 @@ struct ChromeImportSheet: View {
     @State private var chromeProfiles: [ChromeProfile] = []
     @State private var pictures: [String: NSImage] = [:]
     @State private var selection: Set<String> = []
-    @State private var job = ChromeImportJob()
+    private var job: ChromeImportJob { .shared }
 
     private var selected: [ChromeProfile] { chromeProfiles.filter { selection.contains($0.id) } }
     private var notYetImported: [ChromeProfile] { chromeProfiles.filter { browser.profile(forChrome: $0) == nil } }
 
     var body: some View {
-        DialogFrame("Bring your Chrome over", width: 560, close: { if job.phase != .running { close() } }) {
+        DialogFrame("Bring your Chrome over", width: 560, close: close) {
             Text("Each Chrome profile gets one of its own here, with its sign-ins, passwords, cards, history, bookmarks and open tabs.")
                 .font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
             switch job.phase {
@@ -203,6 +241,8 @@ struct ChromeImportSheet: View {
                 Button("Bring more over") { selection = []; job.phase = .choosing }.buttonStyle(.look)
             }
         } buttons: { footer }
+        .onAppear { job.open() }
+        .onDisappear { job.close() }
         .task {
             chromeProfiles = ChromeProfile.all()
             if let id = request.chromeID { selection = [id] }
@@ -277,6 +317,10 @@ struct ChromeImportSheet: View {
                 }
                 .frame(height: 22)
             }
+            if job.phase == .running {
+                Text("You can close this. It carries on, and you can use Shannon meanwhile.")
+                    .font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+            }
             if case .failed(let message) = job.phase {
                 Text(message).font(Look.body).foregroundStyle(.look(Look.danger)).fixedSize(horizontal: false, vertical: true)
             }
@@ -316,7 +360,7 @@ struct ChromeImportSheet: View {
             Button("Cancel", action: close).buttonStyle(.look)
             Button(importTitle) { start(selected) }.buttonStyle(.look(.main)).disabled(selected.isEmpty)
         case .running:
-            Button("Bringing it over…") {}.buttonStyle(.look(.main)).disabled(true)
+            Button("Close, and carry on", action: close).buttonStyle(.look)
         case .finished:
             Button("Done", action: close).buttonStyle(.look)
             if let profile = job.results.first?.profile {
@@ -327,7 +371,7 @@ struct ChromeImportSheet: View {
             Button("Try again") {
                 // Carry on from the profile that failed.
                 let done = Set(job.results.compactMap { $0.profile.chromeID })
-                start(selected.filter { !done.contains($0.id) })
+                start(job.sources.filter { !done.contains($0.id) })
             }
             .buttonStyle(.look(.main))
         }
@@ -340,7 +384,7 @@ struct ChromeImportSheet: View {
     }
 
     private func start(_ profiles: [ChromeProfile]) {
-        Task { await browser.importChrome(profiles, job: job) }
+        Task { [browser, job] in await browser.importChrome(profiles, job: job) }
     }
 }
 
@@ -403,32 +447,70 @@ struct ProfileAvatar: View {
 /// blank page that WebKit treats as being on that site, so nothing is downloaded and no site runs.
 @MainActor
 enum SiteStorage {
-    /// Returns how many sites got their data.
-    static func write(_ storage: [String: [String: String]], into store: WKWebsiteDataStore) async -> Int {
+    /// Returns how many sites got their data; `progress` hears it on the way.
+    static func write(_ storage: [String: [String: String]], into store: WKWebsiteDataStore, progress: @escaping @MainActor (Int) -> Void = { _ in }) async -> Int {
         guard !storage.isEmpty else { return 0 }
+        let work = Work(storage, progress)
+        let pages = (0..<min(lanes, storage.count)).map { _ in page(in: store) }
+        let tasks = pages.map { page in Task { await work.fill(from: page) } }
+        for task in tasks { await task.value }
+        return work.written
+    }
+
+    /// Pages at work side by side. More than three gain nothing: they all wait for the same storage.
+    private static let lanes = 3
+
+    /// The sites still to do.
+    @MainActor private final class Work {
+        private var left: [(origin: String, items: [String: String])]
+        private(set) var written = 0
+        private let progress: @MainActor (Int) -> Void
+
+        init(_ storage: [String: [String: String]], _ progress: @escaping @MainActor (Int) -> Void) {
+            left = storage.map { ($0.key, $0.value) }
+            self.progress = progress
+        }
+
+        func fill(from webView: WKWebView) async {
+            let loader = BlankLoader()
+            webView.navigationDelegate = loader
+            defer { webView.navigationDelegate = nil }
+            while let (origin, items) = left.popLast() {
+                guard let base = URL(string: origin + "/"), await loader.load(webView, base: base) else { continue }
+                // Values already in Atlast (you signed in here since) are kept.
+                let script = """
+                for (const [k, v] of Object.entries(items)) {
+                  try { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); } catch (e) {}
+                }
+                return location.origin;
+                """
+                let there = try? await webView.callAsyncJavaScript(script, arguments: ["items": items], in: nil, contentWorld: .defaultClient)
+                guard there as? String == origin else { continue }
+                written += 1
+                if written % 50 == 0 { progress(written) }
+            }
+        }
+    }
+
+    private static func page(in store: WKWebsiteDataStore) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 10, height: 10), configuration: config)
-        let loader = BlankLoader()
-        webView.navigationDelegate = loader
-        var written = 0
-        for (origin, items) in storage {
-            guard let base = URL(string: origin + "/"), await loader.load(webView, base: base) else { continue }
-            // Values already in Atlast (you signed in here since) are kept.
-            let script = """
-            for (const [k, v] of Object.entries(items)) {
-              try { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); } catch (e) {}
-            }
-            return location.origin;
-            """
-            if let result = try? await webView.callAsyncJavaScript(script, arguments: ["items": items], in: nil, contentWorld: .defaultClient),
-               result as? String == origin {
-                written += 1
-            }
-        }
-        webView.navigationDelegate = nil
-        return written
+        if let pool = stayingPut() { config.setValue(pool, forKey: "processPool") }
+        return WKWebView(frame: CGRect(x: 0, y: 0, width: 10, height: 10), configuration: config)
+    }
+
+    /// WebKit starts a new process for each site a page goes to: sixty milliseconds of the window's own time, for
+    /// each of what may be two thousand sites. No site runs in these pages, so one process can do them all. nil: this
+    /// macOS doesn't offer it, and it's done the slow way.
+    private static func stayingPut() -> WKProcessPool? {
+        let key = "processSwapsOnNavigation", make = NSSelectorFromString("_initWithConfiguration:")
+        guard let type = NSClassFromString("_WKProcessPoolConfiguration") as? NSObject.Type, WKProcessPool.instancesRespond(to: make) else { return nil }
+        let choice = type.init()
+        guard choice.responds(to: NSSelectorFromString("setProcessSwapsOnNavigation:")) else { return nil }
+        choice.setValue(false, forKey: key)
+        guard let blank = (WKProcessPool.self as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() else { return nil }
+        return blank.perform(make, with: choice)?.takeRetainedValue() as? WKProcessPool
     }
 
     private final class BlankLoader: NSObject, WKNavigationDelegate {
@@ -449,5 +531,7 @@ enum SiteStorage {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(false) }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(false) }
+        // This site is lost, not the others after it.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(false) }
     }
 }

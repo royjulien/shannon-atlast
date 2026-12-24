@@ -202,6 +202,29 @@ final class DebugChannel {
                     try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
                 }
             }
+        case "asKey":
+            // asKey: the first window goes on as if it had the keyboard and Shannon were in front, though it's behind:
+            // what SwiftUI does only then (its own focus, for one) can be tested too.
+            if let window = debugWindow {
+                let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+                for name in ["isKeyWindow", "isMainWindow"] { class_replaceMethod(type(of: window), NSSelectorFromString(name), imp_implementationWithBlock(yes), "c@:") }
+                class_replaceMethod(type(of: NSApp!), NSSelectorFromString("isActive"), imp_implementationWithBlock(yes), "c@:")
+                NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+                window.becomeMain()
+                window.becomeKey()
+            }
+        case "focus?":
+            // focus? <path> <seconds>: each time the keyboard goes from one thing to another in the first window, and when.
+            if let window = debugWindow {
+                var lines: [String] = []
+                let watch = window.observe(\.firstResponder, options: [.initial]) { window, _ in
+                    lines.append(Date.now.formatted(date: .omitted, time: .standard) + " " + (window.firstResponder.map { "\(type(of: $0))" } ?? "nobody").prefix(90))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (Double(a2) ?? 10)) {
+                    watch.invalidate()
+                    try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+                }
+            }
         case "watchers?":
             // watchers? <path> [on]: the views that follow the pointer over the window, front to back, and what they
             // follow; with on, the window asks for mouse moves first.
@@ -324,6 +347,29 @@ final class DebugChannel {
                 let item = NSMenuItem()
                 item.tag = Int(a2) ?? 0
                 _ = debugWindow?.firstResponder?.tryToPerform(Selector(a1), with: item)
+            }
+        case "stalls":
+            // stalls <path> <seconds>: each time the window didn't answer for 100 ms or more, and when.
+            let end = Date.now.addingTimeInterval(Double(a2) ?? 30)
+            Thread.detachNewThread {
+                var lines: [String] = []
+                while Date.now < end {
+                    let asked = Date.now, answered = DispatchSemaphore(value: 0)
+                    DispatchQueue.main.async { answered.signal() }
+                    answered.wait()
+                    let took = Date.now.timeIntervalSince(asked)
+                    if took >= 0.1 {
+                        lines.append(asked.formatted(date: .omitted, time: .standard) + String(format: " %.2f s", took))
+                        try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+                    }
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+            }
+        case "menu":
+            // menu <name>: the menu command with that name, picked.
+            for item in (NSApp.mainMenu?.items ?? []).flatMap({ $0.submenu?.items ?? [] }) where item.title == a1 {
+                if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+                return
             }
         case "enabled?":
             // enabled? <path>: every menu command, and whether it's on now.
@@ -1142,11 +1188,15 @@ final class DebugChannel {
                 RoutineBook.shared.runWhatsDue()
             }
         case "welcome":
-            // welcome [none]: the first-run welcome in the first window, or away.
-            if a1 == "none" { model.endWelcome() } else if let w = model.layout.windows.first?.id { model.welcome(in: w) }
+            // welcome [none|finish]: the first steps in the first window, left for later, or gone through.
+            if a1 == "none" || a1 == "finish" { model.endWelcome(finished: a1 == "finish") } else if let w = model.layout.windows.first?.id { model.welcome(in: w) }
         case "welcomeStep":
-            // welcomeStep <0-4>: posts the step for the open welcome to show.
-            NotificationCenter.default.post(name: .init("welcomeStep"), object: Int(a1) ?? 0)
+            // welcomeStep <0-4>: the step the open welcome shows.
+            if let step = Int(a1).flatMap(Onboarding.Step.init(rawValue:)) { Onboarding.shared.step = step }
+        case "tour":
+            // tour [next|end]: the look around in the first window, on, or over.
+            if a1 == "next" { Onboarding.shared.next(model) } else if a1 == "end" { Onboarding.shared.endTour(model) }
+            else if let w = model.layout.windows.first?.id { Onboarding.shared.showAround(in: w, model) }
         case "newRoutine":
             if let w = model.layout.windows.first?.id { RoutineBook.shared.startNew(in: w) }
         case "pref":

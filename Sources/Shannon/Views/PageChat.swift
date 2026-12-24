@@ -400,7 +400,7 @@ struct PageChat: View {
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if pane == nil, startsClaude, !text.isEmpty {
-            model.newSession(in: windowID, message: text, anyAI: false)
+            model.newSession(with: model.askedAI, in: windowID, message: text)
             draft = ""
             return
         }

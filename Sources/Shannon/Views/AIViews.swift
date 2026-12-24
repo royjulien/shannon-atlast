@@ -177,7 +177,7 @@ private struct AIAccountRow: View {
 
 /// What's happening for an AI while Shannon installs it or signs it in: a bar for a download, a spinner
 /// otherwise, and what went wrong if something did.
-private struct JobLine: View {
+struct JobLine: View {
     let job: AISetup.Job
 
     var body: some View {

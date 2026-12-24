@@ -7,27 +7,17 @@ At the end of this page, two AIs work for you at the same time. One is signed in
 
 You need Shannon ([install it](install.md) first), a Claude or ChatGPT plan, and one website where you have two accounts. This page uses Gmail. Any site works.
 
-## Step 1: Sign in to your AI
+## Step 1: Sign in to your AI *(next version)*
 
-Do the part for the AI you have. Have both? Do both.
+1. Open Shannon. The first step asks **Which AI do you use?** Pick yours.
+2. It says **Not installed**? Click **Install**. That's the AI's own app, the one your chats run on. It takes about a minute.
+3. Click **Sign in**. The AI's page opens inside Shannon. Sign in there, and approve.
+4. The page closes by itself, and you're back at the steps. Your AI says **Ready**.
+5. Click **Continue** to go through the other steps, then **Start using Shannon**. Your first chat starts right after.
 
-### Claude
+Did you click **Set up later**? Then a card at the top of the window asks for the same things. **Not now** puts it away until you open Shannon again.
 
-1. Open Shannon and finish the first steps. A card shows at the top of the window.
-2. If it says **Shannon needs Claude Code**, click **Install**. That's the program your chats run on. It takes about a minute.
-3. The card now says **Sign in to Claude**. Click **Sign in**.
-4. Claude's page opens inside Shannon. Sign in there, and approve.
-5. The page closes by itself. Your first chat with Claude starts right after.
-
-### ChatGPT
-
-1. Click the settings button at the foot of the sidebar. Click **AI** on the left.
-2. Beside ChatGPT, click **Install**. A bar shows how far it is.
-3. When it's done, click **Sign in**. OpenAI's page opens. Sign in there, then come back to Settings.
-4. The row says **Ready**.
-5. Lower on the same page, beside **Start with**, pick **ChatGPT**. New chats now start with it.
-
-If you only use ChatGPT, the card about Claude stays at the top of the window. There is no button to close it yet. You can work with it there.
+Have a second AI? Click the settings button at the foot of the sidebar, then **AI** on the left. Beside the other one, click **Install**, then **Sign in**. **Start with** on the same page says which one new chats use.
 
 ## Step 2: Make your first project
 

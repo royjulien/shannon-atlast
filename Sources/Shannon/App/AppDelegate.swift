@@ -93,9 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 self.model.putKeyboardBack(in: window.windowID)
             }
         }
-        AtlastHost.onAskClaude { [model] text, browser in
+        AtlastHost.onAskClaude({ [model] in model.askedAI.name }) { [model] text, browser in
             guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return }
-            model.newSession(in: id, message: text, anyAI: false)
+            model.newSession(with: model.askedAI, in: id, message: text)
         }
         AtlastHost.onPickUp { [model] browser in
             guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return [] }
@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         AtlastHost.onOpenSettings { [model] pane in SettingsPanel.shared.show(tab: "browser." + pane, model: model) }
         ClaudeAccount.shared.start(model)
         AIAccounts.shared.model = model
+        Onboarding.shared.start(model)
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AIAccounts.shared.refresh() }
         }
@@ -122,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ClaudeLibrary.shared.start(folder: model.supportFolder)
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
+        FirstRunCopy.keepDiary()
         // Restarted by scripts/dev-watch.sh on each save: don't take the keyboard.
         if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { return }
         #endif
@@ -430,6 +432,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func showSetup(_ sender: Any?) {
         SettingsPanel.shared.close()
         SettingsPanel.shared.show(tab: "setup", model: model)
+    }
+
+    @objc func showFirstSteps(_ sender: Any?) {
+        SettingsPanel.shared.close()
+        model.welcome(in: keyWindowID ?? model.newWindow())
+    }
+
+    @objc func showAround(_ sender: Any?) {
+        SettingsPanel.shared.close()
+        guard model.welcoming == nil else { return }
+        Onboarding.shared.showAround(in: keyWindowID ?? model.newWindow(), model)
     }
 
     @objc func showFeatures(_ sender: Any?) {

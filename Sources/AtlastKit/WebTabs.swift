@@ -42,7 +42,7 @@ struct TabStrip: View {
                                    shift: browser.shift(in: .tabs, ids), in: max(room, 0))
             let fits = row.width <= room + 0.5
             HStack(alignment: look == .chrome ? .bottom : .center, spacing: 0) {
-                if !profile.isPrivate { ProfileBadge().padding(.trailing, 4).padding(.bottom, look == .chrome ? 3 : 0) }
+                if !profile.isPrivate { ProfileBadge().landmark(.profile).padding(.trailing, 4).padding(.bottom, look == .chrome ? 3 : 0) }
                 if pinsWidth > 0 {
                     HStack(spacing: 2) {
                         ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
@@ -409,11 +409,15 @@ final class FaviconStore {
         }
     }
 
-    /// Icons brought over from Chrome.
-    func save(_ icons: [String: Data]) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    /// Icons brought over from Chrome: a thousand small files, written away from the window.
+    func save(_ icons: [String: Data]) async {
+        let files = icons.map { (file($0.key), $0.value) }
+        await Task.detached { [folder] in
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (file, data) in files { try? data.write(to: file, options: .atomic) }
+        }.value
         for (host, data) in icons {
-            try? data.write(to: file(host), options: .atomic)
+            onDisk.removeValue(forKey: host) // it may have been looked for before it was here
             if images[host] != nil, let image = NSImage(data: data) { set(image, for: host) }
         }
     }

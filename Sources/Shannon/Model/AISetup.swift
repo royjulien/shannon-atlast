@@ -40,6 +40,9 @@ final class AISetup {
 
     func job(_ ai: AIProvider) -> Job? { jobs[ai] }
 
+    /// The AI whose sign-in page is open. Claude's sign-in is its account's (ClaudeAccount).
+    var signingIn: AIProvider? { AIProvider.allCases.first { jobs[$0].map { $0.kind == .signingIn && $0.failure == nil && $0.page != nil } ?? false } }
+
     // MARK: Installing
 
     func install(_ ai: AIProvider) {
@@ -49,12 +52,11 @@ final class AISetup {
         tasks[ai] = Task {
             do {
                 try FileManager.default.createDirectory(at: Self.bin, withIntermediateDirectories: true)
-                switch ai {
-                case .openai: try await installCodex()
-                case .google: try await installGemini()
-                case .grok: try await runInstaller(ai, "curl -fsSL https://x.ai/cli/install.sh | bash")
-                case .claude: try await runInstaller(ai, "curl -fsSL https://claude.ai/install.sh | bash")
-                }
+                #if DEBUG
+                if FirstRunCopy.standIns { try await pretend(ai) } else { try await bring(ai) }
+                #else
+                try await bring(ai)
+                #endif
                 guard !Task.isCancelled else { return }
                 jobs[ai]?.step = "Checking…"
                 jobs[ai]?.fraction = nil
@@ -72,6 +74,27 @@ final class AISetup {
             tasks[ai] = nil
         }
     }
+
+    private func bring(_ ai: AIProvider) async throws {
+        switch ai {
+        case .openai: try await installCodex()
+        case .google: try await installGemini()
+        case .grok: try await runInstaller(ai, "curl -fsSL https://x.ai/cli/install.sh | bash")
+        case .claude: try await runInstaller(ai, "curl -fsSL https://claude.ai/install.sh | bash")
+        }
+    }
+
+    #if DEBUG
+    /// In the copy that tries the first steps: as long as a quick download, and nothing comes in.
+    private func pretend(_ ai: AIProvider) async throws {
+        jobs[ai]?.step = "Downloading \(ai.appName)…"
+        for n in 1...40 { try await Task.sleep(for: .milliseconds(90)); jobs[ai]?.fraction = Double(n) / 40 }
+        jobs[ai]?.step = "Installing \(ai.appName)…"
+        jobs[ai]?.fraction = nil
+        try await Task.sleep(for: .seconds(1))
+        FirstRunCopy.install(ai.programs[0])
+    }
+    #endif
 
     /// Codex, as the single program OpenAI publishes for Macs: no Node needed.
     private func installCodex() async throws {
@@ -175,16 +198,24 @@ final class AISetup {
         AIAccounts.shared.add(ai)
         logs[ai] = ""
         jobs[ai] = Job(kind: .signingIn, step: "Opening \(ai.maker)’s sign-in page…")
+        let tabs = AtlastHost.openTabs, model = AIAccounts.shared.model, stages = model?.stages ?? [:]
+        // Without the page it opened, once its job is done or you gave up.
+        let backWhereYouWere = {
+            AtlastHost.closeSignInTabs(notIn: tabs)
+            for (window, stage) in stages where model?.window(window) != nil { model?.stages[window] = stage }
+        }
         tasks[ai] = Task {
             do {
                 try await run(program, ["login"], for: ai, signingIn: true)
                 jobs[ai]?.step = "Checking…"
+                backWhereYouWere()
                 AIAccounts.shared.refresh(force: true)
                 jobs[ai] = nil
             } catch is CancellationError {
                 jobs[ai] = nil
+                backWhereYouWere()
             } catch {
-                guard !Task.isCancelled else { jobs[ai] = nil; return }
+                guard !Task.isCancelled else { jobs[ai] = nil; return backWhereYouWere() }
                 jobs[ai]?.failure = "Sign-in didn’t finish. Try again, or use an API key."
             }
             tasks[ai] = nil
@@ -217,6 +248,15 @@ final class AISetup {
         NSPasteboard.general.setString(logs[ai] ?? "", forType: .string)
     }
 
+    /// The page to sign in on, out of what an app prints.
+    nonisolated static func signInPage(in text: String) -> URL? {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        #if DEBUG
+        if FirstRunCopy.standIns { return words.first { $0.hasSuffix("/stand-in") }.flatMap { URL(string: String($0)) } }
+        #endif
+        return words.first { $0.hasPrefix("https://") }.flatMap { URL(string: String($0)) }
+    }
+
     // MARK: Running and downloading
 
     private struct Problem: Error { let message: String; init(_ m: String) { message = m } }
@@ -243,7 +283,7 @@ final class AISetup {
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil; return }
             let text = String(decoding: data, as: UTF8.self)
-            let page = text.split(whereSeparator: \.isWhitespace).first { $0.hasPrefix("https://") }.flatMap { URL(string: String($0)) }
+            let page = Self.signInPage(in: text)
             Task { @MainActor in
                 let setup = AISetup.shared
                 setup.logs[ai, default: ""] += text

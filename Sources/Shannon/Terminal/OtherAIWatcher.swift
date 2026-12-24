@@ -246,7 +246,7 @@ final class OtherAIWatcher {
     }
 
     /// Your home folder; a test copy's is a stand-in, so a test never writes in your own AIs' folders.
-    static var home: URL {
+    nonisolated static var home: URL {
         #if DEBUG
         if let test = ProcessInfo.processInfo.environment["SHANNON_AI_HOME"] { return URL(fileURLWithPath: test) }
         #endif

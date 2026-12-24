@@ -98,7 +98,7 @@ struct SearchPalette: View {
         items[index].action()
     }
 
-    private func askClaude() { let text = typed; close(); model.newSession(in: windowID, message: text, anyAI: false) }
+    private func askClaude() { let text = typed; close(); model.newSession(with: model.askedAI, in: windowID, message: text) }
     private func searchWeb() { let text = typed; close(); model.atlast(windowID).search(text) }
 
     // MARK: What's found
@@ -145,7 +145,7 @@ struct SearchPalette: View {
         }
         if !text.isEmpty {
             out.append(PaletteSection(title: "Or", items: [
-                PaletteItem(id: "ask", icon: .claude, title: "Ask Claude “\(text)”", detail: newSessionPlace, keys: "⇧↩", action: askClaude),
+                PaletteItem(id: "ask", icon: .claude, title: "Ask \(model.askedAI.name) “\(text)”", detail: newSessionPlace, keys: "⇧↩", action: askClaude),
             ] + (AtlastWindow.isAddress(text) ? [] : [
                 PaletteItem(id: "web", icon: .symbol("globe"), title: "Search the web for “\(text)”", detail: nil, keys: "⌘↩", action: searchWeb),
             ])))

@@ -27,6 +27,8 @@ final class AIAccounts {
     var defaultAI: AIProvider {
         didSet { UserDefaults.standard.set(defaultAI.rawValue, forKey: Self.defaultKey) }
     }
+    /// Picked once, by you or in the first steps.
+    var hasDefault: Bool { UserDefaults.standard.object(forKey: Self.defaultKey) != nil }
     private(set) var statuses: [AIProvider: Status] = [:]
     private(set) var paths: [AIProvider: String] = [:]
 
@@ -50,6 +52,11 @@ final class AIAccounts {
         if account.status?.signedIn == true { return .subscription }
         if account.state == .notInstalled { return .notInstalled }
         return hasKey(.claude) ? .apiKey : account.status == nil ? .checking : .signedOut
+    }
+
+    /// It can use the browser: Claude and ChatGPT are given it, Grok has what Claude Code has, and Gemini can't yet.
+    func opensSites(_ ai: AIProvider) -> Bool {
+        switch ai { case .claude, .openai: true; case .grok: paths[.claude] != nil; case .google: false }
     }
 
     func add(_ ai: AIProvider) {
@@ -77,6 +84,8 @@ final class AIAccounts {
     /// Looks again: on opening Settings, after a sign-in, when Shannon comes back to the front. Each app is
     /// asked itself whether you're signed in (and for its models), at most once a minute.
     func refresh(force: Bool = false) {
+        let there = Set(AIProvider.allCases.filter { FileManager.default.fileExists(atPath: Self.keyFile($0).path) })
+        if there != keys { keys = there }
         for ai in AIProvider.allCases {
             let path = Self.find(ai)
             paths[ai] = path
@@ -91,6 +100,7 @@ final class AIAccounts {
                 // Codex's list is its own cache of your account's models: there when it has them.
                 models[ai] = answer.signedIn || hasKey(ai) || ai == .openai ? answer.models : []
                 statuses[ai] = status(of: ai, path: path)
+                model?.startFirstChat()
             }
         }
     }
@@ -126,7 +136,7 @@ final class AIAccounts {
             // "Logged in using ChatGPT" or "API key configured", exit 0; "Not logged in", exit 1.
             return (status == 0, AIProvider.codexModels())
         case .google:
-            let signedIn = AIProvider.geminiSignedIn()
+            let signedIn = AIProvider.geminiSignedIn(home: OtherAIWatcher.home)
             guard signedIn, let (out, status) = run(program, ["--list-models", "-o", "json"]), status == 0 else { return (signedIn, []) }
             return (signedIn, AIProvider.geminiModels(listed: out))
         case .claude:
@@ -191,24 +201,30 @@ final class AIAccounts {
     // MARK: API keys
 
     private static var support: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Shannon")
+        #if DEBUG
+        // Never your own keys in a copy being tested.
+        if let test = ProcessInfo.processInfo.environment["SHANNON_SUPPORT_DIR"] { return URL(fileURLWithPath: test) }
+        #endif
+        return FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Shannon")
     }
     private static func keyFile(_ ai: AIProvider) -> URL { support.appending(path: "keys/\(ai.rawValue).env") }
 
-    func hasKey(_ ai: AIProvider) -> Bool { FileManager.default.fileExists(atPath: Self.keyFile(ai).path) }
+    /// The AIs you gave one for. Kept here too, so what's on screen follows when one comes or goes.
+    private var keys: Set<AIProvider> = []
+    func hasKey(_ ai: AIProvider) -> Bool { keys.contains(ai) }
 
     /// Kept for that app alone, readable only by you.
     func setKey(_ key: String, for ai: AIProvider) {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        defer { refresh(force: true) }
         let file = Self.keyFile(ai)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         let line = "export \(ai.apiKeyVariable)='\(trimmed.replacingOccurrences(of: "'", with: ""))'\n"
         FileManager.default.createFile(atPath: file.path, contents: Data(line.utf8), attributes: [.posixPermissions: 0o600])
         add(ai)
-        refresh()
+        refresh(force: true)
+        model?.startFirstChat()
     }
 
     func removeKey(_ ai: AIProvider) {
@@ -220,10 +236,15 @@ final class AIAccounts {
     /// key file and runs the command. Nothing is typed with the key in it.
     private static func runner() -> String {
         let url = support.appending(path: "ai-run")
+        #if DEBUG
+        let keys = support.appending(path: "keys").path
+        #else
+        let keys = "$HOME/Library/Application Support/Shannon/keys"
+        #endif
         let script = """
         #!/bin/sh
         # Shannon: runs an AI's app with the API key you gave Shannon for it.
-        key="$HOME/Library/Application Support/Shannon/keys/$1.env"
+        key="\(keys)/$1.env"
         shift
         [ -f "$key" ] && . "$key"
         exec "$@"
@@ -243,7 +264,7 @@ final class AIAccounts {
         // Its program by where it is: one Shannon installed isn't on the terminal's PATH, nor is the Node
         // Gemini runs on, so that folder goes first on it.
         let program = paths[ai] ?? Self.find(ai)
-        var start = ai.startCommand(program: ai == .claude ? nil : program.map(AIProvider.shellWord), model: model, effort: effort)
+        var start = ai.startCommand(program: ai == .claude ? nil : program, model: model, effort: effort)
         if let program, program.hasPrefix(AISetup.bin.path) {
             start = "PATH=" + AIProvider.shellWord(AISetup.bin.path) + ":\"$PATH\" " + start
         }

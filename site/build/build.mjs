@@ -1,6 +1,6 @@
 // Makes the website: the canvas boards (boards/) in, plain files out (public/). Run it from site/: npm run build
 import { execFileSync as run } from 'node:child_process'; import { readFileSync as R, writeFileSync as W, mkdirSync } from 'node:fs';
-const URL_ = 'https://royjulien.github.io/shannon-atlast/', TITLE = 'Shannon Atlast: a Mac browser with Claude and ChatGPT inside', SAY = 'Your AI keeps opening the wrong account. Shannon gives each project its own Chrome profile, so Claude and ChatGPT open the right one. Free, for Mac.';
+const URL_ = 'https://royjulien.github.io/shannon-atlast/', TITLE = 'Shannon Atlast: every AI and every Chrome profile, in one window', SAY = 'Your AI CLIs and your browser, fused into one Mac app. Run Claude Code, Codex, Grok and Gemini side by side, each project signed in to its own accounts. Free and open source.';
 mkdirSync('build/gen', { recursive: true });
 run('node', ['build/compile.mjs'], { stdio: 'inherit' });
 const es = (...a) => run('npx', ['esbuild', ...a, '--log-level=warning'], { stdio: 'inherit' });

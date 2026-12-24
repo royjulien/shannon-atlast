@@ -68,7 +68,7 @@ struct StartPage: View {
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func field(secret: Bool) -> some View {
-        let prompt = secret ? "A website or a search" : "A website, a search, or a job for Claude"
+        let prompt = secret ? "A website or a search" : "A website, a search, or a job for \(browser.app.askedName())"
         return VStack(spacing: 6) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(.look(Look.text))
@@ -92,7 +92,7 @@ struct StartPage: View {
             if !typed.isEmpty {
                 VStack(spacing: 0) {
                     LookMenuRow(Atlast.isAddress(typed) ? "Go to \(typed)" : "Search the web for “\(typed)”", symbol: "globe") { LookKey("↩") } action: { go() }
-                    if browser.app.askClaude != nil { LookMenuRow("Ask Claude “\(typed)”", symbol: "bubble.left") { LookKey("⇧↩") } action: { ask() } }
+                    if browser.app.askClaude != nil { LookMenuRow("Ask \(browser.app.askedName()) “\(typed)”", symbol: "bubble.left") { LookKey("⇧↩") } action: { ask() } }
                 }
                 .focusable(false)
                 .padding(6)
