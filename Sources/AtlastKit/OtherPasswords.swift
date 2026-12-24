@@ -22,12 +22,8 @@ final class ChromePasswords {
 
     /// The accounts for a site, last used first, without the ones Atlast has itself.
     func logins(profile: Profile, site: String, except saved: [SavedLogin]) async -> [SavedLogin] {
-        let known = Set(saved.filter { PasswordVault.site(of: $0.host) == site }.map(\.username))
-        var seen = known
-        return await logins(profile: profile)
-            .filter { PasswordVault.site(of: $0.host) == site }
-            .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
-            .filter { seen.insert($0.username).inserted }
+        var seen = Set(saved.on(site).map(\.username))
+        return await logins(profile: profile).on(site).filter { seen.insert($0.username).inserted }
     }
 
     func password(for login: SavedLogin, profile: Profile) async throws -> String? {
