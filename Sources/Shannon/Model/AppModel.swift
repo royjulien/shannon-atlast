@@ -755,23 +755,31 @@ final class AppModel {
     /// Kills a pane's shell and drops what was known about it.
     private func forgetPane(_ paneID: UUID) {
         sessions.terminate(paneID)
-        agents[paneID] = nil
-        claudeAsking.remove(paneID)
-        startupUntil[paneID] = nil
-        askedAtStart.remove(paneID)
-        prompted[paneID] = nil
-        heldMessages[paneID] = nil
-        handedOver[paneID] = nil
-        busySince[paneID] = nil
-        liveTmux[paneID] = nil
-        tmuxAlive[paneID] = nil
-        titleBars[paneID] = nil
-        paneTitles[paneID] = nil
-        resumeLaunched.remove(paneID)
-        readerDrafts[paneID] = nil
-        readerPlaces[paneID] = nil
-        fileEditors.removeValue(forKey: paneID)?.stop()
-        if attentionPanes.remove(paneID) != nil { updateBadge() }
+        fileEditors[paneID]?.stop()
+        let waited = attentionPanes.contains(paneID)
+        carry(paneID, to: nil)
+        if waited { updateBadge() }
+    }
+
+    /// What's kept by pane goes with it: to its new id, or away.
+    private func carry(_ pane: UUID, to new: UUID?) {
+        func move<T>(_ kept: ReferenceWritableKeyPath<AppModel, [UUID: T]>) {
+            guard let value = self[keyPath: kept][pane] else { return }
+            self[keyPath: kept][pane] = nil
+            if let new { self[keyPath: kept][new] = value }
+        }
+        func move(_ kept: ReferenceWritableKeyPath<AppModel, Set<UUID>>) {
+            guard self[keyPath: kept].contains(pane) else { return }
+            self[keyPath: kept].remove(pane)
+            if let new { self[keyPath: kept].insert(new) }
+        }
+        move(\.agents); move(\.liveTmux); move(\.tmuxAlive); move(\.keptConversation); move(\.resumeLaunched)
+        move(\.titleBars); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
+        move(\.readerPanes); move(\.dialogPanes); move(\.focusRequests); move(\.readerDrafts); move(\.readerPlaces); move(\.fileEditors)
+        move(\.claudeAsking); move(\.startupUntil); move(\.askedAtStart); move(\.prompted); move(\.busySince); move(\.lastPick)
+        move(\.heldMessages); move(\.handedOver); move(\.runnerPanes); move(\.openedRunnerPanes); move(\.panelShows)
+        move(\.pickedModel); move(\.pickedEffort); move(\.queuedPick)
+        move(\.pickedPermission); move(\.queuedPermission); move(\.permissionTrouble)
     }
 
     /// User-initiated close: asks first when a command (vim, ssh…) is running.
@@ -846,7 +854,10 @@ final class AppModel {
         forgetPane(paneID)
         var result = PaneClosing.notFound
         update(wid) { $0.updateTab(tab.id) { result = $0.closePane(paneID) } }
-        if case .promoted(let heir) = result { rekeyPane(heir, to: tab.id) }
+        if case .promoted(let heir) = result { // it took over its tab's id
+            sessions.rekey(heir, to: tab.id)
+            carry(heir, to: tab.id)
+        }
         refreshTabTitle(tab.id)
     }
 
@@ -860,21 +871,6 @@ final class AppModel {
                   file ? true : await confirmClosing([paneID], title: "Close “\(title(ofPane: paneID, in: tab))”?", window: nsWindow(wid)) else { return }
             closePane(paneID)
         }
-    }
-
-    /// A pane took over its tab's id: move its shell and live state to the new key.
-    private func rekeyPane(_ old: UUID, to new: UUID) {
-        sessions.rekey(old, to: new)
-        agents[new] = agents.removeValue(forKey: old)
-        liveTmux[new] = liveTmux.removeValue(forKey: old)
-        tmuxAlive[new] = tmuxAlive.removeValue(forKey: old)
-        titleBars[new] = titleBars.removeValue(forKey: old)
-        paneTitles[new] = paneTitles.removeValue(forKey: old)
-        readerDrafts[new] = readerDrafts.removeValue(forKey: old)
-        readerPlaces[new] = readerPlaces.removeValue(forKey: old)
-        fileEditors[new] = fileEditors.removeValue(forKey: old)
-        if attentionPanes.remove(old) != nil { attentionPanes.insert(new) }
-        if resumeLaunched.remove(old) != nil { resumeLaunched.insert(new) }
     }
 
     /// Called when a pane's terminal takes keyboard focus (click or keyboard).

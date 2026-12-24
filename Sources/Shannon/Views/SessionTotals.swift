@@ -55,12 +55,9 @@ enum ModelName {
     /// "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" → "Haiku 4.5",
     /// "claude-sonnet-5" → "Sonnet 5". Anything else is shown as is.
     static func pretty(_ id: String) -> String {
-        var parts = id.split(separator: "-").map(String.init)
-        guard parts.first == "claude", parts.count >= 3 else { return id }
-        parts.removeFirst()
-        if let last = parts.last, last.count == 8, Int(last) != nil { parts.removeLast() } // date suffix
-        let family = parts.removeFirst().capitalized
-        guard !parts.isEmpty, parts.allSatisfy({ Int($0) != nil }) else { return id }
-        return family + " " + parts.joined(separator: ".")
+        let parts = id.split(separator: "-")
+        guard parts.first == "claude", parts.count > 1 else { return id }
+        let version = parts.dropFirst(2).prefix { $0.allSatisfy(\.isNumber) && $0.count < 8 } // not its date
+        return parts[1].capitalized + (version.isEmpty ? "" : " " + version.joined(separator: "."))
     }
 }

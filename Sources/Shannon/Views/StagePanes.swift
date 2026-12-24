@@ -44,7 +44,7 @@ struct StagePanes: View {
     var body: some View {
         // Read here, not inside the GeometryReader: a change read only in there could leave the halves as
         // they were while the switch above already showed the new view.
-        let atlast = model.atlast(windowID)
+        let _ = model.atlast(windowID)
         let view = model.view(of: windowID)
         let stacked = view == .stack
         let pageOnTop = model.stage(windowID).side == .page

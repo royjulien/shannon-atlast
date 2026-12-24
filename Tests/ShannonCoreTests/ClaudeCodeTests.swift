@@ -23,6 +23,22 @@ import Testing
         #expect(!ClaudeTranscriptState.reading(Data(), cutFirst: false).hasTitle)
     }
 
+    @Test func aTitleIsFoundHoweverFarBack() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let title = #"{"type":"ai-title","aiTitle":"Far back"}"# + "\n"
+        let said = #"{"type":"user","cwd":"/p/shop","message":{"content":""# + String(repeating: "word ", count: 20_000) + "\"}}\n"
+        for count in [0, 3, 40, 120] { // up to 12 MB after it
+            let text = title + String(repeating: said, count: count)
+            try Data(text.utf8).write(to: url)
+            let (state, size) = ClaudeTranscriptState.latest(in: url.path)
+            #expect(state.aiTitle == "Far back" && size == UInt64(text.utf8.count) && state.folder == (count == 0 ? nil : "/p/shop"))
+        }
+        try Data(String(repeating: said, count: 120).utf8).write(to: url)
+        #expect(!ClaudeTranscriptState.latest(in: url.path).state.hasTitle && ClaudeTranscriptState.latest(in: url.path).state.folder == "/p/shop")
+        #expect(ClaudeTranscriptState.latest(in: "/nowhere").size == 0)
+    }
+
     @Test func parsesTerminalTitles() {
         #expect(ClaudeTitle.parse("✳ Terminal.app replica")! == (.idle, "Terminal.app replica"))
         #expect(ClaudeTitle.parse("◑ Ok")! == (.busy, "Ok"))

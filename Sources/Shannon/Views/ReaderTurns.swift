@@ -597,8 +597,7 @@ private struct ToolRow: View {
     }
 
     private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        NSPasteboard.copy(text)
     }
 }
 
@@ -806,8 +805,7 @@ private struct DiffView: View {
     }
 
     private func copy(_ lines: [String]) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+        NSPasteboard.copy(lines.joined(separator: "\n"))
     }
 
     /// Line number, sign, the code in its colors, on a green or red row for added or removed lines.

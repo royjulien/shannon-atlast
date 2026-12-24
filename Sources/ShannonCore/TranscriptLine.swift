@@ -182,8 +182,9 @@ public struct LineTail: Equatable, Sendable {
         defer { try? file.close() }
         guard (try? file.seek(toOffset: offset)) != nil else { return }
         var skip = skipFirst
-        // 4 MB at a time keeps memory flat, however long the file.
-        while offset < limit, let chunk = try? file.read(upToCount: Int(min(limit - offset, 4 * 1024 * 1024))), !chunk.isEmpty {
+        // 4 MB at a time, each let go before the next, keeps memory flat however long the file.
+        while offset < limit, autoreleasepool(invoking: {
+            guard let chunk = try? file.read(upToCount: Int(min(limit - offset, 4 * 1024 * 1024))), !chunk.isEmpty else { return false }
             let start = offset - UInt64(partial.count)
             offset += UInt64(chunk.count)
             let buffer = partial.isEmpty ? chunk : partial + chunk
@@ -197,7 +198,8 @@ public struct LineTail: Equatable, Sendable {
                 }
             }
             partial = skip ? Data() : Data(buffer.dropFirst(at))
-        }
+            return true
+        }) {}
     }
 
     /// The last line, when the file ends without closing it.

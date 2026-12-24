@@ -82,8 +82,7 @@ extension AppModel {
         case .finder: NSWorkspace.shared.activateFileViewerSelecting([url]); return
         case .downloads: Self.download(url); return
         case .copyPath:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(path, forType: .string)
+            NSPasteboard.copy(path)
             return
         case .edit: if !Self.editable(path) { NSSound.beep(); return }
         case .open:

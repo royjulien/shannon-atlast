@@ -353,7 +353,7 @@ private struct ChangesList: View {
     private func warning(_ file: ChangedFile) -> (word: String, help: String)? {
         guard file.isNew else { return nil }
         if file.mayHoldSecrets { return ("may hold a password", "Only sent if you tick it") }
-        return ProjectDesk.size(file, in: desk.root) > ProjectDesk.biggest ? ("too big for GitHub", "GitHub takes files up to 100 MB") : nil
+        return desk.local?.tooBig.contains(file.path) == true ? ("too big for GitHub", "GitHub takes files up to 100 MB") : nil
     }
 }
 

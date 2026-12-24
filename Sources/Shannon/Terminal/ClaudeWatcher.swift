@@ -159,7 +159,7 @@ final class ClaudeWatcher {
         catchingUp = true
         let generation = scanGeneration
         Task.detached(priority: .userInitiated) {
-            let (found, size) = Self.titles(in: url)
+            let (found, size) = ClaudeTranscriptState.latest(in: url.path)
             await MainActor.run { [weak self] in
                 guard let self, generation == self.scanGeneration else { return }
                 self.catchingUp = false
@@ -229,23 +229,6 @@ final class ClaudeWatcher {
         return files.filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasSuffix(".badges.json") }
             .max { modified($0) < modified($1) }
             .flatMap { try? Data(contentsOf: $0) }
-    }
-
-    /// Titles repeat through the file, but can be megabytes apart: reads growing windows from the end until
-    /// one turns up. Returns what it found and where tailing starts (the end).
-    nonisolated static func titles(in url: URL) -> (ClaudeTranscriptState, UInt64) {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return (ClaudeTranscriptState(), 0) }
-        defer { try? h.close() }
-        let size = (try? h.seekToEnd()) ?? 0
-        var window: UInt64 = 512 * 1024
-        while true {
-            let start = size > window ? size - window : 0
-            try? h.seek(toOffset: start)
-            let data = (try? h.read(upToCount: Int(size - start))) ?? Data()
-            let state = ClaudeTranscriptState.reading(data, cutFirst: start > 0)
-            if state.hasTitle || start == 0 { return (state, size) }
-            window *= 4
-        }
     }
 
     private static let words = ClaudeTranscriptState.words + ClaudeUsage.words

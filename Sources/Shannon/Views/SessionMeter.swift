@@ -40,14 +40,6 @@ struct SessionMeter: View {
     static func used(_ agent: AgentSnapshot?, _ info: StatusLineInfo?) -> Double? {
         info?.contextPercent ?? agent?.usage.map { Double($0.contextTokens) * 100 / Double(max(1, $0.contextWindow.tokens)) }
     }
-
-    /// "claude-opus-5-5" → "Opus 5.5", for when the status line hasn't reported yet.
-    static func modelName(_ id: String) -> String {
-        let parts = id.split(separator: "-").filter { $0 != "claude" }
-        guard let family = parts.first else { return id }
-        let version = parts.dropFirst().prefix { $0.allSatisfy(\.isNumber) }.joined(separator: ".")
-        return family.capitalized + (version.isEmpty ? "" : " " + version)
-    }
 }
 
 extension AppModel {
@@ -56,7 +48,7 @@ extension AppModel {
         let agent = agents[paneID]
         if let ai = ai(ofPane: paneID), ai != .claude { return otherModel(ofPane: paneID, ai: ai)?.name ?? agent?.usage?.model ?? ai.name }
         if let picked = pickedClaudeModel(ofPane: paneID) { return ModelChoice.name(of: picked) }
-        return reported ?? agent?.usage?.model.map(SessionMeter.modelName)
+        return reported ?? agent?.usage?.model.map(ModelName.pretty)
     }
 }
 

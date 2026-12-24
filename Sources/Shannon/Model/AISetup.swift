@@ -185,7 +185,8 @@ final class AISetup {
     /// Where nvm keeps the programs of each Node it has.
     nonisolated static var nodeFolders: [String] {
         let nvm = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".nvm/versions/node").path
-        return ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? []).sorted().reversed().map { "\(nvm)/\($0)/bin" }
+        return ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? [])
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(nvm)/\($0)/bin" }
     }
 
     // MARK: Signing in and out
@@ -243,8 +244,7 @@ final class AISetup {
     func dismiss(_ ai: AIProvider) { if jobs[ai]?.failure != nil { jobs[ai] = nil } }
 
     func copyDetails(_ ai: AIProvider) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(logs[ai] ?? "", forType: .string)
+        NSPasteboard.copy(logs[ai] ?? "")
     }
 
     /// The page to sign in on, out of what an app prints.

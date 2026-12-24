@@ -116,8 +116,7 @@ private struct CodeBlock: View {
                 Spacer(minLength: 0)
                 if let command { runControls(command) }
                 LookIcon("doc.on.doc", "Copy", size: 12) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command ?? code, forType: .string)
+                    NSPasteboard.copy(command ?? code)
                 }
             }
             .padding(.leading, 12)
