@@ -316,9 +316,25 @@ final class FaviconStore {
     /// Icons drawn almost black (GitHub, The New York Times…), which get a light backing in dark mode.
     private(set) var dark = Set<String>()
     @ObservationIgnored private var requested = Set<String>()
-    /// Icons guessed from /favicon.ico, which the page's own declared icon replaces once it loads.
+    /// Sites whose page has said which icon is theirs, since Shannon opened. Until then it's the one from last time,
+    /// one from Chrome or a guess, and the page's own replaces it: a site can have a new one.
+    @ObservationIgnored private var declared = Set<String>()
+    /// Sites asked for their /favicon.ico, once each.
     @ObservationIgnored private var guessed = Set<String>()
-    private static let folder = Atlast.support.appending(path: "Favicons")
+    private let folder: URL
+    /// What's at an address; nothing if the site says it isn't there.
+    @ObservationIgnored private let fetch: @Sendable (URL) async -> Data?
+
+    init(folder: URL = Atlast.support.appending(path: "Favicons"), fetch: @escaping @Sendable (URL) async -> Data? = FaviconStore.download) {
+        self.folder = folder
+        self.fetch = fetch
+    }
+
+    nonisolated static func download(_ url: URL) async -> Data? {
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse).map({ 200..<300 ~= $0.statusCode }) ?? true else { return nil }
+        return data
+    }
 
     /// Whose icon a page shows: its site; on this Mac (localhost, 127.0.0.1, an address on the network),
     /// the server on that port, as each port is a different project.
@@ -334,25 +350,23 @@ final class FaviconStore {
             || host.split(separator: ".").count == 4 && host.split(separator: ".").allSatisfy { UInt8($0) != nil }
     }
 
-    private static func file(_ host: String) -> URL {
+    private func file(_ host: String) -> URL {
         folder.appending(path: host.replacingOccurrences(of: "/", with: "_") + ".png")
     }
 
     /// The icon a page declares, after it loads.
     func load(host: String, from icon: URL) {
         // A local server can be another project each time it starts: its page always says which icon.
-        guard images[host] == nil || guessed.contains(host) || Self.isLocal(host), !requested.contains(host) else { return }
+        guard !declared.contains(host) || Self.isLocal(host), !requested.contains(host) else { return }
         requested.insert(host)
         let kept = !Browser.isPrivate(host)
         Task {
             defer { requested.remove(host) }
-            guard let (data, response) = try? await URLSession.shared.data(from: icon),
-                  (response as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
-                  let image = NSImage(data: data), image.size.width > 0 else {
-                if Self.isLocal(host) { images[host] = nil; dark.remove(host); try? FileManager.default.removeItem(at: Self.file(host)) }
+            guard let data = await fetch(icon), let image = NSImage(data: data), image.size.width > 0 else {
+                if Self.isLocal(host) { images[host] = nil; dark.remove(host); try? FileManager.default.removeItem(at: file(host)) }
                 return
             }
-            guessed.remove(host)
+            declared.insert(host)
             store(image, data: data, host: host, kept: kept)
         }
     }
@@ -363,41 +377,36 @@ final class FaviconStore {
     func cached(_ host: String) -> NSImage? {
         if let image = images[host] { return image }
         if let known = onDisk[host] { return known }
-        let image = NSImage(contentsOf: Self.file(host)).flatMap { $0.size.width > 0 ? $0 : nil }
+        let image = NSImage(contentsOf: file(host)).flatMap { $0.size.width > 0 ? $0 : nil }
         onDisk[host] = image
         return image
     }
 
     /// Makes sure a site's icon is on its way: from disk, else the site's /favicon.ico.
     func ensure(_ host: String) {
-        guard images[host] == nil, !requested.contains(host) else { return }
-        if let image = NSImage(contentsOf: Self.file(host)), image.size.width > 0 {
+        guard images[host] == nil, !guessed.contains(host) else { return }
+        if let image = NSImage(contentsOf: file(host)), image.size.width > 0 {
             set(image, for: host)
             return
         }
         // A server on this Mac: its page says, once it loads.
         guard !Self.isLocal(host) else { return }
-        requested.insert(host)
+        guessed.insert(host)
         let kept = !Browser.isPrivate(host)
         Task {
-            guard let url = URL(string: "https://\(host)/favicon.ico"),
-                  let (data, response) = try? await URLSession.shared.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
+            // The page may have said which one is right in the meantime.
+            guard let url = URL(string: "https://\(host)/favicon.ico"), let data = await fetch(url), images[host] == nil,
                   let image = NSImage(data: data), image.size.width > 0 else { return }
-            guessed.insert(host)
             store(image, data: data, host: host, kept: kept)
         }
     }
 
     /// Icons brought over from Chrome.
     func save(_ icons: [String: Data]) {
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (host, data) in icons {
-            try? data.write(to: Self.file(host), options: .atomic)
-            if images[host] != nil || guessed.contains(host), let image = NSImage(data: data) {
-                guessed.remove(host)
-                set(image, for: host)
-            }
+            try? data.write(to: file(host), options: .atomic)
+            if images[host] != nil, let image = NSImage(data: data) { set(image, for: host) }
         }
     }
 
@@ -405,10 +414,10 @@ final class FaviconStore {
     private func store(_ image: NSImage, data: Data, host: String, kept: Bool) {
         set(image, for: host)
         guard kept else { return }
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Saved as PNG whatever it came as (often .ico), so it reads back the same everywhere.
         let png = image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }?.representation(using: .png, properties: [:])
-        try? (png ?? data).write(to: Self.file(host), options: .atomic)
+        try? (png ?? data).write(to: file(host), options: .atomic)
     }
 
     private func set(_ image: NSImage, for host: String) {

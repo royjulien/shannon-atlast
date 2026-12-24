@@ -11,6 +11,7 @@ Fixed:
 - The right panel showed the folder a chat started in, so a chat whose AI works in a copy of the project (a git worktree) had no changes and no pull request to show. It follows the AI to its copy.
 - Netflix could go silent in the middle of a film, with a play button over it and the picture still going. It thought it had been paused for half an hour, because the browser had started the video again without its player knowing. The browser now asks Netflix's own player to play and pause, tells it when the video was started from elsewhere, and starts the film again where it was should it still close.
 - The list you pick in the right panel is remembered per project. Picking All files in one hid the changes and the pull request in the others.
+- Some sites showed a letter instead of their icon in tabs, for good: the ones with no icon at the usual address, like pages on GitHub Pages. And a site that got a new icon kept its old one. The icon a page names now always wins.
 
 ## 0.2.1
 
