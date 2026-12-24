@@ -299,14 +299,10 @@ struct SessionNotices: View {
         let agent = model.agents[paneID], ai = model.ai(ofPane: paneID) ?? .claude
         let mode = model.queuedPermission[paneID] == nil ? (model.permission(ofPane: paneID, ai: ai) ?? permissionMode) : permissionMode
         let risky = ai.permissions.first { $0.id == mode }?.risky == true
-        let notes = [
-            mode == "plan" ? "Plan mode: \(ai.name) changes nothing yet" : risky ? "\(ai.name) never asks before acting" : nil,
-        ].compactMap { $0 }
+        let note = mode == "plan" ? "Plan mode: \(ai.name) changes nothing yet" : risky ? "\(ai.name) never asks before acting" : nil
         let modelName = ai == .claude ? model.pickedClaudeModel(ofPane: paneID) ?? agent?.usage?.model : agent?.usage?.model
         HStack(spacing: 14) {
-            ForEach(notes, id: \.self) { note in
-                Text(note).foregroundStyle(.look(risky && note == notes.first ? Look.danger : Look.muted))
-            }
+            if let note { Text(note).foregroundStyle(.look(risky ? Look.danger : Look.muted)).id(note) }
             Spacer(minLength: 0)
             PlanUsageLine(ai: ai, modelName: modelName, working: agent?.status == .busy)
         }
