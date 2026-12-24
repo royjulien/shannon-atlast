@@ -373,15 +373,6 @@ final class BrowserTab: Identifiable {
         return null;
         """
 
-    /// Waits for the page to finish loading (or for the timeout).
-    func waitForLoad(settle: Double = 0.25, timeout: Double = 20) async {
-        try? await Task.sleep(for: .seconds(settle))
-        let start = Date.now
-        while isLoading && Date.now.timeIntervalSince(start) < timeout {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
-
     var displayTitle: String {
         if let leader = canvas?.leader, !leader.tab.title.isEmpty { return leader.tab.title }
         if !title.isEmpty { return title }
@@ -627,7 +618,6 @@ final class Browser {
     var groupEditor: GroupEditRequest?
     var history: HistoryStore { app.history }
     var connector: ClaudeConnector { app.connector }
-    var showConnect = false
     /// The window showing this, once it's on screen.
     @ObservationIgnored weak var window: NSWindow?
     /// Taken by a window (the first browser is reused by the next window opened after its own closes).
@@ -824,12 +814,6 @@ final class Browser {
         guard let tab = currentTab, let failure = tab.failure else { return false }
         tab.webView.load(URLRequest(url: failure.url))
         return true
-    }
-    /// Reloads without the cache (⌘⇧R).
-    func hardReload() {
-        if focusedClaudeTab == nil, let canvas { canvas.hardReload() } else if !retry(), let page = currentTab?.webView {
-            Task { await Self.forgetServiceWorkers(of: page); page.reloadFromOrigin() }
-        }
     }
     func stopLoading() { if focusedClaudeTab == nil, let canvas { canvas.stop() } else { currentTab?.webView.stopLoading() } }
 

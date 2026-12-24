@@ -110,9 +110,6 @@ import WebKit
     /// A view WebKit put beside the page for its docked inspector.
     static func isInspectorView(_ view: NSView) -> Bool { String(describing: type(of: view)).contains("Inspector") }
 
-    /// Whether the page's inspector is up.
-    public static func isVisible(for page: WKWebView) -> Bool { inspector(of: page).map { flag($0, "visible") } ?? false }
-
     /// WebKit keeps the inspector's place in the app's defaults: on the right, as Chrome docks it, until you
     /// move it (the bottom would sit under the message field floating on the page).
     private static func dockRightFirstTime() {

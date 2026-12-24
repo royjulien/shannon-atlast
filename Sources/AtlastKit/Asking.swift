@@ -19,7 +19,6 @@ public struct BrowserQuestion: Identifiable {
     /// The pages it's about, the first one first: one "Show the page", or a button per site when it names
     /// several.
     public let pages: [(id: UUID, site: String)]
-    var tab: UUID? { pages.first?.id }
     private let session: Session
     private let answers: [String]
 
@@ -38,8 +37,6 @@ public struct BrowserQuestion: Identifiable {
         pages = Self.pages(for: question, in: session).map { ($0.id, Self.site($0)) }
         self.session = session
     }
-
-    public var hasPage: Bool { !pages.isEmpty }
 
     /// The page each task is in. The tab Claude named, if it did. Otherwise the pages the question names, by
     /// address or title ("sign in at dash.reviews.io"), in the order it names them: with several tasks open at

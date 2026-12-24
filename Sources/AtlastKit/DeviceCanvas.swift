@@ -215,7 +215,6 @@ final class DeviceCanvas {
     func goBack() { lastLoad = .now; shown.forEach { $0.tab.webView.goBack() } }
     func goForward() { lastLoad = .now; shown.forEach { $0.tab.webView.goForward() } }
     func reload() { lastLoad = .now; shown.forEach { $0.tab.webView.reload() } }
-    func hardReload() { lastLoad = .now; shown.forEach { $0.tab.webView.reloadFromOrigin() } }
     func stop() { shown.forEach { $0.tab.webView.stopLoading() } }
 
     // MARK: Devices

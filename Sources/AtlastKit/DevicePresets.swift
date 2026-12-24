@@ -60,15 +60,6 @@ extension DevicePreset.Kind {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .desktop: "macbook"
-        case .phone: "iphone"
-        case .android: "smartphone"
-        case .tablet: "ipad"
-        }
-    }
-
     var isPhone: Bool { self == .phone || self == .android }
 
     var browsers: [BrowserStyle] {
@@ -115,8 +106,6 @@ struct DeviceLook {
     var top: Double
     /// The browser's bars and the home area below the page.
     var bottom: Double
-    /// The page runs to the bottom of the screen, under a floating bar (Safari on iPhone).
-    var floatingBar = false
 
     var outerRadius: Double { screenRadius + bezel }
 
@@ -127,7 +116,8 @@ struct DeviceLook {
             switch browser {
             case .chrome: return DeviceLook(bezel: 14, screenRadius: 56, top: status + 52, bottom: 50 + home)
             case .firefox: return DeviceLook(bezel: 14, screenRadius: 56, top: status + 56, bottom: 48 + home)
-            default: return DeviceLook(bezel: 14, screenRadius: 56, top: status, bottom: 0, floatingBar: true)
+            // The page runs to the bottom of the screen, under Safari's floating bar.
+            default: return DeviceLook(bezel: 14, screenRadius: 56, top: status, bottom: 0)
             }
         case .android:
             let status = 32.0, nav = 24.0

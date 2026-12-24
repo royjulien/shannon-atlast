@@ -29,7 +29,6 @@ struct ProfileBadge: View {
 
 /// While the window is in private browsing, in the badge's place: that it is, over the same list.
 struct PrivateLabel: View {
-    @Environment(Browser.self) private var browser
     @State private var open = false
 
     var body: some View {

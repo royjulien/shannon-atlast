@@ -22,8 +22,6 @@ final class ClaudeConnector {
     private static let cliCandidates = [".local/bin/claude", ".claude/local/claude", ".npm-global/bin/claude", ".bun/bin/claude"]
         .map { home.appending(path: $0).path } + ["/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
 
-    var anyConnected: Bool { code == .connected || desktop == .connected }
-
     // MARK: Status
 
     func refresh() {

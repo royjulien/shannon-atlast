@@ -393,20 +393,10 @@ enum VoiceRingFilm {
 /// Words beside the circle, in its colors: blue for done, yellow for needs you, red to orange while it works, green
 /// for what runs beside it.
 extension VoiceRing.Mode {
-    /// One of the circle's colors, following the appearance (light or dark) it's drawn in.
-    public func ink(_ index: Int = 0) -> Color { Color(nsColor: ink(index)) }
+    /// The circle's first color, following the appearance (light or dark) it's drawn in.
+    public func ink() -> Color { Color(nsColor: inkColor) }
 
-    public var inkColor: NSColor { ink(0) }
-
-    private func ink(_ index: Int) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let colors = VoiceRingFilm.colors(self, dark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-            return colors[min(index, colors.count - 1)]
-        }
-    }
-
-    /// Working: from the circle's rose to its orange, left to right.
-    public var inkGradient: LinearGradient {
-        LinearGradient(colors: [ink(2), ink(1)], startPoint: .leading, endPoint: .trailing)
+    public var inkColor: NSColor {
+        NSColor(name: nil) { VoiceRingFilm.colors(self, dark: $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)[0] }
     }
 }

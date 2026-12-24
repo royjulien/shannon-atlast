@@ -233,11 +233,6 @@ final class HistoryStore {
         store(load(profile).filter { $0.date < date }, profile: profile)
     }
 
-    func count(profile: String) -> Int {
-        _ = revision
-        return load(profile).count
-    }
-
     func forget(profile: String) {
         visits[profile] = nil
         saveTasks.removeValue(forKey: profile)?.cancel()
