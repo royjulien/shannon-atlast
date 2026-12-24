@@ -217,4 +217,32 @@ import Testing
         #expect(emoji?.old == NSRange(location: 8, length: 2), "never half a character")
         #expect(FileDiff.changedPart(old: "aa a", new: "aa aa a") != nil)
     }
+
+    /// A chat is shown the copy of its project its AI works in, and nobody else's project.
+    @Test func aChatIsFollowedToItsCopyOfTheProject() {
+        let main = ProjectSpot(said: "/p/shop\n.git", in: "/p/shop"), inside = ProjectSpot(said: "/p/shop\n../.git", in: "/p/shop/src")
+        let copy = ProjectSpot(said: "/p/shop/.claude/worktrees/news\n/p/shop/.git", in: "/p/shop/.claude/worktrees/news")
+        let other = ProjectSpot(said: "/p/blog\n.git", in: "/p/blog"), none = ProjectSpot(said: nil, in: "/p")
+        #expect(main.shared == "/p/shop/.git" && inside == main && none == ProjectSpot())
+        #expect(main.follows(to: copy, from: "/p/shop") && copy.follows(to: main, from: "/p/shop/.claude/worktrees/news"))
+        #expect(!main.follows(to: other, from: "/p/shop"), "a look at another project")
+        #expect(!main.follows(to: none, from: "/p/shop"), "gone, or a folder for passing files")
+        // Started in a folder of projects: the one it works in. Not one from somewhere else.
+        #expect(none.follows(to: other, from: "/p") && !none.follows(to: other, from: "/q") && !none.follows(to: other, from: "/p/bl"))
+    }
+
+    @Test func theFolderAnAIWorksInByNow() {
+        func line(_ folder: String, _ more: String = "") -> String { #"{"type":"user","isSidechain":false\#(more),"cwd":"\#(folder)","sessionId":"a"}"# }
+        func folder(_ lines: [String], known: String? = nil) -> String? { ClaudeTranscriptState.folder(in: Data(lines.joined(separator: "\n").utf8), known: known) }
+        #expect(folder([line("/p/shop"), line("/p/shop/copy"), #"{"type":"ai-title","aiTitle":"Shop"}"#]) == "/p/shop/copy")
+        #expect(folder([line("/p/shop"), line("/p/shop/copy")], known: "/p/shop") == "/p/shop/copy")
+        #expect(folder([line("/p/shop")], known: "/p/shop") == "/p/shop")
+        #expect(folder([line(##"/p/café \"x\""##)]) == "/p/café \"x\"")
+        // An agent's folder isn't the chat's; a line that quotes one isn't one; nor is one that was cut off.
+        #expect(folder([line("/p/shop"), #"{"isSidechain":true,"cwd":"/p/agent"}"#]) == "/p/shop")
+        #expect(folder([line("/p/shop"), line("/p/shop", #","text":"{\"cwd\":\"/tmp\"}""#)]) == "/p/shop")
+        #expect(folder([line("/p/shop"), #"{"type":"user","cwd":"/p/shop/co"#]) == "/p/shop")
+        #expect(folder([#"{"type":"ai-title","aiTitle":"Shop"}"#]) == nil && folder([]) == nil)
+        #expect(ClaudeTranscriptState.reading(Data(line("/p/shop").utf8), cutFirst: false).folder == "/p/shop")
+    }
 }

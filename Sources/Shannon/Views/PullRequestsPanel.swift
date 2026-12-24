@@ -22,33 +22,35 @@ struct ProjectPanel: View {
 
     var body: some View {
         let tab = model.window(windowID)?.activeTab
-        let folder = tab.flatMap(model.currentDirectory(of:))
+        let start = tab.flatMap(model.currentDirectory(of:))
         let pane = tab?.focusedPaneID
+        // Where the chat works on it, which can be another copy of the project than the one it started in.
+        let folder = pane.flatMap(model.projectFolder(ofPane:))
         let name = model.panelProject(in: windowID)
         Group {
-            if let folder {
+            if let start, let pane {
                 Group {
-                    switch PullRequestDesk.shared.place(of: folder) {
-                    case .looking:
+                    switch folder.map(PullRequestDesk.shared.place(of:)) {
+                    case .looking, nil:
                         PanelShell(name: name, back: back) { VoiceRing(mode: .loading).frame(width: 22, height: 22).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     case .nothing: nothing(name)
                     case .project(let desk):
                         ProjectFiles(desk: desk, name: name ?? (desk.root as NSString).lastPathComponent, windowID: windowID, model: model, pane: pane, back: back).id(desk.root)
                     }
                 }
-                .task(id: folder) {
+                .task(id: [start, folder, model.agents[pane]?.workFolder]) {
                     // What changed shows as it happens; GitHub is asked once a minute (PullRequestDesk).
                     while !Task.isCancelled {
-                        PullRequestDesk.shared.refresh(folder)
+                        model.lookAtProject(ofPane: pane)
                         try? await Task.sleep(for: .seconds(NSApp.isActive ? 5 : 30))
                     }
                 }
                 // A turn that ended may have changed files, pushed, or fixed a check.
-                .onChange(of: pane.flatMap { model.agents[$0]?.status }, initial: true) { was, now in
-                    guard now == .idle else { return }
+                .onChange(of: model.agents[pane]?.status, initial: true) { was, now in
+                    guard now == .idle, let folder else { return }
                     // What it was asked to put right, it has had its turn for.
                     if case .project(let desk) = PullRequestDesk.shared.place(of: folder), desk.askedToFix != nil { desk.askedToFix = nil }
-                    if was != now { PullRequestDesk.shared.refresh(folder, now: true) }
+                    if was != now { model.lookAtProject(ofPane: pane, now: true) }
                 }
             } else { nothing(name) }
         }
@@ -99,25 +101,20 @@ private struct PanelShell<Buttons: View, Content: View>: View {
 }
 
 private struct ProjectFiles: View {
-    enum Tab: String { case changes, files }
-
     let desk: ProjectDesk
     let name: String
     let windowID: UUID
     let model: AppModel
     let pane: UUID?
     let back: (() -> Void)?
-    /// What you picked; until then, the changes, or in a project that isn't on GitHub, its files.
-    @AppStorage("projectPanelTab") private var picked = ""
     @State private var search = ""
     @State private var searching = false
     @State private var openFolders: Set<String> = []
     @State private var pointerHere = false
-    @State private var everyOther = false
 
-    private var tab: Tab {
-        if let tab = Tab(rawValue: picked) { return tab }
-        return desk.local.map { $0.slug == nil && $0.files.isEmpty } == true ? .files : .changes
+    /// The one you picked here; until then, the changes, or in a project that isn't on GitHub, its files.
+    private var tab: ProjectDesk.List {
+        desk.list ?? (desk.local.map { $0.slug == nil && $0.files.isEmpty } == true ? .files : .changes)
     }
 
     var body: some View {
@@ -153,8 +150,8 @@ private struct ProjectFiles: View {
                     switch tab {
                     case .changes: ChangesList(desk: desk, name: name, windowID: windowID, model: model)
                     case .files: FilesList(desk: desk, windowID: windowID, model: model, search: search, open: $openFolders)
+                    case .pulls: PullsList(desk: desk, windowID: windowID, model: model, chat: PanelChat(model: model, pane: pane))
                     }
-                    others
                 } header: { sections }
             }
             .padding(.bottom, 16)
@@ -164,9 +161,12 @@ private struct ProjectFiles: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 16) {
-                section(.changes, (desk.local?.files.count).flatMap { $0 > 0 ? "Changed \($0)" : nil } ?? "Changed", help: "What changed in this project")
-                section(.files, "All files", help: "Everything in this project")
+            HStack(spacing: 14) {
+                // Without the numbers where there's no room for them.
+                ViewThatFits(in: .horizontal) {
+                    titles(changed: desk.local?.files.count ?? 0, pulls: desk.open.count)
+                    titles(changed: 0, pulls: 0)
+                }
                 Spacer(minLength: 0)
                 if tab == .files {
                     LookIcon("magnifyingglass", searching ? "Close the search" : "Find a file", size: 13, lit: searching) {
@@ -184,9 +184,19 @@ private struct ProjectFiles: View {
         .background(.look(Look.card))
     }
 
-    private func section(_ which: Tab, _ title: String, help: String) -> some View {
-        Button { picked = which.rawValue } label: {
-            Text(title).font(tab == which ? Look.bodyStrong : Look.body).foregroundStyle(.look(tab == which ? Look.text : Look.muted)).monospacedDigit()
+    private func titles(changed: Int, pulls: Int) -> some View {
+        HStack(spacing: 14) {
+            section(.changes, count("Changed", changed), help: "What changed in this project")
+            section(.files, "All files", help: "Everything in this project")
+            section(.pulls, count("Pull requests", pulls), help: "What’s been sent to GitHub, yours and others’")
+        }
+    }
+
+    private func count(_ name: String, _ n: Int) -> String { n == 0 ? name : "\(name) \(n)" }
+
+    private func section(_ which: ProjectDesk.List, _ title: String, help: String) -> some View {
+        Button { desk.list = which } label: {
+            Text(title).font(tab == which ? Look.bodyStrong : Look.body).foregroundStyle(.look(tab == which ? Look.text : Look.muted)).monospacedDigit().lineLimit(1).fixedSize()
                 .frame(height: 28).contentShape(.rect)
         }
         .buttonStyle(.pointer)
@@ -195,21 +205,6 @@ private struct ProjectFiles: View {
     }
 
     // MARK: Others'
-
-    /// The repository's other open pull requests.
-    @ViewBuilder private var others: some View {
-        let others = desk.open.filter { $0.number != desk.mine?.number }
-        if !others.isEmpty, tab == .changes {
-            Text("Waiting for a look").font(Look.labelStrong).foregroundStyle(.look(Look.faint))
-                .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
-            ForEach(everyOther ? others : Array(others.prefix(4))) { pr in
-                PullRequestRow(pr: pr) { withAnimation(.snappy(duration: 0.18)) { desk.viewing = pr } }
-            }
-            if others.count > 4, !everyOther {
-                LookLink("See all \(others.count)") { everyOther = true }.padding(.horizontal, 16).padding(.top, 6)
-            }
-        }
-    }
 
     /// One from the list: what it says, what it changes.
     @ViewBuilder private func other(_ pr: PullRequest) -> some View {
@@ -244,6 +239,74 @@ private struct PanelNote: View {
     var body: some View {
         Text(text).font(Look.body).foregroundStyle(.look(Look.muted)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity).padding(.horizontal, 28).padding(.vertical, 60)
+    }
+}
+
+// MARK: - Its pull requests
+
+/// The project's other open pull requests, then the last ones that went in. This branch's own is above the lists.
+private struct PullsList: View {
+    let desk: ProjectDesk
+    let windowID: UUID
+    let model: AppModel
+    let chat: PanelChat
+    @State private var every = false
+
+    var body: some View {
+        if desk.local == nil || desk.github == .looking && desk.local?.slug != nil {
+            VoiceRing(mode: .loading).frame(width: 22, height: 22).frame(maxWidth: .infinity).padding(.top, 60)
+        } else if let slug = desk.local?.slug {
+            switch desk.github {
+            case .needsTool, .signedOut: PanelNote("Once that’s set up below, the project’s pull requests show up here.")
+            case .failed where desk.open.isEmpty: PanelNote("GitHub didn’t answer. Shannon asks again in a minute.")
+            default: lists(slug)
+            }
+        } else {
+            LookEmpty("Not on GitHub", "Once this project is on GitHub, you send its changes from here, and see what others sent.", symbol: "arrow.triangle.pull") {
+                if chat.canAsk { Button("Ask \(chat.name) to put it there") { chat.ask(Self.putItThere) }.buttonStyle(.look(.plain)) }
+            }
+            .frame(minHeight: 360)
+        }
+    }
+
+    static let putItThere = "Put this project on GitHub. First tell me what you'd leave out (secrets, packages, builds), and ask me for its name and whether it should be private, and wait for my answer. "
+        + "Then set up git here if it isn't yet, commit, make the repository with gh, push, and give me its link."
+
+    @ViewBuilder private func lists(_ slug: String) -> some View {
+        let others = desk.open.filter { $0.number != desk.mine?.number }
+        let merged = (desk.merged ?? []).filter { $0.number != desk.mine?.number }.prefix(5)
+        Group {
+            if others.isEmpty {
+                if merged.isEmpty, desk.mine == nil {
+                    LookEmpty("No pull request yet", "Name your changes and send them: the pull request shows up here.", symbol: "arrow.triangle.pull").frame(minHeight: 300)
+                } else {
+                    Text(desk.mine.map { $0.state == .open || $0.state == .draft } == true ? "No other pull request is open." : "No pull request is open.")
+                        .font(Look.body).foregroundStyle(.look(Look.muted)).padding(.horizontal, 16).frame(height: 32)
+                }
+            } else {
+                heading("Waiting for a look")
+                ForEach(every ? others : Array(others.prefix(6))) { pr in row(pr) }
+                if others.count > 6, !every { LookLink("See all \(others.count)") { every = true }.padding(.horizontal, 16).padding(.top, 6) }
+            }
+            if !merged.isEmpty {
+                heading("Merged lately").padding(.top, 14)
+                ForEach(merged) { pr in row(pr) }
+            }
+            if let url = URL(string: "https://github.com/\(slug)/pulls?q=is%3Apr") {
+                LookLink("See them all on GitHub") { model.panelGivesWay(in: windowID); model.showPage(in: windowID); model.atlast(windowID).open(url) }
+                    .padding(.horizontal, 16).padding(.top, 12)
+            }
+        }
+        // Again when one goes in or another comes up.
+        .task(id: desk.open.map(\.number) + [desk.mine.map { $0.state == .merged ? -$0.number : $0.number } ?? 0]) { desk.readMerged() }
+    }
+
+    private func heading(_ words: String) -> some View {
+        Text(words).font(Look.labelStrong).foregroundStyle(.look(Look.faint)).padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ pr: PullRequest) -> some View {
+        PullRequestRow(pr: pr) { withAnimation(.snappy(duration: 0.18)) { desk.viewing = pr } }
     }
 }
 

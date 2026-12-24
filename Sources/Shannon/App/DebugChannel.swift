@@ -582,10 +582,10 @@ final class DebugChannel {
             if let w = Int(a1).flatMap({ model.layout.windows.indices.contains($0) ? model.layout.windows[$0].id : nil }) ?? keyWindowID { model.toggleSidebar(w) }
         case "panel":
             // panel <what> [argument]: the right panel's project, as its buttons do it. dump <path>: where it stands.
-            guard let w = keyWindowID, let desk = model.projectDesk(in: w) else { return DebugLog.write("panel: no project") }
+            guard let w = keyWindowID ?? model.layout.windows.first?.id, let desk = model.projectDesk(in: w) else { return DebugLog.write("panel: no project") }
             let rest = args.dropFirst(2).joined(separator: " ")
             switch a1 {
-            case "tab": UserDefaults.standard.set(rest, forKey: "projectPanelTab")
+            case "tab": desk.list = ProjectDesk.List(rawValue: rest)
             case "name": desk.title = rest
             case "about": desk.body = rest
             case "say": desk.message = rest
@@ -600,7 +600,7 @@ final class DebugChannel {
             case "newer": desk.getNewer {}
             case "write": desk.write(hint: "")
             case "refresh": desk.refresh()
-            case "see": if let n = Int(rest) { desk.viewing = desk.open.first { $0.number == n } }
+            case "see": if let n = Int(rest) { desk.viewing = (desk.open + (desk.merged ?? [])).first { $0.number == n } }
             case "file": model.showReview(rest, in: w, desk: desk)
             case "whole": model.showReview(rest, whole: true, in: w, desk: desk)
             case "close": model.closeReview(in: w)
@@ -609,7 +609,7 @@ final class DebugChannel {
                 debugWindow?.contentView.flatMap(page)?.clicked(onLink: DiffPage.showLong + (rest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""), at: 0)
             case "dump":
                 let l = desk.local, m = desk.mine
-                let lines = ["github \(desk.github)", "branch \(l?.branch ?? "-") base \(l?.base ?? "-") ahead \(l?.ahead ?? 0) unpushed \(l?.unpushed ?? 0) unfinished \(l?.unfinished ?? "-")",
+                let lines = ["root \(desk.root) copy \(l?.isCopy == true) list \(desk.list?.rawValue ?? "-") merged \((desk.merged ?? []).map(\.number))", "github \(desk.github)", "branch \(l?.branch ?? "-") base \(l?.base ?? "-") ahead \(l?.ahead ?? 0) unpushed \(l?.unpushed ?? 0) unfinished \(l?.unfinished ?? "-")",
                              "mine \(m.map { "#\($0.number) \($0.state) “\($0.title)” \($0.mergeState ?? "-")" } ?? "-")", "open \(desk.open.map(\.number))",
                              "working \(desk.working ?? "-") steps \(desk.steps) at \(desk.stepAt) \(desk.stepSays ?? "")", "problem \(desk.problem.map { "\($0.title) | \($0.text) | newer \($0.getsNewer) ask \($0.ask != nil)" } ?? "-")",
                              "title \(desk.title ?? "-")", "body \(desk.body ?? "-")", "review \(model.review(in: w).map { "\($0.current ?? "-") whole \($0.whole ?? "-") of \($0.files.count)" } ?? "-")"]

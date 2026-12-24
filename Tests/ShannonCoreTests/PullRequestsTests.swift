@@ -68,4 +68,9 @@ import Testing
         #expect(read("REBASE", squash: false, merge: false, rebase: true) == .init(defaultBranch: "trunk", method: .rebase, canPush: false))
         #expect(PullRequest.Repository.parse(Data("nope".utf8)) == nil)
     }
+
+    @Test func whenOneWentIn() {
+        let list = PullRequest.parse(list: Data(#"[{"number":4,"title":"Codes","url":"https://github.com/acme/shop/pull/4","state":"MERGED","author":{"login":"ana"},"headRefName":"codes","mergedAt":"2026-12-23T23:49:27Z"},{"number":3,"title":"Search","url":"https://github.com/acme/shop/pull/3","state":"OPEN","mergedAt":null}]"#.utf8))
+        #expect(list.map(\.state) == [.merged, .open] && list[0].mergedAt == Date(timeIntervalSince1970: 1_798_069_767) && list[1].mergedAt == nil)
+    }
 }

@@ -61,4 +61,4 @@ covered by `ProjectChangesTests` as far as the choice of steps goes, and by tryi
    Never against a real repository.
 5. Then move the sync line below forward.
 
-**Last confirmed in sync with the code:** 2026-12-22, with the commit that added this file.
+**Last confirmed in sync with the code:** 2026-12-23, when the panel began to follow an AI to its copy of the project.

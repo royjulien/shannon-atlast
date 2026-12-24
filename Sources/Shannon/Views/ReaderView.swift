@@ -296,7 +296,7 @@ struct ReaderView: View {
             openOutside: { [model, paneID] in model.openFile($0, from: paneID, outside: true) },
             fileAction: { [model, paneID] in model.openFile($0, from: paneID, as: $1) },
             folder: agent?.cwd,
-            project: agent?.cwd.flatMap { PullRequestDesk.shared.project(at: $0)?.root },
+            project: model.projectFolder(ofPane: paneID).flatMap { PullRequestDesk.shared.project(at: $0)?.root },
             agent: { [model, paneID] id in
                 guard let agent = model.agents[paneID], let path = agent.transcriptPath, let found = agent.usage?.subagents.first(where: { $0.id == id }) else { return nil }
                 return (found, path)

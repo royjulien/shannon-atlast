@@ -123,7 +123,7 @@ struct PullCard: View {
     @ViewBuilder private var now: some View {
         if pr.state == .merged {
             line(.check, "It’s in \(base) now.")
-            if mine, desk.working == nil, let local = desk.local, !local.onBase, !local.pastMerge {
+            if mine, desk.working == nil, let local = desk.local, !local.onBase, !local.isCopy, !local.pastMerge {
                 big("Go back to \(local.base)", help: "Its changes are in \(local.base) now: brings this project to it") { desk.backToBase() }
             }
         } else if pr.state == .closed {
@@ -501,6 +501,9 @@ struct PullRequestRow: View {
 
     /// "Bo, tests pass".
     private var detail: String {
+        if pr.state == .merged {
+            return [pr.author.isEmpty ? "Pull request \(pr.number)" : pr.author, pr.mergedAt.map { "merged " + $0.formatted(.relative(presentation: .named)) } ?? "merged"].joined(separator: ", ")
+        }
         let tests = pr.checks.failed > 0 ? "tests failed" : pr.checks.running > 0 ? "tests are running" : pr.checks.passed > 0 ? "tests pass" : nil
         let review = pr.review == .approved ? "someone said yes" : pr.review == .changesRequested ? "changes asked for" : pr.state == .draft ? "a draft" : nil
         return [pr.author.isEmpty ? "Pull request \(pr.number)" : pr.author, tests, review].compactMap { $0 }.joined(separator: ", ")

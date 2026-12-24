@@ -89,7 +89,7 @@ That last step gets the newest version on your Mac, so your next work starts fro
 
 ## Look at someone else's pull request
 
-The other open pull requests of the project are under **Waiting for a look**, below your changes.
+The panel's third list, **Pull requests**, has all of them *(next version)*. The open ones are under **Waiting for a look**, and the last ones that went in under **Merged lately**.
 
 1. Click one. You see who made it, what it's about and how its tests are doing.
 2. Click its changes to read them beside the chat, like your own.

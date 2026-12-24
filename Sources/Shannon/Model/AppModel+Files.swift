@@ -71,7 +71,8 @@ extension AppModel {
     func openFile(_ reference: String, from paneID: UUID, outside: Bool = false, as how: FileOpening = .open) {
         guard let tab = layout.location(ofPane: paneID)?.tab else { return }
         let folder = agents[paneID]?.cwd ?? sessions.currentDirectory(of: paneID) ?? tab.pane(paneID)?.cwd
-        guard let (path, line) = Self.resolveFile(reference, in: folder) else { NSSound.beep(); return }
+        // Named from where it works by now, else from where it started.
+        guard let (path, line) = agents[paneID]?.workFolder.flatMap({ Self.resolveFile(reference, in: $0) }) ?? Self.resolveFile(reference, in: folder) else { NSSound.beep(); return }
         let url = URL(fileURLWithPath: path)
         if outside || (how == .open && NSApp.currentEvent?.modifierFlags.contains(.command) == true) {
             Self.openOutside(path)
