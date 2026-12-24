@@ -140,7 +140,7 @@ final class Onboarding {
     private static func done(in model: AppModel) -> Set<FirstSteps.Step> {
         var done = Set<FirstSteps.Step>()
         if AIProvider.allCases.contains(where: { AIAccounts.shared.status($0).ready }) { done.insert(.ai) }
-        if AtlastHost.importedProfiles > 0 || AtlastHost.broughtSafariOver { done.insert(.browser) }
+        if AtlastHost.importedProfiles > 0 && AtlastHost.bringingOver == nil || AtlastHost.broughtSafariOver { done.insert(.browser) }
         if !model.projects.isEmpty { done.insert(.project) }
         if AtlastHost.hasTabsOfAIs { done.insert(.page) }
         if model.agents.count > 1 { done.insert(.two) }

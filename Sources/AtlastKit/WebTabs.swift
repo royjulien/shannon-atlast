@@ -409,11 +409,15 @@ final class FaviconStore {
         }
     }
 
-    /// Icons brought over from Chrome.
-    func save(_ icons: [String: Data]) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    /// Icons brought over from Chrome: a thousand small files, written away from the window.
+    func save(_ icons: [String: Data]) async {
+        let files = icons.map { (file($0.key), $0.value) }
+        await Task.detached { [folder] in
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (file, data) in files { try? data.write(to: file, options: .atomic) }
+        }.value
         for (host, data) in icons {
-            try? data.write(to: file(host), options: .atomic)
+            onDisk.removeValue(forKey: host) // it may have been looked for before it was here
             if images[host] != nil, let image = NSImage(data: data) { set(image, for: host) }
         }
     }

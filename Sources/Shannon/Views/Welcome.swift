@@ -159,14 +159,14 @@ struct Welcome: View {
     }
 
     private var browser: some View {
-        let imported = AtlastHost.importedProfiles, chrome = AtlastHost.hasChrome, safari = AtlastHost.broughtSafariOver
+        let imported = AtlastHost.importedProfiles, chrome = AtlastHost.hasChrome, safari = AtlastHost.broughtSafariOver, coming = AtlastHost.bringingOver
         return VStack(alignment: .leading, spacing: 0) {
             heading("Bring your browser over", "Shannon is a browser too. Your sign-ins, passwords, bookmarks and history come with you, and stay on this Mac.")
             VStack(spacing: 0) {
                 if chrome {
-                    row(app: "com.google.Chrome", "From Chrome", imported > 0 ? "\(imported == 1 ? "1 profile is" : "\(imported) profiles are") here" : ChromeFaces.names, extra: { ChromeFaces() }) {
-                        if imported > 0 { DoneMark() }
-                        Button(imported > 0 ? "Bring more over" : "Bring it over") { model.atlast(windowID).importFromChrome() }.buttonStyle(.look)
+                    row(app: "com.google.Chrome", "From Chrome", coming.map { "Bringing over \($0)" } ?? (imported > 0 ? "\(imported == 1 ? "1 profile is" : "\(imported) profiles are") here" : ChromeFaces.names), extra: { ChromeFaces() }) {
+                        if coming != nil { ProgressView().controlSize(.small) } else if imported > 0 { DoneMark() }
+                        Button(coming != nil ? "Show" : imported > 0 ? "Bring more over" : "Bring it over") { model.atlast(windowID).importFromChrome() }.buttonStyle(.look)
                     }
                     line
                 }

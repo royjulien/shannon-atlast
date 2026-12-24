@@ -40,7 +40,7 @@ enum SafariImport {
             profile.bookmarks = profile.bookmarks.isEmpty ? read.bookmarks : profile.bookmarks + [Bookmark(title: "From Safari", children: read.bookmarks)]
             profile.saveBookmarks()
         }
-        browser.history.merge(read.history, profile: id)
+        await browser.history.merge(read.history, profile: id)
         var passwords = 0
         if !read.passwords.isEmpty {
             do {

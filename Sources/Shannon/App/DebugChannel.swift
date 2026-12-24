@@ -202,6 +202,29 @@ final class DebugChannel {
                     try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
                 }
             }
+        case "asKey":
+            // asKey: the first window goes on as if it had the keyboard and Shannon were in front, though it's behind:
+            // what SwiftUI does only then (its own focus, for one) can be tested too.
+            if let window = debugWindow {
+                let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+                for name in ["isKeyWindow", "isMainWindow"] { class_replaceMethod(type(of: window), NSSelectorFromString(name), imp_implementationWithBlock(yes), "c@:") }
+                class_replaceMethod(type(of: NSApp!), NSSelectorFromString("isActive"), imp_implementationWithBlock(yes), "c@:")
+                NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+                window.becomeMain()
+                window.becomeKey()
+            }
+        case "focus?":
+            // focus? <path> <seconds>: each time the keyboard goes from one thing to another in the first window, and when.
+            if let window = debugWindow {
+                var lines: [String] = []
+                let watch = window.observe(\.firstResponder, options: [.initial]) { window, _ in
+                    lines.append(Date.now.formatted(date: .omitted, time: .standard) + " " + (window.firstResponder.map { "\(type(of: $0))" } ?? "nobody").prefix(90))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (Double(a2) ?? 10)) {
+                    watch.invalidate()
+                    try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+                }
+            }
         case "watchers?":
             // watchers? <path> [on]: the views that follow the pointer over the window, front to back, and what they
             // follow; with on, the window asks for mouse moves first.
@@ -324,6 +347,23 @@ final class DebugChannel {
                 let item = NSMenuItem()
                 item.tag = Int(a2) ?? 0
                 _ = debugWindow?.firstResponder?.tryToPerform(Selector(a1), with: item)
+            }
+        case "stalls":
+            // stalls <path> <seconds>: each time the window didn't answer for 100 ms or more, and when.
+            let end = Date.now.addingTimeInterval(Double(a2) ?? 30)
+            Thread.detachNewThread {
+                var lines: [String] = []
+                while Date.now < end {
+                    let asked = Date.now, answered = DispatchSemaphore(value: 0)
+                    DispatchQueue.main.async { answered.signal() }
+                    answered.wait()
+                    let took = Date.now.timeIntervalSince(asked)
+                    if took >= 0.1 {
+                        lines.append(asked.formatted(date: .omitted, time: .standard) + String(format: " %.2f s", took))
+                        try? lines.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
+                    }
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
             }
         case "menu":
             // menu <name>: the menu command with that name, picked.

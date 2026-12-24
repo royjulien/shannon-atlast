@@ -82,7 +82,13 @@ public enum AtlastHost {
     public static var hasTabsOfAIs: Bool { AppState.shared.sessions.contains { $0.activeTab != nil } }
 
     /// Chrome is on this Mac, with at least one profile.
-    public static var hasChrome: Bool { !ChromeProfile.all().isEmpty }
+    public static var hasChrome: Bool { ChromeProfile.isHere }
+    /// What's being brought over from Chrome right now: "Work, 1 of 3".
+    public static var bringingOver: String? {
+        let job = ChromeImportJob.shared
+        guard job.phase == .running else { return nil }
+        return (job.profile?.name ?? "it") + (job.total > 1 ? ", \(job.position) of \(job.total)" : "")
+    }
     /// How many profiles were brought over from Chrome; and whether Safari's things were.
     public static var importedProfiles: Int { AppState.shared.profiles.filter { $0.chromeID != nil }.count }
     public static var broughtSafariOver: Bool { Atlast.defaults.bool(forKey: SafariImport.doneKey) }
@@ -740,7 +746,7 @@ struct BrowserLayers: View {
         .ignoresSafeArea()
     }
 
-    /// A Chrome import that's running isn't something to lose to a stray click.
+    /// What you picked to bring over isn't something to lose to a stray click.
     private func close() {
         if browser.importRequest != nil { return }
         browser.library = nil

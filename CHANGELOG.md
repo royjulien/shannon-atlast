@@ -7,6 +7,7 @@ New:
 - The right panel has a third list, Pull requests: the ones waiting for a look, and the ones merged lately. It's always there, also with nothing changed. For a project that isn't on GitHub it says so, and your AI can put it there.
 - A new start, the first time Shannon opens: 5 steps on one card. Pick your AI (Claude, ChatGPT, Grok or Gemini) and get it installed and signed in right there, Chat or the terminal, your old browser brought over, how it looks, and how you know it needs you. Then your first chat starts, 4 small cards point at the places to know, and a short list in the sidebar says what's left to try. Seen it before? Help › The First Steps and Help › Show Me Around.
 - The card that asks you to sign in to your AI can be put away: Not now.
+- Bringing Chrome over is many times faster: a profile with 1,400 sites takes about 7 seconds instead of a minute and a half. And you don't have to wait for it: close its window and it carries on while you use Shannon.
 
 Fixed:
 
@@ -17,6 +18,7 @@ Fixed:
 - The right panel showed the folder a chat started in, so a chat whose AI works in a copy of the project (a git worktree) had no changes and no pull request to show. It follows the AI to its copy.
 - Netflix could go silent in the middle of a film, with a play button over it and the picture still going. It thought it had been paused for half an hour, because the browser had started the video again without its player knowing. The browser now asks Netflix's own player to play and pause, tells it when the video was started from elsewhere, and starts the film again where it was should it still close.
 - The list you pick in the right panel is remembered per project. Picking All files in one hid the changes and the pull request in the others.
+- The window could stop answering for seconds while a Chrome with many sites was brought over.
 - Some sites showed a letter instead of their icon in tabs, for good: the ones with no icon at the usual address, like pages on GitHub Pages. And a site that got a new icon kept its old one. The icon a page names now always wins.
 
 ## 0.2.1

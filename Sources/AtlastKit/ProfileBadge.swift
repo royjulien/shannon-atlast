@@ -79,7 +79,7 @@ private struct ProfileList: View {
         LookRule()
         LookMenuRow("New profile", symbol: "plus") { close(); browser.profileEditor = ProfileEditRequest() }
         if AtlastHost.hasChrome {
-            LookMenuRow("Bring one over from Chrome", symbol: "square.and.arrow.down") { close(); browser.importRequest = ImportRequest() }
+            LookMenuRow(AtlastHost.bringingOver.map { "Bringing over \($0)…" } ?? "Bring one over from Chrome", symbol: "square.and.arrow.down") { close(); browser.importRequest = ImportRequest() }
         }
     }
 

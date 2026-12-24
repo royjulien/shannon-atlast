@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ClaudeLibrary.shared.start(folder: model.supportFolder)
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
+        FirstRunCopy.keepDiary()
         // Restarted by scripts/dev-watch.sh on each save: don't take the keyboard.
         if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { return }
         #endif

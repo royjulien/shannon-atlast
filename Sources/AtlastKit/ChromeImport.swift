@@ -21,8 +21,19 @@ struct ChromeProfile: Identifiable, Hashable, Sendable {
     static let root = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/Google/Chrome")
 
+    /// Whether Chrome is on this Mac: asked while drawing, so its profiles aren't read for it.
+    static var isHere: Bool {
+        #if DEBUG
+        if ChromeStandIn.on { return true }
+        #endif
+        return FileManager.default.fileExists(atPath: root.appending(path: "Local State").path)
+    }
+
     /// Every profile listed in Chrome's Local State, sorted by name.
     static func all() -> [ChromeProfile] {
+        #if DEBUG
+        if ChromeStandIn.on { return ChromeStandIn.profiles }
+        #endif
         guard let data = try? Data(contentsOf: root.appending(path: "Local State")),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let cache = (json["profile"] as? [String: Any])?["info_cache"] as? [String: [String: Any]] else { return [] }
@@ -129,6 +140,9 @@ enum ChromeImporter {
     /// The AES key Chrome encrypts cookies and passwords with. Reading it makes macOS ask the user.
     /// Brave, Edge, Arc and the other Chrome-based browsers keep theirs under their own name.
     static func safeStorageKey(service: String = "Chrome Safe Storage") throws -> Data {
+        #if DEBUG
+        if ChromeStandIn.on { return Data(count: kCCKeySizeAES128) }
+        #endif
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -153,6 +167,9 @@ enum ChromeImporter {
     }
 
     static func read(_ profile: ChromeProfile, key: Data) throws -> ChromeData {
+        #if DEBUG
+        if ChromeStandIn.on { return ChromeStandIn.data(profile) }
+        #endif
         var data = ChromeData()
         var tally = Tally()
         data.cookies = cookies(in: profile.directory, key: key, tally: &tally)
@@ -164,8 +181,7 @@ enum ChromeImporter {
         data.history = history(in: profile.directory)
         data.bookmarks = bookmarks(in: profile.directory)
         data.tabs = SessionFile.openTabs(in: profile.directory)
-        // Storage Chrome keeps per embedding site ("…^0https://other.site") can't be recreated here.
-        data.storage = ChromeLocalStorage.read(profile: profile.directory).filter { !$0.key.contains("^") }
+        data.storage = ChromeLocalStorage.read(profile: profile.directory)
         data.favicons = favicons(in: profile.directory)
         return data
     }

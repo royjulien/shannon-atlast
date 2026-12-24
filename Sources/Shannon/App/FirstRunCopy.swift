@@ -56,6 +56,12 @@ enum FirstRunCopy {
         let reopened = (try? fm.attributesOfItem(atPath: again.path)[.modificationDate] as? Date).map { Date.now.timeIntervalSince($0) < 600 } ?? false
         try? fm.removeItem(at: again)
         if !reopened {
+            // Passwords brought over from your Chrome to try it: they're in the keychain, by profile.
+            for profile in (try? fm.contentsOfDirectory(atPath: folder.appending(path: "browser/Profiles").path)) ?? [] {
+                for service in ["app.atlast.test.passwords", "app.atlast.test.cards"] {
+                    SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: profile] as CFDictionary)
+                }
+            }
             for part in ["shannon", "browser", "ai"] { try? fm.removeItem(at: folder.appending(path: part)) }
             UserDefaults.standard.removePersistentDomain(forName: id)
             UserDefaults.standard.removePersistentDomain(forName: browserSettings)
@@ -85,6 +91,42 @@ enum FirstRunCopy {
         try? FileManager.default.removeItem(at: target)
         try? FileManager.default.copyItem(at: standIn, to: target)
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+    }
+
+    // MARK: What happened
+
+    /// Writes down each press, and how long it waited for the window: `diary.txt` in the copy's folder. For "I pressed
+    /// it and nothing happened": whether the press came late, or came and did nothing.
+    static func keepDiary() {
+        guard on else { return }
+        let file = folder.appending(path: "diary.txt")
+        try? "Opened \(Date.now.formatted(date: .abbreviated, time: .standard))\n".write(to: file, atomically: true, encoding: .utf8)
+        func write(_ line: String) {
+            guard let handle = try? FileHandle(forWritingTo: file) else { return }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data((Date.now.formatted(date: .omitted, time: .standard) + " " + line + "\n").utf8))
+            try? handle.close()
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            MainActor.assumeIsolated {
+                let late = ProcessInfo.processInfo.systemUptime - event.timestamp, at = event.locationInWindow, window = event.window
+                let hit = window?.contentView?.superview?.hitTest(at).map { String("\(type(of: $0))".prefix(40)) } ?? "nothing"
+                let step = Onboarding.shared.going ? "step \(Onboarding.shared.step.rawValue + 1)" : "after the steps"
+                write("\(event.type == .leftMouseDown ? "press" : "let go") at \(Int(at.x)),\(Int((window?.frame.height ?? 0) - at.y)) \(step), waited \(Int(late * 1000)) ms, on \(hit), front \(NSApp.isActive), key \(window?.isKeyWindow == true)")
+            }
+            return event
+        }
+        Thread.detachNewThread {
+            while true {
+                let asked = ProcessInfo.processInfo.systemUptime, answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                answered.wait()
+                let took = ProcessInfo.processInfo.systemUptime - asked
+                if took > 0.4, asked - start > 3 { write(String(format: "the window didn't answer for %.1f s", took)) }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
     }
 
     // MARK: Its menu

@@ -1,6 +1,6 @@
 ---
 title: Bring Chrome or Safari over
-description: Move your sign-ins, passwords, history and bookmarks into Shannon in a few minutes.
+description: Move your sign-ins, passwords, history and bookmarks into Shannon in a minute or two.
 ---
 
 Bring your old browser with you, so you don't start from zero. From Chrome, you stay signed in to most sites. Your old browser keeps its own copy, and nothing in it changes.
@@ -14,7 +14,9 @@ Bring your old browser with you, so you don't start from zero. From Chrome, you 
 5. Show it's you, with Touch ID or your Mac password.
 6. macOS asks about a key called Chrome Safe Storage. It's what unlocks Chrome's passwords. Type your Mac password and click Always Allow.
 
-A list shows each step as it's done. Then click **Done**, or open the profile right there.
+A list shows each step as it's done. It takes a few seconds for each profile, a little more for one you've used for years. You don't have to wait: click **Close, and carry on** and use Shannon meanwhile. To see how far it is, open the same window again.
+
+Then click **Done**, or open the profile right there.
 
 You can leave Chrome open the whole time. The same window opens from the profile menu, with **Bring one over from Chrome**.
 
