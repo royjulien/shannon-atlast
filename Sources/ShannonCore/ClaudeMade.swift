@@ -141,49 +141,21 @@ public struct MadeIndex: Codable, Sendable {
     }
 
     static func read(_ url: URL, into state: inout FileState) {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return }
-        defer { try? file.close() }
-        try? file.seek(toOffset: state.offset)
-        var carry = Data()
-        while true {
-            guard let chunk = try? file.read(upToCount: 8 << 20), !chunk.isEmpty else { break }
-            var data = carry
-            data.append(chunk)
-            guard let lastNewline = data.lastIndex(of: 0x0A) else { carry = data; continue }
-            let whole = data[data.startIndex...lastNewline]
-            read(lines: whole, into: &state)
-            state.offset += UInt64(whole.count)
-            carry = Data(data[(lastNewline + 1)...])
-        }
+        var tail = LineTail(at: state.offset)
+        tail.read(url.path) { line, _ in readLine(line, into: &state) }
+        state.offset = tail.lineStart
     }
 
-    /// Lines that can't be about pages or tasks are skipped without being parsed.
-    static func read(lines: Data, into state: inout FileState) {
-        lines.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            guard let base = raw.baseAddress else { return }
-            var start = 0
-            let count = raw.count
-            while start < count {
-                let rest = count - start
-                let end = memchr(base + start, 0x0A, rest).map { UnsafeRawPointer($0) - base } ?? count
-                let line = UnsafeRawBufferPointer(start: base + start, count: end - start)
-                if !line.isEmpty { readLine(line, into: &state) }
-                start = end + 1
-            }
-        }
-    }
-
-    private static let artifactsTool = Array("claude-artifacts__".utf8)
-    private static let docsTool = Array("Claude_Docs__".utf8)
+    private static let artifactsTool = Array("-artifacts__".utf8)
+    private static let docsTool = Array("_Docs__".utf8)
     private static let triggerTool = Array("\"RemoteTrigger\"".utf8)
     private static let toolResult = Array("\"tool_result\"".utf8)
     private static let titleMark = Array("-title\"".utf8)
     private static let cwdMark = Array("\"cwd\":\"".utf8)
 
-    private static func has(_ line: UnsafeRawBufferPointer, _ needle: [UInt8]) -> Bool {
-        needle.withUnsafeBytes { n in memmem(line.baseAddress, line.count, n.baseAddress, n.count) != nil }
-    }
+    private static func has(_ line: UnsafeRawBufferPointer, _ word: [UInt8]) -> Bool { TranscriptLine.find(word, in: line) != nil }
 
+    /// Lines that can't be about pages or tasks are skipped without being parsed.
     private static func readLine(_ line: UnsafeRawBufferPointer, into state: inout FileState) {
         if state.folder == nil, let cwd = quickString(after: cwdMark, in: line) { state.folder = cwd }
         let calls = has(line, artifactsTool) || has(line, docsTool) || has(line, triggerTool)
@@ -191,7 +163,7 @@ public struct MadeIndex: Codable, Sendable {
             && state.pending.keys.contains { has(line, Array($0.utf8)) }
         let titled = has(line, titleMark)
         guard calls || answers || titled,
-              let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { return }
+              let object = TranscriptLine.object(line, whole: true) else { return }
         let time = (object["timestamp"] as? String).flatMap(parseDate) ?? state.modified
         switch object["type"] as? String {
         case "custom-title": if let t = object["customTitle"] as? String, !t.isEmpty { state.title = t }

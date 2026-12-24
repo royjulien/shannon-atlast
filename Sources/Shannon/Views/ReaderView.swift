@@ -289,6 +289,7 @@ struct ReaderView: View {
             if let r = model.readerAttachRequest, r.pane == paneID, !isBehindPage { attach(r.files) }
         }
         .environment(\.readerActions, ReaderActions(
+            pane: paneID,
             run: { [model, paneID] in model.runForClaude($0, from: paneID, takeKeyboard: $1) },
             runState: { [model, paneID] in model.commandRuns[AppModel.runKey($0, claudePane: paneID)] },
             reportNow: { [model, paneID] in model.reportRunNow($0, claudePane: paneID) },

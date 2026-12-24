@@ -111,7 +111,7 @@ struct TurnView: View, Equatable {
                     }
                     // By index, so a new step adds a row and the others stay as they are.
                     ForEach(work.indices.dropFirst(hidden), id: \.self) { i in
-                        StepView(step: work[i], live: live, showCode: !focus, all: all, openTools: openTools, toggleTool: toggleTool)
+                        StepView(step: work[i], live: live, showCode: !focus, all: all, openTools: openTools, toggleTool: toggleTool).equatable()
                     }
                 }
                 .padding(.leading, 20)
@@ -470,7 +470,7 @@ struct NoteRow: View {
 
 // MARK: - The steps
 
-private struct StepView: View {
+private struct StepView: View, Equatable {
     let step: Conversation.Step
     let live: Bool
     /// Changes start with their lines shown ("Show Steps"); a click flips one.
@@ -478,6 +478,12 @@ private struct StepView: View {
     let all: Bool
     let openTools: Set<String>
     let toggleTool: (String) -> Void
+    var zoom = ReaderZoom.shared.scale
+
+    /// With each new step, the ones before stay as they're drawn.
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.step == b.step && a.live == b.live && a.showCode == b.showCode && a.all == b.all && a.openTools == b.openTools && a.zoom == b.zoom
+    }
 
     var body: some View {
         switch step {

@@ -13,15 +13,15 @@ public enum TranscriptLine {
     static let linesKept = 8, lineKept = 4096, kept = 32 * 1024
 
     /// The line's object, or nil when it isn't one, or holds none of `words` (in quotes: `"user"`), which is found
-    /// out without parsing it.
-    public static func object(_ line: UnsafeRawBufferPointer, with words: [[UInt8]] = []) -> [String: Any]? {
-        guard line.count > cutAbove else { return parsed(line, with: words) }
+    /// out without parsing it. `whole`: nothing is cut out.
+    public static func object(_ line: UnsafeRawBufferPointer, with words: [[UInt8]] = [], whole: Bool = false) -> [String: Any]? {
+        guard line.count > cutAbove, !whole else { return parsed(line, with: words) }
         return shortened(line).withUnsafeBytes { parsed($0, with: words) }
     }
 
-    public static func object(_ line: some StringProtocol, with words: [[UInt8]] = []) -> [String: Any]? {
+    public static func object(_ line: some StringProtocol, with words: [[UInt8]] = [], whole: Bool = false) -> [String: Any]? {
         var line = String(line)
-        return line.withUTF8 { object(UnsafeRawBufferPointer($0), with: words) }
+        return line.withUTF8 { object(UnsafeRawBufferPointer($0), with: words, whole: whole) }
     }
 
     private static func parsed(_ line: UnsafeRawBufferPointer, with words: [[UInt8]]) -> [String: Any]? {
@@ -172,6 +172,8 @@ public struct LineTail: Equatable, Sendable {
     public private(set) var offset: UInt64
     /// The start of a line not finished yet.
     private var partial = Data()
+    /// Where in the file that line starts.
+    public var lineStart: UInt64 { offset - UInt64(partial.count) }
 
     public init(at offset: UInt64 = 0) { self.offset = offset }
 
@@ -185,21 +187,30 @@ public struct LineTail: Equatable, Sendable {
         // 4 MB at a time, each let go before the next, keeps memory flat however long the file.
         while offset < limit, autoreleasepool(invoking: {
             guard let chunk = try? file.read(upToCount: Int(min(limit - offset, 4 * 1024 * 1024))), !chunk.isEmpty else { return false }
-            let start = offset - UInt64(partial.count)
-            offset += UInt64(chunk.count)
-            let buffer = partial.isEmpty ? chunk : partial + chunk
-            var at = 0
-            buffer.withUnsafeBytes { bytes in
-                while let newline = TranscriptLine.find(UInt8(ascii: "\n"), in: bytes, from: at) {
-                    if skip { skip = false } else if newline > at {
-                        take(UnsafeRawBufferPointer(rebasing: bytes[at..<newline]), start + UInt64(at))
-                    }
-                    at = newline + 1
-                }
-            }
-            partial = skip ? Data() : Data(buffer.dropFirst(at))
+            feed(chunk, skipFirst: &skip, take)
             return true
         }) {}
+    }
+
+    /// The file's next piece, for one that isn't read from the disk as it is (packed).
+    public mutating func feed(_ chunk: Data, _ take: (UnsafeRawBufferPointer, UInt64) -> Void) {
+        var skip = false
+        feed(chunk, skipFirst: &skip, take)
+    }
+
+    private mutating func feed(_ chunk: Data, skipFirst skip: inout Bool, _ take: (UnsafeRawBufferPointer, UInt64) -> Void) {
+        let start = lineStart, buffer = partial.isEmpty ? chunk : partial + chunk
+        offset += UInt64(chunk.count)
+        var at = 0
+        buffer.withUnsafeBytes { bytes in
+            while let newline = TranscriptLine.find(UInt8(ascii: "\n"), in: bytes, from: at) {
+                if skip { skip = false } else if newline > at {
+                    take(UnsafeRawBufferPointer(rebasing: bytes[at..<newline]), start + UInt64(at))
+                }
+                at = newline + 1
+            }
+        }
+        partial = skip ? Data() : Data(buffer.dropFirst(at))
     }
 
     /// The last line, when the file ends without closing it.
