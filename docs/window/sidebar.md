@@ -47,7 +47,7 @@ Any of these folds it, and opens it again:
 - A double click on the sidebar's edge.
 - Dragging that edge far to the left.
 
-Folded, each project is a small tile with 2 letters of its name. The circle in its corner tells you when a chat works, needs you or is done. Rest the pointer on a tile for the list of its chats. Click it to go straight back to the chat you were last on in that project. *(next version)* The tile with a number is for chats in no project. The four pages aren't there while it's folded: use the **View** menu or `⌘K`.
+Folded, each project is a small tile with 2 letters of its name. The circle in its corner tells you when a chat works, needs you or is done. Rest the pointer on a tile for the list of its chats. Click it to go straight back to the chat you were last on in that project. The tile with a number is for chats in no project. The four pages aren't there while it's folded: use the **View** menu or `⌘K`.
 
 Each browser profile remembers its own sidebar, folded or open.
 

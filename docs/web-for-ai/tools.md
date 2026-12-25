@@ -165,7 +165,7 @@ The answer comes back with the time it took, the result (up to 20,000 characters
 `request_user` shows you a question above the message field and waits for your answer, up to 10 minutes. Your AI is told to use it for sign-ins, codes, captchas, payments and unclear choices.
 
 - `question`: 1 short question, for 1 task.
-- `steps`: what you do there, in order, as short lines *(next version)*.
+- `steps`: what you do there, in order, as short lines.
 - `choices`: answers you can click. You can always type your own.
 - `tab`: the tab where you're needed. It gives you the **Show the page** button.
 

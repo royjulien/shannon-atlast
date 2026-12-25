@@ -12,7 +12,7 @@ Your AI stops when it needs you: to pick something, to allow a command, to agree
 | You are | You see |
 | --- | --- |
 | In that chat | A yellow card, right above the message field |
-| On a web page | The question over the page, with its answers. Next to a chat too, when it's about that page *(next version)*. A long command is cut short: click the arrows to read all of it in the chat |
+| On a web page | The question over the page, with its answers. Next to a chat too, when it's about that page. A long command is cut short: click the arrows to read all of it in the chat |
 | In another chat | The chat moves to **Needs you** at the top of the sidebar |
 | In another window | A card at the foot of the sidebar, with the question. After a few seconds it folds back into that profile's picture. Click either one to go there |
 | In another app | A notification with a sound, and a number on Shannon's icon in the Dock |
@@ -57,7 +57,7 @@ When your AI works in the browser, it may need you there: to sign in, to type a 
 - **Show the page**, to go to that page. With several pages, there's a button for each site,
 - **Not now**, to say no.
 
-The card stays while you go to the page, so you can read what to do as you do it. It's the same in every window and profile *(next version)*. If it's in the way, click the arrow in its corner: it folds to one line everywhere, until you press **Open** *(next version)*.
+The card stays while you go to the page, so you can read what to do as you do it. It's the same in every window and profile. If it's in the way, click the arrow in its corner: it folds to one line everywhere, until you press **Open**.
 
 If it wants a code, there's a **Code** field. Your Mac offers the code you just got in Messages. Pick it and it's sent right away.
 
