@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+Fixed:
+
+- A long message of yours, opened with "Show all", can be scrolled to its end. It stayed stuck to the top of the chat.
+
 ## 0.2.5
 
 Better:

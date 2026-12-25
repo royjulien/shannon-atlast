@@ -419,7 +419,7 @@ struct ReaderView: View {
                         // you scroll through what followed; the next one pushes it away.
                         ForEach(Self.sections(feed.rows), id: \.id) { section in
                             if let prompt = section.prompt, case .prompt(let text) = prompt.kind {
-                                StickySection(measured: { [frames] in frames.cards[section.id] = $0 }) {
+                                StickySection(measured: { messageMeasured(section.id, $0) }) {
                                     MessageBubble(turn: prompt, text: text)
                                 } rows: {
                                     ForEach(section.rows) { row in
@@ -626,7 +626,22 @@ struct ReaderView: View {
     private var answerPlace: CGFloat? {
         guard let feed, let row = QuietChat.unread(feed.rows, after: frames.read), let top = frames.answers[row.id] else { return nil }
         let card = feed.rows.last { if case .prompt = $0.turn.kind { true } else { false } }.flatMap { frames.cards[$0.id] } ?? 0
-        return max(0, top - card - ReaderStyle.gap - StickySectionStyle.margin)
+        return max(0, top - (StickySectionStyle.sticks(card, in: lastOffset.container) ? card : 0) - ReaderStyle.gap - StickySectionStyle.margin)
+    }
+
+    /// A message shown whole scrolls with the rest, from its first line: that's where it was clicked, stuck to the top
+    /// with its place in the conversation maybe far above.
+    private func messageMeasured(_ id: Int, _ height: CGFloat) {
+        let before = frames.cards[id], view = lastOffset.container
+        frames.cards[id] = height
+        guard let before, view > 0, StickySectionStyle.sticks(before, in: view), !StickySectionStyle.sticks(height, in: view),
+              let top = frames.sections[id]?.minY, top < 0 else { return }
+        settleTask?.cancel()
+        settleTask = nil
+        pinned = false
+        frames.held = false
+        let y = max(0, lastOffset.y + top - StickySectionStyle.margin)
+        Task { @MainActor in position.scrollTo(y: y) }
     }
 
     /// You're at the end and saw what's there: it follows the end until another answer starts.
@@ -1213,9 +1228,11 @@ private struct DownButton: View {
     }
 }
 
-private enum StickySectionStyle {
+enum StickySectionStyle {
     /// Around the message, where it covers what scrolls under it.
     static let margin: CGFloat = 6
+    /// Not one shown whole: it would cover what follows, and its own end could never be scrolled to.
+    static func sticks(_ height: CGFloat, in view: CGFloat) -> Bool { height <= max(180, view * 0.4) }
 }
 
 /// A message and what followed it. The message sticks to the top of the list while its
@@ -1240,7 +1257,8 @@ private struct StickySection<Card: View, Rows: View>: View {
                         .frame(height: 14).offset(y: 14).allowsHitTesting(false)
                 }
                 .visualEffect { [height] content, proxy in
-                    let scrolledPast = -proxy.frame(in: .scrollView).minY
+                    let view = proxy.bounds(of: .scrollView)?.height ?? .infinity
+                    let scrolledPast = StickySectionStyle.sticks(proxy.size.height - 2 * StickySectionStyle.margin, in: view) ? -proxy.frame(in: .scrollView).minY : 0
                     return content.offset(y: min(max(0, scrolledPast), max(0, height - proxy.size.height)))
                 }
                 .zIndex(1)
