@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+Fixed:
+
+- Shannon could close by itself, with all its chats and tabs, when an AI ended at the very moment it connected to the browser.
+
 ## 0.2.6
 
 Fixed:
