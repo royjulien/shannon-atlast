@@ -22,6 +22,8 @@ struct TerminalInput: NSViewRepresentable {
     /// Set while the field holds text not yet settled (dictation as you speak): it isn't in `text` until
     /// it settles, but the field isn't empty, so a placeholder mustn't show over it.
     var composing: Binding<Bool> = .constant(false)
+    /// What was deleted from the field: ⌘Z brings it back once the field is empty.
+    var cleared: String?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = CaretFollowingScrollView()
@@ -64,6 +66,7 @@ struct TerminalInput: NSViewRepresentable {
         view.keyTarget = keyTarget
         view.onDropFiles = onDropFiles
         view.onFocusChange = onFocusChange
+        view.cleared = cleared
         view.insertionPointColor = Theme.accent
         if view.font != font {
             view.font = font
@@ -73,6 +76,8 @@ struct TerminalInput: NSViewRepresentable {
         // throw away what you're saying.
         if !view.hasMarkedText(), view.string != text {
             view.string = text
+            // Its steps back were about the text that was there.
+            if let storage = view.textStorage { view.undoManager?.removeAllActions(withTarget: storage) }
             view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0)) // after a completion
         }
         if context.coordinator.focusRequest != focusRequest {
@@ -222,6 +227,25 @@ final class BlockCursorTextView: NSTextView {
         onComposing?(hasMarkedText())
     }
 
+    var cleared: String?
+
+    /// ⌘Z. The Mac's own takes back the last step, and only while the field stays: this brings back the whole text,
+    /// also after another chat, or a restart.
+    @objc func undo(_ sender: Any?) {
+        guard string.isEmpty, let cleared else { undoManager?.undo(); return }
+        super.insertText(cleared, replacementRange: NSRange(location: 0, length: 0))
+    }
+
+    @objc func redo(_ sender: Any?) { undoManager?.redo() }
+
+    private func mayUndo(_ action: Selector?) -> Bool? {
+        switch action {
+        case #selector(undo(_:)): (string.isEmpty && cleared != nil) || undoManager?.canUndo == true
+        case #selector(redo(_:)): undoManager?.canRedo == true
+        default: nil
+        }
+    }
+
     // Told a beat later: the keyboard can move while SwiftUI is updating its views.
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
@@ -275,11 +299,11 @@ final class BlockCursorTextView: NSTextView {
 
     // A plain-text view turns Paste off when there's only a picture to paste.
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action == #selector(paste(_:)) && pastesFiles ? true : super.validateMenuItem(item)
+        mayUndo(item.action) ?? (item.action == #selector(paste(_:)) && pastesFiles ? true : super.validateMenuItem(item))
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        item.action == #selector(paste(_:)) && pastesFiles ? true : super.validateUserInterfaceItem(item)
+        mayUndo(item.action) ?? (item.action == #selector(paste(_:)) && pastesFiles ? true : super.validateUserInterfaceItem(item))
     }
 
     override func keyDown(with event: NSEvent) {

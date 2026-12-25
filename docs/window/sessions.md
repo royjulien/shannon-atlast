@@ -94,10 +94,16 @@ Click the group's name to fold it, or press `⌥⌘C`. Double-click it to change
 
 Click the × on its row, or press `⌘W` in the chat. If the AI is working or a command runs, Shannon asks first.
 
-There is no button to reopen a closed chat. Claude keeps its chats on your Mac, though, so you can get one back:
+Your AI keeps its conversations on your Mac, so you can get one back *(next version)*:
 
-1. Right-click the project and pick **New Terminal**.
-2. Type `claude --resume` and pick the chat from the list.
+1. Press `⌘K` and type a few letters of its name, of its project or of its AI.
+2. Pick it under **Earlier sessions**. It opens with everything that was said.
+
+For the ones of one project, right-click the project and pick **Earlier Sessions…**.
+
+Had you written something you didn't send? It's in the field again. You also find it in `⌘K`, under **Not sent yet**.
+
+In version 0.2.6 and before, right-click the project, pick **New Terminal**, type `claude --resume` and pick the chat from the list.
 
 Closed a whole window by mistake? **File › Reopen Closed Window** brings it back with its chats. It remembers the last 10.
 
@@ -113,7 +119,7 @@ What doesn't come back:
 
 - An answer that was still being written when you quit. Ask again.
 - Programs you ran in a terminal, like a dev server. Start them again.
-- A chat whose AI you ended yourself, for example with `/exit`. It's a plain terminal after that.
+- A chat whose AI had stopped, for example with `/exit`. It has a bar with **Continue** *(next version)*.
 
 ## Quit without losing anything
 

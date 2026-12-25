@@ -15,7 +15,7 @@ struct SearchPalette: View {
     var body: some View {
         GeometryReader { geo in palette(in: geo.size.height).frame(width: geo.size.width, height: geo.size.height, alignment: .top) }
             .ignoresSafeArea()
-            .onAppear { focused = true }
+            .onAppear { focused = true; model.lookForPastChats(); if let words = model.searchStart { query = words; model.searchStart = nil } }
             .onChange(of: query) { selection = 0 }
             .transition(.opacity)
             .accessibilityElement(children: .contain)
@@ -119,6 +119,20 @@ struct SearchPalette: View {
                 model.open(tab.id)
             }
         }
+        let past = model.pastChats.filter { matches($0.title, $0.ai.name, model.projectName(ofFolder: $0.folder)) }.prefix(text.isEmpty ? 4 : 8).map { chat in
+            PaletteItem(id: "e-\(chat.id)", icon: .ai(chat.ai), title: chat.title,
+                        detail: "\(model.projectName(ofFolder: chat.folder)), \(chat.last.formatted(.relative(presentation: .named)))") { model.openPast(chat, in: windowID) }
+        }
+        // Written and not sent: in a chat you closed, or one still open.
+        let closed = model.draftStore.closed.filter { matches($0.draft.words, $0.chat) }.prefix(text.isEmpty ? 3 : 6).map { kept in
+            PaletteItem(id: "d-\(kept.id)", icon: .symbol("pencil.line"), title: Self.line(kept.draft.words), detail: "\(kept.chat), closed") { model.open(kept, in: windowID) }
+        }
+        let written = model.openDrafts.filter { matches($0.words, $0.tab.displayTitle) }.prefix(text.isEmpty ? 3 : 6).map { draft in
+            PaletteItem(id: "o-\(draft.pane)", icon: .symbol("pencil.line"), title: Self.line(draft.words), detail: draft.tab.displayTitle) {
+                if let home = model.windowID(containingTab: draft.tab.id), home != windowID { model.windows?.focusWindow(for: home) }
+                model.open(draft.tab.id)
+            }
+        }
         let pages = atlast.openPages.filter { matches($0.title, $0.address, $0.chat ?? "") }.prefix(text.isEmpty ? 4 : 6).map { page in
             PaletteItem(id: "t-\(page.id)", icon: .page(page), title: page.title, detail: page.chat.map { "Claude’s, for \($0)" } ?? page.host) { atlast.show(page: page) }
         }
@@ -136,7 +150,8 @@ struct SearchPalette: View {
             PaletteItem(id: "r-\(routine.id)", icon: .symbol("clock"), title: routine.name, detail: routine.schedule()) { model.go(to: .scheduled, in: windowID) }
         }
         let actions = text.isEmpty ? self.usual : Array(self.actions.filter { matches($0.title, $0.detail ?? "") }.prefix(6))
-        var out = [PaletteSection(title: "Sessions", items: Array(sessions)), PaletteSection(title: "Web tabs", items: Array(pages)),
+        var out = [PaletteSection(title: "Sessions", items: Array(sessions)), PaletteSection(title: "Not sent yet", items: Array(written) + Array(closed)),
+                   PaletteSection(title: "Earlier sessions", items: Array(past)), PaletteSection(title: "Web tabs", items: Array(pages)),
                    PaletteSection(title: "Library", items: Array(made)), PaletteSection(title: "Scheduled", items: Array(routines)),
                    PaletteSection(title: "Sites", items: places), PaletteSection(title: "Your commands", items: commands),
                    PaletteSection(title: "Do something", items: actions)].filter { !$0.items.isEmpty }
@@ -152,6 +167,8 @@ struct SearchPalette: View {
         }
         return out
     }
+
+    private static func line(_ words: String) -> String { String(words.split(whereSeparator: \.isWhitespace).prefix(30).joined(separator: " ").prefix(90)) }
 
     private var newSessionPlace: String {
         let project = model.window(windowID)?.activeTab.flatMap(model.project(ofTab:))
@@ -204,7 +221,7 @@ struct PaletteSection: Identifiable {
 }
 
 struct PaletteItem: Identifiable {
-    enum Icon { case status(AppModel.PaneStatus), page(OpenPage), symbol(String), claude, secret }
+    enum Icon { case status(AppModel.PaneStatus), page(OpenPage), symbol(String), ai(AIProvider), claude, secret }
     let id: String
     let icon: Icon
     let title: String
@@ -227,6 +244,7 @@ private struct PaletteRow: View {
                     case .secret: VoiceRing(mode: .secret).frame(width: 14, height: 14)
                     case .page(let page): PageIcon(page)
                     case .symbol(let name): Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(.look(Look.text))
+                    case .ai(let ai): AIBadge(ai: ai, size: 16)
                     case .claude: VoiceRing(mode: .quiet).frame(width: 14, height: 14)
                     }
                 }

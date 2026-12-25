@@ -119,6 +119,8 @@ final class AppModel {
     var importing: (candidates: [ImportCandidate], windowID: UUID)?
     /// The window whose search (⌘K) is open.
     var searching: UUID?
+    /// What Search opens with in its field.
+    @ObservationIgnored var searchStart: String?
     /// The chat whose AI, model, permissions and memory show over its window.
     var sessionCard: UUID?
     /// Windows whose floating chat shows Claude's full answer.
@@ -159,7 +161,7 @@ final class AppModel {
     /// When another AI was last given a message.
     @ObservationIgnored private var handedOver: [UUID: Date] = [:]
     /// Per pane, the messages of yours its AI didn't take: the chat shows them as not sent.
-    private(set) var unsent: [UUID: [String]] = [:]
+    private(set) var unsent: [UUID: [String]] = [:] { didSet { saveDraftsSoon() } }
     @ObservationIgnored private var confirming: [UUID: Task<Void, Never>] = [:]
     /// When each pane's Claude last went busy.
     @ObservationIgnored private var busySince: [UUID: Date] = [:]
@@ -244,6 +246,7 @@ final class AppModel {
         }
         clipboard.start()
         if migrating { scheduleSave() }
+        loadDrafts()
     }
 
     // MARK: - Sidebar
@@ -390,6 +393,11 @@ final class AppModel {
         session.view.send(txt: "\r")
         confirm(text, in: paneID)
     }
+
+    /// What an AI didn't take, or was still to get.
+    func notTaken(_ paneID: UUID) -> [String] { (unsent[paneID] ?? []) + (heldMessages[paneID]?.map(\.text) ?? []) }
+
+    func bringBack(unsent words: [String], in paneID: UUID) { unsent[paneID] = words }
 
     private func settle(unsent text: String, in paneID: UUID) {
         guard var left = unsent[paneID], let i = left.firstIndex(of: text) else { return }
@@ -579,7 +587,11 @@ final class AppModel {
 
     /// What you typed in a pane's Chat field and the files you attached, not sent yet.
     /// Kept here: the view goes away when you switch to another tab.
-    @ObservationIgnored var readerDrafts: [UUID: ReaderDraft] = [:]
+    @ObservationIgnored var readerDrafts: [UUID: ReaderDraft] = [:] { didSet { saveDraftsSoon() } }
+    /// Those of closed chats, and what was last written to disk (AppModel+Past.swift).
+    var draftStore = DraftStore()
+    @ObservationIgnored var savedDrafts: DraftStore?
+    @ObservationIgnored var draftSave: Task<Void, Never>?
     /// Goes up when an answer came too late and is back among the drafts.
     var draftsGivenBack = 0
     /// When you last answered each Claude's question: a double click is one answer.
@@ -664,6 +676,7 @@ final class AppModel {
     func saveNow() {
         saveTask?.cancel()
         do { try store.save(layout) } catch { NSLog("Shannon: save failed: \(error)") }
+        saveDrafts()
     }
 
     // MARK: - Windows
@@ -811,6 +824,7 @@ final class AppModel {
 
     /// Kills a pane's shell and drops what was known about it.
     private func forgetPane(_ paneID: UUID) {
+        keepDraft(ofClosing: paneID)
         sessions.terminate(paneID)
         fileEditors[paneID]?.stop()
         let waited = attentionPanes.contains(paneID)
@@ -870,6 +884,8 @@ final class AppModel {
     func sessionUpdated(paneID: UUID, autoTitle: String?, cwd: String?) {
         // A file pane's shell is hidden: its title and folder are the file's.
         guard let (wid, t) = layout.location(ofPane: paneID), let pane = t.pane(paneID), pane.filePath == nil else { return }
+        // Its AI stopped, or isn't back yet: still that conversation, by its name.
+        let autoTitle = agents[paneID] == nil ? pane.agentSession?.title ?? autoTitle : autoTitle
         if let autoTitle, paneTitles[paneID] != autoTitle { paneTitles[paneID] = autoTitle }
         let newTitle = paneID == t.focusedPaneID ? autoTitle ?? t.autoTitle : t.autoTitle
         let newCwd = cwd ?? pane.cwd
@@ -956,10 +972,7 @@ final class AppModel {
 
     /// The tab's automatic name comes from its focused pane's shell.
     private func refreshTabTitle(_ tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID),
-              tab.pane(tab.focusedPaneID)?.filePath == nil, // a file pane's shell is hidden
-              let title = sessions.existing(tab.focusedPaneID)?.autoTitle, title != tab.autoTitle else { return }
-        updateTab(tabID) { $0.autoTitle = title }
+        if let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) { nameFromShell(tab.focusedPaneID) }
     }
 
     func moveTabToNewWindow(_ tabID: UUID) {
@@ -1134,6 +1147,7 @@ final class AppModel {
             let firstRead = agent?.backgroundWork == true && previous?.usage == nil
             if previous == nil, let agent {
                 prompted[paneID] = nil
+                resumeLaunched.remove(paneID)
                 startupUntil[paneID] = Date().addingTimeInterval(agent.resumed ? Self.startupGrace : Self.newSessionGrace)
                 DebugLog.write("agent \(paneID.uuidString.prefix(4)) appeared, resumed=\(agent.resumed)")
             }
@@ -1169,13 +1183,17 @@ final class AppModel {
         } else if let ref {
             agentSession = ref
         } else if agent == nil, previous != nil, !agentStillRunning {
-            // Claude exited while we watched (/exit, ^C): nothing left to resume.
-            // A quit or crash never gets here, so the reference survives for the next launch.
-            agentSession = reopenUpdated(paneID, was: previous?.ai, saved: agentSession) ? agentSession : nil
+            // It exited while we watched (/exit, ^C, or it couldn't go on: signed out, no connection). Its conversation
+            // is offered where it was; only a quit or a crash of Shannon's has it started again at the next launch.
+            if !reopenUpdated(paneID, was: previous?.ai, saved: agentSession) {
+                if agentSession?.ai == nil, agentSession?.hasTranscript(in: ClaudeLibrary.chats) == false { agentSession = nil } // nothing was said
+                agentSession?.ended = true
+            }
         }
         if agentSession != pane.agentSession || tmuxSession != pane.tmuxSession {
             updatePane(paneID) { $0.agentSession = agentSession; $0.tmuxSession = tmuxSession }
         }
+        if agent == nil, previous != nil { nameFromShell(paneID) }
     }
 
     /// ChatGPT quits once it has updated itself, and asks to be started again: Shannon does, in the same
@@ -1347,14 +1365,27 @@ final class AppModel {
         tmuxAlive[paneID] = nil
         keptConversation[paneID] = nil
         enter(recovery.command(cwd: pane.cwd), in: paneID)
+        // It never came up (its app is gone, or quit at once): offered again.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            if let self, self.agents[paneID] == nil { self.resumeLaunched.remove(paneID) }
+        }
     }
 
     /// Every pane, in every window, that offers to resume or reattach.
-    var recoverablePanes: [UUID] { layout.windows.flatMap(\.tabs).flatMap(\.paneIDs).filter { recovery($0) != nil } }
+    var recoverablePanes: [UUID] { layout.windows.flatMap(\.tabs).flatMap(\.paneIDs).filter { recovery($0)?.isEnded == false } }
 
     func resumeAll() { recoverablePanes.forEach(resumeAgent) }
 
-    func dismissResume(_ paneID: UUID) { updatePane(paneID) { $0.agentSession = nil; $0.tmuxSession = nil } }
+    func dismissResume(_ paneID: UUID) {
+        updatePane(paneID) { $0.agentSession = nil; $0.tmuxSession = nil }
+        nameFromShell(paneID)
+    }
+
+    private func nameFromShell(_ paneID: UUID) {
+        guard let shell = sessions.existing(paneID) else { return }
+        sessionUpdated(paneID: paneID, autoTitle: shell.autoTitle, cwd: shell.currentDirectory)
+    }
 
     /// A bell (unless you're looking at the pane), or Claude finishing or asking (`force`).
     func markAttention(pane paneID: UUID, force: Bool = false) {
@@ -1498,6 +1529,8 @@ struct ReaderDraft {
     var files: [URL] = []
     /// Sent or queued messages Claude's files don't show yet, kept while you're on another tab.
     var pending: [ReaderView.PendingMessage] = []
+    /// What was deleted from the field.
+    var memory = DraftMemory()
 }
 
 /// Appends to $SHANNON_SUPPORT_DIR/debug.log when SHANNON_DEBUG=1.

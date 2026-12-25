@@ -21,6 +21,7 @@ The list already has what you're most likely to want:
 
 - Up to 5 chats. The ones that need you come first.
 - Up to 4 web tabs.
+- Your last messages not sent yet, and up to 4 earlier sessions *(next version)*.
 - **Open a private window**, and **Use dark mode** or **Use light mode**.
 
 So when a chat waits for an answer, `⌘K` and then Return takes you there.
@@ -31,6 +32,8 @@ So when a chat waits for an answer, `⌘K` and then Return takes you there.
 | --- | --- |
 | **Go to** | The address you typed, like `github.com` |
 | **Sessions** | Chats and terminals in all your windows, by their name or their project's |
+| **Not sent yet** | Messages you wrote and didn't send, also from chats you closed *(next version)* |
+| **Earlier sessions** | Conversations with Claude, ChatGPT, Grok and Gemini that aren't open now, by name, AI or project *(next version)* |
 | **Web tabs** | The tabs open in this window, and the ones your AI has open |
 | **Library** | Pages, designs and docs Claude made |
 | **Scheduled** | Your scheduled jobs, by name or by what they do |
@@ -73,6 +76,6 @@ You don't have to go down to them. Type, then press the keys.
 
 - It looks at names, not inside your conversations, and not inside your files. To look for words on a web page, press `⌘F` there.
 - To find a file of your project, use [Files](../code/files.md).
-- It doesn't find chats you closed. See [how to get one back](sessions.md#close-one-and-find-it-back).
+- A chat you closed is under **Earlier sessions** *(next version)*. See [how to get one back](sessions.md#close-one-and-find-it-back).
 - Some websites have a `⌘K` of their own. While you type in such a page, the keys go to the page. Click in the chat, or use **Search** in the sidebar.
 - **Sites** only has the profile this window is in. Another profile's history doesn't show.

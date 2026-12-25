@@ -244,7 +244,16 @@ extension AppModel {
     /// Returns that tab.
     @discardableResult
     func openChat(session id: String, folder: String?, in windowID: UUID) -> UUID? {
-        if let pane = agents.first(where: { $0.value.sessionID == id })?.key, let (home, tab) = layout.location(ofPane: pane) {
+        openChat(AgentSessionRef(sessionID: id, title: nil, arguments: ["claude"], cwd: folder), in: windowID)
+    }
+
+    @discardableResult
+    func openChat(_ session: AgentSessionRef, in windowID: UUID) -> UUID? {
+        let id = session.sessionID, folder = session.cwd
+        let shown = agents.first { $0.value.sessionID == id }?.key
+            ?? layout.windows.flatMap(\.tabs).flatMap(\.panes).first { $0.agentSession?.sessionID == id && agents[$0.id] == nil }?.id
+        if let pane = shown, let (home, tab) = layout.location(ofPane: pane) {
+            if agents[pane] == nil { resumeAgent(pane) } // it stopped there: it goes on there
             if tab.isSplit { focusPane(pane) }
             open(tab.id)
             if home != windowID { windows?.focusWindow(for: home) }
@@ -261,7 +270,11 @@ extension AppModel {
         let made = tab
         update(windowID) { $0.insert(made, at: project.map { .intoProject($0.id) } ?? .end) }
         showNewChat(in: windowID)
-        enter(AgentSessionRef(sessionID: id, title: nil, arguments: ["claude"], cwd: cwd).resumeCommand, in: made.focusedPaneID)
+        let pane = made.focusedPaneID
+        updatePane(pane) { $0.agentSession = session; $0.ai = session.ai }
+        if let title = session.title { updateTab(made.id) { $0.autoTitle = title } }
+        resumeAgent(pane)
+        if let kept = draftStore.take(session: id) { putBack(kept, in: pane) }
         return made.id
     }
 

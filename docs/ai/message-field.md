@@ -17,6 +17,13 @@ The box at the bottom of a chat is where you talk to your AI. Type and press `�
 
 The box grows with your text, up to 8 lines. Then it scrolls.
 
+## Get back what you wrote
+
+What you write stays in its chat until you send it, also when you go to another chat or quit Shannon *(next version)*.
+
+- Deleted it? Click **Undo delete** in the empty field, or press `⌘Z`. It's there for messages of 12 letters or more.
+- Closed the chat? Press `⌘K`. It's under **Not sent yet**. Pick it, and the chat opens again with your message in the field. Shannon keeps the last 30.
+
 ## Add a file or a picture
 
 Do it any of these ways:
