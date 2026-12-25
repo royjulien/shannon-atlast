@@ -11,7 +11,14 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public private(set) var tabs: [TerminalTab]
     public private(set) var groups: [UUID: TabGroup]
-    public private(set) var activeTabID: UUID?
+    public private(set) var activeTabID: UUID? {
+        didSet {
+            guard let id = activeTabID, id != oldValue else { return }
+            recent = [id] + ((oldValue.map { [$0] } ?? []) + recent.filter { $0 != oldValue }).filter { $0 != id && tab($0) != nil }
+        }
+    }
+    /// The chats you were on, the last one first.
+    private var recent: [UUID] = []
     public var frame: WindowFrame?
     /// The browser profile the window was in, which of its tabs if they're not the profile's own (another window
     /// has those), and its view (chat, both, web): it opens the same way.
@@ -30,7 +37,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     }
 
     // Groups are stored as an array in JSON; a UUID-keyed dictionary encodes as a flat key/value list.
-    private enum CodingKeys: String, CodingKey { case id, tabs, groups, activeTabID, frame, browserProfile, browserTabs, view }
+    private enum CodingKeys: String, CodingKey { case id, tabs, groups, activeTabID, frame, browserProfile, browserTabs, view, recent }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -42,6 +49,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         browserProfile = try c.decodeIfPresent(String.self, forKey: .browserProfile)
         browserTabs = try c.decodeIfPresent(String.self, forKey: .browserTabs)
         view = try c.decodeIfPresent(String.self, forKey: .view)
+        recent = try c.decodeIfPresent([UUID].self, forKey: .recent) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -54,6 +62,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         try c.encodeIfPresent(browserProfile, forKey: .browserProfile)
         try c.encodeIfPresent(browserTabs, forKey: .browserTabs)
         try c.encodeIfPresent(view, forKey: .view)
+        if !recent.isEmpty { try c.encode(recent, forKey: .recent) }
     }
 
     // MARK: - Queries
@@ -62,6 +71,10 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public var activeTab: TerminalTab? { activeTabID.flatMap { tab($0) } }
 
     public func tab(_ id: UUID) -> TerminalTab? { tabs.first { $0.id == id } }
+    /// The one of these you were on last, else the first.
+    public func lastUsed(of some: [TerminalTab]) -> TerminalTab? {
+        ([activeTabID].compactMap { $0 } + recent).lazy.compactMap { id in some.first { $0.id == id } }.first ?? some.first
+    }
     public func tab(containingPane paneID: UUID) -> TerminalTab? { tabs.first { $0.paneIDs.contains(paneID) } }
     public func index(of id: UUID) -> Int? { tabs.firstIndex { $0.id == id } }
     public func group(_ id: UUID) -> TabGroup? { groups[id] }

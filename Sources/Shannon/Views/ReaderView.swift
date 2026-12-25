@@ -606,7 +606,7 @@ struct ReaderView: View {
         let answer = last?.answer.reduce(0) { $0 + $1.count } ?? 0
         let results = last?.steps.reduce(0) { if case .tool(let call) = $1, call.result != nil { $0 + 1 } else { $0 } } ?? 0
         return "\(feed?.conversation.turns.count ?? 0)/\(last?.steps.count ?? 0)/\(results)/\(answer)/\(last?.duration != nil)"
-            + "/\(waiting.count)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
+            + "/\(waiting.count)/\(model.unsent[paneID]?.count ?? 0)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
             // The cards under it: agents and commands at work, Claude's web tabs.
             + "/\(model.showAgentStrip && AgentsCard.shows(agent) ? Helper.all(of: agent).count : 0)/\(windowID.map { model.atlast($0).usesTabs(chat: paneID) } ?? false)"
     }
@@ -952,7 +952,7 @@ struct ReaderView: View {
                 let why = EmptyChat.of(model.agents[paneID], asks: d != nil, fieldUp: session?.showsField == true)
                 if why != emptyWhy { emptyWhy = why }
             }
-            let s = d == nil && isUnanswered ? session?.lastSaid(to: lastSent) : nil
+            let s = d == nil && isUnanswered ? session?.lastSaid(to: lastSent, before: alreadySaid) : nil
             if s != said { said = s }
             if d != dialog {
                 // Not from a page you're typing in: your next Return would answer for you.
@@ -974,6 +974,11 @@ struct ReaderView: View {
             if !pending.isEmpty { dropDelivered() }
             try? await Task.sleep(for: .milliseconds(150))
         }
+    }
+
+    /// What the conversation has, near its end.
+    private var alreadySaid: [String] {
+        (feed?.conversation.turns.suffix(3) ?? []).flatMap { $0.steps.compactMap { if case .text(let text) = $0 { text } else { nil } } }
     }
 
     /// Your last message, in the conversation or on its way there.
@@ -1076,7 +1081,8 @@ struct ReaderView: View {
     /// The end of the conversation: your just-sent message (dimmed until Claude's files have it), the ones queued
     /// while it works, then what it's doing. When the turn ends that line becomes "Took 43 s", in the same spot.
     @ViewBuilder private func pendingArea(_ agent: AgentSnapshot?) -> some View {
-        let shown = waiting
+        let unsent = model.unsent[paneID] ?? []
+        let shown = waiting.filter { message in !unsent.contains { $0.hasPrefix(message.text) } }
         let sent = shown.filter { !$0.queued }
         let queued = shown.filter(\.queued)
         // Claude's screen is ahead of its files; but once the last turn has ended (and no
@@ -1089,6 +1095,18 @@ struct ReaderView: View {
                       since: (sent.isEmpty ? last?.startedAt : nil) ?? sent.last?.at ?? activitySince)
         }
         if !queued.isEmpty { QueuedMessages(messages: queued) }
+        ForEach(Array(unsent.enumerated()), id: \.offset) { _, text in
+            let mine = pending.last { text.hasPrefix($0.text) }
+            VStack(alignment: .trailing, spacing: 6) {
+                MessageBubble(text: mine?.text ?? text, files: mine?.files ?? [], startedAt: mine?.at, dimmed: false)
+                HStack(spacing: 12) {
+                    Label("Not sent", systemImage: "exclamationmark.circle").foregroundStyle(.look(Look.danger))
+                    LookLink("Send again", font: Theme.reader(13)) { model.retry(text, in: paneID) }
+                    LookLink("Edit", font: Theme.reader(13)) { model.retry(text, in: paneID, edit: true) }
+                }
+                .font(Theme.reader(13))
+            }
+        }
     }
 
     /// What its app says it's doing, when that's more than one of its made-up words ("Cogitating…").

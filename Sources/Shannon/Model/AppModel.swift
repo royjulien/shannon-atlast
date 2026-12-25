@@ -158,6 +158,9 @@ final class AppModel {
     @ObservationIgnored private var heldMessages: [UUID: [(text: String, focus: Bool)]] = [:]
     /// When another AI was last given a message.
     @ObservationIgnored private var handedOver: [UUID: Date] = [:]
+    /// Per pane, the messages of yours its AI didn't take: the chat shows them as not sent.
+    private(set) var unsent: [UUID: [String]] = [:]
+    @ObservationIgnored private var confirming: [UUID: Task<Void, Never>] = [:]
     /// When each pane's Claude last went busy.
     @ObservationIgnored private var busySince: [UUID: Date] = [:]
     /// Tabs you marked unread yourself (their panes are in `attentionPanes` too).
@@ -343,7 +346,55 @@ final class AppModel {
             // A question can come up in that moment; the text waits in Claude's message box meanwhile.
             if !answering, let self, self.asksSomething(paneID) { self.whenAnswered(paneID) { _ in view?.send(txt: "\r") } }
             else { view?.send(txt: "\r") }
+            if !answering { self?.confirm(text, in: paneID) }
         }
+    }
+
+    /// Sees that a message was taken. A Return can be lost on a long one: it stood in ChatGPT's field, unsent, and
+    /// nothing said so. While it's still there, Return again; then the chat says it wasn't sent.
+    private func confirm(_ text: String, in paneID: UUID) {
+        // A command may leave no trace.
+        guard let first = text.first, !"/!#".contains(first), agents[paneID] != nil else { return }
+        let sent = Date(), before = agents[paneID]?.lastPrompt
+        settle(unsent: text, in: paneID)
+        confirming[paneID]?.cancel()
+        confirming[paneID] = Task { @MainActor [weak self] in
+            var looks = 0, returns = 0
+            while looks < 6 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, let agent = self.agents[paneID], let session = self.sessions.existing(paneID) else { return }
+                if self.asksSomething(paneID) { continue }
+                looks += 1
+                if session.holds(text) {
+                    if returns < 3 { returns += 1; session.view.send(txt: "\r") }
+                } else if agent.status == .busy || self.busySince[paneID].map({ $0 > sent }) == true || agent.lastPrompt != before || session.shows(text) {
+                    return
+                }
+            }
+            guard let self, let agent = self.agents[paneID], let session = self.sessions.existing(paneID),
+                  session.holds(text) || agent.ai != nil else { return }
+            DebugLog.write("agent \(paneID.uuidString.prefix(4)) didn't take a message, returns=\(returns)")
+            self.unsent[paneID, default: []].append(text)
+            if !self.isVisibleToUser(pane: paneID) { self.tellNeedsYou(paneID, agent) }
+        }
+    }
+
+    /// "Send again", under a message that wasn't sent; `edit` puts it back in Chat's field instead.
+    func retry(_ text: String, in paneID: UUID, edit: Bool = false) {
+        settle(unsent: text, in: paneID)
+        guard let session = sessions.existing(paneID), agents[paneID] != nil, !edit else {
+            if sessions.existing(paneID)?.holds(text) == true { sessions.existing(paneID)?.view.send(txt: "\u{3}") } // out of its field
+            return giveBack(text, to: paneID)
+        }
+        guard session.holds(text) else { return send(text, toPane: paneID, pressReturn: true) }
+        session.view.send(txt: "\r")
+        confirm(text, in: paneID)
+    }
+
+    private func settle(unsent text: String, in paneID: UUID) {
+        guard var left = unsent[paneID], let i = left.firstIndex(of: text) else { return }
+        left.remove(at: i)
+        unsent[paneID] = left.isEmpty ? nil : left
     }
 
     /// Another AI can take a message: its message field is up (typed over a question, the Return would answer
@@ -358,7 +409,7 @@ final class AppModel {
     static let handOverTime: TimeInterval = 5
 
     /// A message of yours waits here for the AI to be ready for it.
-    func isHolding(_ paneID: UUID) -> Bool { heldMessages[paneID]?.isEmpty == false || asksSomething(paneID) }
+    func isHolding(_ paneID: UUID) -> Bool { heldMessages[paneID]?.isEmpty == false || unsent[paneID] != nil || asksSomething(paneID) }
 
     private func hold(_ text: String, toPane paneID: UUID, focus: Bool) {
         heldMessages[paneID, default: []].append((text, focus))
@@ -783,7 +834,7 @@ final class AppModel {
         move(\.titleBars); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
         move(\.readerPanes); move(\.dialogPanes); move(\.focusRequests); move(\.readerDrafts); move(\.readerPlaces); move(\.fileEditors)
         move(\.claudeAsking); move(\.startupUntil); move(\.askedAtStart); move(\.prompted); move(\.busySince); move(\.lastPick)
-        move(\.heldMessages); move(\.handedOver); move(\.runnerPanes); move(\.openedRunnerPanes); move(\.panelShows)
+        move(\.heldMessages); move(\.handedOver); move(\.unsent); move(\.runnerPanes); move(\.openedRunnerPanes); move(\.panelShows)
         move(\.pickedModel); move(\.pickedEffort); move(\.queuedPick)
         move(\.pickedPermission); move(\.queuedPermission); move(\.permissionTrouble)
         if let new, heldMessages[new] != nil { sendHeld(new) }
@@ -1072,6 +1123,10 @@ final class AppModel {
                 DebugLog.write("agent \(paneID.uuidString.prefix(4)) \(previous?.status.rawValue ?? "nil") -> \(agent?.status.rawValue ?? "nil") visible=\(isVisibleToUser(pane: paneID)) active=\(NSApp.isActive)")
             }
             agents[paneID] = agent
+            // Sent after all, from the terminal.
+            if let prompt = agent?.lastPrompt, prompt != previous?.lastPrompt {
+                for text in unsent[paneID] ?? [] where AIScreen.isSame(prompt, text) { settle(unsent: text, in: paneID) }
+            }
             if agent?.usage?.signedOut == true, previous?.usage?.signedOut != true { ClaudeAccount.shared.chatSignedOut() }
             if let want = focusRequests[paneID], agent?.usage?.focusView == want { focusRequests[paneID] = nil }
             // A session answered long ago with a shell left running reads as working until its
@@ -1152,23 +1207,28 @@ final class AppModel {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) reopened and asked nothing, not a finish")
             finished = false
         }
-        let needsInput = agent.status == .waiting
-        guard finished || needsInput, !isVisibleToUser(pane: paneID),
-              let (wid, tab) = layout.location(ofPane: paneID), let w = window(wid) else { return }
+        guard !isVisibleToUser(pane: paneID) else { return }
+        if agent.status == .waiting { return tellNeedsYou(paneID, agent) }
+        guard finished, let (tab, title, place) = news(of: paneID, agent) else { return }
+        notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.lastPrompt)
+    }
+
+    /// Marks a chat you can't see, and says how macOS tells it; nil when something in Shannon does.
+    private func news(of paneID: UUID, _ agent: AgentSnapshot) -> (tab: UUID, title: String, place: String?)? {
+        guard let (wid, tab) = layout.location(ofPane: paneID), let w = window(wid) else { return nil }
         markAttention(pane: paneID, force: true)
         // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
         // above the message field, says enough. No banner.
-        guard !isInFront(tab.id) else { return }
+        guard !isInFront(tab.id) else { return nil }
         // In another window than the one you're in: that one shows it (NewsWatch).
-        guard !news.tells(ofWindow: wid) else { return }
-        let place = project(ofTab: tab)?.name ?? tab.groupID.flatMap { w.group($0)?.name }
+        guard !news.tells(ofWindow: wid) else { return nil }
         // In a split tab, name the pane's own session so you know which one it is.
-        let title = tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle
-        let ai = (agent.ai ?? .claude).name
-        guard needsInput else {
-            notifier?.post(.finished, tabID: tab.id, headline: "\(ai) is done", title: title, place: place, detail: agent.lastPrompt)
-            return
-        }
+        return (tab.id, tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle,
+                project(ofTab: tab)?.name ?? tab.groupID.flatMap { w.group($0)?.name })
+    }
+
+    private func tellNeedsYou(_ paneID: UUID, _ agent: AgentSnapshot) {
+        guard let (tab, title, place) = news(of: paneID, agent) else { return }
         // The question itself is what you want to read; it comes on its screen a moment after it says it has one.
         Task { @MainActor [weak self] in
             for _ in 0..<12 where self?.question(ofPane: paneID) == nil {
@@ -1176,8 +1236,8 @@ final class AppModel {
                 guard self?.agents[paneID]?.status == .waiting else { return }
             }
             guard let self, self.attentionPanes.contains(paneID), !self.isVisibleToUser(pane: paneID) else { return }
-            self.notifier?.post(.needsInput, tabID: tab.id, headline: self.question(ofPane: paneID) ?? "\(ai) needs you", title: title, place: place,
-                                detail: agent.lastPrompt)
+            self.notifier?.post(.needsInput, tabID: tab, headline: self.question(ofPane: paneID) ?? "\((agent.ai ?? .claude).name) needs you",
+                                title: title, place: place, detail: agent.lastPrompt)
         }
     }
 
@@ -1375,7 +1435,7 @@ final class AppModel {
     func status(ofPane paneID: UUID, in tab: TerminalTab) -> PaneStatus {
         let agent = agents[paneID]
         if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) || claudeAsking.contains(paneID)
-            || pagesWaiting[paneID] != nil { return .needsYou }
+            || unsent[paneID] != nil || pagesWaiting[paneID] != nil { return .needsYou }
         if attentionPanes.contains(paneID) { return rang(paneID, in: tab) ? .needsYou : .finished } // bell, or Claude done
         if agent?.status == .busy { return .working }
         // Claude's own status says it all: what it printed while loading isn't news.

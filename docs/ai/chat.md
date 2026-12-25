@@ -13,6 +13,7 @@ Yours are on the right. While you scroll through a long answer, your message sta
 
 - Rest the pointer on a message to see when you sent it.
 - A long message is folded. Click it to see all of it.
+- If your AI didn't take a message, it stays in the chat with **Not sent** under it. Click **Send again**, or **Edit** to change it first. *(next version)*
 - Click a picture you sent to open it.
 
 ## The answer

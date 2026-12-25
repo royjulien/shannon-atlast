@@ -274,6 +274,16 @@ struct ProjectRail: View {
 
     static let width: CGFloat = 56
 
+    /// A click on a tile: back to the chat you were on there. On it already, or none there: its list.
+    private func go(_ tabs: [TerminalTab], list: () -> Void) {
+        guard let window = model.window(windowID), let last = window.lastUsed(of: tabs),
+              last.id != window.activeTabID || model.place(of: windowID) != nil || !model.stage(windowID).chatOnScreen else { return list() }
+        hoverSerial += 1 // a list about to open stays away
+        shown = nil
+        showLoose = false
+        model.open(last.id)
+    }
+
     /// "Winter Sale" is WS, "Shannon" is Sh, "OSC" is OS: two letters tell projects apart better than one.
     static func initials(_ name: String) -> String {
         let words = name.split { !$0.isLetter && !$0.isNumber }
@@ -348,13 +358,13 @@ struct ProjectRail: View {
         let words = "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")"
         // Not a Button: a button keeps the mouse to itself while it's down, so the tile could never be
         // dragged to a new place. A tap does what the button did.
-        let toggle = { shown = shown == project.id ? nil : project.id }
+        let click = { go(tabs) { shown = shown == project.id ? nil : project.id } }
         return label(Self.initials(project.name), active: active, ring: ring(tabs), hinted: hinted)
         .handCursor()
-        .onTapGesture(perform: toggle)
+        .onTapGesture(perform: click)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { toggle() }
+        .accessibilityAction { click() }
         .onHover { rest(on: project.id.uuidString, $0) }
         .help(hinted ? "Move to \(project.name)" : words)
         .accessibilityLabel(words)
@@ -380,7 +390,7 @@ struct ProjectRail: View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
         let tabs = items.compactMap { if case .tab(let tab) = $0 { tab } else { nil } }
         let words = "\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project"
-        return Button { showLoose.toggle() } label: {
+        return Button { go(tabs) { showLoose.toggle() } } label: {
             label("\(tabs.count)", active: active, ring: ring(tabs), hinted: hinted)
         }
         .buttonStyle(.pointer)

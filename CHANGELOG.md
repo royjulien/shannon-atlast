@@ -10,6 +10,12 @@ Better:
 - A long answer no longer carries you to its end while it's written. Chat stops where the answer starts, with your message above it, and you read down at your own pace. Scroll to the end, or click the round arrow, and it follows the end again.
 - The list of accounts under a sign-in field always starts below the field, fits on the screen and scrolls. Each account is there once, and the one the page asks about is first.
 - Suggestions in forms are one line each, without "From Chrome", and a word typed as Vichy, vichy and VICHY is one suggestion.
+- With the sidebar folded, a click on a project goes straight back to the chat you were last on there. Rest the pointer on it for the list, as before.
+
+Fixed:
+
+- A message ChatGPT, Grok or Gemini didn't take was lost without a word. Shannon now checks that each one went through, and presses Return again if it's still in the terminal's field. If that doesn't help, the message stays in the chat, marked Not sent, with Send again and Edit, and you're told if you're elsewhere.
+- After such a message, a "ChatGPT says" box repeated the answer before it.
 
 ## 0.2.4
 

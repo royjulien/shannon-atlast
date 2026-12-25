@@ -123,8 +123,7 @@ public struct AIScreen: Equatable, Sendable {
             guard read(screen, by: ai).state == .field, let mark = rows.lastIndex(where: isMark) else { return nil }
             field = mark
         }
-        if let start = sent?.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " "), !start.isEmpty,
-           rows[field...].prefix(3).contains(where: { $0.contains(start) }) { return nil }
+        if let sent, holds(screen, by: ai, sent) { return nil }
         var top = rows[..<field].lastIndex(where: isMark).map { $0 + 1 } ?? max(0, field - most)
         // Over the rest of that message.
         if top > 0, isMark(rows[top - 1]) { while top < field, !rows[top].isEmpty { top += 1 } }
@@ -132,6 +131,38 @@ public struct AIScreen: Equatable, Sendable {
         while top < end, rows[top].allSatisfy(\.isWhitespace) { top += 1 }
         while end > top, rows[end - 1].allSatisfy(\.isWhitespace) { end -= 1 }
         return top < end ? max(top, end - most)..<end : nil
+    }
+
+    /// Its message field still has what you sent: the Return was lost. A long one shows as "[Pasted Content 1204 chars]".
+    public static func holds(_ screen: [String], by ai: AIProvider, _ sent: String) -> Bool {
+        let rows = screen.map { plain($0, by: ai) }
+        guard let start = start(of: sent), read(screen, by: ai).state == .field,
+              let field = ai == .claude ? claudeField(rows) : rows.lastIndex(where: isMark) else { return false }
+        let end = rows[(field + 1)...].firstIndex(where: isRule) ?? rows.count
+        let there = words(rows[field..<end].joined(separator: " "))
+        return there.contains(start) || (sent.count > 400 || sent.contains("\n")) && (there.contains("[Pasted Content") || there.contains("[Pasted text"))
+    }
+
+    /// What you sent is above its field: taken, whatever became of it.
+    public static func shows(_ screen: [String], by ai: AIProvider, _ sent: String) -> Bool {
+        guard let start = start(of: sent) else { return true }
+        return !holds(screen, by: ai, sent) && words(screen.map { plain($0, by: ai) }.joined(separator: " ")).contains("❯ " + start)
+    }
+
+    /// What's on screen is what the conversation has already: an earlier answer, not a word on your last message.
+    public static func repeats(_ rows: [String], _ conversation: [String]) -> Bool {
+        func bare(_ text: String) -> String { String(text.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains)) }
+        let lines = rows.map(bare).filter { $0.count >= 16 }, all = conversation.map(bare).joined(separator: " ")
+        return !lines.isEmpty && lines.filter(all.contains).count * 2 > lines.count
+    }
+
+    /// A prompt in its file is this message (which may have more: what goes with files, say).
+    public static func isSame(_ prompt: String, _ sent: String) -> Bool { start(of: sent).map { words(prompt).hasPrefix($0) } ?? false }
+
+    private static func words(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    private static func start(of sent: String) -> String? {
+        let start = sent.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " ")
+        return start.isEmpty ? nil : start
     }
 
     /// A line the AI's app wrote itself, which its conversation file leaves out: an error ("■ You've hit your
