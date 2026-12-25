@@ -13,6 +13,7 @@ Yours are on the right. While you scroll through a long answer, your message sta
 
 - Rest the pointer on a message to see when you sent it.
 - A long message is folded. Click it to see all of it.
+- If your AI didn't take a message, it stays in the chat with **Not sent** under it. Click **Send again**, or **Edit** to change it first.
 - Click a picture you sent to open it.
 
 ## The answer
@@ -84,6 +85,8 @@ Select it, then press `⌘C`. You can select across many paragraphs at once. Cod
 Selecting is enough to copy. To turn that off, use **Settings › Chat** and switch off **Copy what I select**.
 
 ## Long chats
+
+When a new answer is longer than the window, Chat stops at its first line, with your message above it. The rest is written below while you read down. Click the round arrow to follow the end instead.
 
 A long chat opens at its end. Scroll up and earlier messages load by themselves. The round arrow button takes you back to the latest one.
 

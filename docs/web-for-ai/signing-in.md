@@ -19,6 +19,7 @@ The question comes with buttons:
 
 - **Show the page** takes you to the tab it's stuck on.
 - The answers, if it gave some. Click one, or type your own.
+- The steps, if there are several, one under the other. They stay on the page while you do them.
 - **Not now** sends it on without an answer. It's told you didn't answer.
 
 It waits up to 10 minutes. After that it's told you didn't answer. When you're ready, write in the chat to go on.

@@ -496,13 +496,18 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
                           isPanel: screen.state == .panel, isOther: screen.state == .other, isUpdating: updating)
     }
 
-    /// What the terminal shows under your last message, for when the conversation has no answer to show.
-    func lastSaid(to sent: String?) -> OpenDialog? {
+    /// Its message field still has what you sent, or that's nowhere on its screen.
+    func holds(_ sent: String) -> Bool { AIScreen.holds(screenRows(), by: agent?.ai ?? .claude, sent) }
+    func shows(_ sent: String) -> Bool { AIScreen.shows(screenRows(), by: agent?.ai ?? .claude, sent) }
+
+    /// What the terminal shows under your last message, for when the conversation has no answer to show. Not what
+    /// it had said before, which the conversation has.
+    func lastSaid(to sent: String?, before conversation: [String]) -> OpenDialog? {
         let ai = agent?.ai ?? .claude
         let t = view.getTerminal()
         let lines = (0..<t.rows).map { t.getLine(row: $0) }
         let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
-        guard let rows = AIScreen.said(text, by: ai, sent: sent) else { return nil }
+        guard let rows = AIScreen.said(text, by: ai, sent: sent), !AIScreen.repeats(Array(text[rows]), conversation) else { return nil }
         return OpenDialog(ai: ai, rows: rows.map { lines[$0].map(Self.attributed) ?? AttributedString() }, text: Array(text[rows]), keys: [], isOther: true)
     }
 

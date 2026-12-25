@@ -25,7 +25,9 @@ Changed your password on a site? The card offers to **Update** the one you have.
 
 What you saved on one part of a site is offered on all of it: `accounts.google.com` and `mail.google.com` are one site. Pages that only share an ending, like 2 people's pages at `github.io`, each have their own, and so do 2 addresses like `192.168.0.1`.
 
-If a password comes from Chrome and isn't in Shannon yet, it's in the list too, with "from Chrome" beside it. That works in a profile you [brought over from Chrome](bring-chrome-or-safari.md).
+The list stays under the field, and you scroll through it. Each account is in it once. On a page that asks only for the password, the account the page names is first.
+
+The list has only this [profile](profiles.md)'s accounts. If a password is in Chrome and not in Shannon yet, it's in the list too. That works in a profile you [brought over from Chrome](bring-chrome-or-safari.md).
 
 ## See, copy or delete one
 
@@ -57,6 +59,7 @@ To change a card, delete it and add it again.
 
 Shannon remembers what you type in forms: your name, your address, an order number. Click a field with the same name, on this site or another, and the last things you typed there show up.
 
+- A word you typed as `Vichy` and as `VICHY` is one line.
 - Click the `×` beside a line to forget it.
 - **Settings › Form entries** has them all. Search them, forget one, or click **Forget all**.
 

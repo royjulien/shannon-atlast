@@ -174,7 +174,17 @@ struct ReaderView: View {
 
     final class FrameBox {
         var sections: [Int: (last: Int, minY: CGFloat, maxY: CGFloat)] = [:]
+        /// Where each turn's answer starts, from the top of the conversation, and how tall each of your messages is.
+        var answers: [Int: CGFloat] = [:]
+        var cards: [Int: CGFloat] = [:]
+        /// What you've read; anything after it is new.
+        var read: QuietChat.Mark?
+        /// Stopped at the start of a new answer, with more of it below.
+        var held = false
     }
+
+    /// The whole conversation, as what's in it measures its place.
+    nonisolated static let whole = "conversation"
 
     /// How far past the screen turns are kept when a page is let go: further than the next page is
     /// read from (`pageMargin`), so letting one go never brings it back at once.
@@ -313,13 +323,15 @@ struct ReaderView: View {
             lastOffset.tracking = false
             await f.open(keepPlace: place != nil)
             if let place {
-                pinned = false
+                pinned = place.held
+                frames.read = place.held ? place.read : QuietChat.mark(f.rows)
+                frames.held = place.held
                 position.scrollTo(y: place.y)
                 try? await Task.sleep(for: .milliseconds(80))
                 position.scrollTo(y: place.y)
             } else {
-                pinned = true
-                settleAtBottom()
+                readAll()
+                settle()
                 try? await Task.sleep(for: .milliseconds(110))
             }
             // Shown once it's where you left it: it first laid out at its end, then moved there as its rows
@@ -348,6 +360,7 @@ struct ReaderView: View {
         .onChange(of: attachments) { _, files in model.readerDrafts[paneID, default: ReaderDraft()].files = files }
         .onChange(of: model.debugScroll?.id) { _, _ in // debug only: `readerScroll`
             guard let to = model.debugScroll?.to else { return }
+            if to == "stop" { stoppedScrolling(); return }
             pinned = false
             switch to {
             case "top": position.scrollTo(edge: .top)
@@ -359,7 +372,7 @@ struct ReaderView: View {
         // Back from the terminal (the view was kept, hidden): to the end if it was there,
         // and draw the rows, which a hidden list can leave undrawn until the next scroll.
         .onChange(of: model.isReading(paneID)) { _, reading in
-            if reading, pinned { settleAtBottom() }
+            if reading, pinned { settle() }
         }
         .onChange(of: model.isFocused(paneID)) {
             // Focus sets every fold again; what you flipped by hand starts over.
@@ -406,7 +419,7 @@ struct ReaderView: View {
                         // you scroll through what followed; the next one pushes it away.
                         ForEach(Self.sections(feed.rows), id: \.id) { section in
                             if let prompt = section.prompt, case .prompt(let text) = prompt.kind {
-                                StickySection {
+                                StickySection(measured: { [frames] in frames.cards[section.id] = $0 }) {
                                     MessageBubble(turn: prompt, text: text)
                                 } rows: {
                                     ForEach(section.rows) { row in
@@ -450,6 +463,7 @@ struct ReaderView: View {
                     .padding(.bottom, 28)
                     .frame(maxWidth: Self.column, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                    .coordinateSpace(.named(Self.whole))
                 }
                 .scrollPosition($position)
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -460,8 +474,8 @@ struct ReaderView: View {
                 .overlay(alignment: .bottomTrailing) {
                     DownButton(flag: away) {
                         if feed.following {
-                            pinned = true
-                            settleAtBottom()
+                            readAll()
+                            settle()
                         } else {
                             backToLatest()
                         }
@@ -487,7 +501,8 @@ struct ReaderView: View {
                     lastOffset.container = new.container
                     if lastOffset.tracking {
                         // Pinned counts as the end: a box that just shrank hasn't caught up yet.
-                        model.readerPlaces[paneID] = (new.atBottom || pinned) && feed.following ? nil : ReaderPlace(path: feed.path, y: new.offset)
+                        model.readerPlaces[paneID] = (new.atBottom || pinned && !frames.held) && feed.following ? nil
+                            : ReaderPlace(path: feed.path, y: new.offset, held: pinned && frames.held, read: frames.read)
                     }
                     let isAway = !new.atBottom || !feed.following
                     if away.next != isAway { away.next = isAway; Task { @MainActor in away.on = away.next } }
@@ -502,9 +517,10 @@ struct ReaderView: View {
                     } else if new.container != old.container, pinned, !userScrolling {
                         // A shorter or taller view (the message field growing, a split below):
                         // while pinned, move by that much, which keeps the same last line in view.
+                        // Not past the start of a new answer.
                         ConversationFeed.count("scroll.container")
-                        let y = max(0, new.offset + old.container - new.container)
-                        Task { @MainActor in position.scrollTo(y: y) }
+                        let y = min(max(0, new.offset + old.container - new.container), answerPlace ?? .infinity)
+                        if !frames.held { Task { @MainActor in position.scrollTo(y: y) } }
                         if abs(new.container - old.container) > 2 { settleAfterResize() }
                     }
                     // Narrower or wider, every row wraps anew.
@@ -512,15 +528,15 @@ struct ReaderView: View {
                     Task { @MainActor in pageIfNeeded(feed) }
                 }
                 // New content (a turn, Claude's answer growing, the spinner line, a sent
-                // message): to the end, while pinned.
-                .onChange(of: contentKey(agent)) { _, _ in ConversationFeed.count("contentKey"); if pinned, feed.following, !userScrolling { settleAtBottom() } }
+                // message): to the end, while pinned, or to the start of a new answer.
+                .onChange(of: contentKey(agent)) { _, _ in ConversationFeed.count("contentKey"); if pinned, feed.following, !userScrolling { settle() } }
                 // Only your own scrolling pins or unpins: scrolling up to read unpins, back at
                 // the end pins again.
                 .onScrollPhaseChange { old, phase in
                     userScrolling = phase == .interacting || phase == .decelerating
                     if userScrolling { settleTask?.cancel(); settleTask = nil }
                     if old == .interacting || old == .decelerating, phase == .idle {
-                        pinned = lastOffset.atBottom && feed.following
+                        stoppedScrolling()
                     }
                 }
             }
@@ -590,7 +606,7 @@ struct ReaderView: View {
         let answer = last?.answer.reduce(0) { $0 + $1.count } ?? 0
         let results = last?.steps.reduce(0) { if case .tool(let call) = $1, call.result != nil { $0 + 1 } else { $0 } } ?? 0
         return "\(feed?.conversation.turns.count ?? 0)/\(last?.steps.count ?? 0)/\(results)/\(answer)/\(last?.duration != nil)"
-            + "/\(waiting.count)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
+            + "/\(waiting.count)/\(model.unsent[paneID]?.count ?? 0)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
             // The cards under it: agents and commands at work, Claude's web tabs.
             + "/\(model.showAgentStrip && AgentsCard.shows(agent) ? Helper.all(of: agent).count : 0)/\(windowID.map { model.atlast($0).usesTabs(chat: paneID) } ?? false)"
     }
@@ -602,14 +618,49 @@ struct ReaderView: View {
         settleTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             if Task.isCancelled || !pinned { return }
-            settleAtBottom()
+            settle()
         }
     }
 
-    /// To the end, and once more when what just arrived has been laid out.
-    private func settleAtBottom() {
+    /// The scroll that puts a new answer's first line right under your message, which stays on top.
+    private var answerPlace: CGFloat? {
+        guard let feed, let row = QuietChat.unread(feed.rows, after: frames.read), let top = frames.answers[row.id] else { return nil }
+        let card = feed.rows.last { if case .prompt = $0.turn.kind { true } else { false } }.flatMap { frames.cards[$0.id] } ?? 0
+        return max(0, top - card - ReaderStyle.gap - StickySectionStyle.margin)
+    }
+
+    /// You're at the end and saw what's there: it follows the end until another answer starts.
+    private func readAll() {
+        pinned = true
+        frames.held = false
+        frames.read = feed.flatMap { QuietChat.mark($0.rows) }
+    }
+
+    /// Your own scroll ended: at the end, or back where a new answer starts, it goes on by itself.
+    private func stoppedScrolling() {
+        let place = answerPlace, y = lastOffset.y
+        if lastOffset.atBottom, let place, y > place + 2, feed?.following == true { readAll(); return }
+        pinned = feed?.following == true && (lastOffset.atBottom || frames.held && abs(y - (place ?? .infinity)) < 24)
+        if !pinned { frames.held = false }
+    }
+
+    /// To the end, and once more when what just arrived has been laid out. A new answer longer than the view stops
+    /// at its first line, with your message over it: you read down from there yourself.
+    private func settle() {
         ConversationFeed.count("scroll.bottom")
         settleTask?.cancel()
+        if let feed, QuietChat.unread(feed.rows, after: frames.read) != nil {
+            // Once it's laid out: going to the end first would flash the end of the answer.
+            settleTask = Task { @MainActor in
+                if !Task.isCancelled { settleAtAnswer() }
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+                settleAtAnswer()
+                settleTask = nil
+            }
+            return
+        }
+        frames.held = false
         position.scrollTo(edge: .bottom)
         settleTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(100))
@@ -619,6 +670,14 @@ struct ReaderView: View {
         }
     }
 
+    private func settleAtAnswer() {
+        guard let place = answerPlace else { return }
+        let end = max(0, lastOffset.content - lastOffset.container)
+        frames.held = place < end - 1
+        let y = min(place, end)
+        if abs(y - lastOffset.y) > 0.5 { position.scrollTo(y: y) }
+    }
+
     /// Reads the next page when you're near an end of the window (or it doesn't fill the view).
     private func pageIfNeeded(_ feed: ConversationFeed) {
         let at = lastOffset
@@ -626,7 +685,8 @@ struct ReaderView: View {
         // Filling the view needs no room under the limit: no trim lets go of a turn this close.
         if feed.hasEarlier, at.content < at.container + 40 {
             Task { await feed.loadEarlier(trim: false) }
-        } else if feed.hasEarlier, !at.atBottom, at.y < Self.pageMargin {
+        } else if feed.hasEarlier, !at.atBottom, !frames.held, at.y < Self.pageMargin {
+            // (Held at an answer, the end stays loaded: the page before can let it go.)
             Task { await feed.loadEarlier { nearTurns(feed) } }
         } else if !feed.following, at.y + at.container > at.content - Self.pageMargin {
             Task { await feed.loadLater { nearTurns(feed) } }
@@ -637,8 +697,8 @@ struct ReaderView: View {
         guard let feed else { return }
         Task {
             await feed.open()
-            pinned = true
-            settleAtBottom()
+            readAll()
+            settle()
         }
     }
 
@@ -660,7 +720,8 @@ struct ReaderView: View {
         return TurnView(turn: turn, news: row.news, live: live,
                         focus: focus, workOpen: !focus != openWork.contains(turn.id), openTools: openTools,
                         toggleWork: { toggle(&openWork, turn.id) }, toggleTool: { toggle(&openTools, $0) },
-                        showsPrompt: showsPrompt, isLast: row.last == latest, asks: row.last == latest && agent?.status == .waiting)
+                        showsPrompt: showsPrompt, isLast: row.last == latest, asks: row.last == latest && agent?.status == .waiting,
+                        frames: frames)
             .equatable()
     }
 
@@ -891,7 +952,7 @@ struct ReaderView: View {
                 let why = EmptyChat.of(model.agents[paneID], asks: d != nil, fieldUp: session?.showsField == true)
                 if why != emptyWhy { emptyWhy = why }
             }
-            let s = d == nil && isUnanswered ? session?.lastSaid(to: lastSent) : nil
+            let s = d == nil && isUnanswered ? session?.lastSaid(to: lastSent, before: alreadySaid) : nil
             if s != said { said = s }
             if d != dialog {
                 // Not from a page you're typing in: your next Return would answer for you.
@@ -913,6 +974,11 @@ struct ReaderView: View {
             if !pending.isEmpty { dropDelivered() }
             try? await Task.sleep(for: .milliseconds(150))
         }
+    }
+
+    /// What the conversation has, near its end.
+    private var alreadySaid: [String] {
+        (feed?.conversation.turns.suffix(3) ?? []).flatMap { $0.steps.compactMap { if case .text(let text) = $0 { text } else { nil } } }
     }
 
     /// Your last message, in the conversation or on its way there.
@@ -1015,7 +1081,8 @@ struct ReaderView: View {
     /// The end of the conversation: your just-sent message (dimmed until Claude's files have it), the ones queued
     /// while it works, then what it's doing. When the turn ends that line becomes "Took 43 s", in the same spot.
     @ViewBuilder private func pendingArea(_ agent: AgentSnapshot?) -> some View {
-        let shown = waiting
+        let unsent = model.unsent[paneID] ?? []
+        let shown = waiting.filter { message in !unsent.contains { $0.hasPrefix(message.text) } }
         let sent = shown.filter { !$0.queued }
         let queued = shown.filter(\.queued)
         // Claude's screen is ahead of its files; but once the last turn has ended (and no
@@ -1028,6 +1095,18 @@ struct ReaderView: View {
                       since: (sent.isEmpty ? last?.startedAt : nil) ?? sent.last?.at ?? activitySince)
         }
         if !queued.isEmpty { QueuedMessages(messages: queued) }
+        ForEach(Array(unsent.enumerated()), id: \.offset) { _, text in
+            let mine = pending.last { text.hasPrefix($0.text) }
+            VStack(alignment: .trailing, spacing: 6) {
+                MessageBubble(text: mine?.text ?? text, files: mine?.files ?? [], startedAt: mine?.at, dimmed: false)
+                HStack(spacing: 12) {
+                    Label("Not sent", systemImage: "exclamationmark.circle").foregroundStyle(.look(Look.danger))
+                    LookLink("Send again", font: Theme.reader(13)) { model.retry(text, in: paneID) }
+                    LookLink("Edit", font: Theme.reader(13)) { model.retry(text, in: paneID, edit: true) }
+                }
+                .font(Theme.reader(13))
+            }
+        }
     }
 
     /// What its app says it's doing, when that's more than one of its made-up words ("Cogitating…").
@@ -1098,8 +1177,8 @@ struct ReaderView: View {
         if feed?.following == false {
             backToLatest()
         } else {
-            pinned = true
-            settleAtBottom()
+            readAll()
+            settle()
         }
         model.sendFromReader(text, attaching: files, toPane: paneID)
     }
@@ -1134,10 +1213,17 @@ private struct DownButton: View {
     }
 }
 
+private enum StickySectionStyle {
+    /// Around the message, where it covers what scrolls under it.
+    static let margin: CGFloat = 6
+}
+
 /// A message and what followed it. The message sticks to the top of the list while its
 /// rows scroll past, and the next section pushes it away. It's only drawn further down, so
 /// scrolling changes no layout.
 private struct StickySection<Card: View, Rows: View>: View {
+    /// The message's own height.
+    let measured: (CGFloat) -> Void
     @ViewBuilder let card: Card
     @ViewBuilder let rows: Rows
     @State private var height: CGFloat = 0
@@ -1145,7 +1231,8 @@ private struct StickySection<Card: View, Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ReaderStyle.gap) {
             card
-                .padding(.vertical, 6)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [measured] in measured($0) }
+                .padding(.vertical, StickySectionStyle.margin)
                 .background(.look(Look.card))
                 // What scrolls under it fades out instead of being cut. At rest this lies in the gap below it.
                 .background(alignment: .bottom) {
@@ -1157,7 +1244,7 @@ private struct StickySection<Card: View, Rows: View>: View {
                     return content.offset(y: min(max(0, scrolledPast), max(0, height - proxy.size.height)))
                 }
                 .zIndex(1)
-                .padding(.vertical, -6)
+                .padding(.vertical, -StickySectionStyle.margin)
             rows
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }

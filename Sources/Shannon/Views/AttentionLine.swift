@@ -6,8 +6,9 @@ import ShannonCore
 /// permission, then what it's doing in a tab you're not watching, then that it's done. The most urgent
 /// shows, alone. With the chat away from the page, the line still shows.
 struct AttentionLine: View {
-    /// In a chat, over a terminal, over a page's message field, or on a page without one.
-    enum Place { case chat, terminal, page, alone
+    /// In a chat, over a terminal, over a page's message field, on a page without one, or on a page that shares
+    /// the window with the chat.
+    enum Place { case chat, terminal, page, alone, shared
         var inChat: Bool { self == .chat || self == .terminal }
     }
 
@@ -27,7 +28,7 @@ struct AttentionLine: View {
         ZStack {
             switch shown {
             case .question(let question, let more):
-                QuestionBox(question: question, position: more, mine: question.chat == speaker && place != .terminal && place != .alone && speaker.map(model.hasClaude) == true,
+                QuestionBox(question: question, position: more, mine: question.chat == speaker && (place == .chat || place == .page) && speaker.map(model.hasClaude) == true,
                             floats: floats, windowID: windowID, model: model)
             case .waiting(let pane):
                 WaitingLine(ask: ask, name: (model.agents[pane]?.ai ?? .claude).name, isClaude: model.agents[pane]?.ai == nil,
@@ -58,6 +59,7 @@ struct AttentionLine: View {
         .frame(maxWidth: .infinity)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(.snappy(duration: 0.22), value: shown)
+        .animation(.snappy(duration: 0.22), value: model.foldedQuestions)
         .accessibilityElement(children: .contain)
         .task(id: shown.waitingPane) {
             ask = nil
@@ -100,18 +102,14 @@ struct AttentionLine: View {
 struct AskCard<Rest: View>: View {
     let question: String
     var detail: String?
-    /// The chat it comes from, when that's not the one you're in.
-    var from: String?
-    var position: (Int, Int)?
     var floats = false
     @ViewBuilder let rest: Rest
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                AskWords(question: question, detail: detail, from: from)
+                AskWords(question: question, detail: detail)
                 Spacer(minLength: 0)
-                if let position, position.1 > 1 { Text("\(position.0) of \(position.1)").font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize() }
             }
             rest
         }
@@ -126,13 +124,11 @@ private struct AskWords: View {
     let detail: String?
     /// The command or the file it's about, as it is.
     var subject: String?
-    var from: String?
     var lines: Int?
 
     var body: some View {
         VoiceRing(mode: .needsYou).frame(width: 22, height: 22)
         VStack(alignment: .leading, spacing: 2) {
-            if let from { Text(from).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1) }
             Text(question).font(Look.readingStrong).foregroundStyle(.look(Look.text)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail).font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(lines).truncationMode(.middle)
@@ -153,7 +149,7 @@ private struct AskBox: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Look.large, style: .continuous)
         content.background(shape.fill(.look(Look.needsBox)).shadow(color: .black.opacity(floats ? 0.35 : 0), radius: 25, y: 12))
-            .overlay { if floats { shape.strokeBorder(.look(Look.fieldEdge)) } }
+            .overlay { if floats { shape.strokeBorder(.look(Look.needsYou).opacity(0.45)) } }
     }
 }
 
@@ -298,7 +294,9 @@ struct CommandBox: View {
     }
 }
 
-/// A question from Claude in the browser. Its own words go in the message field below, if that's the same chat.
+/// A question from an AI in the browser: who asks, what it needs, what you do step by step, and the answers. The same
+/// card in every window, on its page too, until you answer or fold it to a line. Your own words go in the message
+/// field below, if that's the same chat.
 private struct QuestionBox: View {
     let question: BrowserQuestion
     let position: (Int, Int)?
@@ -307,40 +305,113 @@ private struct QuestionBox: View {
     let windowID: UUID
     let model: AppModel
 
+    private var atlast: AtlastWindow { model.atlast(windowID) }
+    private var onItsPage: Bool { atlast.isShowing(question) && model.stage(windowID).showsPage }
+
     var body: some View {
-        AskCard(question: question.text, detail: question.detail, from: question.chat == model.speaker(in: windowID) ? nil : question.title, position: position, floats: floats) {
-            if !question.choices.isEmpty {
+        if model.foldedQuestions.contains(question.id) { folded.transition(.opacity) } else { card.transition(.opacity) }
+    }
+
+    private var folded: some View {
+        SayPill {
+            VoiceRing(mode: .needsYou).frame(width: 14, height: 14)
+            Text(question.words.title).lineLimit(1).truncationMode(.tail)
+        } buttons: {
+            Button("Open") { model.foldedQuestions.remove(question.id) }.buttonStyle(.look(.plain, height: 28)).help("See what it needs")
+            if onItsPage, atlast.watchesAITab { Button("Back to your page") { atlast.backToYourPage() }.buttonStyle(.look(.quiet, height: 28)) }
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                VoiceRing(mode: .needsYou).frame(width: 18, height: 18)
+                Text("Needs you").font(Look.labelStrong).foregroundStyle(VoiceRing.Mode.needsYou.ink()).fixedSize()
+                if let profile = question.profile, !atlast.isIn(profile: profile) { AtlastHost.profileBadge(profile, size: 18) }
+                Text(question.title).font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+                if let position, position.1 > 1 { Text("\(position.0) of \(position.1)").font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize() }
+                LookIcon("chevron.down", "Fold to one line", size: 12) { model.foldedQuestions.insert(question.id) }
+            }
+            .frame(height: 20)
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(question.words.title).font(Look.readingStrong).foregroundStyle(.look(Look.text))
+                    ForEach([question.words.rest, question.detail].compactMap { $0 }, id: \.self) {
+                        Text($0).font(Look.body).foregroundStyle(.look(Look.text)).lineSpacing(2)
+                    }
+                }
+                if !question.words.steps.isEmpty { steps }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            // One plain answer ("Done") is a button at the foot; a choice between several is a grid.
+            let options = question.yes == nil ? question.choices.filter { $0 != question.no } : []
+            if !options.isEmpty {
                 AnswerGrid {
-                    ForEach(question.choices) { choice in AnswerButton(choice.title, profile: choice.profile) { question.answer(choice) } }
+                    ForEach(options) { choice in AnswerButton(choice.title, profile: choice.profile) { question.answer(choice) } }
                 }
             }
             // A code: its own field, where macOS offers the one Messages just got.
             let field = !question.permission && (!mine || WordsField.asksForCode(question))
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { if field { WordsField(question: question) } else { hint }; Spacer(minLength: 8); buttons.fixedSize() }
-                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; HStack(spacing: 8) { buttons.fixedSize() } }
+                HStack(spacing: 8) { words(field); Spacer(minLength: 8); pageButtons.fixedSize(); answers.fixedSize() }
+                VStack(alignment: .leading, spacing: 10) {
+                    words(field)
+                    HStack(spacing: 8) { pageButtons.fixedSize(); Spacer(minLength: 8); answers.fixedSize() }
+                }
                 // Several sites, in a narrow chat.
-                VStack(alignment: .leading, spacing: 8) { if field { WordsField(question: question) } else { hint }; buttons }
+                VStack(alignment: .leading, spacing: 8) { words(field); pageButtons; answers }
+            }
+        }
+        .padding(16)
+        .modifier(AskBox(floats: floats))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Needs you")
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(question.words.steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(index + 1)").font(Look.labelStrong).monospacedDigit().foregroundStyle(VoiceRing.Mode.needsYou.ink())
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(.look(Look.needsYou).opacity(0.16)))
+                    Text(step).font(Look.body).foregroundStyle(.look(Look.text)).lineSpacing(2)
+                }
+                .accessibilityElement(children: .combine)
             }
         }
     }
 
-    @ViewBuilder private var hint: some View {
-        if !question.permission {
+    @ViewBuilder private func words(_ field: Bool) -> some View {
+        if field { WordsField(question: question) }
+        else if !question.permission {
             Text(question.choices.isEmpty ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize()
         }
     }
 
-    @ViewBuilder private var buttons: some View {
-        if question.pages.count == 1 {
-            Button("Show the page") { model.atlast(windowID).showPage(of: question) }.buttonStyle(.look(.quiet))
-        } else {
+    /// The way to its page; there, the way back.
+    @ViewBuilder private var pageButtons: some View {
+        if onItsPage {
+            if atlast.watchesAITab {
+                Button("Back to your page") { atlast.backToYourPage() }.buttonStyle(.look(.quiet))
+                Button("Take over") { atlast.takeOverWatched() }.buttonStyle(.look(.quiet)).help("Make it your own tab. The AI can’t use it any more.")
+            }
+        } else if question.pages.count > 1 {
             // A question about several pages: a button for each, by its site.
             ForEach(Array(question.pages.enumerated()), id: \.element.id) { index, page in
-                Button("Show \(page.site)") { model.atlast(windowID).showPage(of: question, at: index) }.buttonStyle(.look(.quiet))
+                Button("Show \(page.site)") { atlast.showPage(of: question, at: index) }.buttonStyle(.look(.quiet))
             }
         }
-        Button("Not now") { question.dismiss() }.buttonStyle(.look)
+    }
+
+    /// No, then yes. Before you've been to its page, going there is what comes next.
+    @ViewBuilder private var answers: some View {
+        let goes = !onItsPage && question.pages.count == 1
+        Button(question.no?.title ?? "Not now") { if let no = question.no { question.answer(no) } else { question.dismiss() } }.buttonStyle(.look)
+        if let yes = question.yes { Button(yes.title) { question.answer(yes) }.buttonStyle(.look(goes ? .plain : .main)) }
+        if goes { Button("Show the page") { atlast.showPage(of: question) }.buttonStyle(.look(.main)) }
     }
 }
 
@@ -445,6 +516,26 @@ extension AppModel {
     /// The pane a window's line speaks for: the Claude you'd talk to, else the pane you're in.
     func speaker(in windowID: UUID) -> UUID? { seamlessPane(windowID) ?? window(windowID)?.activeTab?.focusedPaneID }
 
+    /// Stacked with the page on top: the chat, and what it asks, is under it.
+    private func hidesChat(_ windowID: UUID) -> Bool {
+        let stage = stage(windowID)
+        return stage.view == .stack && stage.side == .page
+    }
+
+    /// The chat and the page share the window, and the page you see is the one it's about: the question is there.
+    private func asksOnPage(_ question: BrowserQuestion, in windowID: UUID) -> Bool {
+        let stage = stage(windowID)
+        return (stage.view == .both || hidesChat(windowID)) && atlast(windowID).isShowing(question)
+    }
+
+    /// The question's card says what the pill on an AI's page would, with the same buttons.
+    func cardSpeaksForPage(in windowID: UUID, place: AttentionLine.Place) -> Bool {
+        if case .question(let question, _) = attention(in: windowID, pane: speaker(in: windowID), place: place) {
+            return atlast(windowID).watchesAITab && atlast(windowID).isShowing(question)
+        }
+        return false
+    }
+
     /// The most urgent thing about a pane's Claude, or a question from any Claude with nowhere else to ask.
     func attention(in windowID: UUID, pane: UUID?, place: AttentionLine.Place) -> Attention {
         let all = AtlastHost.questions
@@ -454,14 +545,24 @@ extension AppModel {
         let onScreen = place.inChat ? Set(window(windowID)?.activeTab?.paneIDs ?? []) : []
         let others = !place.inChat || pane == speaker(in: windowID)
             ? all.filter { q in q.chat != pane && (q.chat.map { !onScreen.contains($0) } ?? true) } : []
-        let questions = mine + others
+        // Beside or under the chat, a page has the question it's about, or all of them while it hides the chat; the
+        // chat has the rest. Folded ones come last, and the one about the page on show first.
+        let found = (mine + others).filter { q in
+            switch place {
+            case .shared: hidesChat(windowID) || asksOnPage(q, in: windowID)
+            case .chat, .terminal: !asksOnPage(q, in: windowID)
+            default: true
+            }
+        }
+        func rank(_ q: BrowserQuestion) -> Int { foldedQuestions.contains(q.id) ? 2 : atlast(windowID).isShowing(q) ? 0 : 1 }
+        let questions = [0, 1, 2].flatMap { r in found.filter { rank($0) == r } }
         let agent = pane.flatMap { agents[$0] }
         let work = AtlastHost.work.first { $0.chat == pane && pane != nil && !(stage(windowID).showsPage && atlast(windowID).isWatching($0)) }
         switch AttentionKind.pick(question: !questions.isEmpty,
-                                  waiting: !place.inChat && agent?.status == .waiting, // in the chat, the whole dialog shows
+                                  waiting: !place.inChat && (place != .shared || hidesChat(windowID)) && agent?.status == .waiting, // in the chat, the whole dialog shows
                                   // In the chat, what it does is at the end of it; over its message field, PageChat says it.
                                   working: work != nil && (place == .terminal || place == .alone),
-                                  done: !place.inChat && agent?.status == .idle && pane.map(attentionPanes.contains) == true) {
+                                  done: !place.inChat && place != .shared && agent?.status == .idle && pane.map(attentionPanes.contains) == true) {
         case .question: return .question(questions[0], questions.count > 1 ? (1, questions.count) : nil)
         case .waiting: return .waiting(pane!)
         case .working: return .working(work!)

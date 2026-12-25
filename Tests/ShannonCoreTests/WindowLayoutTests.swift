@@ -43,6 +43,23 @@ func render(_ w: WindowLayout) -> String {
 }
 
 @Suite struct WindowLayoutTests {
+    @Test("a project's tile goes back to the chat you were on there, after a restart too") func lastUsedChat() throws {
+        let work = UUID(), home = UUID()
+        func tab(_ project: UUID) -> TerminalTab { var t = TerminalTab(cwd: "/x"); t.projectID = project; return t }
+        let all = [tab(work), tab(work), tab(home), tab(home)]
+        var w = WindowLayout(tabs: all)
+        #expect(w.lastUsed(of: [all[2], all[3]])?.id == all[2].id)
+        w.select(all[2].id) // on the first one until now
+        #expect(w.lastUsed(of: [all[1], all[0]])?.id == all[0].id)
+        for i in [1, 3, 2, 0, 1] { w.select(all[i].id) }
+        #expect(w.lastUsed(of: [all[2], all[3]])?.id == all[2].id)
+        w.select(all[3].id); w.select(all[0].id)
+        w = try JSONDecoder().decode(WindowLayout.self, from: JSONEncoder().encode(w))
+        #expect(w.lastUsed(of: [all[2], all[3]])?.id == all[3].id && w.lastUsed(of: [all[0], all[1]])?.id == all[0].id)
+        w.removeTab(all[3].id)
+        #expect(w.lastUsed(of: w.tabs.filter { $0.projectID == home })?.id == all[2].id && w.lastUsed(of: []) == nil)
+    }
+
     @Test func specRoundTrip() {
         let (w, _, _) = make("a b [G: c d] e")
         #expect(render(w) == "a b [G: c d] e")

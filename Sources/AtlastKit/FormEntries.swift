@@ -70,25 +70,31 @@ enum FormEntries {
     }
 
     /// What to offer under a field: what was typed in it on this site first, then in fields of that name
-    /// elsewhere (and from Chrome), most used first, starting with what's typed so far.
+    /// elsewhere (and from Chrome), most used first, starting with what's typed so far. "Vichy", "VICHY" and "vichy" are
+    /// one, as it's best written.
     static func suggestions(_ entries: [FormEntry], field: String, site: String, typed: String, max: Int = 6) -> [FormEntry] {
         let name = field.lowercased(), start = typed.lowercased()
         let matching = entries.filter { e in
             e.field.lowercased() == name && (start.isEmpty || (e.value.lowercased().hasPrefix(start) && e.value.lowercased() != start))
         }
         func rank(_ e: FormEntry) -> (Int, Int, Date) { (e.site == site ? 0 : 1, -e.count, e.lastUsed) }
-        var seen = Set<String>()
-        return matching
-            .sorted { a, b in
-                let (x, y) = (rank(a), rank(b))
-                return x.0 != y.0 ? x.0 < y.0 : x.1 != y.1 ? x.1 < y.1 : x.2 > y.2
+        func sooner(_ x: (Int, Int, Date), _ y: (Int, Int, Date)) -> Bool { x.0 != y.0 ? x.0 < y.0 : x.1 != y.1 ? x.1 < y.1 : x.2 > y.2 }
+        return Dictionary(grouping: matching) { same($0.value) }.values
+            .map { spellings -> (FormEntry, (Int, Int, Date)) in
+                let best = spellings.min { a, b in oneCase(a.value) != oneCase(b.value) ? oneCase(b.value) : sooner(rank(a), rank(b)) }!
+                return (best, (spellings.contains { $0.site == site } ? 0 : 1, -spellings.reduce(0) { $0 + $1.count }, spellings.map(\.lastUsed).max()!))
             }
-            .filter { seen.insert($0.value).inserted }
-            .prefix(max).map { $0 }
+            .sorted { sooner($0.1, $1.1) }
+            .prefix(max).map(\.0)
     }
 
+    /// What two spellings of one thing share: capitals and extra spaces don't count.
+    static func same(_ value: String) -> String { value.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    /// All small letters, or all capitals.
+    private static func oneCase(_ value: String) -> Bool { value == value.lowercased() || value == value.uppercased() }
+
     static func remove(_ entry: FormEntry, profile: String) {
-        write(all(profile: profile).filter { !($0.field.lowercased() == entry.field.lowercased() && $0.value == entry.value) }, profile: profile)
+        write(all(profile: profile).filter { !($0.field.lowercased() == entry.field.lowercased() && same($0.value) == same(entry.value)) }, profile: profile)
     }
 
     static func clear(profile: String) { write([], profile: profile) }

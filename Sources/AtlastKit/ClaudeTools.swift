@@ -19,7 +19,7 @@ enum ClaudeTools {
     Each call costs a turn of yours, which is most of the time a job takes, so do as much as you can per call. Once you know what to do on a page, use run: one program that does the whole job (the form, the pages, every row) at the browser's own speed, often a hundred times faster than a call per click. Look first (tab_open, snapshot) only as much as you need to write it. Use act for a few steps on refs you already have. Use wait_for (or page.waitFor) instead of sleeping when a page loads data slowly.
     For a routine that works in the browser, put the program that worked into its prompt, so each run is one call.
     Use get_text for long reading and screenshot only for visual questions (layout, images, charts). eval_js is a last resort for data the snapshot doesn't show.
-    When you need the user (log in, 2FA, captcha, payment, an ambiguous choice), call request_user with a short question and choices; they answer without leaving what they are doing.
+    When you need the user (log in, 2FA, captcha, payment, an ambiguous choice), call request_user with a short question, the steps if there are any, and choices; they answer without leaving what they are doing.
     Your tabs are signed in as one browser profile: the one the user bound to this project, not the one they are looking at. tab_open says which. The first time, the user is asked to choose; profile_set to another profile asks them too.
     Other chats can use the browser at the same time, each in its own tabs, as the same profile or another. You never see or disturb theirs.
     Your tabs always run as if they were on screen, even when the user isn't looking at them. Never ask the user to show or focus a tab so it loads.
@@ -78,7 +78,9 @@ enum ClaudeTools {
         tool("eval_js", "Run JavaScript in the page and return the result as text. The code is a function body: use return. A last resort: the snapshot already has the page's text.",
              ["code": ["type": "string"], "tab": tabArg], required: ["code"]),
         tool("request_user", "Ask the user a question in Shannon and wait for the answer. Use for logins, 2FA, captchas, payments and decisions. One task per question: for two sign-ins, ask about the first, wait, then ask about the second, each with its own tab, so the user's \"Show the page\" goes to the right one.",
-             ["question": ["type": "string"], "choices": ["type": "array", "items": ["type": "string"]],
+             ["question": ["type": "string", "description": "One short sentence: what you need, and why. What to do goes in steps"],
+              "steps": ["type": "array", "items": ["type": "string"], "description": "What the user does, in order, one short action each, like: Click Verify. They stay in view on the page. Leave out opening the page and answering you: the buttons do that. Leave out for a plain question"],
+              "choices": ["type": "array", "items": ["type": "string"], "description": "Answers to click. For something done on a page: Done. Not now is always there"],
               "tab": ["type": "string", "description": "The tab the user needs to act in (where to sign in, the captcha), like t2. Leave out when no page is involved."]],
              required: ["question"]),
         tool("profiles_list", "List the browser profiles: which one your new tabs use, and which need the user's approval."),
@@ -207,7 +209,7 @@ enum ClaudeTools {
                 let question = args["question"] as? String ?? "Can you help?"
                 let choices = args["choices"] as? [String] ?? []
                 let ref = (args["tab"] as? String).flatMap { ref in session.tabs.first { $0.claudeRef == ref } }
-                return text(await session.ask(question, choices: choices, tab: ref?.id))
+                return text(await session.ask(question, steps: args["steps"] as? [String] ?? [], choices: choices, tab: ref?.id))
             case "profiles_list":
                 let rules = session.rules, yours = session.profile?.id
                 let names = browser.profiles.map { profile in

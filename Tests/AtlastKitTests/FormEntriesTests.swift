@@ -21,6 +21,28 @@ import Testing
         #expect(FormEntries.suggestions(all, field: "zip", site: "shop.com", typed: "94110").isEmpty)
     }
 
+    @Test func spellingsAreOne() {
+        let all = [entry(nil, "city", "ABREST", count: 4), entry(nil, "city", "Abrest", count: 3), entry(nil, "city", "VICHY", count: 2),
+                   entry(nil, "city", "Vichy", count: 6), entry(nil, "city", "Calabasas", count: 5), entry("a.com", "city", "calabasas")]
+        #expect(FormEntries.suggestions(all, field: "city", site: "b.com", typed: "").map(\.value) == ["Vichy", "Abrest", "Calabasas"])
+        // Typed here in any spelling: first.
+        #expect(FormEntries.suggestions(all, field: "city", site: "a.com", typed: "").map(\.value) == ["Calabasas", "Vichy", "Abrest"])
+        #expect(FormEntries.suggestions([entry(nil, "n", "roy"), entry(nil, "n", "Roy")], field: "n", site: "a.com", typed: "Ro").map(\.value) == ["Roy"])
+        #expect(FormEntries.suggestions([entry(nil, "n", "roy")], field: "n", site: "a.com", typed: "").map(\.value) == ["roy"])
+    }
+
+    @Test func accountsInOrder() {
+        func login(_ host: String, _ name: String, ago: TimeInterval) -> SavedLogin {
+            SavedLogin(site: "https://\(host)/", username: name, lastUsed: now.addingTimeInterval(-ago))
+        }
+        let all = [login("www.google.com", "ana@a.com", ago: 1), login("accounts.google.com", "Ana@a.com", ago: 50), login("accounts.google.com", "bo@a.com", ago: 9),
+                   login("www.google.com", "support", ago: 3), login("accounts.google.com", "support", ago: 30), login("mail.google.com", "zoe@a.com", ago: 2)]
+        func names(_ named: Set<String> = []) -> [String] { all.ordered(at: "accounts.google.com", named: named).map { "\($0.username) \($0.host.prefix(3))" } }
+        #expect(names() == ["bo@a.com acc", "support acc", "Ana@a.com acc", "zoe@a.com mai", "support www"])
+        #expect(names(["ana@a.com"]).first == "Ana@a.com acc")
+        #expect(names(["zoe@a.com"]).first == "zoe@a.com mai")
+    }
+
     @Test func sendingAgainCounts() {
         let one = FormEntries.merged([], adding: [entry("a.com", "id", "42")])
         let two = FormEntries.merged(one, adding: [entry("a.com", "ID", "42")])

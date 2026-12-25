@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.5
+
+Better:
+
+- When an AI needs you in the browser, its card stays with you. It follows you to the page it's about, side by side and stacked too, and it's the same in every window and profile. Before, on the page itself, only a small "Needs you" was left, without what to do.
+- That card is easier to read: who asks, what it needs, then what to do, step by step. The next thing to click stands out: Show the page first, Done once you're there.
+- Fold it to one line with the arrow in its corner. It stays folded everywhere until you open it.
+- A long answer no longer carries you to its end while it's written. Chat stops where the answer starts, with your message above it, and you read down at your own pace. Scroll to the end, or click the round arrow, and it follows the end again.
+- The list of accounts under a sign-in field always starts below the field, fits on the screen and scrolls. Each account is there once, and the one the page asks about is first.
+- Suggestions in forms are one line each, without "From Chrome", and a word typed as Vichy, vichy and VICHY is one suggestion.
+- With the sidebar folded, a click on a project goes straight back to the chat you were last on there. Rest the pointer on it for the list, as before.
+
+Fixed:
+
+- A message ChatGPT, Grok or Gemini didn't take was lost without a word. Shannon now checks that each one went through, and presses Return again if it's still in the terminal's field. If that doesn't help, the message stays in the chat, marked Not sent, with Send again and Edit, and you're told if you're elsewhere.
+- After such a message, a "ChatGPT says" box repeated the answer before it.
+
 ## 0.2.4
 
 New:

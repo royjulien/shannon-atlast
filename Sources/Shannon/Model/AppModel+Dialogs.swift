@@ -86,7 +86,7 @@ extension AppModel {
     /// waited for is gone.
     func giveBack(_ text: String, _ files: [URL] = [], to paneID: UUID) {
         var draft = readerDrafts[paneID] ?? ReaderDraft()
-        draft.pending.removeAll { $0.text == text }
+        draft.pending.removeAll { $0.text == text || text.hasPrefix($0.text + "\n\nAttached files:") }
         draft.text = draft.text.isEmpty ? text : text + "\n\n" + draft.text
         draft.files = files + draft.files
         readerDrafts[paneID] = draft
@@ -123,6 +123,7 @@ extension AppModel {
     func question(ofPane pane: UUID) -> String? {
         if let asked = AtlastHost.questions.first(where: { $0.chat == pane }) { return asked.text }
         if let ask = ask(in: pane) { return ask.question }
+        if unsent[pane] != nil { return "\((agents[pane]?.ai ?? .claude).name) didn’t get your message" }
         if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
         if let tab = layout.location(ofPane: pane)?.tab, rang(pane, in: tab) { return "Rang for you" }
         return nil

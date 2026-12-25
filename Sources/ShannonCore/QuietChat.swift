@@ -21,6 +21,27 @@ public enum QuietChat {
         public func isCurrent(_ latest: Int?) -> Bool { last == latest && (last == turn.id || !ended) }
     }
 
+    /// How far you've read: up to this turn's answer that starts at this step (-1: none yet).
+    public struct Mark: Equatable, Sendable {
+        let turn: Int, step: Int
+    }
+
+    /// Everything there is now.
+    public static func mark(_ rows: [Row]) -> Mark? {
+        rows.last.map { Mark(turn: $0.id, step: $0.turn.answer.isEmpty ? -1 : $0.turn.answerStart) }
+    }
+
+    /// The first answer to your last message that came after `read`: the chat stops at its first line, however long
+    /// it gets and whatever comes after it, until you scroll on.
+    public static func unread(_ rows: [Row], after read: Mark?) -> Row? {
+        let section = rows.lastIndex { if case .prompt = $0.turn.kind { true } else { false } } ?? 0
+        return rows[section...].first { row in
+            guard !row.turn.answer.isEmpty else { return false }
+            guard let read else { return true }
+            return row.id > read.turn || row.id == read.turn && row.turn.answerStart > read.step
+        }
+    }
+
     public static func rows(_ turns: [Conversation.Turn]) -> [Row] {
         var rows: [Row] = []
         for turn in turns {

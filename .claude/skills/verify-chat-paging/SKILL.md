@@ -58,4 +58,4 @@ Invariants: `Settles` (at most 8 paging steps without you scrolling), `NeverStuc
 Change the model with the code, in the same change. Read a failure's trace with `/statechart` if it isn't obvious.
 Run `specs/check.sh` and, for anything that draws, `scripts/perf/run.sh` before and after: say both numbers.
 
-Synced with the code: 2026-12-24, when a chat's lines began to be read from their bytes (8ca8432).
+Synced with the code: 2026-12-24, when a new answer began to hold the view at its first line (`Poll` away from the end).

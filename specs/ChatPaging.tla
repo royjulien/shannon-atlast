@@ -123,9 +123,11 @@ Later ==
     /\ idle' = idle + 1
     /\ UNCHANGED <<H, W>>
 
-\* Sat at the end while it follows the file: each poll lets the oldest over the limit go (trimToLatest).
+\* Following the file: each poll lets the oldest over the limit go (trimToLatest). Anywhere, not only at the end:
+\* a long answer holds the view at its first line (ReaderView.answerPlace), with the rest of it below. (There the code reads no
+\* earlier page until you scroll; the model lets it, which is more than it does.)
 Poll ==
-    /\ hi = N /\ AtBottom
+    /\ hi = N
     /\ LET ceiling == IF Protect /\ \E i \in lo..hi - 1 : Near(lo, i, y)
                       THEN CHOOSE i \in lo..hi - 1 : Near(lo, i, y) /\ \A j \in lo..hi - 1 : Near(lo, j, y) => i <= j
                       ELSE hi

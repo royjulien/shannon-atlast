@@ -175,6 +175,26 @@ import Testing
         #expect(AIScreen.said(update, by: .openai) == nil)
     }
 
+    @Test func wasItTaken() {
+        let foot = ["", "  gpt-6.3 high · ~/Documents"], long = "We haven't built the device yet, so\n" + String(repeating: "more of it ", count: 60)
+        let old = ["1. Does he realize he has forgotten something?", "For example, when she reminds him, is he frustrated?", "", "Worked for 1m 2s · 3:08 PM", ""]
+        // The Return was lost: the message, or what stands for a long one, is still in the field.
+        #expect(AIScreen.holds(old + ["› look at this again"] + foot, by: .openai, "look at this again"))
+        #expect(AIScreen.holds(old + ["› [Pasted Content 4314 chars]"] + foot, by: .openai, long))
+        #expect(!AIScreen.holds(old + ["› [Pasted Content 4314 chars]"] + foot, by: .openai, "yes"))
+        #expect(!AIScreen.holds(old + ["› Ask Codex to do anything"] + foot, by: .openai, long))
+        let rule = String(repeating: "─", count: 40)
+        #expect(AIScreen.holds(["⏺ Hi.", rule, "❯ [Pasted text #1 +17 lines]", rule, "  ? for shortcuts"], by: .claude, long))
+        #expect(!AIScreen.holds(["❯ look at this again", "", rule, "❯ ", rule, "  ? for shortcuts"], by: .claude, "look at this again"))
+        // Taken: above the field.
+        #expect(AIScreen.shows(["› look at this again", "", "› Ask Codex to do anything"] + foot, by: .openai, "look at this again"))
+        #expect(!AIScreen.shows(old + ["› Ask Codex to do anything"] + foot, by: .openai, "look at this again"))
+        // An answer the conversation has isn't a word on a new message.
+        #expect(AIScreen.repeats(old, ["**1. Does he realize he has forgotten something?**\nFor example, when she reminds him, is he frustrated?"]))
+        #expect(!AIScreen.repeats(["■ You've hit your usage limit. Upgrade to Pro"], ["All done with the parser."]))
+        #expect(AIScreen.isSame("look at  this again\n\nAttached files:", "look at this again") && !AIScreen.isSame("something else", "look at this again"))
+    }
+
     @Test func itUpdates() {
         let rows = ["Updating Codex via `npm install -g @openai/codex`...", "npm warn deprecated something@1.0"]
         #expect(AIProvider.openai.isUpdating(onScreen: rows) && !AIProvider.openai.quitToUpdate(onScreen: rows))
