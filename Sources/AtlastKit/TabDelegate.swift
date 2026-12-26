@@ -164,6 +164,13 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         DownloadCenter.shared.track(download, from: tab, in: browser)
     }
 
+    /// "Download Video", "Download Image" or "Download Linked File" in the page's right-click menu. WebKit hands
+    /// those over with this, not the methods above: unanswered, the menu item did nothing.
+    @objc(_webView:contextMenuDidCreateDownload:)
+    func webView(_ webView: WKWebView, contextMenuDidCreate download: WKDownload) {
+        DownloadCenter.shared.track(download, from: tab, in: browser)
+    }
+
     // MARK: Windows, dialogs and uploads
 
     /// Pop-ups (OAuth sign-in windows, target=_blank) open as a new tab that keeps its link to the opener.

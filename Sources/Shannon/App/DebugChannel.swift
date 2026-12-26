@@ -217,6 +217,32 @@ final class DebugChannel {
         case "openPage":
             // openPage <url>: a new web tab at that address, in the first window.
             if let w = keyWindowID, let url = URL(string: a1) { model.showPage(in: w); model.atlast(w).open(url) }
+        case "pageMenu":
+            // pageMenu <x> <y> <item> <path>: a right click in the page, in points from its top left, and that item of
+            // its menu picked. The menu itself never shows; what it had is written down.
+            if let window = debugWindow, let page = views(WKWebView.self, in: window.contentView!).first(where: { !$0.isHiddenOrHasHiddenAncestor }), let x = Double(a1), let y = Double(a2) {
+                let wanted = args[nth: 3] ?? "", path = args[nth: 4] ?? ""
+                let hook = #selector(NSView.willOpenMenu(_:with:))
+                guard let method = class_getInstanceMethod(WKWebView.self, hook) else { return }
+                let block: @convention(block) (NSView, NSMenu, NSEvent) -> Void = { _, menu, _ in
+                    nonisolated(unsafe) let menu = menu
+                    let items = menu.items
+                    nonisolated(unsafe) let item = items.first { $0.title == wanted }
+                    menu.removeAllItems()
+                    try? items.map(\.title).joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+                    RunLoop.main.perform(inModes: [.common, .eventTracking]) {
+                        // Even with nothing in it, a menu waits for a click until it's told to close.
+                        MainActor.assumeIsolated {
+                            menu.cancelTrackingWithoutAnimation()
+                            if let item, let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+                        }
+                    }
+                }
+                class_replaceMethod(WKWebView.self, hook, imp_implementationWithBlock(block), method_getTypeEncoding(method))
+                let point = page.convert(NSPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil)
+                if let down = mouse(.rightMouseDown, at: point, in: window) { page.rightMouseDown(with: down) }
+                if let up = mouse(.rightMouseUp, at: point, in: window) { page.rightMouseUp(with: up) }
+            }
         case "privateTab":
             // privateTab: as ⌥⌘N, in the first window.
             if let w = keyWindowID { model.showPage(in: w); model.atlast(w).newPrivateTab() }
