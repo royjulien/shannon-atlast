@@ -41,7 +41,7 @@ final class SessionRegistry {
             self?.model?.titleBarChanged(paneID: s.paneID, info: TitleBarInfo(
                 programTitle: s.shellTitle.map { ClaudeTitle.parse($0)?.title ?? $0 }, command: s.commandLine, cols: s.gridSize.cols, rows: s.gridSize.rows))
         }
-        s.onBell = { [weak self] s in self?.model?.markAttention(pane: s.paneID) }
+        s.onBell = { [weak self] s in self?.model?.rang(pane: s.paneID) }
         s.onOutput = { [weak self] s in self?.model?.markActivity(pane: s.paneID) }
         s.onFocus = { [weak self] s in self?.model?.focusPane(s.paneID) }
         s.onReturn = { [weak self] s in self?.model?.prompted[s.paneID] = Date() }

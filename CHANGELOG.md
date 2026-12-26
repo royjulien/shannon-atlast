@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.21
+
+Fixed:
+
+- A chat at work no longer shows the blue "done" circle. ChatGPT can ring the terminal's bell while it works, and Shannon took that for an answer.
+
 ## 0.2.20
 
 Better:
