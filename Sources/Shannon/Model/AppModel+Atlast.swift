@@ -230,7 +230,7 @@ extension AppModel {
         stackResting[windowID] = nil
         guard let side else { return }
         let task = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(140))
+            try? await Task.sleep(for: .milliseconds(70))
             guard !Task.isCancelled, let self else { return }
             self.stackResting[windowID] = nil
             self.raiseCard(side, in: windowID)
@@ -241,7 +241,7 @@ extension AppModel {
     /// Stacked: that card on top (the pointer resting on its edge, or a click there).
     func raiseCard(_ side: WindowStage.Side, in windowID: UUID) {
         guard view(of: windowID) == .stack else { return }
-        use(side, in: windowID) // the cards animate it themselves (StackCard)
+        use(side, in: windowID)
     }
 
     /// Stacked, what you type goes to the card on top: the keyboard in the one underneath moves up to it.

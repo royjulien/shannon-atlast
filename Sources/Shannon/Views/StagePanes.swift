@@ -131,6 +131,8 @@ struct StagePanes: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: kept)
+        // Stacked is instant: coming to it, leaving it, and one card for the other.
+        .animation(nil, value: stacked ? pageOnTop : nil)
         // Whatever brought the other card up (the pointer, a page a chat opened, a chat picked), the keyboard
         // goes with it.
         .onChange(of: stacked ? pageOnTop : nil) { _, _ in model.keysToTopCard(in: windowID) }
@@ -379,7 +381,7 @@ private struct ChainShape: View {
 
 // MARK: - Stacked
 
-/// Stacked, a card: brought up, it opens from its own edge over the other one; underneath, what shows of it is its
+/// Stacked, a card: brought up, it's whole and over the other one at once; underneath, what shows of it is its
 /// edge (StackEdge). Not stacked, it adds nothing.
 private struct StackCard: ViewModifier {
     let on: Bool
@@ -395,7 +397,7 @@ private struct StackCard: ViewModifier {
     // animates both are there, each with the same terminal, pulling it to its own size on every layout pass
     // until AppKit gives up.
     func body(content: Content) -> some View {
-        let shape = StackShape(open: on && !top ? 0 : 1, on: on, radius: radius, strip: strip)
+        let shape = StackShape(on: on, top: top, radius: radius, strip: strip)
         content
             .clipShape(shape)
             .overlay { shape.stroke(.look(Look.hairline), lineWidth: 1).opacity(on && top ? 1 : 0).allowsHitTesting(false) }
@@ -406,30 +408,23 @@ private struct StackCard: ViewModifier {
                     .shadow(color: Self.shade(light: scheme == .light).opacity(on && top ? 1 : 0), radius: 7)
                     .mask { Rectangle().padding(.horizontal, -24).padding(.bottom, -24).padding(.top, radius > 0 ? -24 : 0) }
             }
-            // Coming up, it opens; going under, it's covered at once.
-            .animation(top ? .timingCurve(0.3, 0.8, 0.3, 1, duration: 0.26) : nil, value: top)
     }
 }
 
-/// A stacked card's outline: whole when it's the one on top, only as wide as its edge as it begins to open; and
-/// underneath, everything but that edge, which has a cover of its own.
+/// A stacked card's outline: whole when it's the one on top; underneath, everything but its edge, which has a
+/// cover of its own.
 private struct StackShape: Shape {
-    var open: CGFloat
     let on: Bool
+    let top: Bool
     let radius: CGFloat
     let strip: HorizontalEdge
-    var animatableData: CGFloat { get { open } set { open = newValue } }
 
     func path(in rect: CGRect) -> Path {
         guard on else { return Path(rect.insetBy(dx: -4000, dy: -4000)) } // nothing cut
-        let edge = StagePanes.edge
         var shown = rect
-        if open <= 0 {
-            shown.size.width = max(rect.width - edge, 0)
-            if strip == .leading { shown.origin.x += edge }
-        } else {
-            shown.size.width = edge + (rect.width - edge) * min(open, 1)
-            if strip == .trailing { shown.origin.x = rect.maxX - shown.width }
+        if !top {
+            shown.size.width = max(rect.width - StagePanes.edge, 0)
+            if strip == .leading { shown.origin.x += StagePanes.edge }
         }
         return Path(roundedRect: shown, cornerRadius: radius, style: .continuous)
     }
