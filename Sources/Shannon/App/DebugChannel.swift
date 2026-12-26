@@ -17,6 +17,8 @@ final class DebugUI {
     var dockHover = false
     /// Every edge you can drag, as if the pointer were on it.
     var edges = false
+    /// On the screen, for what reads where the pointer is. Nil: where it really is.
+    var pointer: NSPoint?
 }
 
 private func write(_ text: String, to path: String) { try? text.write(toFile: path, atomically: true, encoding: .utf8) }
@@ -767,9 +769,13 @@ final class DebugChannel {
                     }
                     view.subviews.forEach(tell)
                 }
+                DebugUI.shared.pointer = window.convertPoint(toScreen: place)
                 window.contentView.map(tell)
                 let until = Date.now.addingTimeInterval(args[nth: 3].flatMap(Double.init) ?? 0)
-                Task { while Date.now < until { try? await Task.sleep(for: .milliseconds(15)); window.contentView.map(tell) } }
+                Task {
+                    while Date.now < until { try? await Task.sleep(for: .milliseconds(15)); window.contentView.map(tell) }
+                    DebugUI.shared.pointer = nil
+                }
             }
         case "dragRegion?":
             // dragRegion? <path>: where the Mac itself moves the first window on a press, as AppKit last told it.

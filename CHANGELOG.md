@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.22
+
+Better:
+
+- The line under the message field says how much of your week is used and counts down to when it starts over: "12% used · resets in 3d 4h 12m". Another limit is named when it's the one that's close, such as the 5-hour one.
+
+Fixed:
+
+- With the sidebar folded, a click on a project didn't go back to the chat you were last on there once the project's list had opened under the pointer: the click only closed the list.
+
 ## 0.2.21
 
 Fixed:

@@ -48,16 +48,26 @@ import Testing
 
     @Test func showsTheWeekUnlessAnotherIsCloser() throws {
         let usage = try #require(claude(rates()))
-        #expect(usage.line(model: "claude-opus-5-6", now: now)?.text == "40% of weekly limit used")
+        #expect(usage.line(model: "claude-opus-5-6", now: now)?.text.hasPrefix("40% used · resets in ") == true)
         #expect(usage.line(model: "claude-opus-5-6", now: now)?.level == .normal)
         // A model's own limit counts only in a chat with that model.
         let fable = usage.line(model: "claude-fable-5-2", now: now)
         #expect(fable?.text.hasPrefix("91% of weekly Fable limit used") == true && fable?.level == .critical)
         let session = try #require(claude(rates(session: 82))).line(model: nil, now: now)
         // The service's own reading, whatever the number.
-        #expect(session?.text == "40% of weekly limit used")
+        #expect(session?.text.hasPrefix("40% used · resets in ") == true)
         let graded = PlanUsage(limits: [.init(.hours(5), percent: 82, resetsAt: now + 7800), .init(.week, percent: 40)], at: now)
-        #expect(graded.line(model: nil, now: now)?.text == "82% of 5-hour limit used · resets in 2h10m")
+        #expect(graded.line(model: nil, now: now)?.text == "82% of 5-hour limit used · resets in 2h 10m")
+    }
+
+    @Test func countsDownToTheReset() {
+        func text(_ seconds: TimeInterval?) -> String? {
+            PlanUsage(limits: [.init(.week, percent: 12.9, resetsAt: seconds.map { now + $0 })], at: now).line(model: nil, now: now)?.text
+        }
+        #expect(text(3 * 86_400 + 4 * 3600 + 12 * 60 + 59) == "12% used · resets in 3d 4h 12m")
+        #expect(text(5 * 3600 + 60) == "12% used · resets in 5h 1m")
+        #expect(text(30) == "12% used · resets in 1m")
+        #expect(text(nil) == "12% used")
     }
 
     @Test func pastALimitItSaysWhetherYouPay() throws {
@@ -69,7 +79,7 @@ import Testing
         let line = try #require(claude(rates(session: 100, week: 100, extra: pays))?.line(model: nil, now: now))
         #expect(line.text.hasPrefix("Past the weekly limit · now on paid credits (") && line.text.contains("12.00 this month"))
         // Credits on, and nothing reached: not paying.
-        #expect(try #require(claude(rates(extra: pays))?.line(model: nil, now: now)).text == "40% of weekly limit used")
+        #expect(try #require(claude(rates(extra: pays))?.line(model: nil, now: now)).text.hasPrefix("40% used · resets in "))
     }
 
     @Test func tellsWhetherItLastsTheWeek() {
@@ -81,7 +91,8 @@ import Testing
         // 60% in three days: two more days, and four to go.
         let out = week(60, daysGone: 3).limits[0].runsOut(now: now)
         #expect(out.map { abs($0.timeIntervalSince(now) - 2 * 86_400) < 1 } == true)
-        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.text.hasPrefix("60% of weekly limit used · at this pace, runs out ") == true)
+        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.text.hasPrefix("60% used · resets in 4d 0h 0m · at this pace, runs out ") == true)
+        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.medium == "60% used · resets in 4d 0h 0m")
         // Too early to tell, or used up already.
         #expect(week(15, daysGone: 0.3).outlook(now: now) == nil)
         #expect(week(100, daysGone: 3).outlook(now: now) == nil)
@@ -92,7 +103,7 @@ import Testing
     @Test func aLimitThatStartedOverIsUnknown() {
         let usage = PlanUsage(limits: [.init(.hours(5), percent: 99, resetsAt: now - 60), .init(.week, percent: 40, resetsAt: now + 86_400 * 3)], at: now - 3600)
         #expect(usage.isPast(now: now))
-        #expect(usage.line(model: nil, now: now)?.text == "40% of weekly limit used")
+        #expect(usage.line(model: nil, now: now)?.text == "40% used · resets in 3d 0h 0m")
         #expect(!usage.isPast(now: now - 120))
     }
 

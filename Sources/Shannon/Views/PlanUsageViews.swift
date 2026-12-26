@@ -20,6 +20,7 @@ struct PlanUsageLine: View {
                 Button { open.toggle() } label: {
                     ViewThatFits(in: .horizontal) {
                         Text(line.text)
+                        Text(line.medium)
                         Text(line.short)
                     }
                     .foregroundStyle(.look(line.level.color ?? (hovering ? Look.text : Look.muted)))
