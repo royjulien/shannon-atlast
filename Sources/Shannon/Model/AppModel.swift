@@ -1220,9 +1220,7 @@ final class AppModel {
                 busySince[paneID] = Date()
                 // On to the next thing: what it finished before isn't news any more. Unless it's only loading a
                 // conversation again, which you hadn't read when Shannon was quit.
-                let asked = prompted[paneID] != nil || askedAtStart.contains(paneID)
-                let loading = !asked && (agent?.resumed == true || startupUntil[paneID].map { Date() < $0 } == true)
-                if attentionPanes.contains(paneID), !loading { clearAttention(pane: paneID, reason: "working again") }
+                if attentionPanes.contains(paneID), !isComingBack(paneID) { clearAttention(pane: paneID, reason: "working again") }
             }
             if let agent, previous?.status != agent.status, !firstRead { agentStatusChanged(paneID, from: previous?.status, to: agent) }
             if agent?.status == .idle, previous?.status == .busy { given[paneID] = nil } // done with it
@@ -1458,6 +1456,12 @@ final class AppModel {
         sessionUpdated(paneID: paneID, autoTitle: shell.autoTitle, cwd: shell.currentDirectory)
     }
 
+    /// A program's bell. Not an AI's: they ring for their own reasons, at work too, and Shannon sees for itself when
+    /// one is done or asks something.
+    func rang(pane paneID: UUID) {
+        if agents[paneID] == nil { markAttention(pane: paneID) }
+    }
+
     /// A bell (unless you're looking at the pane), or Claude finishing or asking (`force`).
     func markAttention(pane paneID: UUID, force: Bool = false) {
         guard let tab = layout.location(ofPane: paneID)?.tab,
@@ -1538,11 +1542,19 @@ final class AppModel {
         let agent = agents[paneID]
         if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) || claudeAsking.contains(paneID)
             || unsent[paneID] != nil || pagesWaiting[paneID] != nil { return .needsYou }
+        // At work again is what counts, whatever it finished before.
+        if agent?.status == .busy, !(attentionPanes.contains(paneID) && isComingBack(paneID)) { return .working }
         if attentionPanes.contains(paneID) { return rang(paneID, in: tab) ? .needsYou : .finished } // bell, or Claude done
         if agent?.status == .busy { return .working }
         // Claude's own status says it all: what it printed while loading isn't news.
         if let agent { return agent.backgroundWork ? .background : .idle }
         return !tab.isSplit && activity.contains(tab.id) ? .activity : .none
+    }
+
+    /// Busy only with loading its conversation again, as Shannon opens: nobody has asked it anything since.
+    private func isComingBack(_ paneID: UUID) -> Bool {
+        prompted[paneID] == nil && !askedAtStart.contains(paneID)
+            && (agents[paneID]?.resumed == true || startupUntil[paneID].map { Date() < $0 } == true)
     }
 
     /// What waits for you there is a bell, not a chat that's done: one that's just coming back, as Shannon opens, is a chat.
