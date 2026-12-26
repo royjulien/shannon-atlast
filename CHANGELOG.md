@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.19
+
+Fixed:
+
+- "Run in terminal" on a command that starts an AI: it becomes a chat of its own, next to this one, and the pane below closes. A second chat used to stay squeezed under the first.
+- The buttons and words on a command name the AI of that chat: "Tell ChatGPT now", not always Claude.
+
 ## 0.2.18
 
 New:

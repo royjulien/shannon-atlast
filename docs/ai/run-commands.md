@@ -27,7 +27,11 @@ You can go on typing in the chat while it runs. To run it a second time, click *
 | **Failed. Claude knows** | It ended with an error, or you stopped it. Your AI got the output |
 | **Still running** | You told your AI how it's going, and it goes on |
 
-The words say Claude in every chat, but the result goes to the AI of that chat.
+In a chat with another AI, it has that AI's name.
+
+## When the command starts an AI
+
+Some commands open Claude, ChatGPT or another AI that waits for you to write. That doesn't end by itself, so it becomes a chat of its own, right after this one in the sidebar, and the terminal under the chat closes. The command then says **Opened as its own chat**. Click **Show** to go there. If you were typing in the terminal, you go there right away.
 
 ## What your AI gets
 
