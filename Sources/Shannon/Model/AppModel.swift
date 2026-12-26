@@ -1225,6 +1225,7 @@ final class AppModel {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) reopened and asked nothing, not a finish")
             finished = false
         }
+        if finished, let began { StarAsking.shared.finished(after: Date().timeIntervalSince(began), transcript: agent.transcriptPath) }
         guard !isVisibleToUser(pane: paneID) else { return }
         if agent.status == .waiting { return tellNeedsYou(paneID, agent) }
         guard finished, let (tab, title, place) = news(of: paneID, agent) else { return }

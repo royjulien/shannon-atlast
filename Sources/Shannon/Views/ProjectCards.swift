@@ -324,6 +324,7 @@ struct ProjectRail: View {
                 }
             }
             ElsewhereTile(windowID: windowID, model: model)
+            StarTile()
             UpdateTile()
             SettingsButton(windowID: windowID, model: model).padding(.bottom, 12)
         }
