@@ -2,36 +2,37 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// An AI's mark: its initial on its color. Small enough for a sidebar row, a menu, a picker.
+/// An AI's own mark, in its color, or the text's for those that have none.
 struct AIBadge: View {
     let ai: AIProvider
     var size: CGFloat = 16
 
-    static func color(_ ai: AIProvider) -> Color {
+    private var color: Color {
         switch ai {
-        case .claude: Color(nsColor: NSColor(hex: 0xB5502E))
-        case .openai: Color(nsColor: NSColor(hex: 0x1F7A5F))
-        case .grok: Color(nsColor: NSColor(hex: 0x4A4641))
-        case .google: Color(nsColor: NSColor(hex: 0x2F63C9))
-        }
-    }
-
-    private var letter: String {
-        switch ai {
-        case .claude: "C"
-        case .openai: "G"
-        case .grok: "X"
-        case .google: "G"
+        case .claude: Color(nsColor: NSColor(hex: 0xD97757))
+        case .openai, .grok: .look(Look.text)
+        case .google: Color(nsColor: NSColor(hex: 0x4285F4))
         }
     }
 
     var body: some View {
-        Text(letter)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
+        AIMark(ai: ai).fill(color, style: FillStyle(eoFill: true))
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Self.color(ai)))
+            .accessibilityElement()
             .accessibilityLabel(ai.name)
+    }
+}
+
+private struct AIMark: Shape {
+    let ai: AIProvider
+    private static let paths: [AIProvider: Path] = [
+        .claude: SVGPath.parse(AIMarkPaths.claude), .openai: SVGPath.parse(AIMarkPaths.openai),
+        .grok: SVGPath.parse(AIMarkPaths.grok), .google: SVGPath.parse(AIMarkPaths.google),
+    ]
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 24
+        return (Self.paths[ai] ?? Path()).applying(CGAffineTransform(translationX: rect.midX - 12 * scale, y: rect.midY - 12 * scale).scaledBy(x: scale, y: scale))
     }
 }
 
