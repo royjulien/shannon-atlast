@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.13
+
+Fixed:
+
+- New ChatGPT chats: the first message could get lost while ChatGPT was starting. Shannon now sends it again by itself, and says "Not sent" if that doesn't work either.
+- A line of ChatGPT's own controls ("Local ⌃x b cycle") no longer shows up in the chat as something ChatGPT said.
+
 ## 0.2.12
 
 New:
