@@ -80,11 +80,15 @@ extension AttributedString {
 struct ReaderActions: Equatable {
     /// The chat they act on.
     var pane: UUID?
+    /// The AI in it.
+    var who = "Claude"
     /// Runs a command below Claude; true when it should take the keyboard (`ShellCommand.expectsYou`).
     var run: ((String, Bool) -> Void)?
     var runState: ((String) -> CommandRun?)?
     /// Tells Claude about a run still going, without waiting for its end.
     var reportNow: ((String) -> Void)?
+    /// Goes to the chat a run opened.
+    var showRun: ((CommandRun) -> Void)?
     /// Opens a file in an editor pane below Claude (AppModel.openFile).
     var openFile: ((String) -> Void)?
     /// Opens it outside Shannon: a web page in the browser, else in its own app.
@@ -101,7 +105,7 @@ struct ReaderActions: Equatable {
     var showChange: ((String) async -> Bool)?
 
     /// The same chat's do the same: made anew each time the chat is drawn, they don't redraw every step in it.
-    static func == (a: Self, b: Self) -> Bool { a.pane == b.pane && a.folder == b.folder && a.project == b.project }
+    static func == (a: Self, b: Self) -> Bool { a.pane == b.pane && a.who == b.who && a.folder == b.folder && a.project == b.project }
 }
 
 extension EnvironmentValues {
@@ -163,12 +167,15 @@ private struct CodeBlock: View {
                 }
                 .foregroundStyle(.look(Look.muted))
                 if run?.reportNow == false {
-                    Button("Tell Claude now") { actions.reportNow?(command) }.buttonStyle(.look(.quiet, height: 28))
-                        .help("Claude hears when it ends. For one that doesn’t (a server, a watcher): send what it printed so far; it keeps running")
+                    Button("Tell \(actions.who) now") { actions.reportNow?(command) }.buttonStyle(.look(.quiet, height: 28))
+                        .help("\(actions.who) hears when it ends. For one that doesn’t (a server, a watcher): send what it printed so far; it keeps running")
                 }
             case .succeeded: Label("Worked", systemImage: "checkmark").foregroundStyle(.look(Look.muted))
             case .stillRunning: Label("Still running", systemImage: "play").foregroundStyle(.look(Look.muted))
-            case .failed: Label("Failed. Claude knows", systemImage: "xmark").foregroundStyle(.look(Look.danger))
+            case .failed: Label("Failed. \(actions.who) knows", systemImage: "xmark").foregroundStyle(.look(Look.danger))
+            case .opened:
+                Text("Opened as its own chat").foregroundStyle(.look(Look.muted))
+                if let run { Button("Show") { actions.showRun?(run) }.buttonStyle(.look(.quiet, height: 28)) }
             case nil: EmptyView()
             }
         }
@@ -177,7 +184,7 @@ private struct CodeBlock: View {
         if state != .running {
             Button(state == nil ? "Run in terminal" : "Run again") { actions.run?(command, ShellCommand.expectsYou(code)) }
                 .buttonStyle(.look(.plain, height: 28))
-                .help("Run it in a terminal below the chat. When it ends, Claude hears how it went")
+                .help("Run it in a terminal below the chat. When it ends, \(actions.who) hears how it went")
         }
     }
 }

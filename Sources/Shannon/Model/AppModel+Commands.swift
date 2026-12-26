@@ -52,6 +52,10 @@ extension AppModel {
             @MainActor func output() -> String { Self.output(session.bufferLines(), after: script.marker) }
             let running = session.runningCommand != nil
             if let code = script.exitCode() { return end(code == 0 ? .worked : .failed(code), Self.droppingPrompt(output())) }
+            // It started an AI, which waits for you to write: that's a chat, not a command that will end.
+            if openedRunnerPanes.contains(runPane), agents[runPane] != nil, session.showsField {
+                return openOnItsOwn(key, script: script, claudePane: claudePane, runPane: runPane)
+            }
             // Back at the prompt with no exit code: give the shell a moment to write it.
             let idleSince = running ? nil : (lastSeen ?? Date())
             if !running, sawRunning || elapsed > 3, let idleSince, Date().timeIntervalSince(idleSince) > 3 {
@@ -60,6 +64,37 @@ extension AppModel {
             if commandRuns[key]?.reportNow == true { return end(.stillRunning, output()) }
             watch(key, script: script, claudePane: claudePane, runPane: runPane,
                   began: began, sawRunning: sawRunning || running, lastSeen: idleSince)
+        }
+    }
+
+    /// The pane below the chat closes, and what runs in it goes on as a chat of its own, next to this one. You go
+    /// along if you were typing in it.
+    private func openOnItsOwn(_ key: String, script: RunScript, claudePane: UUID, runPane: UUID) {
+        guard let (wid, tab) = layout.location(ofPane: runPane), tab.isSplit, runPane != tab.id, let pane = tab.pane(runPane) else { return }
+        // Its pane's id is the tab's: everything kept by pane stays where it is.
+        var own = TerminalTab(id: runPane, autoTitle: paneTitles[runPane] ?? tab.autoTitle, cwd: pane.cwd, agentSession: pane.agentSession, tmuxSession: pane.tmuxSession)
+        own.ai = pane.ai
+        own.unread = pane.unread
+        own.projectID = tab.projectID
+        own.browserProfile = tab.browserProfile
+        let along = tab.focusedPaneID == runPane && window(wid)?.activeTabID == tab.id
+        openedRunnerPanes.remove(runPane)
+        runnerPanes[claudePane] = nil
+        commandRuns[key]?.state = .opened
+        update(wid) {
+            $0.updateTab(tab.id) { _ = $0.closePane(runPane) }
+            $0.insert(own, at: .afterTab(tab.id), select: along)
+        }
+        refreshTabTitle(tab.id)
+        refreshTabTitle(runPane)
+        tidyUp(script, in: runPane)
+    }
+
+    /// The shell may still read the script while what it started runs.
+    private func tidyUp(_ script: RunScript, in pane: UUID) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self, sessions.existing(pane)?.runningCommand != nil, script.exitCode() == nil else { return script.remove() }
+            tidyUp(script, in: pane)
         }
     }
 

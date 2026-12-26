@@ -1036,7 +1036,7 @@ final class AppModel {
     }
 
     /// The tab's automatic name comes from its focused pane's shell.
-    private func refreshTabTitle(_ tabID: UUID) {
+    func refreshTabTitle(_ tabID: UUID) {
         if let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) { nameFromShell(tab.focusedPaneID) }
     }
 

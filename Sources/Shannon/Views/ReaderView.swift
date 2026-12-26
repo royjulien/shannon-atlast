@@ -309,9 +309,11 @@ struct ReaderView: View {
         }
         .environment(\.readerActions, ReaderActions(
             pane: paneID,
+            who: agent?.ai?.name ?? "Claude",
             run: { [model, paneID] in model.runForClaude($0, from: paneID, takeKeyboard: $1) },
             runState: { [model, paneID] in model.commandRuns[AppModel.runKey($0, claudePane: paneID)] },
             reportNow: { [model, paneID] in model.reportRunNow($0, claudePane: paneID) },
+            showRun: { [model] in model.open($0.runPane) },
             openFile: { [model, paneID] in model.openFile($0, from: paneID) },
             openOutside: { [model, paneID] in model.openFile($0, from: paneID, outside: true) },
             fileAction: { [model, paneID] in model.openFile($0, from: paneID, as: $1) },

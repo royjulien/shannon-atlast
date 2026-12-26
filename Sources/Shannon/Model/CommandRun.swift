@@ -2,7 +2,8 @@ import Foundation
 
 /// A command Claude gave you, run from the Reader in a terminal of its tab.
 struct CommandRun: Equatable {
-    enum State { case running, succeeded, stillRunning, failed }
+    /// `opened`: it started an AI, now a chat of its own.
+    enum State { case running, succeeded, stillRunning, failed, opened }
     var state: State
     let runPane: UUID
     var startedAt = Date()
