@@ -128,9 +128,32 @@ public struct AIScreen: Equatable, Sendable {
         // Over the rest of that message.
         if top > 0, isMark(rows[top - 1]) { while top < field, !rows[top].isEmpty { top += 1 } }
         var end = field
+        if ai == .openai, let control = newChatRow(rows, over: field) {
+            // Nothing sent yet: over it are only its welcome and, maybe, a warning.
+            end = control
+            guard let notice = rows[min(top, end)..<end].firstIndex(where: { $0.first.map("■⚠ⓘ".contains) == true }) else { return nil }
+            top = notice
+        }
         while top < end, rows[top].allSatisfy(\.isWhitespace) { top += 1 }
         while end > top, rows[end - 1].allSatisfy(\.isWhitespace) { end -= 1 }
         return top < end ? max(top, end - most)..<end : nil
+    }
+
+    /// Codex's chat hasn't had a message yet: it still offers to pick where the chat runs. A message sent to it
+    /// that isn't in its field either was lost.
+    public static func isNewChat(_ screen: [String], by ai: AIProvider) -> Bool {
+        guard ai == .openai, read(screen, by: ai).state == .field else { return false }
+        let rows = screen.map { plain($0, by: ai) }
+        return rows.lastIndex(where: isMark).flatMap { newChatRow(rows, over: $0) } != nil
+    }
+
+    /// Codex's own row over the field of a chat with nothing in it, gone with the first message:
+    /// "  Local  ⌃x b cycle", "  Cloud  ⌃x b cycle - Default  ⌃x e change".
+    private static func newChatRow(_ rows: [String], over field: Int) -> Int? {
+        guard let row = rows[..<field].lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }), field - row <= 3,
+              rows[row].range(of: #"^  \S.*  (⌃|\^|⌥|ctrl|alt|f\d)\S*( ?[+-]? ?\S+){0,3} (cycle|change)$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        else { return nil }
+        return row
     }
 
     /// Its message field still has what you sent: the Return was lost. A long one shows as "[Pasted Content 1204 chars]".

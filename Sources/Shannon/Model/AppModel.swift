@@ -163,6 +163,8 @@ final class AppModel {
     /// Per pane, the messages of yours its AI didn't take: the chat shows them as not sent.
     private(set) var unsent: [UUID: [String]] = [:] { didSet { saveDraftsSoon() } }
     @ObservationIgnored private var confirming: [UUID: Task<Void, Never>] = [:]
+    /// Panes whose next message has images before it.
+    @ObservationIgnored private var imagesGiven: Set<UUID> = []
     /// When each pane's Claude last went busy.
     @ObservationIgnored private var busySince: [UUID: Date] = [:]
     /// Tabs you marked unread yourself (their panes are in `attentionPanes` too).
@@ -335,17 +337,12 @@ final class AppModel {
             return
         }
         if pressReturn, agents[paneID]?.ai != nil { handedOver[paneID] = Date() }
-        let bracketed = s.view.getTerminal().bracketedPasteMode
-        if bracketed { s.view.send(txt: "\u{1b}[200~") }
-        s.view.send(txt: text)
-        if bracketed { s.view.send(txt: "\u{1b}[201~") }
+        paste(text, into: s)
         // Never into a terminal you can't see: one under a place, behind the page, or in another session.
         if focus, !isReading(paneID), let (wid, tab) = layout.location(ofPane: paneID), stage(wid).chatInUse,
            window(wid)?.activeTabID == tab.id { s.view.window?.makeFirstResponder(s.view) }
         guard pressReturn else { return }
-        // A long paste takes the program a moment to take in; Return before that is lost in it.
-        let delay = min(0.6, 0.08 + Double(text.count) / 8000)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak view = s.view] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pasteTime(text)) { [weak self, weak view = s.view] in
             // A question can come up in that moment; the text waits in Claude's message box meanwhile.
             if !answering, let self, self.asksSomething(paneID) { self.whenAnswered(paneID) { _ in view?.send(txt: "\r") } }
             else { view?.send(txt: "\r") }
@@ -353,14 +350,27 @@ final class AppModel {
         }
     }
 
+    private func paste(_ text: String, into session: TerminalSession) {
+        let bracketed = session.view.getTerminal().bracketedPasteMode
+        if bracketed { session.view.send(txt: "\u{1b}[200~") }
+        session.view.send(txt: text)
+        if bracketed { session.view.send(txt: "\u{1b}[201~") }
+    }
+
+    /// A long paste takes the program a moment to take in; Return before that is lost in it.
+    private static func pasteTime(_ text: String) -> TimeInterval { min(0.6, 0.08 + Double(text.count) / 8000) }
+
     /// Sees that a message was taken. A Return can be lost on a long one: it stood in ChatGPT's field, unsent, and
-    /// nothing said so. While it's still there, Return again; then the chat says it wasn't sent.
+    /// nothing said so. While it's still there, Return again. Lost whole by a ChatGPT that was still starting,
+    /// it goes in once more. Then the chat says it wasn't sent.
     private func confirm(_ text: String, in paneID: UUID) {
         // A command may leave no trace.
         guard let first = text.first, !"/!#".contains(first), agents[paneID] != nil else { return }
         let sent = Date(), before = agents[paneID]?.lastPrompt
         settle(unsent: text, in: paneID)
         confirming[paneID]?.cancel()
+        // Images went in before the words: those can't be sent again alone.
+        var mayRepeat = imagesGiven.remove(paneID) == nil
         confirming[paneID] = Task { @MainActor [weak self] in
             var looks = 0, returns = 0
             while looks < 6 {
@@ -372,6 +382,14 @@ final class AppModel {
                     if returns < 3 { returns += 1; session.view.send(txt: "\r") }
                 } else if agent.status == .busy || self.busySince[paneID].map({ $0 > sent }) == true || agent.lastPrompt != before || session.shows(text) {
                     return
+                } else if mayRepeat, looks >= 2, session.isNewChat {
+                    mayRepeat = false
+                    looks = 0
+                    DebugLog.write("agent \(paneID.uuidString.prefix(4)) lost its first message: sent again")
+                    self.paste(text, into: session)
+                    try? await Task.sleep(for: .seconds(Self.pasteTime(text)))
+                    guard !Task.isCancelled else { return }
+                    session.view.send(txt: "\r")
                 }
             }
             guard let self, let agent = self.agents[paneID], let session = self.sessions.existing(paneID),
@@ -479,6 +497,7 @@ final class AppModel {
             message += (message.isEmpty ? "" : "\n\n") + "Attached files:\n" + others.map { "- " + $0.path }.joined(separator: "\n")
         }
         guard !images.isEmpty else { send(message, toPane: paneID, pressReturn: true, focus: focus); return }
+        imagesGiven.insert(paneID)
         // Claude reads each pasted path's file before it shows "[Image #N]". Return before
         // that sent the text alone, and the image turned up with your next message: so each
         // image waits for its marker (up to a few seconds) before the next, then the text.

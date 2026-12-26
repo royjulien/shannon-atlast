@@ -175,6 +175,24 @@ import Testing
         #expect(AIScreen.said(update, by: .openai) == nil)
     }
 
+    /// Codex's row over the field of a new chat, with where it runs, isn't something it said.
+    @Test func aNewChatsOwnRow() {
+        let field = ["", "› Ask Codex to do anything", "", "  gpt-6.3-astra high · ~/Documents"], welcome = ["╭────────────╮", "│ >_ OpenAI Codex │", "╰────────────╯", ""]
+        for row in ["  Local  ⌃x b cycle", "  Local  ^x b cycle", "  Local  ctrl-x b cycle", "  Cloud  ⌃x b cycle - Default  ⌃x e change",
+                    "  Cloud  ⌃x b cycle - Team Rust…  ⌃x e change", "  Local  ctrl + x b cycle"] {
+            let new = welcome + [row] + field
+            #expect(AIScreen.read(new, by: .openai).state == .field && AIScreen.isNewChat(new, by: .openai), "\(row)")
+            #expect(AIScreen.said(new, by: .openai, sent: "is this true and") == nil, "\(row)")
+            #expect(AIScreen.said(welcome + ["⚠ MCP server figma failed to start", "", row] + field, by: .openai) == 4..<5)
+            #expect(AIScreen.notices(welcome + ["⚠ MCP server figma failed to start", row] + field, by: .openai).map(\.text) == ["MCP server figma failed to start"])
+        }
+        // Words of its own that end alike, and a chat that has begun.
+        for row in ["  Run it once per cycle", "• Local  ⌃x b cycle", "  I left  the rest of the change"] {
+            #expect(!AIScreen.isNewChat(["› hello", "", row] + field, by: .openai), "\(row)")
+            #expect(AIScreen.said(["› hello", "", row] + field, by: .openai) == 2..<3)
+        }
+    }
+
     @Test func wasItTaken() {
         let foot = ["", "  gpt-6.3 high · ~/Documents"], long = "We haven't built the device yet, so\n" + String(repeating: "more of it ", count: 60)
         let old = ["1. Does he realize he has forgotten something?", "For example, when she reminds him, is he frustrated?", "", "Worked for 1m 2s · 3:08 PM", ""]

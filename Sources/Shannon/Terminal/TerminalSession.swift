@@ -499,6 +499,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Its message field still has what you sent, or that's nowhere on its screen.
     func holds(_ sent: String) -> Bool { AIScreen.holds(screenRows(), by: agent?.ai ?? .claude, sent) }
     func shows(_ sent: String) -> Bool { AIScreen.shows(screenRows(), by: agent?.ai ?? .claude, sent) }
+    /// No message has reached it yet, as far as its screen says.
+    var isNewChat: Bool { AIScreen.isNewChat(screenRows(), by: agent?.ai ?? .claude) }
 
     /// What the terminal shows under your last message, for when the conversation has no answer to show. Not what
     /// it had said before, which the conversation has.
