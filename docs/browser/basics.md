@@ -47,6 +47,8 @@ These work while you use the page:
 
 Drag a tab along the row to move it. Drag it out of the row and it gets its own window. Drop it on another window of the same profile and it joins that one. `Esc` puts it back.
 
+Click a tab with the mouse wheel to close it.
+
 Right-click a tab for the rest:
 
 | Pick | What happens |
@@ -65,7 +67,7 @@ The groups at the right end of the row belong to your AI. See [How your AI uses 
 ## Open links
 
 - Click a link to open it here.
-- Hold `⌘` and click it to open it in a tab behind this one.
+- Hold `⌘` and click it to open it in a tab behind this one. A click with the mouse wheel does the same.
 - A link that asks for a new tab opens next to this one, and you go there.
 - A sign-in or payment window opens as a small window over yours. Its title says which site it's on. It closes when the site is done with it.
 
@@ -73,7 +75,7 @@ The groups at the right end of the row belong to your AI. See [How your AI uses 
 
 | Do this | Keys |
 | --- | --- |
-| Back, forward | `⌘[`, `⌘]`, or swipe with 2 fingers |
+| Back, forward | `⌘[`, `⌘]`, swipe with 2 fingers, or the side buttons of your mouse |
 | Reload | `⌘R` |
 | Find a word on the page | `⌥⌘F` |
 | Next match, the one before | `Return`, `⇧Return` |

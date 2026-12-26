@@ -55,13 +55,15 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
             await Browser.forgetServiceWorkers(ofHost: host, in: webView.configuration.websiteDataStore)
         }
         if navigationAction.navigationType == .linkActivated,
-           navigationAction.modifierFlags.contains(.command),
+           navigationAction.modifierFlags.contains(.command) || Self.isWheelClick(navigationAction),
            let url = navigationAction.request.url, let browser, let profile, session == nil {
             browser.newTab(url: url, in: profile, select: false, after: tab)
             return .cancel
         }
         return .allow
     }
+
+    static func isWheelClick(_ action: WKNavigationAction) -> Bool { action.buttonNumber == 4 } // WebKit counts them 1, 2, 4
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         navigationResponse.canShowMIMEType && !Self.isAttachment(navigationResponse.response) ? .allow : .download

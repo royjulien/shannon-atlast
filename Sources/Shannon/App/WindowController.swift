@@ -47,6 +47,40 @@ final class TerminalWindow: NSWindow {
     /// A press on a tab while the window wasn't in front, still held, and where.
     private var pressBehind: (tab: TabPress, at: NSPoint)?
 
+    /// Back (or forward) with the mouse: its side buttons, or the swipe some mice and trackpads send instead.
+    var onBackForward: ((_ forward: Bool) -> Void)?
+    /// The tab the wheel button went down on: let go on it too, it closes.
+    private var middlePress: TabPress?
+
+    private func tab(under event: NSEvent) -> TabPress? {
+        let at = event.locationInWindow
+        guard attachedSheet == nil, let contentView, let view = contentView.superview?.hitTest(at) else { return nil }
+        return tabPress?(CGPoint(x: at.x, y: contentView.bounds.height - at.y), view)
+    }
+
+    /// The buttons past the left and right ones. Whether that was all there was to do with it: the page never hears
+    /// of the side buttons, as in other browsers, and a wheel click on a page is the page's.
+    private func tookOtherButton(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .swipe where event.deltaX != 0:
+            onBackForward?(event.deltaX < 0)
+            return true
+        case .otherMouseDown where event.buttonNumber == 2:
+            middlePress = tab(under: event)
+            return middlePress != nil
+        case .otherMouseUp where event.buttonNumber == 2:
+            guard let press = middlePress else { return false }
+            middlePress = nil
+            if tab(under: event)?.isSame(as: press) == true { press.close() }
+            return true
+        case .otherMouseDown where event.buttonNumber == 3 || event.buttonNumber == 4:
+            if attachedSheet == nil { onBackForward?(event.buttonNumber == 4) }
+            return true
+        case .otherMouseUp, .otherMouseDragged: return event.buttonNumber == 3 || event.buttonNumber == 4
+        default: return false
+        }
+    }
+
     /// The Mac keeps the first press on a window behind to itself, unless the view under it says otherwise, and
     /// SwiftUI's don't: a drag that starts with it would do nothing but bring the window forward.
     private func watchPressBehind(_ event: NSEvent) {
@@ -94,6 +128,8 @@ final class TerminalWindow: NSWindow {
         onTabRow = nil
         tabPress = nil
         pressBehind = nil
+        middlePress = nil
+        onBackForward = nil
         onPointer = nil
         onSide = nil
         pageForKeys = nil
@@ -140,6 +176,7 @@ final class TerminalWindow: NSWindow {
 
     /// Mac text-editing keys (⌥←, ⌘⌫, …) for the terminal with the keyboard.
     override func sendEvent(_ event: NSEvent) {
+        if tookOtherButton(event) { return }
         if event.type == .mouseMoved { pointerMoved(to: event.locationInWindow) }
         if event.type == .leftMouseDown { holdStill(at: event.locationInWindow, pressed: true) }
         watchPressBehind(event)
@@ -210,6 +247,10 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         window.onSide = { [weak model] in model?.use($0, in: windowID) }
         window.onTabRow = { [weak model] point in model?.atlast(windowID).tabRowContains(point) ?? false }
         window.tabPress = { [weak model] point, view in model?.atlast(windowID).tabPress(at: point, on: view) }
+        window.onBackForward = { [weak model] forward in
+            guard let model, model.stage(windowID).allowsPageCommands else { return }
+            if forward { model.atlast(windowID).goForward() } else { model.atlast(windowID).goBack() }
+        }
         window.onPointer = { [weak model] point in model?.pointer(at: point, in: windowID) }
         window.pageForKeys = { [weak model] in
             guard let model, model.stage(windowID).side == .page || !model.stage(windowID).showsChat else { return nil }

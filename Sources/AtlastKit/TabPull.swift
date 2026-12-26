@@ -392,6 +392,9 @@ public struct TabPress {
 
     /// The press turned into a drag.
     public func pull() { TabPull.pickUp(item, at: start, frame: frame, in: browser) }
+    /// A click with the wheel, on a tab: it closes.
+    public func close() { if case .tab(let tab) = item { browser.close(tab) } }
+    public func isSame(as other: TabPress) -> Bool { item.id == other.item.id }
     /// It was a click.
     public func show() { if case .tab(let tab) = item { browser.select(tab) } }
 }
