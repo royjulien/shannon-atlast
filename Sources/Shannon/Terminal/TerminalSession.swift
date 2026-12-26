@@ -367,6 +367,13 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         onFocus = nil
         pollTimer?.invalidate()
         pollTimer = nil
+        // As closing a terminal's window does. A shell at its prompt ignores the SIGTERM that SwiftTerm sends: it
+        // stayed, and the AI in it with it, for as long as Shannon was open.
+        let shell = shellPid
+        if isRunning, shell > 1 {
+            kill(shell, SIGHUP)
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { waitpid(shell, nil, WNOHANG) }
+        }
         if isRunning { view.terminate() }
         isRunning = false
     }

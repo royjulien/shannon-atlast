@@ -132,6 +132,8 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     /// A file the tab's own pane shows in an editor (see `TerminalPane.filePath`).
     /// The AI Shannon started in the tab's own pane, when it isn't Claude.
     public var ai: AIProvider?
+    /// Its chat runs in the cloud (see `TerminalPane.cloud`).
+    public var cloud: CloudChat?
     public var filePath: String?
     /// Its chat has something you haven't looked at (see `TerminalPane.unread`).
     public var unread: Bool?

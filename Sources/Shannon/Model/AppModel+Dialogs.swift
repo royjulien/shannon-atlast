@@ -9,7 +9,7 @@ extension AppModel {
     /// Sends a message from Chat. A command known to open a dialog switches to the
     /// terminal right away; any other command does if a dialog shows up within a moment.
     func sendFromReader(_ text: String, attaching files: [URL], toPane paneID: UUID) {
-        guard files.isEmpty, text.hasPrefix("/"), !dialogsInGodMode else {
+        guard files.isEmpty, text.hasPrefix("/"), !dialogsInGodMode, cloud(paneID) == nil else {
             send(text, attaching: files, toPane: paneID)
             return
         }

@@ -261,6 +261,8 @@ struct ReaderView: View {
     /// Messages you sent that the conversation doesn't show yet (queued, or Claude is
     /// still writing them down): shown dimmed at its end.
     @State private var pending: [PendingMessage] = []
+    /// Why the attached files can't go with the message.
+    @State private var refused: String?
 
     struct PendingMessage: Identifiable, Equatable {
         let id = UUID()
@@ -292,6 +294,11 @@ struct ReaderView: View {
                 } else if let said {
                     DialogBox(dialog: said, heading: "\(said.ai.name) says", asks: false, press: { _ in }) { _, _ in }
                 }
+                if let refused {
+                    NoteRow(text: refused, isError: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+                        .onChange(of: attachments) { self.refused = nil }
+                }
+                if let cloud, cloud.ai == .claude, CloudChats.shared.page(cloud) != nil { CloudCard(chat: cloud, model: model) }
                 inputBar(agent)
             }
             .padding(.horizontal, 14)
@@ -405,7 +412,7 @@ struct ReaderView: View {
             while !Task.isCancelled {
                 let idle = model.agents[paneID]?.status == .idle
                 // Words, not the lines Claude draws around its prompt (caught while the window resizes).
-                let s = idle ? model.sessions.existing(paneID)?.promptSuggestion().flatMap { $0.contains(where: \.isLetter) ? $0 : nil } : nil
+                let s = idle ? model.screen(of: paneID)?.promptSuggestion().flatMap { $0.contains(where: \.isLetter) ? $0 : nil } : nil
                 if s != suggestion { suggestion = s }
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -563,11 +570,12 @@ struct ReaderView: View {
     @ViewBuilder private func empty(_ agent: AgentSnapshot?) -> some View {
         let why = emptyWhy
         let words = why.words((agent?.ai ?? .claude).name, resumed: agent?.resumed == true)
-        if waiting.isEmpty {
+        if waiting.isEmpty, model.unsent[paneID] == nil {
             VStack(spacing: 14) {
                 if why == .new {
-                    blank(.quiet, title: "What are we doing?", agent?.ai == nil
+                    blank(.quiet, title: "What are we doing?", cloud?.ai == .claude ? "Ask a question or give Claude a job. It answers on its own page, beside this chat." : agent?.ai == nil
                         ? "Ask a question or give Claude a job. It can use the page beside this chat." : "Ask \(agent?.ai?.name ?? "") a question, or give it a job.")
+                    if model.isNewChat(paneID) || cloud != nil { WhereItRuns(paneID: paneID, model: model).padding(.bottom, 8) }
                 } else { blank(why.isBusy ? .loading : .quiet, words) }
                 notes(agent).padding(.horizontal, 20).padding(.bottom, 20).frame(maxWidth: Self.column)
             }
@@ -901,7 +909,7 @@ struct ReaderView: View {
                       onSubmit: submit,
                       onEscape: { if busy { model.interrupt(pane: paneID) } },
                       onKey: { handleKey($0, offered: offered) },
-                      keyTarget: dialog == nil || keepsLetters || !dialogSeen || !draft.isEmpty ? nil : model.sessions.existing(paneID)?.view,
+                      keyTarget: dialog == nil || keepsLetters || !dialogSeen || !draft.isEmpty ? nil : model.screen(of: paneID)?.view,
                       onDropFiles: { attach($0) },
                       composing: $composing, cleared: cleared)
             .opacity(dialog == nil || keepsLetters || !draft.isEmpty ? 1 : 0)
@@ -980,7 +988,7 @@ struct ReaderView: View {
     private func followDialog() async {
         while !Task.isCancelled {
             let waiting = model.agents[paneID]?.status == .waiting
-            let session = model.agents[paneID] == nil ? nil : model.sessions.existing(paneID)
+            let session = model.agents[paneID] == nil ? nil : model.screen(of: paneID)
             let d = model.dialogsInGodMode ? session?.openDialog(waiting: waiting) : nil
             if feed?.conversation.turns.isEmpty != false {
                 let why = EmptyChat.of(model.agents[paneID], asks: d != nil, fieldUp: session?.showsField == true)
@@ -999,7 +1007,7 @@ struct ReaderView: View {
             if seen != dialogSeen { dialogSeen = seen }
             // The spinner row blinks out between frames and redraws: hold the word a
             // moment, so the line doesn't come and go.
-            let a = model.agents[paneID] != nil ? model.sessions.existing(paneID)?.claudeActivity() : nil
+            let a = model.agents[paneID] != nil ? model.screen(of: paneID)?.claudeActivity() : nil
             if a != nil { activitySeen.date = Date() }
             if a != activity, a != nil || Date().timeIntervalSince(activitySeen.date) > 2 {
                 if activity == nil { activitySince = Date() }
@@ -1046,6 +1054,8 @@ struct ReaderView: View {
     /// What to offer for the draft: commands while it's a lone "/word", files for a trailing "@word".
     private var completions: [Completion] {
         guard draft != dismissedFor else { return [] }
+        // Its commands are its terminal's.
+        if cloud != nil, draft.hasPrefix("/") { return [] }
         if draft.hasPrefix("/"), !draft.contains(" "), !draft.contains("\n") {
             return SlashCommands.matching(String(draft.dropFirst()), in: commandList)
         }
@@ -1069,7 +1079,7 @@ struct ReaderView: View {
     /// With an empty draft, ⇥ or → takes Claude's suggestion.
     private func handleKey(_ key: InputKey, offered: [Completion]) -> Bool {
         if keepsLetters, !dialogSeen, key == .enter { return true }
-        if keepsLetters, draft.isEmpty, let view = model.sessions.existing(paneID)?.view {
+        if keepsLetters, draft.isEmpty, let view = model.screen(of: paneID)?.view {
             let sent: [InputKey: String] = [.up: "\u{1B}[A", .down: "\u{1B}[B", .enter: "\r", .escape: "\u{1B}"]
             if let code = sent[key] { view.send(txt: code); return true }
         }
@@ -1133,6 +1143,9 @@ struct ReaderView: View {
             let mine = pending.last { text.hasPrefix($0.text) }
             VStack(alignment: .trailing, spacing: 6) {
                 MessageBubble(text: mine?.text ?? text, files: mine?.files ?? [], startedAt: mine?.at, dimmed: false)
+                if let cloud, let why = CloudChats.shared.trouble(cloud), text == unsent.first {
+                    Text(why).font(Theme.reader(13)).foregroundStyle(.look(Look.muted)).multilineTextAlignment(.trailing).frame(maxWidth: 460, alignment: .trailing)
+                }
                 HStack(spacing: 12) {
                     Label("Not sent", systemImage: "exclamationmark.circle").foregroundStyle(.look(Look.danger))
                     LookLink("Send again", font: Theme.reader(13)) { model.retry(text, in: paneID) }
@@ -1180,7 +1193,11 @@ struct ReaderView: View {
     /// A question this Claude asks in the browser: what you type answers it.
     private var question: BrowserQuestion? { AtlastHost.questions.first { $0.chat == paneID && !$0.permission } }
 
+    /// The chat runs on its AI's own computers.
+    private var cloud: CloudChat? { model.cloud(paneID) }
+
     private func submit() {
+        if let cloud, let no = CloudChats.shared.refuses(attachments, cloud) { refused = no; return }
         if let question, attachments.isEmpty, case let words = draft.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
             question.reply(words)
             emptyField()

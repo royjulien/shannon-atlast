@@ -334,6 +334,7 @@ final class AppModel {
     /// pick its first option, "Yes". `answering`: this is the answer.
     func send(_ text: String, toPane paneID: UUID, pressReturn: Bool, focus: Bool = true, answering: Bool = false,
               held: Bool = false) {
+        if let chat = cloud(paneID) { if pressReturn { sendToCloud(text, in: chat, paneID) }; return }
         guard let s = sessions.existing(paneID) else { return }
         if !answering, pressReturn, asksSomething(paneID) {
             whenAnswered(paneID, orGone: { $0.giveBack(text, to: paneID) }) { $0.send(text, toPane: paneID, pressReturn: true, focus: focus) }
@@ -416,6 +417,7 @@ final class AppModel {
     /// "Send again", under a message that wasn't sent; `edit` puts it back in Chat's field instead.
     func retry(_ text: String, in paneID: UUID, edit: Bool = false) {
         settle(unsent: text, in: paneID)
+        if cloud(paneID) != nil { return edit ? giveBack(text, to: paneID) : send(text, toPane: paneID, pressReturn: true) }
         guard let session = sessions.existing(paneID), agents[paneID] != nil, !edit else {
             if sessions.existing(paneID)?.holds(text) == true { sessions.existing(paneID)?.view.send(txt: "\u{3}") } // out of its field
             return giveBack(text, to: paneID)
@@ -426,7 +428,7 @@ final class AppModel {
     }
 
     /// What an AI didn't take, or was still to get.
-    func notTaken(_ paneID: UUID) -> [String] { (unsent[paneID] ?? []) + (heldMessages[paneID]?.map(\.text) ?? []) }
+    func notTaken(_ paneID: UUID) -> [String] { (unsent[paneID] ?? []) + (heldMessages[paneID]?.map(\.text) ?? []) + (cloud(paneID).map(CloudChats.shared.waiting) ?? []) }
 
     func bringBack(unsent words: [String], in paneID: UUID) { unsent[paneID] = words }
 
@@ -477,7 +479,7 @@ final class AppModel {
     /// Something is open in a pane where its AI's message field should be: options to pick, or anything that has
     /// been there a moment. Read off its screen, so it's true at once.
     func asksSomething(_ paneID: UUID) -> Bool {
-        guard agents[paneID] != nil, let session = sessions.existing(paneID), let open = session.openDialog(waiting: true) else { return false }
+        guard agents[paneID] != nil, let session = screen(of: paneID), let open = session.openDialog(waiting: true) else { return false }
         return open.ask != nil || session.openDialog(waiting: false) != nil
     }
 
@@ -500,6 +502,7 @@ final class AppModel {
     /// which Claude Code turns into an attached image (as when you drop one); other
     /// files (PDFs, text…) are listed by path for Claude to read. Then the text, then Return.
     func send(_ text: String, attaching files: [URL], toPane paneID: UUID, focus: Bool = true) {
+        if let chat = cloud(paneID) { return sendToCloud(text, files, in: chat, paneID) }
         guard !asksSomething(paneID) else {
             return whenAnswered(paneID, orGone: { $0.giveBack(text, files, to: paneID) }) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
         }
@@ -545,6 +548,7 @@ final class AppModel {
     /// Stopped before it answered, Claude puts your message back in its own field, in the terminal: with your next
     /// one, both went as one. So it comes back to the field you wrote it in, files too, and Claude's is emptied.
     func interrupt(pane paneID: UUID) {
+        if let chat = cloud(paneID) { return CloudChats.shared.stop(chat) }
         // A second Esc right behind it would empty Claude's field before that.
         guard let session = sessions.existing(paneID), Date().timeIntervalSince(stoppedAt[paneID] ?? .distantPast) > 0.6 else { return }
         stoppedAt[paneID] = Date()
@@ -635,7 +639,7 @@ final class AppModel {
     private(set) var readerPanes: Set<UUID> = []
 
     /// The Reader is up: the pane asked for it and Claude runs there.
-    func isReading(_ paneID: UUID) -> Bool { readerPanes.contains(paneID) && agents[paneID] != nil }
+    func isReading(_ paneID: UUID) -> Bool { agents[paneID] != nil && (readerPanes.contains(paneID) || cloud(paneID) != nil) }
 
     /// Panes Chat switched to the terminal for one of Claude's dialogs (AppModel+Dialogs.swift).
     @ObservationIgnored var dialogPanes: Set<UUID> = []
@@ -758,6 +762,7 @@ final class AppModel {
         let order = Self.savedWindowOrder
         let ids = layout.windows.map(\.id).sorted { (order.firstIndex(of: $0) ?? .max) > (order.firstIndex(of: $1) ?? .max) }
         restoringWindows = true
+        bringBackClouds()
         // Their tabs first, the front one's before the others': two windows never share any.
         for id in ids.reversed() { _ = atlast(id) }
         AtlastHost.windowsAreBack()
@@ -823,6 +828,7 @@ final class AppModel {
 
     func reopenClosedWindow() {
         guard let id = mutate({ $0.reopenClosedWindow() }) else { return }
+        bringBackClouds()
         bringBackUnread(in: id)
         windows?.openWindow(for: id)
     }
@@ -946,7 +952,8 @@ final class AppModel {
 
     /// Called by sessions when the shell reports a title or cwd. The tab's name
     /// follows its focused pane.
-    func sessionUpdated(paneID: UUID, autoTitle: String?, cwd: String?) {
+    func sessionUpdated(paneID: UUID, autoTitle: String?, cwd: String?, inCloud: Bool = false) {
+        guard inCloud == (cloud(paneID) != nil) else { return }
         // A file pane's shell is hidden: its title and folder are the file's.
         guard let (wid, t) = layout.location(ofPane: paneID), let pane = t.pane(paneID), pane.filePath == nil else { return }
         // Its AI stopped, or isn't back yet: still that conversation, by its name.
@@ -1194,7 +1201,9 @@ final class AppModel {
     }
 
     func agentUpdated(paneID: UUID, agent: AgentSnapshot?, ref: AgentSessionRef?,
-                      agentStillRunning: Bool = false, tmux: TmuxSessionRef? = nil) {
+                      agentStillRunning: Bool = false, tmux: TmuxSessionRef? = nil, inCloud: Bool = false) {
+        // The terminal under a cloud chat isn't it.
+        guard inCloud == (cloud(paneID) != nil) else { return }
         let previous = agents[paneID]
         if previous != agent {
             if previous?.status != agent?.status {
@@ -1227,6 +1236,7 @@ final class AppModel {
             if agent?.status == .idle, previous?.status != .idle { applyQueuedPick(paneID); applyQueuedPermission(paneID) }
             if previous == nil, agent != nil { claudeStarted(paneID) }
         }
+        guard !inCloud else { return }
         let previousTmux = liveTmux[paneID]
         if previousTmux != tmux { liveTmux[paneID] = tmux }
         guard let pane = layout.location(ofPane: paneID)?.tab.pane(paneID) else { return }
@@ -1282,6 +1292,8 @@ final class AppModel {
         // not an answer. After a relaunch every resumed session did this, and each one came
         // back as new under the bell, with a notification. Work you start counts, however soon.
         let began = busySince[paneID], asked = prompted[paneID].map { sent in began.map { $0 >= sent } ?? false } ?? false
+        // A message that didn't go, or that Claude's cloud only took: no answer.
+        if let chat = cloud(paneID), !CloudChats.shared.answers(chat) { finished = false }
         if finished { reloadLinkedPage(ofPane: paneID) }
         if finished, askedAtStart.remove(paneID) != nil {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) answered what it was started with")
@@ -1313,7 +1325,7 @@ final class AppModel {
                 project(ofTab: tab)?.name ?? tab.groupID.flatMap { w.group($0)?.name })
     }
 
-    private func tellNeedsYou(_ paneID: UUID, _ agent: AgentSnapshot) {
+    func tellNeedsYou(_ paneID: UUID, _ agent: AgentSnapshot) {
         guard let (tab, title, place) = news(of: paneID, agent) else { return }
         // The question itself is what you want to read; it comes on its screen a moment after it says it has one.
         Task { @MainActor [weak self] in
@@ -1411,7 +1423,7 @@ final class AppModel {
     /// What this pane was running before the app restarted: a Claude session to resume,
     /// or a tmux session to re-attach (or recreate, with Claude resumed inside).
     func recovery(_ paneID: UUID) -> TabRecovery? {
-        guard agents[paneID] == nil, liveTmux[paneID] == nil, !resumeLaunched.contains(paneID),
+        guard agents[paneID] == nil, cloud(paneID) == nil, liveTmux[paneID] == nil, !resumeLaunched.contains(paneID),
               let pane = layout.location(ofPane: paneID)?.tab.pane(paneID) else { return nil }
         // A Claude that never got a message left no conversation behind: start it afresh instead.
         var agent = pane.agentSession

@@ -662,6 +662,9 @@ final class DebugChannel {
             if let w = keyWindowID { model.pick(a1 == "off" ? .chat : a1 == "both" ? .both : .web, in: w) }
         case "newTab":
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
+        case "cloud":
+            // cloud claude|openai: a new chat in that AI's cloud.
+            if let w = keyWindowID, let ai = AIProvider(rawValue: a1) { model.newCloudSession(with: ai, in: w) }
         case "split":
             // split [down]: splits the focused pane of the active tab.
             if let t = activeTab { model.splitPane(t.focusedPaneID, toward: a1 == "down" ? .down : .right) }

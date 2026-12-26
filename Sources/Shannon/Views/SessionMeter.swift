@@ -15,14 +15,16 @@ struct SessionMeter: View {
 
     var body: some View {
         let agent = model.agents[paneID]
+        let inCloud = model.cloud(paneID) != nil
         let percent = Self.used(agent, info)
         let name = model.modelName(ofPane: paneID, reported: info?.model)
         let (efforts, level) = model.efforts(ofPane: paneID, info: info)
-        let effort = name == nil ? nil : level.map { level in (level, efforts.first { $0.id == level }?.name ?? ModelChoice.effortName(level)) }
+        let effort = name == nil || inCloud ? nil : level.map { level in (level, efforts.first { $0.id == level }?.name ?? ModelChoice.effortName(level)) }
         let words = short ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
         Button { model.sessionCard = paneID } label: {
             HStack(spacing: short ? 4 : 8) {
-                ContextRing(percent: percent ?? 0)
+                if inCloud { Image(systemName: "cloud").font(.system(size: 12, weight: .medium)).foregroundStyle(.look(Look.muted)).frame(width: 16, height: 16) }
+                else { ContextRing(percent: percent ?? 0) }
                 if let name {
                     words {
                         Text(name).foregroundStyle(.look(hovering ? Look.text : Look.muted))
@@ -39,9 +41,9 @@ struct SessionMeter: View {
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
-        .help([name.map { "Model: \($0)" + (effort.map { ", \($0.1.lowercased()) effort" } ?? "") },
+        .help(inCloud ? "Runs in \(name ?? "Claude")’s cloud" : [name.map { "Model: \($0)" + (effort.map { ", \($0.1.lowercased()) effort" } ?? "") },
                percent.map { "\(Int($0.rounded()))% of its memory used" }].compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityLabel("Model: \(name ?? "unknown"), \(effort.map { "\($0.1.lowercased()) effort, " } ?? "")\(Int((percent ?? 0).rounded()))% of its memory used")
+        .accessibilityLabel(inCloud ? "Runs in \(name ?? "Claude")’s cloud" : "Model: \(name ?? "unknown"), \(effort.map { "\($0.1.lowercased()) effort, " } ?? "")\(Int((percent ?? 0).rounded()))% of its memory used")
         .modifier(FollowStatus(session: agent?.sessionID, info: $info))
     }
 
@@ -55,6 +57,7 @@ extension AppModel {
     /// What answers in a chat, by name.
     func modelName(ofPane paneID: UUID, reported: String?) -> String? {
         let agent = agents[paneID]
+        if let cloud = cloud(paneID) { return cloud.ai.name }
         if let ai = ai(ofPane: paneID), ai != .claude { return otherModel(ofPane: paneID, ai: ai)?.name ?? agent?.usage?.model ?? ai.name }
         if let picked = pickedClaudeModel(ofPane: paneID) { return ModelChoice.name(of: picked) }
         return reported ?? agent?.usage?.model.map(ModelName.pretty)
@@ -102,7 +105,7 @@ struct SessionCard: View {
                     choices
                     if let note { Text(note).font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2) }
                 }
-                effort
+                if !inCloud { effort }
                 memory(agent)
             }
             .padding(18)
@@ -140,32 +143,47 @@ struct SessionCard: View {
                 Divider()
                 Button("Add Another AI…") { close(); SettingsPanel.shared.show(tab: "ai", model: model) }
             }
-            line
-            if ai == .claude {
-                let now = model.pickedClaudeModel(ofPane: paneID) ?? info?.model ?? model.agents[paneID]?.usage?.model
-                let options = ModelChoice.options(including: now)
-                row("Model", value: model.modelName(ofPane: paneID, reported: info?.model) ?? "Claude’s own choice") {
-                    ForEach(options, id: \.id) { option in
-                        item(option.name, ModelChoice.detail(of: option, in: options), on: now.map { ClaudeModels.same(option.id, $0) } == true) { model.pickModel(option.id, inPane: paneID) }
-                    }
+            if inCloud || CloudChats.shared.offers(ai) {
+                line
+                row("Runs on", model.isNewChat(paneID) ? nil : "The other one starts a new session", value: inCloud ? "Cloud" : "This Mac") {
+                    item("This Mac", on: !inCloud) { close(); model.run(inCloud: false, paneID) }
+                    item("Cloud", "\(ai.name)’s own computers", on: inCloud) { close(); model.run(inCloud: true, paneID) }
                 }
-                .disabled(!running)
-            } else {
-                let models = accounts.models[ai] ?? [], now = model.otherModel(ofPane: paneID, ai: ai)
-                row("Model", models.isEmpty ? "The others show once \(ai.name) has listed them" : nil, value: now?.name ?? ai.name) {
-                    ForEach(models, id: \.id) { option in item(option.name, option.detail, on: option.id == now?.id) { model.pickOtherModel(option.id, ai: ai, inPane: paneID) } }
-                }
-                .disabled(models.isEmpty)
             }
-            line
-            let current = model.permission(ofPane: paneID, ai: ai), shown = ai.permissions.first { $0.id == current }
-            row("Permissions", value: shown?.name ?? ai.permissions[0].name, tint: shown?.risky == true ? Look.danger : Look.muted) {
-                ForEach(ai.permissions) { choice in item(choice.name, choice.detail, on: choice.id == shown?.id) { model.pickPermission(choice.id, ai: ai, inPane: paneID) } }
-            }
-            .help(shown?.detail ?? "What \(ai.name) may do without asking")
-            .disabled(!running)
+            if !inCloud { settings }
         }
         .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
+    }
+
+    private var inCloud: Bool { model.cloud(paneID) != nil }
+
+    /// Its app's own, which a chat in the cloud doesn't have here.
+    @ViewBuilder private var settings: some View {
+        let accounts = AIAccounts.shared
+        line
+        if ai == .claude {
+            let now = model.pickedClaudeModel(ofPane: paneID) ?? info?.model ?? model.agents[paneID]?.usage?.model
+            let options = ModelChoice.options(including: now)
+            row("Model", value: model.modelName(ofPane: paneID, reported: info?.model) ?? "Claude’s own choice") {
+                ForEach(options, id: \.id) { option in
+                    item(option.name, ModelChoice.detail(of: option, in: options), on: now.map { ClaudeModels.same(option.id, $0) } == true) { model.pickModel(option.id, inPane: paneID) }
+                }
+            }
+            .disabled(!running)
+        } else {
+            let models = accounts.models[ai] ?? [], now = model.otherModel(ofPane: paneID, ai: ai)
+            row("Model", models.isEmpty ? "The others show once \(ai.name) has listed them" : nil, value: now?.name ?? ai.name) {
+                ForEach(models, id: \.id) { option in item(option.name, option.detail, on: option.id == now?.id) { model.pickOtherModel(option.id, ai: ai, inPane: paneID) } }
+            }
+            .disabled(models.isEmpty)
+        }
+        line
+        let current = model.permission(ofPane: paneID, ai: ai), shown = ai.permissions.first { $0.id == current }
+        row("Permissions", value: shown?.name ?? ai.permissions[0].name, tint: shown?.risky == true ? Look.danger : Look.muted) {
+            ForEach(ai.permissions) { choice in item(choice.name, choice.detail, on: choice.id == shown?.id) { model.pickPermission(choice.id, ai: ai, inPane: paneID) } }
+        }
+        .help(shown?.detail ?? "What \(ai.name) may do without asking")
+        .disabled(!running)
     }
 
     private var line: some View { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
