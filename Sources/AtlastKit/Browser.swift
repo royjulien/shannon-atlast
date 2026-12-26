@@ -218,6 +218,8 @@ struct PageFailure: Equatable {
 final class BrowserTab: Identifiable {
     let id = UUID()
     let webView: WKWebView
+    /// It's under something else where the pointer is, and hears nothing of it (AtlastHost.pointer).
+    @ObservationIgnored var leavesPointer = false
     /// The tab that was showing when this one was opened and shown: closing this one goes back to it, as
     /// in Chrome, unless another tab has been visited since.
     @ObservationIgnored var returnTo: BrowserTab.ID?

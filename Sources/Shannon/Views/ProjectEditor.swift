@@ -140,7 +140,7 @@ struct ProjectDialog: View {
             } label: {
                 LookPickFace(mine == nil ? "\(shown.name), as in Settings" : shown.name) { AIBadge(ai: shown, size: 18) }
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
             .accessibilityLabel("New sessions start with \(shown.name)")
             Text("What its + starts.").font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(2)
             Spacer(minLength: 0)
@@ -225,7 +225,7 @@ struct ProjectDialog: View {
                 } label: {
                     LookPickFace(ai?.name ?? "Only the command") { launcherIcon(launcher) }
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
                 .accessibilityLabel("Starts \(ai?.name ?? "no AI")")
                 Spacer(minLength: 0)
                 LookIcon("checkmark", "Done", size: 12) { editing = nil }

@@ -73,7 +73,7 @@ final class RoutineBook {
         for r in routines where r.isDue(now: now) { run(r.id) }
     }
 
-    /// Starts it now, as its time does: in `windowID` (Run Now), else the window you're in, else the first.
+    /// Starts it now, as its time does, in a window of its profile: `windowID` (Run Now) or the one you're in, if they are.
     func run(_ id: UUID, in windowID: UUID? = nil) {
         guard var r = routine(id), let model else { return }
         r.lastRun = Date()
@@ -95,10 +95,6 @@ extension AppModel {
     /// A routine's run: a new session in its project, named after it and started with its words, without
     /// taking you from what you're doing. It shows in the sidebar, and says when it needs you or is done.
     func startRoutine(_ routine: Routine, in chosen: UUID? = nil) -> Result<UUID, RoutineProblem> {
-        let key = (NSApp.keyWindow as? TerminalWindow)?.windowID
-        // With every window closed, one comes back behind what you're doing.
-        let windowID = chosen ?? key.flatMap { window($0) != nil ? $0 : nil } ?? layout.windows.first?.id ?? newWindow(open: false)
-        if windows?.isOpen(windowID) == false { windows?.openBehind(windowID) }
         var command = "claude"
         var tab: TerminalTab
         if let id = routine.projectID {
@@ -123,7 +119,17 @@ extension AppModel {
             command = AIAccounts.shared.command(ai) + (ai == .google ? " -i" : "")
             tab.updatePane(tab.focusedPaneID) { $0.ai = ai }
         }
+        if let own = routine.profile {
+            guard AtlastHost.profileName(own) != nil else { return .failure(RoutineProblem(message: "Its browser profile was removed. Pick another one.")) }
+            tab.browserProfile = own
+        }
         let made = tab
+        // Never in the window you happen to be in, if that's another profile's: a job for work isn't listed in your own.
+        let key = (NSApp.keyWindow as? TerminalWindow)?.windowID
+        let windowID = Routine.window(profile: profile(of: routine), project: routine.projectID, in: layout.windows, preferred: [chosen, key].compactMap { $0 }) {
+            atlastWindows[$0.id]?.homeProfileID ?? $0.browserProfile
+        } ?? newWindow(profile: profile(of: routine))
+        if windows?.isOpen(windowID) == false { windows?.openBehind(windowID) } // behind what you're doing
         update(windowID) { window in
             if let id = routine.projectID { window.insert(made, at: .intoProject(id), select: false) }
             else { _ = window.addTab(made, nextToActive: false, select: false) }
@@ -131,6 +137,25 @@ extension AppModel {
         askedAtStart.insert(made.focusedPaneID)
         enter(Self.start(command, with: routine.prompt), in: made.focusedPaneID)
         return .success(made.id)
+    }
+
+    /// The profile a routine runs in: its own, else its project's. Nil if neither has one that's still there.
+    func profile(of routine: Routine) -> String? {
+        [routine.profile, routine.projectID.flatMap(project)?.browserProfile].compactMap { $0 }.first { AtlastHost.profileName($0) != nil }
+    }
+
+    /// A window for a routine's run, not shown yet, when its profile has none.
+    private func newWindow(profile: String?) -> UUID {
+        var made = WindowLayout()
+        made.browserProfile = profile
+        mutate { $0.windows.append(made) }
+        return made.id
+    }
+
+    /// Goes to a chat, in whichever window it is.
+    func goTo(chat tabID: UUID) {
+        open(tabID)
+        if let home = windowID(containingTab: tabID) { windows?.focusWindow(for: home) }
     }
 
     /// Earlier runs of a routine that are done and seen give way to the new one: one run per routine stays
@@ -173,41 +198,26 @@ extension AppModel {
 
     /// Asked by Claude (routine_create): a routine in the project of the chat that asked.
     func scheduleRoutine(name: String, prompt: String, every: String, time: String?, weekday: String?, for caller: ClaudeCaller) async -> String {
-        let repeats: Routine.Repeat
-        switch every.lowercased() {
-        case "hour", "hourly": repeats = .hourly
-        case "day", "daily": repeats = .daily
-        case "weekday", "weekdays": repeats = .weekdays
-        case "week", "weekly": repeats = .weekly
-        default: return "every must be hour, day, weekday or week."
-        }
-        var hour = 9, minute = 0
-        if let time, !time.isEmpty {
-            let parts = time.split(separator: ":").compactMap { Int($0) }
-            guard parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]) else { return "time must be HH:MM, 24-hour, like 07:30." }
-            (hour, minute) = (parts[0], parts[1])
-        }
-        var day = 2
-        if repeats == .weekly {
-            let names = Calendar(identifier: .gregorian).weekdaySymbols.map { $0.lowercased() }
-            guard let w = weekday?.lowercased(), let i = names.firstIndex(where: { $0.hasPrefix(w.prefix(3)) }) else {
-                return "A weekly routine needs weekday, like monday."
-            }
-            day = i + 1
-        }
+        var routine = Routine(name: "", prompt: "", projectID: nil)
+        if let wrong = routine.set(every: every, time: time, weekday: weekday) { return wrong }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !words.isEmpty else { return "A routine needs a name and a prompt." }
         let project = project(of: caller)
-        let routine = Routine(name: clean, prompt: words, projectID: project?.id, repeats: repeats, hour: hour, minute: minute, weekday: day)
+        (routine.name, routine.prompt, routine.projectID) = (clean, words, project?.id)
+        let home = sessions.pane(ofProcess: caller.pid).flatMap { layout.location(ofPane: $0)?.windowID }
+        // It runs as the chat that asked browses, else as the window it's in.
+        let own = profileRules(for: caller)?.profile ?? home.map { atlast($0).homeProfileID }
+        if own != project?.browserProfile { routine.profile = own }
         // Asked twice (a retry), it's the same routine.
         if let same = RoutineBook.shared.routines.first(where: { $0.name == clean && $0.prompt == words && $0.projectID == project?.id }) {
             return "“\(same.name)” is already scheduled: \(same.schedule().lowercasedFirst). Nothing was added."
         }
         let place = project.map { "in \($0.name)" } ?? "in your home folder"
-        let window = sessions.pane(ofProcess: caller.pid).flatMap { layout.location(ofPane: $0)?.windowID }.flatMap(nsWindow)
+        let window = home.flatMap(nsWindow)
+        let account = AtlastHost.profileName(profile(of: routine)).map { "as “\($0)”" } ?? "as this project"
         guard await Dialogs.shared.confirm("Add a routine for Claude?",
-                                           "“\(clean)”, \(routine.schedule().lowercasedFirst), \(place):\n\n\(words)\n\nEach time, a new session does this, signed in to the web as this project. You can pause or remove it under Scheduled.",
+                                           "“\(clean)”, \(routine.schedule().lowercasedFirst), \(place):\n\n\(words)\n\nEach time, a new session does this, signed in to the web \(account). You can pause or remove it under Scheduled.",
                                            action: "Add Routine", in: window) else {
             return "The user didn’t want this routine, so it wasn’t added. Don’t schedule it another way."
         }
@@ -215,6 +225,52 @@ extension AppModel {
         let next = routine.next(after: Date()).formatted(date: .abbreviated, time: .shortened)
         return "Scheduled “\(clean)”: \(routine.schedule().lowercasedFirst)" + (project.map { ", in \($0.name)" } ?? ", in the home folder")
             + ". First run: \(next). The user can pause, change or remove it under Scheduled in Shannon's sidebar."
+    }
+
+    /// Asked by Claude (routine_change): one of your routines paused, picked up again, deleted or rewritten. You say yes first.
+    func changeRoutine(_ change: RoutineChange, for caller: ClaudeCaller) async -> String {
+        let book = RoutineBook.shared, wanted = change.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var named = book.routines.filter { $0.name.lowercased() == wanted }
+        if named.count > 1 { named = named.filter { $0.projectID == project(of: caller)?.id } }
+        guard named.count == 1 else {
+            return named.isEmpty ? "No routine has exactly that name here. These are scheduled:\n\(listRoutines())" : "Several routines have that name. The user can change them under Scheduled in Shannon's sidebar."
+        }
+        let old = named[0]
+        var new = old
+        let window = sessions.pane(ofProcess: caller.pid).flatMap { layout.location(ofPane: $0)?.windowID }.flatMap(nsWindow)
+        let title: String, text: String, action: String
+        switch change.action.lowercased() {
+        case "pause":
+            guard !old.paused else { return "“\(old.name)” is already paused." }
+            (title, text, action) = ("Pause “\(old.name)”?", "It won’t run until you turn it back on, under Scheduled.", "Pause")
+        case "resume":
+            guard old.paused else { return "“\(old.name)” isn’t paused." }
+            (title, text, action) = ("Turn “\(old.name)” back on?", "\(old.schedule()), it does this again:\n\n\(old.prompt)", "Turn Back On")
+        case "delete":
+            (title, text, action) = ("Delete “\(old.name)”?", "\(old.schedule()). It won’t run again. Sessions it already started stay.", "Delete")
+        case "edit":
+            if let name = change.newName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { new.name = name }
+            if let prompt = change.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty { new.prompt = prompt }
+            if change.every != nil || change.time != nil || change.weekday != nil,
+               let wrong = new.set(every: change.every ?? old.repeats.word, time: change.time ?? String(format: "%02d:%02d", old.hour, old.minute), weekday: change.weekday) { return wrong }
+            guard new != old else { return "That’s how “\(old.name)” already is. Nothing was changed." }
+            (title, text, action) = ("Change “\(old.name)”?", "“\(new.name)”, \(new.schedule().lowercasedFirst):\n\n\(new.prompt)", "Change It")
+        default: return "do must be pause, resume, delete or edit."
+        }
+        guard await Dialogs.shared.confirm(title, text, action: action, danger: action == "Delete", in: window) else {
+            return "The user didn’t want that, so “\(old.name)” stays as it is. Don’t ask again unless they bring it up."
+        }
+        // As it is now: it may have run, or be gone, while the question was up.
+        guard var now = book.routine(old.id) else { return "“\(old.name)” is already gone." }
+        switch action {
+        case "Pause": book.setPaused(old.id, true); return "Paused “\(old.name)”."
+        case "Turn Back On": book.setPaused(old.id, false); return "“\(old.name)” is back on. Next run: \(now.next(after: Date()).formatted(date: .abbreviated, time: .shortened))."
+        case "Delete": book.remove(old.id); return "Deleted “\(old.name)”. It won’t run again."
+        default:
+            now.edit(as: new)
+            book.update(now)
+            return "Changed “\(now.name)”: \(now.schedule().lowercasedFirst). Next run: \(now.next(after: Date()).formatted(date: .abbreviated, time: .shortened))."
+        }
     }
 
     func listRoutines() -> String {

@@ -106,6 +106,17 @@ public enum AtlastHost {
     /// A view that belongs to the browser's half: the page or the address.
     public static func isPage(_ view: NSView) -> Bool { view is WKWebView || view is WebContainer || view is FocusingTextField }
 
+    /// A page that's under something else (a dialog, a place) doesn't hear of the pointer: it would change its shape,
+    /// and light up links you can't see.
+    public static func pointer(at location: NSPoint, over view: NSView?, in window: NSWindow) {
+        for tab in AppState.shared.allTabs where tab.webView.window === window {
+            let page = tab.webView
+            let covered = view.map { !page.isDescendant(of: $0) && !$0.isDescendant(of: page) } ?? true
+            let ignore = covered && page.bounds.contains(page.convert(location, from: nil))
+            if ignore != tab.leavesPointer { tab.leavesPointer = ignore; page.setPrivate("ignoresMouseMoveEvents", ignore) }
+        }
+    }
+
     static func isSignInPage(_ url: URL?) -> Bool {
         guard let url, let host = url.host() else { return false }
         // Where each one's app waits for the answer, on this Mac.

@@ -57,6 +57,14 @@ public protocol ProfileKeeper: AnyObject {
     /// The user approves each one first: it will run Claude again and again, signed in as them.
     func scheduleRoutine(name: String, prompt: String, every: String, time: String?, weekday: String?, for caller: ClaudeCaller) async -> String
     func listRoutines() -> String
+    /// One paused, picked up again, deleted or rewritten (routine_change). The user approves each one too.
+    func changeRoutine(_ change: RoutineChange, for caller: ClaudeCaller) async -> String
+}
+
+/// What Claude wants done to a routine: `action` is pause, resume, delete or edit; the rest is what edit changes.
+public struct RoutineChange: Sendable {
+    public let name: String, action: String
+    public let newName: String?, prompt: String?, every: String?, time: String?, weekday: String?
 }
 
 /// One of Shannon's chats, for what the browser says about it.

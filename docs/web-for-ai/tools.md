@@ -30,6 +30,7 @@ Claude, ChatGPT and Grok get the same tools. In Claude Code's own lists, each na
 | [`profiles_list`](#pick-the-account) | Lists your browser profiles |
 | [`profile_set`](#pick-the-account) | Uses another profile for new tabs |
 | [`routine_create`](#do-it-again-later) | Adds a scheduled job |
+| [`routine_change`](#do-it-again-later) | Pauses, changes or deletes a scheduled job |
 | [`routines_list`](#do-it-again-later) | Lists the scheduled jobs |
 
 ## Two words to know
@@ -204,7 +205,13 @@ See [The right account](right-account.md).
 
 `routines_list` gives the jobs you have.
 
-These 2 only work in chats inside Shannon. See [Scheduled](../places/scheduled.md).
+`routine_change` changes one of them. You're always asked first.
+
+- `name`: its name, as in `routines_list`.
+- `do`: `pause`, `resume`, `delete` or `edit`.
+- For `edit`, only what should be different: `new_name`, `prompt`, `every`, `time` or `weekday`.
+
+These 3 only work in chats inside Shannon. See [Scheduled](../places/scheduled.md).
 
 ## Write prompts that go fast
 

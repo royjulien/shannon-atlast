@@ -107,8 +107,13 @@ final class TerminalWindow: NSWindow {
         }
     }
 
+    /// The text, terminal or page under the pointer, and where that was looked up (PointerOwner.swift).
+    weak var underPointer: NSView?
+    var pointerAt: NSPoint?
+
     /// Mac text-editing keys (⌥←, ⌘⌫, …) for the terminal with the keyboard.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .mouseMoved { pointerMoved(to: event.locationInWindow) }
         if event.type == .leftMouseDown { holdStill(at: event.locationInWindow, pressed: true) }
         if event.type == .keyDown, let term = firstResponder as? ShannonTerminalView,
            term.handleTextEditingKey(event) { return }

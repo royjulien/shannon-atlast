@@ -134,6 +134,7 @@ public enum StepWords {
         case "screenshot": return pick("looking at the page", "looked at the page")
         case "wait_for": return pick("waiting for the page", "waited for the page")
         case "request_user": return pick("asking you something", "asked you something")
+        case "routine_change": return pick("changing a routine", "changed a routine")
         case "routine_create", "routines_list": return pick("scheduling a routine", "scheduled a routine")
         default: return pick("working on the page", "worked on the page")
         }

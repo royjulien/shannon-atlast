@@ -187,7 +187,7 @@ final class TextMeasurer {
 enum InputKey { case up, down, tab, right, enter, escape }
 
 /// The field's text view: Chat's keys, dropped and pasted files, and text still being dictated.
-final class BlockCursorTextView: NSTextView {
+final class BlockCursorTextView: CoverableTextView {
     var onSubmit: (() -> Void)?
     var onEscape: (() -> Void)?
     var onKey: ((InputKey) -> Bool)?

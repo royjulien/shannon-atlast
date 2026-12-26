@@ -289,7 +289,7 @@ final class FileEditorView: NSView {
 
 /// The editor's text: keeps the indentation on Return, indents with the file's own unit,
 /// saves on ⌘S.
-final class CodeTextView: NSTextView {
+final class CodeTextView: CoverableTextView {
     weak var editor: FileEditorView?
 
     @objc func saveFile(_ sender: Any?) { editor?.save() }

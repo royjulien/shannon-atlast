@@ -74,6 +74,7 @@ private struct RoutineRow: View {
         var words = routine.schedule()
         if let project = routine.projectID.flatMap(model.project) { words += ", in \(project.name)" }
         if AIAccounts.shared.added.count > 1 { words += ", with \((routine.ai ?? .claude).name)" }
+        if AtlastHost.profiles.count > 1, let profile = AtlastHost.profileName(model.profile(of: routine)) { words += ", as \(profile)" }
         return words
     }
 
@@ -81,7 +82,7 @@ private struct RoutineRow: View {
     @ViewBuilder private func said(_ status: AppModel.PaneStatus, _ run: TerminalTab?) -> some View {
         let words = words(status)
         if let run, status != .none, status != .idle {
-            Button(words) { model.open(run.id) }.buttonStyle(.look(.quiet, height: 28)).help("Go to this run").accessibilityLabel("\(words). Go to this run")
+            Button(words) { model.goTo(chat: run.id) }.buttonStyle(.look(.quiet, height: 28)).help("Go to this run").accessibilityLabel("\(words). Go to this run")
         } else {
             Text(words).font(Look.body).foregroundStyle(.look(routine.problem == nil ? Look.muted : Look.danger)).lineLimit(1)
                 .help(routine.problem ?? routine.lastRun.map { "Last ran " + $0.formatted(.relative(presentation: .named)) } ?? "Hasn’t run yet")
@@ -108,7 +109,7 @@ private struct RoutineRow: View {
 
     @ViewBuilder private var choices: some View {
         Button("Run Now") { RoutineBook.shared.run(routine.id, in: windowID) }
-        if let run { Button("Go to Its Last Run") { model.open(run.id) } }
+        if let run { Button("Go to Its Last Run") { model.goTo(chat: run.id) } }
         Button(routine.paused ? "Turn Back On" : "Pause") { RoutineBook.shared.setPaused(routine.id, !routine.paused) }
         Button("Change…", action: edit)
     }
@@ -148,7 +149,14 @@ struct RoutineDialog: View {
         r.name = r.name.trimmingCharacters(in: .whitespacesAndNewlines)
         r.prompt = r.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if r.repeats == .hourly, original.repeats != .hourly { r.minute = 0 }
+        r.profile = profile == projectProfile ? nil : profile
         return r
+    }
+
+    private var projectProfile: String? { draft.projectID.flatMap(model.project)?.browserProfile }
+    /// Picked here, else the project's, else the one of the window you're in.
+    private var profile: String? {
+        model.profile(of: draft) ?? RoutineBook.shared.editing.map { model.atlast($0.windowID).homeProfileID }
     }
 
     private func close() { withAnimation(.snappy(duration: 0.15)) { RoutineBook.shared.editing = nil } }
@@ -181,6 +189,12 @@ struct RoutineDialog: View {
                     row("Project") {
                         LookPick("Project", [(value: UUID?.none, title: "None")] + model.projects.map { (value: Optional($0.id), title: $0.name) }, selection: $draft.projectID)
                         Spacer(minLength: 0)
+                    }
+                    if AtlastHost.profiles.count > 1 {
+                        row("Profile") {
+                            LookPick("Profile", AtlastHost.profiles.map { (value: Optional($0.id), title: $0.name) }, selection: Binding(get: { profile }, set: { draft.profile = $0 }))
+                            Spacer(minLength: 0)
+                        }
                     }
                     row("Repeat") {
                         LookPick("Repeat", [(value: Routine.Repeat.hourly, title: "Every hour"), (value: .daily, title: "Every day"), (value: .weekdays, title: "Weekdays"), (value: .weekly, title: "Every week")], selection: $draft.repeats)
@@ -243,10 +257,7 @@ struct RoutineDialog: View {
             RoutineBook.shared.add(new)
             return close()
         }
-        // A changed time counts from now: the new one isn't "missed" already.
-        if r.repeats != e.repeats || r.hour != e.hour || r.minute != e.minute || r.weekday != e.weekday { r.startsFrom = Date() }
-        r.name = e.name; r.prompt = e.prompt; r.projectID = e.projectID; r.ai = e.ai; r.hidesRuns = e.hidesRuns
-        r.repeats = e.repeats; r.hour = e.hour; r.minute = e.minute; r.weekday = e.weekday
+        r.edit(as: e)
         RoutineBook.shared.update(r)
         close()
     }

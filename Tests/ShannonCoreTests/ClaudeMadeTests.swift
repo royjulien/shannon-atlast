@@ -183,6 +183,38 @@ struct ClaudeMadeTests {
 }
 
 struct RoutineTests {
+    @Test func aRunGoesInAWindowOfItsProfile() {
+        let shop = UUID(), id = UUID()
+        func window(_ profile: String, _ tabs: [TerminalTab] = []) -> WindowLayout { var w = WindowLayout(tabs: tabs); w.browserProfile = profile; return w }
+        func chat(_ project: UUID?, run: Bool = false) -> TerminalTab { var t = TerminalTab(cwd: "/"); t.projectID = project; if run { t.routineID = id }; return t }
+        func pick(_ profile: String?, _ windows: [WindowLayout], front: WindowLayout? = nil) -> UUID? {
+            Routine.window(profile: profile, project: shop, in: windows, preferred: front.map { [$0.id] } ?? []) { $0.browserProfile }
+        }
+        let mine = window("me", [chat(nil), chat(shop, run: true)]), pages = window("work"), work = window("work", [chat(shop)]), other = window("work", [chat(nil)])
+        #expect(pick("work", [mine, pages, work], front: mine) == work.id) // not the one in front, and not one of web pages alone
+        #expect(pick("work", [mine, work, other], front: other) == work.id) // where its project is
+        #expect(pick("work", [mine, pages], front: mine) == pages.id)
+        #expect(pick("work", [mine], front: mine) == nil) // an earlier run there doesn't make it its home: a window of its own
+        #expect(pick("work", [mine, window("me", [chat(shop)])], front: mine) == nil) // nor do its project's own chats
+        #expect(pick(nil, [work, mine], front: mine) == mine.id)
+        #expect(pick(nil, []) == nil)
+    }
+
+    @Test func isChangedAsTheToolsSay() {
+        var r = Routine(name: "Ads", prompt: "Look", projectID: nil, repeats: .daily, hour: 7, minute: 0)
+        r.lastRun = date("2026-12-26T12:00:00Z")
+        var new = r
+        #expect(new.set(every: "week", time: "18:30", weekday: nil) != nil && new == r)
+        #expect(new.set(every: "month", time: nil, weekday: nil) != nil && new.set(every: "day", time: "25:00", weekday: nil) != nil && new == r)
+        #expect(new.set(every: "week", time: "18:30", weekday: "Monday") == nil)
+        #expect(new.repeats == .weekly && new.hour == 18 && new.minute == 30 && new.weekday == 2)
+        #expect(new.set(every: new.repeats.word, time: "08:00", weekday: nil) == nil && new.weekday == 2) // the day stays
+        new.profile = "work"; new.lastRun = nil
+        let now = date("2026-12-26T14:00:00Z")
+        r.edit(as: new, now: now)
+        #expect(r.lastRun != nil && r.startsFrom == now && r.profile == "work" && r.hour == 8)
+    }
+
     private var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "America/Toronto")!

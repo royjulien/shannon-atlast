@@ -261,7 +261,7 @@ extension NSAttributedString.Key {
     static let proseMark = NSAttributedString.Key("ShannonProseMark")
 }
 
-final class ProseTextView: NSTextView {
+final class ProseTextView: CoverableTextView {
     var fileAction: ((String, AppModel.FileOpening) -> Void)?
     var shown: [MarkdownBlock]?
     var shownScale: CGFloat = 0
