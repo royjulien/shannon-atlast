@@ -191,8 +191,8 @@ final class TabPull {
     /// In a window's row: its tabs make room, and the tab slides along with the pointer.
     private func hover(_ browser: Browser, _ point: CGPoint) {
         TabPicturePanel.shared.hide()
+        guard var row = browser.row(kind), let strip = browser.tabStrip, let at = browser.windowPoint(point) else { return }
         carried?.alphaValue = 0 // it's about to join the other window
-        guard var row = browser.tabRows[kind], let strip = browser.tabStrip, let at = browser.windowPoint(point) else { return }
         let id = item.id, size = row.size(of: id)
         let left = min(max(at.x - hold.width * size.width, strip.minX), max(strip.minX, strip.maxX - size.width))
         // The row it's measured on is the one drawn last: just picked up, a group's own tabs are still in it.
@@ -220,7 +220,7 @@ final class TabPull {
     }
 
     /// The scroll view a row lies in (both from the window's top left).
-    private static func scroller(of row: CGRect, _ strip: CGRect, in view: NSView, height: CGFloat) -> NSScrollView? {
+    fileprivate static func scroller(of row: CGRect, _ strip: CGRect, in view: NSView, height: CGFloat) -> NSScrollView? {
         let frame = view.convert(view.bounds, to: nil), mine = CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
         guard !view.isHidden, mine.intersects(strip) else { return nil }
         if let scroll = view as? NSScrollView, let page = scroll.documentView {
@@ -376,6 +376,46 @@ final class TabPull {
 
     static func screen(at point: CGPoint) -> CGRect {
         (NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
+    }
+}
+
+// MARK: A press on a window behind
+
+/// A press on a tab, or a group's label, of a window that wasn't in front. The Mac gives such a press to the window
+/// alone, to bring it forward, and the tab never hears of it: the window passes it on, so one drag is enough, as in Chrome.
+@MainActor
+public struct TabPress {
+    fileprivate let browser: Browser
+    fileprivate let item: HeldItem
+    fileprivate let start: CGPoint
+    fileprivate let frame: CGRect
+
+    /// The press turned into a drag.
+    public func pull() { TabPull.pickUp(item, at: start, frame: frame, in: browser) }
+    /// It was a click.
+    public func show() { if case .tab(let tab) = item { browser.select(tab) } }
+}
+
+extension Browser {
+    /// What a press at `point` (from the window's top left) that landed on `view` is on.
+    func press(at point: CGPoint, on view: NSView) -> TabPress? {
+        guard let window, let content = window.contentView, let strip = tabStrip, strip.contains(point) else { return nil }
+        for (kind, row) in tabRows {
+            guard let (id, frame) = row.item(at: point) else { continue }
+            // The row runs on past its room when it's longer; only what you see of it counts, and nothing over it.
+            if kind == .tabs, let scroller = TabPull.scroller(of: row.frame, strip, in: content, height: window.frame.height),
+               !view.isDescendant(of: scroller) { continue }
+            let item: HeldItem? = id.hasPrefix("g-") ? .group(String(id.dropFirst(2))) : tab(id).map { .tab($0) }
+            if let item { return TabPress(browser: self, item: item, start: point, frame: frame) }
+        }
+        return nil
+    }
+
+    /// Where a row is. Without pinned tabs there's no row of them, and one can still come: at the start of the others.
+    func row(_ kind: TabRowPlace.Kind) -> TabRowPlace? {
+        if let row = tabRows[kind] { return row }
+        guard kind == .pins, let tabs = tabRows[.tabs] else { return nil }
+        return TabRowPlace(frame: CGRect(x: tabs.frame.minX, y: tabs.frame.minY, width: 0, height: tabs.frame.height), ids: [], widths: [], gap: 2, visitor: TabLook.pin(tabs.frame.height))
     }
 }
 

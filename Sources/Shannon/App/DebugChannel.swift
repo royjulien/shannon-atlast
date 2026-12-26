@@ -140,7 +140,8 @@ final class DebugChannel {
         guard let window = model.nsWindow(id), let start = group ? model.atlast(id).debugGroup(tab) : model.atlast(id).debugTab(tab) else { return DebugLog.write("pullTab: no tab \(tab) in \(index)") }
         let frame = window.frame
         var at = start
-        BackgroundCopy.takesPress(at: NSPoint(x: start.x - frame.minX, y: start.y - frame.minY), in: window)
+        // "behind" first: as on a window that isn't in front (only before any other press: a view that takes one keeps doing so).
+        if steps.first != "behind" { BackgroundCopy.takesPress(at: NSPoint(x: start.x - frame.minX, y: start.y - frame.minY), in: window) }
         @MainActor func send(_ type: NSEvent.EventType, _ point: CGPoint) {
             AtlastWindow.debugPointer = point
             post(mouse(type, at: NSPoint(x: point.x - frame.minX, y: point.y - frame.minY), in: window))
@@ -161,6 +162,7 @@ final class DebugChannel {
             for step in steps {
                 let part = step.components(separatedBy: ":")
                 switch part[0] {
+                case "behind": break
                 case "up":
                     try? await Task.sleep(for: .milliseconds(16))
                     send(.leftMouseUp, at)
@@ -371,8 +373,9 @@ final class DebugChannel {
             // row? <path>: each window's row of tabs as it's drawn.
             write(model.layout.windows.map { model.atlast($0.id).debugRow }, to: a1)
         case "moveTab":
-            // moveTab <window> <n>: "Move Tab to New Window".
-            if let w = model.layout.windows[nth: Int(a1)], let n = Int(a2) { model.atlast(w.id).debugMoveToNewWindow(n) }
+            // moveTab <window> <n> [other]: "Move Tab to New Window", or "to Other Window".
+            if let w = model.layout.windows[nth: Int(a1)], let n = Int(a2), args.count > 3 { model.atlast(w.id).debugMoveToOtherWindow(n) }
+            else if let w = model.layout.windows[nth: Int(a1)], let n = Int(a2) { model.atlast(w.id).debugMoveToNewWindow(n) }
         case "mode?":
             // mode? <path>: whether the first window shows the page or the chat, and its tabs.
             if let w = model.layout.windows.first {
@@ -774,7 +777,8 @@ final class DebugChannel {
             if let window = debugWindow as? TerminalWindow {
                 let answers = args.dropFirst(2).map { p -> String in
                     let n = p.split(separator: ",").compactMap { Double($0) }
-                    return "\(p) \(window.onTabRow?(CGPoint(x: n[0], y: n[1])) ?? false)"
+                    let view = window.contentView?.superview?.hitTest(NSPoint(x: n[0], y: window.frame.height - n[1]))
+                    return "\(p) \(window.onTabRow?(CGPoint(x: n[0], y: n[1])) ?? false) first press \(view?.acceptsFirstMouse(for: nil) ?? false) \(view.map { "\(type(of: $0))".prefix(60) } ?? "-")"
                 }
                 write(answers, to: a1)
             }

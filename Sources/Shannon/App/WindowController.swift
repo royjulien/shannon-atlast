@@ -42,6 +42,31 @@ final class TerminalWindow: NSWindow {
 
     /// Whether a point (from the content's top left) is on a row of web tabs.
     var onTabRow: ((CGPoint) -> Bool)?
+    /// The tab a press is on, at a point as above, on a view.
+    var tabPress: ((CGPoint, NSView) -> TabPress?)?
+    /// A press on a tab while the window wasn't in front, still held, and where.
+    private var pressBehind: (tab: TabPress, at: NSPoint)?
+
+    /// The Mac keeps the first press on a window behind to itself, unless the view under it says otherwise, and
+    /// SwiftUI's don't: a drag that starts with it would do nothing but bring the window forward.
+    private func watchPressBehind(_ event: NSEvent) {
+        let at = event.locationInWindow
+        switch event.type {
+        case .leftMouseDown:
+            pressBehind = nil
+            guard !isKeyWindow, attachedSheet == nil, !event.modifierFlags.contains(.control), let contentView,
+                  let view = contentView.superview?.hitTest(at), !view.acceptsFirstMouse(for: event) else { return }
+            pressBehind = tabPress?(CGPoint(x: at.x, y: contentView.bounds.height - at.y), view).map { ($0, at) }
+        case .leftMouseDragged:
+            guard let press = pressBehind, hypot(at.x - press.at.x, at.y - press.at.y) >= 6 else { return }
+            pressBehind = nil
+            press.tab.pull()
+        case .leftMouseUp:
+            pressBehind?.tab.show()
+            pressBehind = nil
+        default: break
+        }
+    }
     /// Where the pointer is over the window, from the content's top left (nil: it left), active or not.
     var onPointer: ((CGPoint?) -> Void)?
 
@@ -67,6 +92,8 @@ final class TerminalWindow: NSWindow {
     /// go on being drawn, and ask for a browser that's gone.
     func letGo() {
         onTabRow = nil
+        tabPress = nil
+        pressBehind = nil
         onPointer = nil
         onSide = nil
         pageForKeys = nil
@@ -115,6 +142,7 @@ final class TerminalWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .mouseMoved { pointerMoved(to: event.locationInWindow) }
         if event.type == .leftMouseDown { holdStill(at: event.locationInWindow, pressed: true) }
+        watchPressBehind(event)
         if event.type == .keyDown, let term = firstResponder as? ShannonTerminalView,
            term.handleTextEditingKey(event) { return }
         if event.type == .leftMouseDown { mouseDownAt = event.locationInWindow }
@@ -181,6 +209,7 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         window.windowID = windowID
         window.onSide = { [weak model] in model?.use($0, in: windowID) }
         window.onTabRow = { [weak model] point in model?.atlast(windowID).tabRowContains(point) ?? false }
+        window.tabPress = { [weak model] point, view in model?.atlast(windowID).tabPress(at: point, on: view) }
         window.onPointer = { [weak model] point in model?.pointer(at: point, in: windowID) }
         window.pageForKeys = { [weak model] in
             guard let model, model.stage(windowID).side == .page || !model.stage(windowID).showsChat else { return nil }

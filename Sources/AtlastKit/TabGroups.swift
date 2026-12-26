@@ -269,6 +269,7 @@ struct GroupMenu: View {
         Button("Edit Group…") { browser.groupEditor = GroupEditRequest(groupID: group.id) }
         Button(group.collapsed ? "Expand Group" : "Collapse Group") { browser.toggleCollapsed(group.id) }
         if browser.canMoveToNewWindow(group) { Button("Move Group to New Window") { browser.moveToNewWindow(group) } }
+        OtherWindowMenu(what: "Group") { browser.moveToWindow(group, $0) }
         Divider()
         Button("Ungroup") { browser.ungroup(group.id) }
         Button("Close Group") { browser.closeGroup(group.id) }

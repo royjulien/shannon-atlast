@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.16
+
+New:
+
+- Right-click a web tab for "Move Tab to Other Window", or a group's name for "Move Group to Other Window". With several windows of the same profile you pick which one.
+
+Fixed:
+
+- Dragging a tab in a window that wasn't in front did nothing but bring that window forward, so a window with one tab often couldn't be joined to another. The first drag now works, and a first click shows the tab.
+- A window whose only tab is pinned can join a window that has no pinned tabs.
+
 ## 0.2.15
 
 Fixed:
