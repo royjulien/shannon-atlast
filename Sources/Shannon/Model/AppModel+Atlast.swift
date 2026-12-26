@@ -230,7 +230,7 @@ extension AppModel {
         stackResting[windowID] = nil
         guard let side else { return }
         let task = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(70))
+            try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
             self.stackResting[windowID] = nil
             self.raiseCard(side, in: windowID)
