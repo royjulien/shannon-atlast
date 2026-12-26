@@ -355,4 +355,12 @@ struct EmptySessionTests {
         let saved = try JSONDecoder().decode(AgentSessionRef.self, from: JSONEncoder().encode({ var r = ref; r.empty = true; return r }()))
         #expect(!saved.empty)
     }
+
+    /// ChatGPT open with nothing said: remembered, and started anew, also once it's been saved and read back.
+    @Test func anotherAIWithNothingSaid() throws {
+        let ref = AgentSessionRef.unsaid(.openai, launch: "codex -c a=1", cwd: "/shop")
+        let saved = try JSONDecoder().decode(AgentSessionRef.self, from: JSONEncoder().encode(ref))
+        #expect(saved == ref && saved.startsAfresh && saved.resumeCommand == "codex -c a=1")
+        #expect(AgentSessionRef.unsaid(.grok, launch: nil, cwd: nil).resumeCommand == "grok")
+    }
 }

@@ -70,7 +70,7 @@ Each chat then has a bar that says what was running here. Click **Resume** to go
 
 ### If an AI stops
 
-An AI can stop by itself, for example when you're signed out of it, or because you typed `/exit`. A bar above the chat then says so, and that your conversation is saved. Click **Continue** to go on with it. The bar is still there after you quit Shannon.
+An AI can stop by itself, for example when you're signed out of it, or because you typed `/exit`. A bar above the chat then says so, and that your conversation is saved. Click **Continue** to go on with it. If you hadn't written anything yet, the button is called Start and the AI's name, and opens a new chat. The bar is still there after you quit Shannon.
 
 **Not now** makes it a plain terminal. The conversation stays in `⌘K`, under **Earlier sessions**.
 

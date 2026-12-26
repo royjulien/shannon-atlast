@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.14
+
+Fixed:
+
+- A ChatGPT, Grok or Gemini chat you hadn't written in yet comes back when Shannon opens again. It used to become a bare terminal.
+- When an AI stops before you've said anything to it, a bar above the chat now has a button to start it again.
+
 ## 0.2.13
 
 Fixed:
