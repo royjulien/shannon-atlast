@@ -233,12 +233,12 @@ struct ProjectRail: View {
         let switching = shown != nil || showLoose
         DispatchQueue.main.asyncAfter(deadline: .now() + (switching ? 0 : 0.06)) {
             guard hoverSerial == serial, pointerIn(railFrame) else { return }
+            watchPointer() // first: the list is made knowing it's watched
             var instant = Transaction()
             instant.disablesAnimations = true
             withTransaction(instant) {
                 if key == "loose" { shown = nil; showLoose = true } else { showLoose = false; shown = UUID(uuidString: key) }
             }
-            watchPointer()
         }
     }
 
@@ -251,7 +251,7 @@ struct ProjectRail: View {
             var outside = 0
             while shown != nil || showLoose {
                 try? await Task.sleep(for: .milliseconds(40))
-                let point = NSEvent.mouseLocation
+                let point = pointer
                 let inList = NSApp.windows.contains { window in
                     window.isVisible && String(describing: type(of: window)).contains("Popover") && window.frame.insetBy(dx: -6, dy: -6).contains(point)
                 }
@@ -270,7 +270,16 @@ struct ProjectRail: View {
     private func pointerIn(_ frame: CGRect) -> Bool {
         guard let window = model.nsWindow(windowID), let content = window.contentView else { return false }
         let local = NSRect(x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width, height: frame.height)
-        return window.convertToScreen(local).contains(NSEvent.mouseLocation)
+        return window.convertToScreen(local).contains(pointer)
+    }
+
+    /// Where it is on the screen.
+    private var pointer: NSPoint {
+        #if DEBUG
+        DebugUI.shared.pointer ?? NSEvent.mouseLocation
+        #else
+        NSEvent.mouseLocation
+        #endif
     }
 
     static let width: CGFloat = 56
@@ -278,7 +287,11 @@ struct ProjectRail: View {
     /// A click on a tile: back to the chat you were on there. On it already, or none there: its list.
     private func go(_ tabs: [TerminalTab], list: () -> Void) {
         guard let window = model.window(windowID), let last = window.lastUsed(of: tabs),
-              last.id != window.activeTabID || model.place(of: windowID) != nil || !model.stage(windowID).chatOnScreen else { return list() }
+              last.id != window.activeTabID || model.place(of: windowID) != nil || !model.stage(windowID).chatOnScreen else {
+            if pointerIn(railFrame) { watchPointer() }
+            list()
+            return
+        }
         hoverSerial += 1 // a list about to open stays away
         shown = nil
         showLoose = false
@@ -388,7 +401,7 @@ struct ProjectRail: View {
             }
             .frame(width: 290 * scale)
             .frame(maxHeight: 560)
-            .background(PopoverWithoutFade())
+            .background(PopoverWithoutFade(letsClicksThrough: watching))
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
@@ -413,7 +426,7 @@ struct ProjectRail: View {
             }
             .frame(width: 290 * scale)
             .frame(maxHeight: 520)
-            .background(PopoverWithoutFade())
+            .background(PopoverWithoutFade(letsClicksThrough: watching))
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
@@ -509,15 +522,34 @@ extension View {
 /// from one project to the next, and a fade there read as lag. Uses AppKit's popover behind SwiftUI's only
 /// if it can be found.
 struct PopoverWithoutFade: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Finder() }
-    func updateNSView(_ view: NSView, context: Context) {}
+    /// A list that opened by itself under the pointer: closing it isn't what a click is for. AppKit's popover
+    /// would close and keep the click, and the project under the pointer never heard of it.
+    let letsClicksThrough: Bool
 
-    private final class Finder: NSView {
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ view: Finder, context: Context) {
+        view.letsClicksThrough = letsClicksThrough
+        view.setUp()
+    }
+
+    final class Finder: NSView {
+        var letsClicksThrough = false
+        private var kept: NSKeyValueObservation?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            setUp()
+        }
+
+        func setUp() {
             guard let window, class_getInstanceVariable(type(of: window), "_popover") != nil,
                   let popover = window.value(forKey: "popover") as? NSPopover else { return }
             popover.animates = false
+            guard letsClicksThrough else { kept = nil; return }
+            // SwiftUI makes it transient again as it shows it.
+            kept = popover.observe(\.behavior, options: .initial) { popover, _ in
+                MainActor.assumeIsolated { if popover.behavior != .applicationDefined { popover.behavior = .applicationDefined } }
+            }
         }
     }
 }

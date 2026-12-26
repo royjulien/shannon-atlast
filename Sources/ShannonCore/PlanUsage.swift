@@ -179,27 +179,31 @@ public struct PlanUsage: Equatable, Sendable {
         return applies.first { $0.kind == .week } ?? applies.first
     }
 
-    /// The line under the message field: whole, and for where there's little room.
+    /// The line under the message field: whole, without the pace, and for where there's little room.
     public struct Line: Equatable, Sendable {
         public var text: String
+        public var medium: String
         public var short: String
         public var level: Limit.Level
     }
 
     public func line(model: String?, now: Date) -> Line? {
         guard let limit = headline(model: model, now: now) else { return nil }
+        let resets = limit.resetsAt.map { " · resets in \(Self.left(until: $0, now: now))" } ?? ""
         if limit.isReached {
             if credits.on {
-                return Line(text: "Past the \(limit.name) · now on paid credits" + (credits.spent.map { " (\($0) this month)" } ?? ""),
+                let past = "Past the \(limit.name) · now on paid credits"
+                return Line(text: past + (credits.spent.map { " (\($0) this month)" } ?? ""), medium: past,
                             short: "On paid credits", level: .critical)
             }
-            return Line(text: "\(limit.title) reached" + (limit.resetsAt.map { " · resets \(Self.when($0, now: now))" } ?? ""), short: "Limit reached", level: .critical)
+            let reached = "\(limit.title) reached" + resets
+            return Line(text: reached, medium: reached, short: "Limit reached", level: .critical)
         }
         let used = "\(Int(limit.percent.rounded(.down)))%"
-        var text = "\(used) of \(limit.name) used"
-        if let out = limit.runsOut(now: now) { text += " · at this pace, runs out \(Self.day(out, now: now))" }
-        else if limit.level > .normal, let reset = limit.resetsAt { text += " · resets \(Self.when(reset, now: now))" }
-        return Line(text: text, short: "\(used) used", level: limit.level)
+        // The week's is the usual one: only another is named.
+        let medium = (limit.kind == .week ? "\(used) used" : "\(used) of \(limit.name) used") + resets
+        let pace = limit.runsOut(now: now).map { " · at this pace, runs out \(Self.day($0, now: now))" } ?? ""
+        return Line(text: medium + pace, medium: medium, short: "\(used) used", level: limit.level)
     }
 
     /// Whether it lasts, for the week's limit; nil while it's too early to tell.
@@ -209,11 +213,15 @@ public struct PlanUsage: Equatable, Sendable {
         return week.elapsed(now: now) == nil ? nil : "At this pace you’re good for the week."
     }
 
-    /// "in 2h10m" within a day, then "Fri 3 PM".
+    /// "3d 4h 12m", "2h 10m", "9m".
+    static func left(until date: Date, now: Date) -> String {
+        let minutes = max(1, Int(date.timeIntervalSince(now)) / 60), days = minutes / 1440, hours = minutes / 60
+        return (days > 0 ? "\(days)d " : "") + (hours > 0 ? "\(hours % 24)h " : "") + "\(minutes % 60)m"
+    }
+
+    /// "in 2h 10m" within a day, then "Fri 3 PM".
     public static func when(_ date: Date, now: Date) -> String {
-        let left = max(0, Int(date.timeIntervalSince(now)))
-        if left < 3600 { return "in \(max(1, left / 60))m" }
-        if left < 86_400 { return String(format: "in %dh%02dm", left / 3600, left % 3600 / 60) }
+        if date.timeIntervalSince(now) < 86_400 { return "in " + left(until: date, now: now) }
         return date.formatted(.dateTime.weekday(.abbreviated).hour())
     }
 
