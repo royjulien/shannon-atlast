@@ -300,13 +300,10 @@ struct SidebarTabRow: View {
 
     var body: some View {
         let status = model.status(ofTab: tab)
-        // One line: what it's doing as a circle, and its name. What it was asked, and the folder, are in the tooltip.
+        // One line: what it's doing as a circle (around its AI's mark, when that's another one), and its name. What it was asked, and the folder, are in the tooltip.
         HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
-            HStack(spacing: 7 * scale) {
-                if let other { AIBadge(ai: other, size: StatusDot.side * scale).help("Runs \(other.name)") }
-                StatusDot(status: status, background: model.hasBackgroundWork(tab), who: model.ai(ofTab: tab)?.name ?? "Claude")
-            }
-            .padding(.top, asks ? 2 * scale : 0)
+            StatusDot(status: status, background: model.hasBackgroundWork(tab), who: model.ai(ofTab: tab)?.name ?? "Claude", around: other)
+                .padding(.top, asks ? 2 * scale : 0)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8 * scale) {
                     if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
