@@ -193,6 +193,20 @@ import Testing
         }
     }
 
+    /// At effort Ultra, Codex's field starts with "»": still its field, empty, written in or after an answer.
+    @Test func theFieldAtUltra() {
+        let foot = ["", "  GPT-6.3 Astra ultra · ~/Documents/websites/osc & tbsc", "  design/shop", "", "  ← for agents   ⚠ 3 warnings · f2 to view"]
+        let new = ["", "  Local  ⌃x b cycle", "", "» Ask Codex to do anything"] + foot
+        #expect(AIScreen.read(new, by: .openai).state == .field && AIScreen.isNewChat(new, by: .openai))
+        #expect(AIScreen.said(new, by: .openai) == nil)
+        #expect(AIScreen.holds(["  Local  ⌃x b cycle", "", "» make the best video"] + foot, by: .openai, "make the best video"))
+        let answered = ["› hello", "", "• Hi.", "", "» Ask Codex to do anything"] + foot
+        #expect(AIScreen.read(answered, by: .openai).state == .field && !AIScreen.isNewChat(answered, by: .openai))
+        #expect(AIScreen.said(answered, by: .openai) == 2..<3 && AIScreen.shows(answered, by: .openai, "hello"))
+        // Working, with its own words quoted.
+        #expect(AIScreen.read(["» hello", "", "Working (3s • esc to interrupt)", "", "» Ask Codex to do anything"] + foot, by: .openai).state == .field)
+    }
+
     /// Codex's last line has the conversation's name: your first words, though the message was taken.
     @Test func namedUnderTheField() {
         let sent = "make the best video to go viral for our product, " + String(repeating: "and more ", count: 60)
