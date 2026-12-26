@@ -328,6 +328,13 @@ public struct MadeIndex: Codable, Sendable {
         return mine?.title ?? mine?.aiTitle
     }
 
+    /// Every chat's name it knows, by session.
+    public var sessionTitles: [String: String] {
+        var titles: [String: String] = [:]
+        for (path, file) in files where !Self.isHelper(path) { if let title = file.title ?? file.aiTitle { titles[file.session] = title } }
+        return titles
+    }
+
     /// A subagent's file, under its session's `subagents` folder.
     static func isHelper(_ path: String) -> Bool { path.contains("/subagents/") }
 

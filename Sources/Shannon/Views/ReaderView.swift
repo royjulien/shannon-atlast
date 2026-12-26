@@ -138,6 +138,8 @@ struct ReaderView: View {
 
     @State private var feed: ConversationFeed?
     @State private var draft = ""
+    /// What was deleted from the field, to bring back.
+    @State private var cleared: String?
     /// Dictation (or an input method) is writing in the field, not yet in `draft`.
     @State private var composing = false
     @State private var openWork: Set<Int> = []
@@ -349,13 +351,14 @@ struct ReaderView: View {
             if let saved = model.readerDrafts[paneID] {
                 broughtBack = saved.text
                 draft = saved.text
+                cleared = saved.memory.cleared
                 attachments = saved.files
                 pending = saved.pending
             }
         }
         .onChange(of: draft) { _, text in
             if text.isEmpty { midMessage = false }
-            model.readerDrafts[paneID, default: ReaderDraft()].text = text
+            cleared = model.wrote(text, in: paneID)
         }
         .onChange(of: attachments) { _, files in model.readerDrafts[paneID, default: ReaderDraft()].files = files }
         .onChange(of: model.debugScroll?.id) { _, _ in // debug only: `readerScroll`
@@ -891,7 +894,7 @@ struct ReaderView: View {
                       onKey: { handleKey($0, offered: offered) },
                       keyTarget: dialog == nil || keepsLetters || !dialogSeen || !draft.isEmpty ? nil : model.sessions.existing(paneID)?.view,
                       onDropFiles: { attach($0) },
-                      composing: $composing)
+                      composing: $composing, cleared: cleared)
             .opacity(dialog == nil || keepsLetters || !draft.isEmpty ? 1 : 0)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty && !composing {
@@ -923,6 +926,11 @@ struct ReaderView: View {
                     .allowsHitTesting(false)
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if draft.isEmpty, !composing, dialog == nil, let cleared {
+                    UndoDelete(text: cleared) { draft = cleared; focusRequest += 1 }
+                }
+            }
             .onChange(of: draft) { _, new in
                 selection = 0
                 if new.contains("@"), fileList == nil, let cwd = agent?.cwd { loadFiles(cwd) }
@@ -941,6 +949,7 @@ struct ReaderView: View {
         let saved = model.readerDrafts[paneID] ?? ReaderDraft()
         broughtBack = saved.text
         draft = saved.text
+        cleared = saved.memory.cleared
         attachments = saved.files
         pending = saved.pending
     }
@@ -1164,14 +1173,14 @@ struct ReaderView: View {
     private func submit() {
         if let question, attachments.isEmpty, case let words = draft.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
             question.reply(words)
-            draft = ""
+            emptyField()
             return
         }
         if let ask = simpleAsk, ask.takesWords, !midMessage {
             let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty || !attachments.isEmpty else { return }
             model.reply(words, attaching: attachments, to: ask, in: paneID)
-            draft = ""
+            emptyField()
             attachments = []
             return
         }
@@ -1180,8 +1189,15 @@ struct ReaderView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
         deliver(text, attachments)
-        draft = ""
+        emptyField()
         attachments = []
+    }
+
+    /// It went: nothing to bring back.
+    private func emptyField() {
+        model.sentDraft(in: paneID)
+        draft = ""
+        cleared = nil
     }
 
     private func deliver(_ text: String, _ files: [URL]) {

@@ -14,6 +14,8 @@ struct PageChat: View {
 
     @State private var feed: ConversationFeed?
     @State private var draft = ""
+    /// What was deleted from the field, to bring back.
+    @State private var cleared: String?
     /// Dictation (or an input method) is writing in the field, not yet in `draft`.
     @State private var composing = false
     @State private var attachments: [URL] = []
@@ -80,10 +82,15 @@ struct PageChat: View {
                 try? await Task.sleep(for: .milliseconds(600))
             }
         }
-        .onChange(of: pane) { showAnswer = false }
-        .onChange(of: model.draftsGivenBack) { takeBackDraft() }
+        .onChange(of: pane) { showAnswer = false; takeUpDraft() }
+        .onAppear { takeUpDraft() }
+        .onChange(of: model.draftsGivenBack) { takeUpDraft() }
         .onChange(of: agent?.status) { _, now in midMessage = now == .waiting && !draft.isEmpty }
-        .onChange(of: draft) { if draft.isEmpty { midMessage = false } }
+        .onChange(of: draft) {
+            if draft.isEmpty { midMessage = false }
+            if let pane { cleared = model.wrote(draft, in: pane) }
+        }
+        .onChange(of: attachments) { if let pane { model.readerDrafts[pane, default: ReaderDraft()].files = attachments } }
         // Asked as soon as Claude is done, so the pills are ready by the time you look.
         .onChange(of: finishedTurn, initial: true) { _, key in
             guard let key, let turn = lastTurn else { return }
@@ -299,7 +306,7 @@ struct PageChat: View {
                       onEscape: { if let pane, agent?.status == .busy { interrupt(pane) } },
                       onDropFiles: { attach($0) },
                       onFocusChange: { fieldFocused = $0 },
-                      composing: $composing)
+                      composing: $composing, cleared: cleared)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty && !composing {
                     Text(placeholder)
@@ -308,6 +315,11 @@ struct PageChat: View {
                         .lineLimit(1)
                         .padding(.leading, 2) // after the cursor
                         .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if draft.isEmpty, !composing, agent?.status != .waiting, let cleared {
+                    UndoDelete(text: cleared) { draft = cleared; focusRequest += 1 }
                 }
             }
             .padding(.vertical, Composer.inset(Self.font))
@@ -387,13 +399,13 @@ struct PageChat: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if pane == nil, startsClaude, !text.isEmpty {
             model.newSession(with: model.askedAI, in: windowID, message: text)
-            draft = ""
+            emptyField()
             return
         }
         guard !text.isEmpty || !attachments.isEmpty, let pane else { return }
         if let question, attachments.isEmpty {
             question.reply(text)
-            draft = ""
+            emptyField()
             return
         }
         if agent?.status == .waiting, !midMessage {
@@ -402,15 +414,22 @@ struct PageChat: View {
             // Answers to pick, not to write: the message goes once it's answered.
             if ask.takesWords { model.reply(text, attaching: attachments, to: ask, in: pane) }
             else { model.send(text, attaching: attachments, toPane: pane, focus: false) }
-            draft = ""
+            emptyField()
             attachments = []
             return
         }
         seen()
         model.send(text, attaching: attachments, toPane: pane, focus: false)
-        draft = ""
+        emptyField()
         attachments = []
         showAnswer = false
+    }
+
+    /// It went: nothing to bring back.
+    private func emptyField() {
+        if let pane { model.sentDraft(in: pane) }
+        draft = ""
+        cleared = nil
     }
 
     // MARK: Helpers
@@ -421,10 +440,12 @@ struct PageChat: View {
         return "Claude"
     }
 
-    /// An answer that came too late: back in the field.
-    private func takeBackDraft() {
-        guard draft.isEmpty, attachments.isEmpty, let pane, let saved = model.readerDrafts.removeValue(forKey: pane) else { return }
+    /// The chat's own message, whichever field it was written in: this one, or the chat's.
+    private func takeUpDraft() {
+        guard let pane else { return }
+        let saved = model.readerDrafts[pane] ?? ReaderDraft()
         draft = saved.text
+        cleared = saved.memory.cleared
         attachments = saved.files
     }
 

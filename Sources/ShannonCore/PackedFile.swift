@@ -11,7 +11,7 @@ public enum PackedFile {
     public static func isPacked(_ url: URL) -> Bool { url.lastPathComponent.hasSuffix(suffix) }
 
     /// Reads it from its start, handing over what it holds a piece at a time: unpacked, one can be hundreds of MB.
-    public static func read(_ url: URL, each: (Data) -> Void) throws {
+    public static func read(_ url: URL, each: (Data) throws -> Void) throws {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         guard let stream = ZSTD_createDStream() else { throw Broken(why: "no memory") }
@@ -30,7 +30,7 @@ public enum PackedFile {
                         if ZSTD_isError(left) != 0 { throw Broken(why: String(cString: ZSTD_getErrorName(left))) }
                         return to.pos
                     }
-                    if written > 0 { each(Data(out[..<written])) }
+                    if written > 0 { try each(Data(out[..<written])) }
                     // More may wait inside, with nothing left to feed it.
                     full = written == out.count
                 }

@@ -1,5 +1,10 @@
 import AppKit
 
+// Writing to something that's gone (an AI that ended, a closed connection) fails, and must not take the app down, which
+// is what macOS does otherwise, without a crash report. A handler that does nothing, not SIG_IGN: programs started
+// from here would inherit that, and `yes | head` in a terminal would never end.
+signal(SIGPIPE) { _ in }
+
 MainActor.assumeIsolated {
     #if DEBUG
     FirstRunCopy.start()

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.7
+
+New:
+
+- When an AI stops, for example because you were signed out, its chat keeps its name and shows a bar with Continue. It goes on with the same conversation, also after Shannon was restarted. "Not now" makes it a plain terminal.
+- Search (⌘K) finds earlier sessions: conversations with Claude, ChatGPT, Grok and Gemini that aren't open any more. Pick one and it opens again. "Earlier Sessions…" in a project's menu lists that project's.
+- What you wrote and didn't send is kept, also when you quit. Close its chat, and it's in Search under "Not sent yet".
+- Deleted a message you were writing? "Undo delete" in the field, or ⌘Z, brings it back.
+
+Better:
+
+- The field over a web page and the one in the chat hold the same message.
+
+Fixed:
+
+- Shannon could close by itself, with all its chats and tabs, when an AI ended at the very moment it connected to the browser.
+
 ## 0.2.6
 
 Fixed:

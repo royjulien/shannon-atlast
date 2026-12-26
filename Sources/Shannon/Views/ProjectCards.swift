@@ -152,6 +152,7 @@ struct ProjectMenu: View {
             }
         }
         Button("New Terminal") { model.newTab(inProject: project.id, windowID: windowID) }
+        Button("Earlier Sessions…") { model.showEarlier(of: project, in: windowID) }
         ForEach(project.launchers) { l in
             Button(l.name) { model.run(l, of: project.id, in: windowID) }
         }

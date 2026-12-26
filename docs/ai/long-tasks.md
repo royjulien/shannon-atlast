@@ -68,7 +68,11 @@ Do you want to choose? Go to **Settings › General** and turn off **Pick up whe
 
 Each chat then has a bar that says what was running here. Click **Resume** to go on, or **Not now** to forget it and have a plain terminal. **File › Resume All Sessions** brings them all back at once.
 
-An AI you closed yourself, with `/exit` for example, isn't offered again.
+### If an AI stops
+
+An AI can stop by itself, for example when you're signed out of it, or because you typed `/exit`. A bar above the chat then says so, and that your conversation is saved. Click **Continue** to go on with it. The bar is still there after you quit Shannon.
+
+**Not now** makes it a plain terminal. The conversation stays in `⌘K`, under **Earlier sessions**.
 
 ## If you're signed out in the middle
 

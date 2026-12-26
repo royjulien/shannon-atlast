@@ -802,7 +802,11 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
     public var ai: AIProvider?
     public var launch: String?
 
-    private enum CodingKeys: String, CodingKey { case sessionID, title, arguments, cwd, ai, launch }
+    /// It stopped while Shannon was open: you ended it, or it couldn't go on (signed out, no connection). Offered
+    /// where it was, and never started again by itself.
+    public var ended: Bool?
+
+    private enum CodingKeys: String, CodingKey { case sessionID, title, arguments, cwd, ai, launch, ended }
 
     public init(sessionID: String, title: String?, arguments: [String], cwd: String? = nil) {
         self.sessionID = sessionID; self.title = title; self.arguments = arguments; self.cwd = cwd

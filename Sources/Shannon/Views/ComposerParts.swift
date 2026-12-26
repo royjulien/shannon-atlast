@@ -34,6 +34,21 @@ struct DictationButton: View {
 
 /// The round button at the end: it sends, or, while Claude works and you've written nothing, it stops it. Still:
 /// what moves is the circle, and a button is a button.
+/// In an empty field: brings back what was deleted from it.
+struct UndoDelete: View {
+    let text: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            LookLink("Undo delete", action: action)
+            Text("⌘Z").font(Look.body).foregroundStyle(.look(Look.quiet)).accessibilityHidden(true)
+        }
+        .fixedSize()
+        .help("Bring back “\(text.prefix(80).replacingOccurrences(of: "\n", with: " "))\(text.count > 80 ? "…" : "")”")
+    }
+}
+
 struct SendOrStop: View {
     let stops: Bool
     let doing: String

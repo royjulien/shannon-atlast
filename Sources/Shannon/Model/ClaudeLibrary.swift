@@ -77,6 +77,8 @@ final class ClaudeLibrary {
         }
     }
 
+    var sessionTitles: [String: String] { index.sessionTitles }
+
     private func show(_ index: MadeIndex) {
         self.index = index
         loaded = true

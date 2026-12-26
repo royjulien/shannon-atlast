@@ -58,6 +58,7 @@ If a project starts with Claude, its first Claude button also decides how the `+
 | A chat with its usual AI | Click its `+` |
 | A chat with another AI | Right-click its `+` and pick, for example, **New Session with ChatGPT** |
 | A terminal in its folder | Right-click its `+` and pick **New Terminal** |
+| A chat from before | Right-click its `+` and pick **Earlier Sessions…** |
 | Its folder in Finder | Right-click the project and pick **Show in Finder** |
 
 ## Put projects in order

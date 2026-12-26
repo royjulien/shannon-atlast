@@ -60,6 +60,8 @@ If a chat looks wrong in Chat, press `⇧⌘R` to see it in the terminal. The te
 
 ### Old chats don't come back when Shannon opens
 
+- You see a bar with **Continue**. The AI had stopped. Press it, and it goes on.
+- The chat isn't there at all. Press `⌘K` and type its name. It's under **Earlier sessions**.
 - You see a bar with **Resume**. Press it. To have it done for you, turn on **File › Resume Sessions on Launch**.
 - Did you move or rename the project's folder? Claude finds an old chat only from the folder it was in. Put the folder back, or start a new session.
 - You closed the AI yourself, with `/exit` for example. Then Shannon doesn't offer it again. In a new session, type `/resume` to pick an old Claude chat.

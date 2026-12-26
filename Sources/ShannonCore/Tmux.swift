@@ -110,4 +110,7 @@ public enum TabRecovery: Equatable, Sendable {
         if let tmux { return tmuxAlive(tmux) ? .reattach(tmux, agent: agent) : .recreate(tmux, agent: agent) }
         return agent.map { .resume($0) }
     }
+
+    /// It stopped by itself, or was ended: yours to pick up, never started again as Shannon opens.
+    public var isEnded: Bool { if case .resume(let agent) = self { agent.ended == true } else { false } }
 }

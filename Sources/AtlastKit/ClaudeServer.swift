@@ -101,6 +101,7 @@ final class ClaudeServer {
     private func acceptConnection() {
         let fd = accept(listenFD, nil, nil)
         guard fd >= 0, let browser else { return }
+        // Refused when the other side is already gone; main.swift covers that.
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         let session = browser.startSession()
