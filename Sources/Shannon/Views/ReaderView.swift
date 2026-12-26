@@ -96,6 +96,13 @@ final class ConversationFeed {
         }, priority: .utility)
     }
 
+    /// Your last message went back to the field.
+    func takeBackLast() async {
+        while working { try? await Task.sleep(for: .milliseconds(20)) }
+        window.takeBackLast()
+        publish()
+    }
+
     /// Reads a page before the window, then, once the list has moved, lets go of what's over
     /// the limit at the far end. `trim: false` keeps the end: the page only fills the view.
     /// `near`: the turns on screen or close to it once the page is in, which no trim lets go.
@@ -952,6 +959,7 @@ struct ReaderView: View {
         cleared = saved.memory.cleared
         attachments = saved.files
         pending = saved.pending
+        if model.takenBack.remove(paneID) != nil, let feed { Task { await feed.takeBackLast() } }
     }
 
     /// The window shows only the page, whose own message field takes the attachments.

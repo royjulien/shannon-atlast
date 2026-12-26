@@ -3,6 +3,31 @@ import Testing
 @testable import ShannonCore
 
 struct ConversationTests {
+    /// Stopped before an answer and written again: Claude Code keeps both in its file, side by side.
+    @Test func aMessageWrittenAgain() {
+        func prompt(_ text: String, after: String?) -> [String: Any] {
+            var line: [String: Any] = ["type": "user", "message": ["role": "user", "content": text]]
+            line["parentUuid"] = after
+            return line
+        }
+        func words(_ c: Conversation) -> [String] { c.turns.compactMap { if case .prompt(let t) = $0.kind { t } else { nil } } }
+        var c = Conversation()
+        c.ingest(prompt("bug?", after: "a"))
+        c.ingest(prompt("bug? this one", after: "a"))
+        #expect(words(c) == ["bug? this one"])
+        c.ingest(["type": "assistant", "message": ["id": "m", "content": [["type": "text", "text": "Fixed."]]]])
+        // Answered, or after something else: both stay.
+        c.ingest(prompt("and this", after: "a"))
+        c.ingest(prompt("and that", after: "b"))
+        #expect(words(c) == ["bug? this one", "and this", "and that"])
+        c.takeBackLast()
+        #expect(words(c) == ["bug? this one", "and this"])
+        // The first messages of a chat have none before them.
+        var new = Conversation()
+        new.ingest(prompt("one", after: nil)); new.ingest(prompt("two", after: nil))
+        #expect(words(new) == ["one", "two"])
+    }
+
     @Test func groupsATurnIntoPromptWorkAndAnswer() {
         var c = Conversation()
         let lines = [

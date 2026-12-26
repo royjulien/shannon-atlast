@@ -163,6 +163,12 @@ final class AppModel {
     /// Per pane, the messages of yours its AI didn't take: the chat shows them as not sent.
     private(set) var unsent: [UUID: [String]] = [:] { didSet { saveDraftsSoon() } }
     @ObservationIgnored private var confirming: [UUID: Task<Void, Never>] = [:]
+    /// Per pane, what you sent since its AI was last done, and the look for it in the AI's field after Esc.
+    @ObservationIgnored private var given: [UUID: [(text: String, files: [URL])]] = [:]
+    @ObservationIgnored private var takingBack: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var stoppedAt: [UUID: Date] = [:]
+    /// Panes whose last message is in the field again: the conversation no longer shows it.
+    @ObservationIgnored var takenBack: Set<UUID> = []
     /// Panes whose next message has images before it.
     @ObservationIgnored private var imagesGiven: Set<UUID> = []
     /// When each pane's Claude last went busy.
@@ -340,6 +346,7 @@ final class AppModel {
             hold(text, toPane: paneID, focus: focus)
             return
         }
+        if pressReturn, !answering { note(given: text, [], to: paneID) }
         if pressReturn, agents[paneID]?.ai != nil { handedOver[paneID] = Date() }
         paste(text, into: s)
         // Never into a terminal you can't see: one under a place, behind the page, or in another session.
@@ -382,6 +389,8 @@ final class AppModel {
                 guard !Task.isCancelled, let self, let agent = self.agents[paneID], let session = self.sessions.existing(paneID) else { return }
                 if self.asksSomething(paneID) { continue }
                 looks += 1
+                // In its conversation: sent, whatever its screen looks like.
+                if let prompt = agent.lastPrompt, prompt != before, AIScreen.isSame(prompt, text) { return }
                 if session.holds(text) {
                     if returns < 3 { returns += 1; session.view.send(txt: "\r") }
                 } else if agent.status == .busy || self.busySince[paneID].map({ $0 > sent }) == true || agent.lastPrompt != before || session.shows(text) {
@@ -494,6 +503,7 @@ final class AppModel {
         guard !asksSomething(paneID) else {
             return whenAnswered(paneID, orGone: { $0.giveBack(text, files, to: paneID) }) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
         }
+        note(given: text, files, to: paneID)
         let images = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
         let others = files.filter { !images.contains($0) }
         var message = text
@@ -531,8 +541,40 @@ final class AppModel {
     }
 
     /// Esc, as Claude Code's "esc to interrupt".
+    ///
+    /// Stopped before it answered, Claude puts your message back in its own field, in the terminal: with your next
+    /// one, both went as one. So it comes back to the field you wrote it in, files too, and Claude's is emptied.
     func interrupt(pane paneID: UUID) {
-        sessions.existing(paneID)?.view.send(txt: "\u{1b}")
+        // A second Esc right behind it would empty Claude's field before that.
+        guard let session = sessions.existing(paneID), Date().timeIntervalSince(stoppedAt[paneID] ?? .distantPast) > 0.6 else { return }
+        stoppedAt[paneID] = Date()
+        let given = given[paneID] ?? []
+        session.view.send(txt: "\u{1b}")
+        guard !given.isEmpty else { return }
+        takingBack[paneID]?.cancel()
+        takingBack[paneID] = Task { @MainActor [weak self] in
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled, let self, let session = self.sessions.existing(paneID), self.agents[paneID] != nil else { return }
+                let back = given.filter { $0.text.isEmpty ? (session.pastedImageCount() ?? 0) > 0 : session.holds($0.text) }
+                guard !back.isEmpty else { continue }
+                self.confirming[paneID]?.cancel()
+                session.view.send(txt: "\u{3}")
+                self.given[paneID] = nil
+                self.takenBack.insert(paneID)
+                self.giveBack(back.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), back.flatMap(\.files), to: paneID)
+                DebugLog.write("agent \(paneID.uuidString.prefix(4)) gave a message back")
+                return
+            }
+        }
+    }
+
+    /// What you sent goes to an AI, with the files as you attached them: to give it back if you stop it.
+    private func note(given text: String, _ files: [URL], to paneID: UUID) {
+        guard text.first.map({ !"/!#".contains($0) }) ?? !files.isEmpty else { return }
+        // With files it comes by here twice: whole, then as it's typed.
+        if let last = given[paneID]?.last, text == last.text || (!last.files.isEmpty && text.hasPrefix(last.text)) { return }
+        given[paneID, default: []].append((text, files))
     }
 
     // MARK: - Running Claude's commands (AppModel+Commands.swift)
@@ -1183,6 +1225,7 @@ final class AppModel {
                 if attentionPanes.contains(paneID), !loading { clearAttention(pane: paneID, reason: "working again") }
             }
             if let agent, previous?.status != agent.status, !firstRead { agentStatusChanged(paneID, from: previous?.status, to: agent) }
+            if agent?.status == .idle, previous?.status == .busy { given[paneID] = nil } // done with it
             if agent?.status == .idle, previous?.status != .idle { applyQueuedPick(paneID); applyQueuedPermission(paneID) }
             if previous == nil, agent != nil { claudeStarted(paneID) }
         }

@@ -193,6 +193,23 @@ import Testing
         }
     }
 
+    /// Codex's last line has the conversation's name: your first words, though the message was taken.
+    @Test func namedUnderTheField() {
+        let sent = "make the best video to go viral for our product, " + String(repeating: "and more ", count: 60)
+        let foot = ["", "  GPT-6.3 Astra xhigh · ~/Documents/apps/video · make the best video to go viral"]
+        let taken = ["› make the best video to go viral", "  for our product", "", "• I'll look.", "", "Planning (11m 08s • esc to interrupt)", "", "› Ask Codex to do anything"] + foot
+        #expect(!AIScreen.holds(taken, by: .openai, sent) && AIScreen.shows(taken, by: .openai, sent))
+        #expect(!AIScreen.holds(["› Ask Codex to do anything"] + foot, by: .openai, sent))
+        // Still in the field, in paragraphs too.
+        #expect(AIScreen.holds(["› make the best video to go viral"] + foot, by: .openai, sent))
+        #expect(AIScreen.holds(["› hi", "", "  make the best video", ""] + foot, by: .openai, "hi\n\nmake the best video"))
+        #expect(AIScreen.holds(["› [Pasted Content 4314 chars]"] + foot, by: .openai, sent))
+        // A name that reads like a key isn't a question.
+        for name in ["enter the new prices", "esc doesn't close it"] {
+            #expect(AIScreen.read(["• Done.", "", "› Ask Codex to do anything", "", "  gpt-6.3 high · ~/shop · " + name], by: .openai).state == .field, "\(name)")
+        }
+    }
+
     @Test func wasItTaken() {
         let foot = ["", "  gpt-6.3 high · ~/Documents"], long = "We haven't built the device yet, so\n" + String(repeating: "more of it ", count: 60)
         let old = ["1. Does he realize he has forgotten something?", "For example, when she reminds him, is he frustrated?", "", "Worked for 1m 2s · 3:08 PM", ""]
