@@ -27,10 +27,10 @@ It also tells you, like a notification: a card opens from the picture, with the 
 
 ## Read a row
 
-Each chat has one row: its circle and its name, and sometimes an icon before them.
+Each chat has one row: its circle and its name.
 
 - The circle says what the chat is doing. Orange works, yellow needs you, blue is done, grey is quiet. [Sessions](sessions.md) has them all.
-- An icon before the circle shows which AI it is, when it isn't the one your new sessions start with. You pick that one in **Settings › AI**, next to **Start with**.
+- A logo inside the circle shows which AI it is, when it isn't the one your new sessions start with. You pick that one in **Settings › AI**, next to **Start with**.
 - A pin means it stays at the top of its project.
 - Small dots mean the chat is [split](split.md), one dot for each pane.
 - Rest the pointer on a row to see what you last asked, and its folder.

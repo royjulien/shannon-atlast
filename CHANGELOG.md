@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.28
+
+Better:
+
+- In the sidebar, the logo of ChatGPT, Grok or Gemini now sits inside the chat's circle, not beside it. All the names line up.
+
 ## 0.2.27
 
 Fixed:
