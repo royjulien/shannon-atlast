@@ -242,7 +242,8 @@ public struct AIScreen: Equatable, Sendable {
             chars[first] = " "
             if let last = chars.lastIndex(where: { $0 != " " }), last > first, "│┃▐▕|".contains(chars[last]) { chars[last] = " " }
         }
-        if let mark = chars.firstIndex(where: { $0 != " " }), "›>▶●".contains(chars[mark]) {
+        // "»": Codex's field at effort Ultra.
+        if let mark = chars.firstIndex(where: { $0 != " " }), "›»>▶●".contains(chars[mark]) {
             // "●" is also a bullet in what they write: a mark only before a number.
             let rest = chars[(mark + 1)...].drop { $0 == " " }
             let number = rest.prefix { $0.isNumber }

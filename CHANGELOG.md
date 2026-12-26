@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.25
+
+Fixed:
+
+- ChatGPT at Ultra effort works in the chat again. Picking Ultra could show a yellow "ChatGPT shows this" box with ChatGPT's own empty screen in it, and the effort you picked next stayed unsent.
+
 ## 0.2.24
 
 New:
