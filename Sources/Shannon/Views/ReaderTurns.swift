@@ -269,7 +269,9 @@ struct MessageBubble: View {
         let folded = long && !expanded
         AtRight {
             VStack(alignment: .leading, spacing: 0) {
-                content(text, report: report)
+                // Never folded: two words under a picture were hidden behind "Show all".
+                attached.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, text.isEmpty ? 10 : -4)
+                if !text.isEmpty { content(text, report: report)
                     .padding(.horizontal, 14)
                     .padding(.top, 10)
                     .padding(.bottom, long ? 4 : 10)
@@ -286,6 +288,7 @@ struct MessageBubble: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                }
                 if long { foldBar(text: text, report: report) }
             }
             .opacity(dimmed ? 0.6 : 1) // until Claude takes it
@@ -305,16 +308,23 @@ struct MessageBubble: View {
 
     private func toggle() { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } }
 
+    @ViewBuilder private var attached: some View {
+        let previews = previews
+        // Images whose file isn't known (pasted from the clipboard) or is gone.
+        let unseen = images - previews.count
+        if !previews.isEmpty || unseen > 0 {
+            VStack(alignment: .leading, spacing: 6) {
+                if !previews.isEmpty { MessageFiles(files: previews) }
+                if unseen > 0 {
+                    Label("\(unseen) image\(unseen == 1 ? "" : "s")", systemImage: "photo")
+                        .font(Theme.reader(13)).foregroundStyle(.look(Look.muted))
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func content(_ text: String, report: RunReport?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            let previews = previews
-            if !previews.isEmpty { MessageFiles(files: previews) }
-            // Images whose file isn't known (pasted from the clipboard) or is gone.
-            let unseen = images - previews.count
-            if unseen > 0 {
-                Label("\(unseen) image\(unseen == 1 ? "" : "s")", systemImage: "photo")
-                    .font(Theme.reader(13)).foregroundStyle(.look(Look.muted))
-            }
             // Plain prompts read as typed; pasted code and lists get formatted.
             if text.isEmpty {
                 EmptyView()

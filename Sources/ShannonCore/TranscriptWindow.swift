@@ -89,6 +89,11 @@ public struct TranscriptWindow: Equatable, Sendable {
         tail.read(path, to: min(size, tail.offset + Self.pollLimit)) { conversation.ingest(line: $0, at: $1) }
     }
 
+    /// Your last message is in the field again (`Conversation.takeBackLast`).
+    public mutating func takeBackLast() {
+        if following { conversation.takeBackLast() }
+    }
+
     /// Lets go of the oldest turns over the limit, never the last page. Only what's over: a
     /// window cut to one page, which may not fill the view, would read the page before it
     /// again, then be cut again, back and forth for as long as you sat at the end.

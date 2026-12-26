@@ -95,6 +95,8 @@ If your AI asks you something, your message waits until you answer that. It's ne
 
 Press `esc`, or click the round button. It's a square while your AI works and the box is empty.
 
+If Claude hadn't answered yet, your message comes back to the box, with its files. Change it and send it again.
+
 What it did so far stays. Tell it what to do instead.
 
 ## On a web page

@@ -161,9 +161,16 @@ public struct AIScreen: Equatable, Sendable {
         let rows = screen.map { plain($0, by: ai) }
         guard let start = start(of: sent), read(screen, by: ai).state == .field,
               let field = ai == .claude ? claudeField(rows) : rows.lastIndex(where: isMark) else { return false }
-        let end = rows[(field + 1)...].firstIndex(where: isRule) ?? rows.count
+        let end = rows[(field + 1)...].firstIndex(where: isRule) ?? footer(rows, under: field)
         let there = words(rows[field..<end].joined(separator: " "))
         return there.contains(start) || (sent.count > 400 || sent.contains("\n")) && (there.contains("[Pasted Content") || there.contains("[Pasted text"))
+    }
+
+    /// Where the lines under its field begin, after the last gap. Codex names the conversation there, by the first
+    /// words you sent: "gpt-6.3 high · ~/shop · make the best video…". Not what's in the field.
+    private static func footer(_ rows: [String], under field: Int) -> Int {
+        guard let last = rows.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }), last > field else { return rows.count }
+        return rows[(field + 1)..<last].lastIndex { $0.allSatisfy(\.isWhitespace) } ?? rows.count
     }
 
     /// What you sent is above its field: taken, whatever became of it.
@@ -291,6 +298,12 @@ public struct AIScreen: Equatable, Sendable {
         return ["for shortcuts", "context left", "⏎", " send", "to queue", " · /", " · ~"].contains { line.contains($0) }
     }
 
+    /// Codex's model, folder and the conversation's name, which can read like a key: "… · ~/shop · enter the new prices".
+    private static func isStatusLine(_ row: String) -> Bool {
+        let parts = row.trimmingCharacters(in: .whitespaces).components(separatedBy: " · ")
+        return parts.count >= 2 && KeyHint.parse(parts[0]).isEmpty && parts.dropFirst().contains { $0 == "~" || $0.hasPrefix("~/") || $0.hasPrefix("/") }
+    }
+
     /// What starts a line of the conversation, at its left edge: the AI's words, an error, a warning, a rule.
     static let history: Set<Character> = ["•", "◦", "■", "⚠", "✔", "✘", "ⓘ", "─", "✦", "✕", "ℹ", "└"]
 
@@ -326,7 +339,7 @@ public struct AIScreen: Equatable, Sendable {
     /// key counts; elsewhere the message field's own hints ("tab to queue message") must not.
     private static func keysLine(_ rows: [String], from: Int, picked: Bool) -> Int? {
         rows.indices.last { i in
-            guard i > from || (i == from && !isMark(rows[i])) else { return false }
+            guard i > from || (i == from && !isMark(rows[i])), !isStatusLine(rows[i]) else { return false }
             return KeyHint.parse(rows[i]).contains { hint in picked ? hint.answersList : hint.answersAlone }
         }.map { last in
             // The first of its lines, when it's wrapped.

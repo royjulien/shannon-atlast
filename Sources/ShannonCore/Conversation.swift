@@ -27,6 +27,9 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         public var images = 0
         /// Where the prompt's images came from, when Claude Code noted it ("[Image: source: …]").
         public var imagePaths: [String] = []
+        /// What your message was an answer to, in Claude Code's file. A second message with the same one took
+        /// this one's place.
+        var after: String?
 
         /// Text after the last tool call: what Claude answered. Earlier text is narration.
         public var answerStart: Int {
@@ -282,8 +285,18 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         // Hook messages, reminders: not something you typed.
         guard !t.hasPrefix("<") else { return }
         guard !t.isEmpty || images > 0 else { return }
+        let after = obj["parentUuid"] as? String
+        // You stopped the one before, unanswered, and wrote it again.
+        if let after, let last = turns.last, last.after == after { takeBackLast() }
         startTurn(.prompt(t), time: time)
         turns[turns.count - 1].images = images
+        turns[turns.count - 1].after = after
+    }
+
+    /// Your last message, stopped before any answer: it's in the message field again, not in the conversation.
+    mutating func takeBackLast() {
+        guard let last = turns.last, case .prompt = last.kind, last.steps.isEmpty else { return }
+        turns.removeLast()
     }
 
     /// A slash command, a shell command ("! ls") or what either printed, which Claude Code logs in tags.

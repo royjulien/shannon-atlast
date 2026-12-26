@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.15
+
+Fixed:
+
+- Stop Claude before it answers, with Esc or the square button, and your message comes back to the message field with its images and files. It used to stay in Claude's own field, where it was mixed into your next message.
+- A message you stopped and wrote again shows once in the chat, not twice.
+- ChatGPT chats no longer say "Not sent" under a message ChatGPT did get.
+- A few words under an image are no longer hidden behind "Show all".
+
 ## 0.2.14
 
 Fixed:
