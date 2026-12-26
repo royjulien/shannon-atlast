@@ -8,6 +8,10 @@ import WebKit
 /// The site's own player is told, where it has a way to (Netflix), rather than its video moved behind its back: one
 /// that goes on thinking it's paused shuts itself after half an hour, in the middle of the film: no sound, a play
 /// button, and the picture still going. A site that shuts it all the same is started again where it was.
+///
+/// Why a player stops listening: WebKit can go on believing a protected video is short of data once its keys change
+/// in the middle of the film. It plays, but from then on "playing" is never said when it starts again after a pause.
+/// The site goes on thinking it's paused, so pausing does nothing. So it's said for WebKit (`unsaid`, below).
 @MainActor
 final class PlayerAnswers: NSObject, WKScriptMessageHandler {
     static let shared = PlayerAnswers()
@@ -39,9 +43,9 @@ final class PlayerAnswers: NSObject, WKScriptMessageHandler {
 
     /// How long the page has to answer before the browser does: a key, then a click (which may first wait for a
     /// second one, for full screen).
-    static let keyWait = 450, clickWait = 700
-    /// How long the site's own player has, once told, before its video is moved for it.
-    static let toldWait = 400
+    static let keyWait = 250, clickWait = 500
+    /// How long the site's own player has, once told, before its video is moved for it. It does so at once, or not.
+    static let toldWait = 60
 
     /// The page's main video, in both scripts: the biggest one on screen, big enough to be what you're watching. Not a
     /// call (its picture isn't something you pause), nor a silent one going round and round behind a page's words.
@@ -65,6 +69,29 @@ final class PlayerAnswers: NSObject, WKScriptMessageHandler {
       for (const type of ['play', 'pause', 'ended', 'emptied', 'seeking', 'waiting', 'ratechange']) {
         addEventListener(type, e => { if (e.target instanceof HTMLMediaElement) changed = performance.now(); }, true);
       }
+      // A video that runs again, its clock moving, while WebKit still says it's short of data: "playing" never came.
+      // After a wait for data, a full second has to pass, as the last of what it had may still be running out.
+      let unsaid = null, look = null;
+      const said = () => { clearTimeout(look); unsaid = null; };
+      const listen = () => {
+        clearTimeout(look);
+        if (!unsaid) return;
+        const { v, need, at } = unsaid;
+        if (v.seeking) unsaid.from = v.currentTime;
+        if (v.paused || v.ended || !v.isConnected || v.readyState > 2) return said(); // WebKit says it itself
+        if (v.currentTime - unsaid.from >= need) { said(); v.dispatchEvent(new Event('playing')); return; }
+        if (performance.now() - at < 3000) look = setTimeout(listen, 40); // then as its clock moves
+      };
+      for (const type of ['play', 'waiting']) addEventListener(type, e => {
+        const v = e.target;
+        if (!(v instanceof HTMLMediaElement) || (type === 'waiting' && unsaid)) return;
+        unsaid = { v, from: v.currentTime, need: type === 'play' ? 0.03 : 1, at: performance.now() };
+        listen();
+      }, true);
+      for (const type of ['playing', 'pause', 'emptied', 'ended']) addEventListener(type, e => { if (unsaid && e.target === unsaid.v) said(); }, true);
+      addEventListener('timeupdate', e => { if (unsaid && e.target === unsaid.v) listen(); }, true);
+      addEventListener('seeking', e => { if (unsaid && e.target === unsaid.v) unsaid.from = e.target.currentTime; }, true);
+
       const note = words => { try { window.webkit.messageHandlers.atlastPlayer.postMessage(words); } catch {} };
       const say = (v, play) => !v.dispatchEvent(new Event(play ? 'atlastplay' : 'atlastpause', { cancelable: true })); // the page's side answers it, below
       const move = (v, play) => { if (v.isConnected && !v.ended && v.paused === play) play ? v.play().catch(() => {}) : v.pause(); };

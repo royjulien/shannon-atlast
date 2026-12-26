@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.29
+
+Fixed:
+
+- Netflix pauses the moment you press Space or click. After the first pause of a film, every later one took about a second, and a click often did nothing the first time. Netflix also closed its player 30 minutes after that first pause, in the middle of the film.
+- Sites now see which version of Safari your Mac really has, so the fixes they make for it work in Shannon too.
+
+Better:
+
+- When a site's own player doesn't answer Space or a click, Shannon steps in sooner.
+
 ## 0.2.28
 
 Better:
