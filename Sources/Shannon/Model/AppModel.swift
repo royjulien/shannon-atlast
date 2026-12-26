@@ -249,6 +249,10 @@ final class AppModel {
         clipboard.start()
         if migrating { scheduleSave() }
         loadDrafts()
+        // Saved before 0.2.14, which left out an AI nothing had been said to.
+        for pane in layout.windows.flatMap(\.tabs).flatMap(\.panes) where pane.agentSession == nil && pane.tmuxSession == nil {
+            if let ai = pane.ai { updatePane(pane.id) { $0.agentSession = .unsaid(ai, launch: nil, cwd: pane.cwd) } }
+        }
     }
 
     // MARK: - Sidebar
@@ -1203,12 +1207,15 @@ final class AppModel {
             agentSession = ref
         } else if agent == nil, previous != nil, !agentStillRunning {
             // It exited while we watched (/exit, ^C, or it couldn't go on: signed out, no connection). Its conversation
-            // is offered where it was; only a quit or a crash of Shannon's has it started again at the next launch.
-            if !reopenUpdated(paneID, was: previous?.ai, saved: agentSession) {
-                if agentSession?.ai == nil, agentSession?.hasTranscript(in: ClaudeLibrary.chats) == false { agentSession = nil } // nothing was said
-                agentSession?.ended = true
-            }
+            // is offered where it was, or a new start when nothing was said; only a quit or a crash of Shannon's has
+            // it started again at the next launch.
+            keptConversation[paneID] = nil
+            if !reopenUpdated(paneID, was: previous?.ai, saved: agentSession) { agentSession?.ended = true }
+        } else if let agent, let ai = agent.ai, agentSession.map({ ($0.ai ?? .claude) != ai || $0.sessionID.isEmpty }) ?? true {
+            // Nothing said to it yet, so no conversation: still it's what was open here.
+            agentSession = .unsaid(ai, launch: AIAccounts.shared.command(ai), cwd: agent.cwd)
         }
+        if previous == nil, let agent, pane.ai != agent.ai { updatePane(paneID) { $0.ai = agent.ai } }
         if agentSession != pane.agentSession || tmuxSession != pane.tmuxSession {
             updatePane(paneID) { $0.agentSession = agentSession; $0.tmuxSession = tmuxSession }
         }
@@ -1372,6 +1379,7 @@ final class AppModel {
             keptConversation[paneID] = kept
             agent?.empty = !kept
         }
+        if let ai = agent?.ai, agent?.startsAfresh == true { agent?.launch = AIAccounts.shared.command(ai) }
         return TabRecovery.make(agent: agent, tmux: pane.tmuxSession) { ref in
             let alive = tmuxAlive[paneID] ?? TmuxProbe.hasSession(ref)
             tmuxAlive[paneID] = alive
@@ -1398,7 +1406,7 @@ final class AppModel {
     func resumeAll() { recoverablePanes.forEach(resumeAgent) }
 
     func dismissResume(_ paneID: UUID) {
-        updatePane(paneID) { $0.agentSession = nil; $0.tmuxSession = nil }
+        updatePane(paneID) { $0.agentSession = nil; $0.tmuxSession = nil; $0.ai = nil }
         nameFromShell(paneID)
     }
 

@@ -810,6 +810,17 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case sessionID, title, arguments, cwd, ai, launch, ended }
 
+    /// ChatGPT, Grok or Gemini, open but with nothing said yet: it has no conversation, nor an id for one.
+    public static func unsaid(_ ai: AIProvider, launch: String?, cwd: String?) -> AgentSessionRef {
+        var ref = AgentSessionRef(sessionID: "", title: nil, arguments: [], cwd: cwd)
+        ref.ai = ai
+        ref.launch = launch
+        return ref
+    }
+
+    /// No conversation to go back to: it starts anew.
+    public var startsAfresh: Bool { empty || sessionID.isEmpty }
+
     public init(sessionID: String, title: String?, arguments: [String], cwd: String? = nil) {
         self.sessionID = sessionID; self.title = title; self.arguments = arguments; self.cwd = cwd
     }
@@ -831,7 +842,7 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
     public var resumeCommand: String {
         if let ai, ai != .claude {
             let base = launch ?? ai.programs[0]
-            guard !empty else { return base }
+            guard !startsAfresh else { return base }
             let id = Self.shellQuote(sessionID)
             switch ai {
             case .openai: return "\(base) resume \(id)"
@@ -859,7 +870,7 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
             a.hasPrefix("-") || (idx > 0 && kept[idx - 1].hasPrefix("--") && !kept[idx - 1].contains("="))
         }.map(\.element)
         let base = program == "claude" || program.hasSuffix("/claude") || program.first?.isNumber == true ? "claude" : program
-        return ([base] + kept + (empty ? [] : ["--resume", sessionID])).map(Self.shellQuote).joined(separator: " ")
+        return ([base] + kept + (startsAfresh ? [] : ["--resume", sessionID])).map(Self.shellQuote).joined(separator: " ")
     }
 
     public static func shellQuote(_ s: String) -> String {

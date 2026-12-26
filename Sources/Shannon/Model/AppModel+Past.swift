@@ -116,7 +116,7 @@ extension AppModel {
     /// A chat about to close: what's in its field is kept, for Search and for when the conversation is opened again.
     func keepDraft(ofClosing pane: UUID) {
         guard let kept = keptDraft(pane), !kept.words.isEmpty, let (_, tab) = layout.location(ofPane: pane) else { return }
-        let session = tab.pane(pane)?.agentSession
+        let session = tab.pane(pane)?.agentSession.flatMap { $0.sessionID.isEmpty ? nil : $0 }
         draftStore.keep(ClosedDraft(draft: kept, chat: title(ofPane: pane, in: tab), session: session, ai: ai(ofPane: pane) ?? session?.ai ?? .claude,
                                     folder: tab.pane(pane)?.cwd ?? tab.cwd, project: tab.projectID))
         saveDraftsSoon()

@@ -574,8 +574,8 @@ struct ResumeBar: View {
 
     private var message: String {
         switch recovery {
-        case .resume(let agent) where agent.empty:
-            "\(name) was running here, before you’d said anything to it."
+        case .resume(let agent) where agent.startsAfresh:
+            agent.ended == true ? "\(name) stopped, before you’d said anything to it." : "\(name) was running here, before you’d said anything to it."
         case .resume(let agent) where agent.ended == true:
             agent.title.map { "\(name) stopped. “\($0)” is saved." } ?? "\(name) stopped. Your conversation is saved."
         case .resume:
@@ -591,7 +591,7 @@ struct ResumeBar: View {
 
     private var buttonTitle: String {
         switch recovery {
-        case .resume(let agent): agent.empty ? "Start \(name)" : agent.ended == true ? "Continue" : "Resume"
+        case .resume(let agent): agent.startsAfresh ? "Start \(name)" : agent.ended == true ? "Continue" : "Resume"
         case .reattach: "Reattach"
         case .recreate(_, let agent): agent == nil ? "Recreate" : "Resume in tmux"
         }
