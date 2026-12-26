@@ -116,6 +116,8 @@ Files go to your Downloads folder. Nothing asks you where. The button beside the
 - Click the folder beside it to see it in Finder.
 - Click **Stop** to stop one on its way. You can't pick it up again later.
 
+To save something you see on a page, right-click it and pick "Download Image", "Download Video" or "Download Linked File".
+
 To save files somewhere else, go to **Settings › General** and click **Change** next to **Downloads**.
 
 The list is still there after you quit. **Clear list** empties it. The files stay on your Mac.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.27
+
+Fixed:
+
+- Right-click a video, a picture or a link on a page, and Download Video, Download Image and Download Linked File now save it to your Downloads folder. They did nothing before.
+
 ## 0.2.26
 
 Better:
