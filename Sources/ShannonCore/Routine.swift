@@ -4,7 +4,11 @@ import Foundation
 /// routine's words, in Shannon's browser as that project's profile. It runs while Shannon is open; a time
 /// missed while it was closed runs once when it opens again.
 public struct Routine: Codable, Hashable, Sendable, Identifiable {
-    public enum Repeat: String, Codable, CaseIterable, Sendable { case hourly, daily, weekdays, weekly }
+    public enum Repeat: String, Codable, CaseIterable, Sendable {
+        case hourly, daily, weekdays, weekly
+        /// As the browser tools say it.
+        public var word: String { switch self { case .hourly: "hour"; case .daily: "day"; case .weekdays: "weekday"; case .weekly: "week" } }
+    }
 
     public var id: UUID
     public var name: String
@@ -32,11 +36,61 @@ public struct Routine: Codable, Hashable, Sendable, Identifiable {
     /// Runs in the background only (a job for something else): its runs aren't listed in the sidebar,
     /// only under Scheduled, unless one needs you.
     public var hidesRuns: Bool?
+    /// The browser profile it was made in, and runs in; nil: its project's.
+    public var profile: String?
 
     public init(id: UUID = UUID(), name: String, prompt: String, projectID: UUID?, repeats: Repeat = .daily,
                 hour: Int = 9, minute: Int = 0, weekday: Int = 2, paused: Bool = false, created: Date = Date()) {
         self.id = id; self.name = name; self.prompt = prompt; self.projectID = projectID; self.repeats = repeats
         self.hour = hour; self.minute = minute; self.weekday = weekday; self.paused = paused; self.created = created
+    }
+
+    /// When it runs, as the browser tools say it: "weekday" at "07:30", "week" on "monday". Returns what's wrong with
+    /// it, for the AI, if something is.
+    public mutating func set(every: String, time: String?, weekday day: String?) -> String? {
+        let new: Repeat
+        switch every.lowercased() {
+        case "hour", "hourly": new = .hourly
+        case "day", "daily": new = .daily
+        case "weekday", "weekdays": new = .weekdays
+        case "week", "weekly": new = .weekly
+        default: return "every must be hour, day, weekday or week."
+        }
+        var at = (hour: 9, minute: 0)
+        if let time, !time.isEmpty {
+            let parts = time.split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]) else { return "time must be HH:MM, 24-hour, like 07:30." }
+            at = (parts[0], parts[1])
+        }
+        if new == .weekly, day != nil || repeats != .weekly {
+            let names = Calendar(identifier: .gregorian).weekdaySymbols.map { $0.lowercased() }
+            guard let day = day?.lowercased(), day.count >= 3, let i = names.firstIndex(where: { $0.hasPrefix(day.prefix(3)) }) else {
+                return "A weekly routine needs weekday, like monday."
+            }
+            weekday = i + 1
+        }
+        (repeats, hour, minute) = (new, at.hour, at.minute)
+        return nil
+    }
+
+    /// Takes what can be changed from `new`: how its runs went stays. A changed time counts from now: the new one
+    /// isn't "missed" already.
+    public mutating func edit(as new: Routine, now: Date = Date()) {
+        if repeats != new.repeats || hour != new.hour || minute != new.minute || weekday != new.weekday { startsFrom = now }
+        name = new.name; prompt = new.prompt; projectID = new.projectID; ai = new.ai; hidesRuns = new.hidesRuns; profile = new.profile
+        repeats = new.repeats; hour = new.hour; minute = new.minute; weekday = new.weekday
+    }
+
+    /// The window a run goes in: one of its profile, whichever you're in. The one with its project's sessions before
+    /// others, then those in `preferred`, in that order. With no window of that profile, the one its project's own
+    /// sessions are in (it was turned to another profile for a while), and nil if there's none: it gets a window.
+    public static func window(profile: String?, project: UUID?, in windows: [WindowLayout], preferred: [UUID] = [],
+                              showing: (WindowLayout) -> String?) -> UUID? {
+        func isHome(_ w: WindowLayout) -> Bool { project != nil && w.tabs.contains { $0.projectID == project && $0.routineID == nil } }
+        let first = preferred.compactMap { id in windows.first { $0.id == id } } + windows.filter { !preferred.contains($0.id) }
+        guard let profile else { return first.first?.id }
+        let its = first.filter { showing($0) == profile }
+        return (its.first(where: isHome) ?? its.first { !$0.isEmpty } ?? its.first ?? first.first(where: isHome))?.id
     }
 
     /// The first time it's due after `date`.

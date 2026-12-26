@@ -86,7 +86,7 @@ enum ClaudeTools {
         tool("profiles_list", "List the browser profiles: which one your new tabs use, and which need the user's approval."),
         tool("profile_set", "Use another profile for your new tabs. The user approves any profile this project isn't allowed yet.",
              ["profile": ["type": "string"]], required: ["profile"]),
-        tool("routine_create", "Schedule a routine: each time it's due, Shannon starts a new session in this project with your prompt, on this Mac, browsing as this project's profile. It runs while Shannon is open; a time missed while it was closed runs when it opens. Use it when the user asks for something to happen on a schedule, especially if it needs the browser or their sign-ins. Write the prompt so a new session can do the whole job alone.",
+        tool("routine_create", "Schedule a routine: each time it's due, Shannon starts a new session in this project with your prompt, on this Mac, browsing as this project's profile. It runs while Shannon is open; a time missed while it was closed runs when it opens. Use it when the user asks for something to happen on a schedule, especially if it needs the browser or their sign-ins. Write the prompt so a new session can do the whole job alone. To replace or improve one that exists (routines_list), use routine_change instead of adding a second.",
              ["name": ["type": "string", "description": "Short, like Daily sales to QuickBooks"],
               "prompt": ["type": "string", "description": "What the new session is asked to do, each time"],
               "every": ["type": "string", "enum": ["hour", "day", "weekday", "week"]],
@@ -94,6 +94,15 @@ enum ClaudeTools {
               "weekday": ["type": "string", "description": "For every week: monday, tuesday…"]],
              required: ["name", "prompt", "every"]),
         tool("routines_list", "List the routines scheduled in Shannon."),
+        tool("routine_change", "Pause, resume, delete or edit one of the routines scheduled in Shannon. The user approves it first. Use it when they ask, or when a routine is clearly out of date or does the same job as another.",
+             ["name": ["type": "string", "description": "Its name, exactly as in routines_list"],
+              "do": ["type": "string", "enum": ["pause", "resume", "delete", "edit"]],
+              "new_name": ["type": "string", "description": "For edit"],
+              "prompt": ["type": "string", "description": "For edit: the whole new prompt"],
+              "every": ["type": "string", "enum": ["hour", "day", "weekday", "week"], "description": "For edit"],
+              "time": ["type": "string", "description": "For edit: local time, HH:MM 24-hour"],
+              "weekday": ["type": "string", "description": "For edit, every week: monday, tuesday…"]],
+             required: ["name", "do"]),
     ]
 
     static func call(_ name: String, _ args: [String: Any], session: Session, browser: Browser) async -> [String: Any] {
@@ -106,6 +115,13 @@ enum ClaudeTools {
             return text(await keeper.scheduleRoutine(name: args["name"] as? String ?? "", prompt: args["prompt"] as? String ?? "",
                                                every: args["every"] as? String ?? "", time: args["time"] as? String,
                                                weekday: args["weekday"] as? String, for: caller))
+        case "routine_change":
+            guard let keeper = AppState.shared.profileKeeper, let caller = session.caller else {
+                return error("Routines are only for chats in Shannon.")
+            }
+            func said(_ key: String) -> String? { args[key] as? String }
+            return text(await keeper.changeRoutine(RoutineChange(name: said("name") ?? "", action: said("do") ?? "", newName: said("new_name"), prompt: said("prompt"),
+                                                                 every: said("every"), time: said("time"), weekday: said("weekday")), for: caller))
         case "routines_list":
             return text(AppState.shared.profileKeeper?.listRoutines() ?? "Routines are only for chats in Shannon.")
         default: break
