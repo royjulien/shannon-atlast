@@ -15,7 +15,7 @@ In `~/Library/Application Support/Shannon/`:
 | --- | --- |
 | `layout.json` | Your windows, projects, sessions, groups and start buttons |
 | `layout.json.prev` | A copy from before the last time a window went away |
-| `drafts.json` | Messages you wrote and didn't send *(next version)*. Only you can read it |
+| `drafts.json` | Messages you wrote and didn't send. Only you can read it |
 | `routines.json` | Your [routines](../places/scheduled.md) |
 | `made.json` | The list in the [Library](../places/library.md) |
 | `pictures/` | The pictures on the Library's cards |

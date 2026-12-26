@@ -62,7 +62,7 @@ Everything stays on your Mac.
 | Your windows, projects and the names of your chats | A file in your Library folder |
 | Your chats | In the AI's own files. Shannon only reads them. For ChatGPT, Grok and Gemini it keeps a copy, to show them faster |
 | An API key you added | A file only you can read. It isn't in the keychain |
-| Messages you wrote and didn't send | A file in your Library folder. The last 30 from closed chats stay in it *(next version)* |
+| Messages you wrote and didn't send | A file in your Library folder. The last 30 from closed chats stay in it |
 | What you copied | In memory: the last 50 things. Gone when you quit |
 
 The exact folders are in [Files and variables](files-and-variables.md).

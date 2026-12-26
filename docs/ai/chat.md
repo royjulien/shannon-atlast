@@ -107,5 +107,5 @@ If the chat was there before but its messages are gone from your Mac, it says so
 ## Good to know
 
 - A finished chat you haven't looked at is bold in the sidebar, with a blue circle. Inside the chat, nothing marks where you left off. To come back to one later, right-click it in the sidebar and pick **Mark as Unread**. See [Sessions](../window/sessions.md).
-- There is no button to go back to an earlier point, or to make a copy of a chat. In a Claude chat, type `/rewind` to go back and `/resume` to open an older one. `⌘K` finds older ones of every AI *(next version)*.
+- There is no button to go back to an earlier point, or to make a copy of a chat. In a Claude chat, type `/rewind` to go back and `/resume` to open an older one. `⌘K` finds older ones of every AI.
 - Tables and code can't be selected together with the text around them.
