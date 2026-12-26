@@ -44,4 +44,17 @@ import Testing
         #expect(ClaudeModels.savedEffort(settingsJSON: settings, model: "claude-opus-5-5") == "high")
         #expect(ClaudeModels.savedEffort(settingsJSON: settings, model: "claude-haiku-5-5") == nil)
     }
+
+    @Test func anEffortStaysWithItsModel() {
+        var usage = ClaudeUsage()
+        func reply(_ model: String, _ effort: String?) {
+            var line: [String: Any] = ["type": "assistant", "message": ["model": model, "usage": ["input_tokens": 1]]]
+            line["effort"] = effort
+            usage.ingest(line)
+        }
+        reply("claude-opus-5-6", "max"); #expect(usage.effort == "max")
+        reply("claude-opus-5-6", nil); #expect(usage.effort == "max")
+        reply("<synthetic>", nil); #expect(usage.effort == "max")
+        reply("claude-haiku-5-5", nil); #expect(usage.effort == nil)
+    }
 }

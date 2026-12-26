@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.10
+
+Better:
+
+- The message field always shows the effort next to the model, also in a narrow chat. Its color gets warmer as the effort goes up: lavender, violet, pink, and all of them at Max. The dots you pick it with have the same colors.
+
+Fixed:
+
+- After switching to a model that has no effort, the last model's effort is no longer shown for it.
+
 ## 0.2.9
 
 New:

@@ -2,12 +2,12 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// In the message field: a ring for how much of its memory the AI has used, and which model answers. Click it for
-/// all of it (SessionCard).
+/// In the message field: a ring for how much of its memory the AI has used, and which model answers, how hard it
+/// thinks. Click it for all of it (SessionCard).
 struct SessionMeter: View {
     let paneID: UUID
     let model: AppModel
-    /// Only the ring, where there's no room for the name.
+    /// The two over each other, where there's little room next to each other.
     var short = false
 
     @State private var info: StatusLineInfo?
@@ -17,12 +17,21 @@ struct SessionMeter: View {
         let agent = model.agents[paneID]
         let percent = Self.used(agent, info)
         let name = model.modelName(ofPane: paneID, reported: info?.model)
+        let (efforts, level) = model.efforts(ofPane: paneID, info: info)
+        let effort = name == nil ? nil : level.map { level in (level, efforts.first { $0.id == level }?.name ?? ModelChoice.effortName(level)) }
+        let words = short ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
         Button { model.sessionCard = paneID } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: short ? 4 : 8) {
                 ContextRing(percent: percent ?? 0)
-                if !short, let name { Text(name).font(Look.bodyOn).foregroundStyle(.look(hovering ? Look.text : Look.muted)).lineLimit(1).fixedSize() }
+                if let name {
+                    words {
+                        Text(name).foregroundStyle(.look(hovering ? Look.text : Look.muted))
+                        if let effort { Text(effort.1).foregroundStyle(Look.effort(effort.0)) }
+                    }
+                    .font(short ? .system(size: 11, weight: .medium) : Look.bodyOn).lineLimit(1).fixedSize()
+                }
             }
-            .padding(.horizontal, short ? 6 : 8)
+            .padding(.horizontal, short ? 3 : 8)
             .frame(height: Look.target)
             .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hovering ? 1 : 0))
             .frame(height: Composer.row)
@@ -30,9 +39,9 @@ struct SessionMeter: View {
         }
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
-        .help([name.map { "Model: \($0)" + (model.effort(ofPane: paneID).map { ", " + ModelChoice.effortName($0).lowercased() + " effort" } ?? "") },
+        .help([name.map { "Model: \($0)" + (effort.map { ", \($0.1.lowercased()) effort" } ?? "") },
                percent.map { "\(Int($0.rounded()))% of its memory used" }].compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityLabel("Model: \(name ?? "unknown"), \(Int((percent ?? 0).rounded()))% of its memory used")
+        .accessibilityLabel("Model: \(name ?? "unknown"), \(effort.map { "\($0.1.lowercased()) effort, " } ?? "")\(Int((percent ?? 0).rounded()))% of its memory used")
         .modifier(FollowStatus(session: agent?.sessionID, info: $info))
     }
 
@@ -207,13 +216,14 @@ struct SessionCard: View {
     // MARK: Effort
 
     @ViewBuilder private var effort: some View {
-        let (efforts, current) = levels
+        let (efforts, current) = model.efforts(ofPane: paneID, info: info)
         if efforts.count > 1 {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Effort").font(Look.body)
                     Spacer(minLength: 8)
                     Text(efforts.first { $0.id == current }?.name ?? "As it comes").font(Look.bodyStrong)
+                        .foregroundStyle(current.map(Look.effort) ?? AnyShapeStyle(.look(Look.text)))
                 }
                 .foregroundStyle(.look(Look.text))
                 EffortDots(efforts: efforts, effort: current) { level in
@@ -224,17 +234,6 @@ struct SessionCard: View {
                 Text("More effort takes longer and thinks harder.").font(Look.label).foregroundStyle(.look(Look.faint))
             }
         }
-    }
-
-    private var levels: ([(id: String, name: String)], String?) {
-        if ai == .claude {
-            let now = model.pickedClaudeModel(ofPane: paneID) ?? info?.model ?? model.agents[paneID]?.usage?.model
-            let option = now.flatMap { now in ModelChoice.options(including: now).first { ClaudeModels.same($0.id, now) } }
-            return (ModelChoice.efforts(of: option).map { ($0.level, $0.name) },
-                    model.effort(ofPane: paneID) ?? option.flatMap { ModelChoice.savedEffort(model: $0.id) ?? $0.defaultEffort })
-        }
-        let now = model.otherModel(ofPane: paneID, ai: ai)
-        return ((now?.efforts ?? []).map { ($0.id, $0.name) }, model.otherEffort(ofPane: paneID, model: now))
     }
 
     // MARK: Memory and limits

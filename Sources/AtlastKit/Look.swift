@@ -53,6 +53,19 @@ public enum Look {
     /// Failed, or can't be undone.
     public static let danger = pair(dark: 0xFF8F86, light: 0xB3261E)
     public static let dangerFill = color(0xB3362B)
+    /// How hard an AI thinks, warmer the harder: quiet, lavender, violet, pink, and all of it at the most. None of
+    /// them says how a chat is doing (the circles' colours).
+    private static let lavender = pair(dark: 0xC3B1F7, light: 0x6B5BA8), violet = pair(dark: 0xA884FF, light: 0x6D28D9)
+    private static let pink = pair(dark: 0xF07FD0, light: 0xB5179E), ember = pair(dark: 0xFF9A5C, light: 0xC2410C)
+    public static func effort(_ level: String) -> AnyShapeStyle {
+        switch level {
+        case "none", "minimal", "low": AnyShapeStyle(.look(muted))
+        case "medium": AnyShapeStyle(.look(lavender))
+        case "high": AnyShapeStyle(.look(violet))
+        case "xhigh": AnyShapeStyle(.look(pink))
+        default: AnyShapeStyle(LinearGradient(colors: [.look(violet), .look(pink), .look(ember)], startPoint: .leading, endPoint: .trailing))
+        }
+    }
     public static let quiet = pair(dark: 0x6E675F, light: 0x8C857E)
 
     // MARK: Text sizes
