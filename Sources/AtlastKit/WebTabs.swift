@@ -17,7 +17,7 @@ public enum TabLook: Sendable {
 }
 
 /// The row of tabs: whose they are, pinned ones, yours, a new one, and at the end Claude's, a group per chat. A tab
-/// drags along the row, out into a window of its own, or into another window's row (TabDragging).
+/// or a whole group drags along the row, out into a window of its own, or into another window's row (TabDragging).
 struct TabStrip: View {
     let look: TabLook
     @Environment(Browser.self) private var browser
@@ -38,7 +38,7 @@ struct TabStrip: View {
             let pinsWidth = pinRow.width > 0 ? pinRow.width + 4 : 0
             let room = geo.size.width - (profile.isPrivate ? 0 : Self.aside) - pinsWidth - Self.aside - (hasClaude ? claudeRoom + 8 : 0)
                 - (look == .chrome ? 12 : 0)
-            let row = TabRowLayout(ids: ids, wants: items.map(want), visitor: .init(least: 36, most: look.most), gap: look.gap,
+            let row = TabRowLayout(ids: ids, wants: items.map(want), visitor: visitor, gap: look.gap,
                                    shift: browser.shift(in: .tabs, ids), in: max(room, 0))
             let fits = row.width <= room + 0.5
             HStack(alignment: look == .chrome ? .bottom : .center, spacing: 0) {
@@ -110,10 +110,17 @@ struct TabStrip: View {
         .padding(.bottom, look == .chrome ? 2 : 0)
     }
 
+    /// What's in hand, from another window or out of this one.
+    private var visitor: TabWidths.Want {
+        guard let group = browser.heldGroup else { return .init(least: 36, most: look.most) }
+        let width = GroupLabel.width(group, browser.held(group).count, folded: true)
+        return .init(least: width, most: width)
+    }
+
     private func want(_ item: TopItem) -> TabWidths.Want {
         switch item {
         case .label(let group, let count):
-            let width = GroupLabel.width(group, count)
+            let width = GroupLabel.width(group, count, folded: group.collapsed || browser.tabDrag?.holds(item.id) == true)
             return .init(least: width, most: width)
         case .tab(let tab):
             return .init(least: isOn(tab) ? 116 : tab.showsSound ? 64 : 36, most: look.most)
@@ -188,7 +195,7 @@ struct WebTab: View {
         .accessibilityAction { browser.select(tab) }
         .accessibilityAction(named: "Close tab") { browser.close(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab)
+        .draggable(.tab(tab))
     }
 
     private var icon: some View {

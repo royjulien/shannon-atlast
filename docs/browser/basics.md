@@ -57,7 +57,7 @@ Right-click a tab for the rest:
 | **Close Other Tabs** | Only this tab and your pinned ones stay |
 | **Add Tab to Group** | Pick a group, or **New Group…** |
 
-A group has a name and a color. Click its name to fold it away, and click again to open it. Drag a tab in or out. Right-click the name for **New Tab in Group**, **Edit Group…**, **Ungroup** and **Close Group**. **Ungroup** keeps the tabs. **Close Group** closes them.
+A group has a name and a color. Click its name to fold it away, and click again to open it. Drag a tab in or out. Drag the name to move the whole group: along the row, out into its own window, or to another window of the same profile. Right-click the name for **New Tab in Group**, **Edit Group…**, **Move Group to New Window**, **Ungroup** and **Close Group**. **Ungroup** keeps the tabs. **Close Group** closes them.
 
 The groups at the right end of the row belong to your AI. See [How your AI uses the web](../web-for-ai/how-it-works.md).
 

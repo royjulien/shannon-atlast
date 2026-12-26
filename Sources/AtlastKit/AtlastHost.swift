@@ -490,9 +490,33 @@ public final class AtlastWindow {
         let tabs = browser.currentProfile.tabs
         guard tabs.indices.contains(index), let window = browser.window else { return nil }
         let kind: TabRowPlace.Kind = tabs[index].pinned ? .pins : .tabs
-        guard let row = browser.tabRows[kind], let slot = browser.index(of: tabs[index], in: kind) else { return nil }
+        guard let row = browser.tabRows[kind], let slot = browser.index(of: .tab(tabs[index]), in: kind) else { return nil }
         let id = "t-\(tabs[index].id)", at = row.origin(slot, of: id), size = row.size(of: id)
         return CGPoint(x: window.frame.minX + at.x + min(size.width * 0.4, 30), y: window.frame.maxY - at.y - size.height / 2)
+    }
+    /// Where the label of a group is on the screen.
+    public func debugGroup(_ index: Int) -> CGPoint? {
+        guard let window = browser.window, let row = browser.tabRows[.tabs] else { return nil }
+        let labels = row.ids.indices.filter { row.ids[$0].hasPrefix("g-") }
+        guard labels.indices.contains(index) else { return nil }
+        let id = row.ids[labels[index]], at = row.origin(labels[index], of: id), size = row.size(of: id)
+        return CGPoint(x: window.frame.minX + at.x + size.width / 2, y: window.frame.maxY - at.y - size.height / 2)
+    }
+    /// Tabs `from` through `to` in a group of that name.
+    public func debugMakeGroup(_ name: String, _ from: Int, _ to: Int) {
+        let tabs = Array(browser.currentProfile.tabs[from...to])
+        let group = browser.createGroup(name: name, color: TabGroup.Palette.all[browser.currentProfile.groups.count % 9], with: tabs[0])
+        tabs.dropFirst().forEach { browser.add($0, to: group.id) }
+    }
+    public func debugFold(_ name: String) { if let group = browser.currentProfile.groups.first(where: { $0.name == name }) { browser.toggleCollapsed(group.id) } }
+    /// The row as it's drawn: "[Work 2] a b".
+    public var debugRow: String {
+        browser.topItems(browser.currentProfile).map {
+            switch $0 {
+            case .label(let group, let count): "[\(group.name)\(group.collapsed ? " folded" : "") \(count)]"
+            case .tab(let tab): (tab.groupID == nil ? "" : "·") + (tab.address?.lastPathComponent ?? "blank")
+            }
+        }.joined(separator: " ")
     }
     /// "Move Tab to New Window".
     public func debugMoveToNewWindow(_ n: Int) { if browser.currentProfile.tabs.indices.contains(n) { browser.moveToNewWindow(browser.currentProfile.tabs[n]) } }

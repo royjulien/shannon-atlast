@@ -66,7 +66,8 @@ extension Browser {
                 continue
             }
             if seen.insert(id).inserted { items.append(.label(group, count: members(of: id, in: profile).count)) }
-            if !group.collapsed { items.append(.tab(tab)) }
+            // In hand, it's folded into its label.
+            if !group.collapsed, tabDrag?.holds("g-\(id)") != true { items.append(.tab(tab)) }
         }
         return items
     }
@@ -217,6 +218,43 @@ extension Browser {
         keepPinsFirst(profile)
         save(profile)
     }
+
+    /// Puts a whole group at a place along the top bar, counted without it.
+    func placeGroup(_ id: String, at index: Int) {
+        let profile = currentProfile, moving = members(of: id)
+        guard !moving.isEmpty else { return }
+        let others = topItems(profile).filter { !$0.isIn(id) }
+        var place = min(max(index, 0), others.count)
+        while TopItem.insideGroups(others).contains(place) { place += 1 }
+        var tabs = profile.tabs.filter { $0.groupID != id }
+        let next: BrowserTab? = place < others.count ? {
+            switch others[place] {
+            case .tab(let tab): tab
+            case .label(let group, _): members(of: group.id).first
+            }
+        }() : nil
+        tabs.insert(contentsOf: moving, at: next.flatMap { next in tabs.firstIndex { $0 === next } } ?? tabs.count)
+        profile.tabs = tabs
+        keepPinsFirst(profile)
+        save(profile)
+    }
+}
+
+@MainActor extension TopItem {
+    func isIn(_ group: String) -> Bool {
+        switch self {
+        case .label(let label, _): label.id == group
+        case .tab(let tab): tab.groupID == group
+        }
+    }
+
+    /// The places between the tabs of an open group, or right after its label: a group doesn't go into another.
+    static func insideGroups(_ items: [TopItem]) -> Set<Int> {
+        Set(items.indices.filter { place in
+            guard place > 0, case .tab(let next) = items[place], let id = next.groupID else { return false }
+            return items[place - 1].isIn(id)
+        })
+    }
 }
 
 // MARK: Views
@@ -230,31 +268,23 @@ struct GroupMenu: View {
         Button("New Tab in Group") { browser.newTab(inGroup: group.id) }
         Button("Edit Group…") { browser.groupEditor = GroupEditRequest(groupID: group.id) }
         Button(group.collapsed ? "Expand Group" : "Collapse Group") { browser.toggleCollapsed(group.id) }
+        if browser.canMoveToNewWindow(group) { Button("Move Group to New Window") { browser.moveToNewWindow(group) } }
         Divider()
         Button("Ungroup") { browser.ungroup(group.id) }
         Button("Close Group") { browser.closeGroup(group.id) }
     }
 }
 
-/// A group's label in the row; click to fold or unfold its tabs.
-struct GroupLabel: View {
+/// A group's name on its color; folded, with how many tabs are in it.
+struct GroupChip: View {
     let group: TabGroup
     let count: Int
-    let height: CGFloat
-    @Environment(Browser.self) private var browser
-
-    private static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-
-    /// As wide as its name, up to a point; folded, with how many tabs are in it.
-    static func width(_ group: TabGroup, _ count: Int) -> CGFloat {
-        let name = (group.title(count: count) as NSString).size(withAttributes: [.font: font]).width
-        return min(name.rounded(.up), 130) + 18 + (group.collapsed && !group.name.isEmpty ? 26 : 0) + 4
-    }
+    let folded: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Text(group.title(count: count)).font(Look.labelStrong).lineLimit(1)
-            if group.collapsed, !group.name.isEmpty {
+            if folded, !group.name.isEmpty {
                 Text("\(count)").font(Look.labelStrong.monospacedDigit()).frame(minWidth: 20, minHeight: 16)
                     .background(Capsule().fill(group.ink.opacity(0.2)))
             }
@@ -264,8 +294,28 @@ struct GroupLabel: View {
         .frame(maxWidth: .infinity)
         .frame(height: 24)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(group.tint))
-        .padding(.horizontal, 2)
-        .frame(height: height)
+    }
+}
+
+/// A group's label in the row; click to fold or unfold its tabs, drag to move them all.
+struct GroupLabel: View {
+    let group: TabGroup
+    let count: Int
+    let height: CGFloat
+    @Environment(Browser.self) private var browser
+
+    private static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+
+    /// As wide as its name, up to a point; folded, with how many tabs are in it.
+    static func width(_ group: TabGroup, _ count: Int, folded: Bool) -> CGFloat {
+        let name = (group.title(count: count) as NSString).size(withAttributes: [.font: font]).width
+        return min(name.rounded(.up), 130) + 18 + (folded && !group.name.isEmpty ? 26 : 0) + 4
+    }
+
+    var body: some View {
+        GroupChip(group: group, count: count, folded: group.collapsed)
+            .padding(.horizontal, 2)
+            .frame(height: height)
         .contentShape(.rect)
         .onTapGesture { browser.toggleCollapsed(group.id) }
         .contextMenu { GroupMenu(group: group) }
@@ -274,6 +324,7 @@ struct GroupLabel: View {
         .accessibilityLabel("Group \(group.title(count: count))" + (group.collapsed ? ", folded" : ""))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { browser.toggleCollapsed(group.id) }
+        .draggable(.group(group.id))
     }
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.12
+
+New:
+
+- Move a whole group of web tabs: drag its name along the row, out into a window of its own, or into another window of the same profile. "Move Group to New Window" is in its right-click menu too.
+
 ## 0.2.11
 
 New:

@@ -134,10 +134,10 @@ final class DebugChannel {
     }
 
     /// The mouse on a web tab, as macOS sends it, without moving yours.
-    private func pullTab(_ steps: [String], window index: Int, tab: Int) {
+    private func pullTab(_ steps: [String], window index: Int, tab: Int, group: Bool = false) {
         guard let id = model.layout.windows[nth: index]?.id else { return }
         let top = NSScreen.screens[0].frame.maxY
-        guard let window = model.nsWindow(id), let start = model.atlast(id).debugTab(tab) else { return DebugLog.write("pullTab: no tab \(tab) in \(index)") }
+        guard let window = model.nsWindow(id), let start = group ? model.atlast(id).debugGroup(tab) : model.atlast(id).debugTab(tab) else { return DebugLog.write("pullTab: no tab \(tab) in \(index)") }
         let frame = window.frame
         var at = start
         BackgroundCopy.takesPress(at: NSPoint(x: start.x - frame.minX, y: start.y - frame.minY), in: window)
@@ -360,6 +360,16 @@ final class DebugChannel {
             // layout. Steps: "x,y" to a point on the screen (y down from the top); "+x,y" by that much; "strip:<window>:<share>"
             // to a window's row; "esc"; "close" the tab, "shut:<window>" a window meanwhile; "hold:<ms>"; "up" lets go.
             pullTab(args.dropFirst(3).map { $0 }, window: Int(a1) ?? 0, tab: Int(a2) ?? 0)
+        case "pullGroup":
+            // pullGroup <window> <group> <step>…: the same, by a group's label.
+            pullTab(args.dropFirst(3).map { $0 }, window: Int(a1) ?? 0, tab: Int(a2) ?? 0, group: true)
+        case "group":
+            // group <window> <name> [<from> <to>]: those tabs in a new group; without them, folds or unfolds it.
+            guard let w = model.layout.windows[nth: Int(a1)] else { return }
+            if args.count > 4, let from = Int(args[3]), let to = Int(args[4]) { model.atlast(w.id).debugMakeGroup(a2, from, to) } else { model.atlast(w.id).debugFold(a2) }
+        case "row?":
+            // row? <path>: each window's row of tabs as it's drawn.
+            write(model.layout.windows.map { model.atlast($0.id).debugRow }, to: a1)
         case "moveTab":
             // moveTab <window> <n>: "Move Tab to New Window".
             if let w = model.layout.windows[nth: Int(a1)], let n = Int(a2) { model.atlast(w.id).debugMoveToNewWindow(n) }

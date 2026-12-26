@@ -155,39 +155,61 @@ extension Browser {
         save(source)
     }
 
-    /// A tab in a window of its own, `frame` on the screen. The tab only moves once there's a window for it.
-    func openWindow(for tab: BrowserTab, from source: Profile, frame: CGRect) {
+    /// A tab, or a whole group's (`together`), in a window of their own, `frame` on the screen. They only move once
+    /// there's a window for them.
+    func openWindow(for tabs: [BrowserTab], together: Bool, showing lead: BrowserTab, from source: Profile, frame: CGRect) {
         app.openPageWindow?(frame) { [self] other in
             other.switchProfile(makeSpace(for: source), remember: false)
-            tab.groupID = nil
-            other.takeIn([tab], from: source)
-            other.currentProfile.selectedTabID = tab.id
+            if !together { tabs.forEach { $0.groupID = nil } }
+            other.takeIn(tabs, from: source)
+            // Open: folded, the tab you're on wouldn't be in its row.
+            for i in other.currentProfile.groups.indices { other.currentProfile.groups[i].collapsed = false }
+            other.currentProfile.selectedTabID = lead.id
             other.save(other.currentProfile)
         }
     }
 
     /// "Move Tab to New Window": beside this one.
-    func moveToNewWindow(_ tab: BrowserTab) {
-        guard let window, let set = profile(holding: tab.id) else { return }
+    func moveToNewWindow(_ tab: BrowserTab) { moveToNewWindow([tab], together: false, showing: tab) }
+    func moveToNewWindow(_ group: TabGroup) {
+        let tabs = members(of: group.id)
+        if let lead = lead(of: tabs, in: currentProfile) { moveToNewWindow(tabs, together: true, showing: lead) }
+    }
+
+    private func moveToNewWindow(_ tabs: [BrowserTab], together: Bool, showing lead: BrowserTab) {
+        guard let window, let set = profile(holding: lead.id) else { return }
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
-        openWindow(for: tab, from: set, frame: TabBand.window(at: CGPoint(x: window.frame.minX + 40, y: window.frame.maxY - 40), grab: .zero,
-                                                             from: window.frame.size, screen: screen))
+        openWindow(for: tabs, together: together, showing: lead, from: set,
+                   frame: TabBand.window(at: CGPoint(x: window.frame.minX + 40, y: window.frame.maxY - 40), grab: .zero,
+                                         from: window.frame.size, screen: screen))
         tabsGone(from: set)
     }
 
     /// Whether a tab has a window to leave: a window's only tab, with nothing else in it, is there already.
     var canMoveToNewWindow: Bool { app.openPageWindow != nil && !(currentProfile.tabs.count == 1 && holdsOnlyTabs?() == true) }
 
-    // MARK: For a tab being dragged (TabPull)
-
-    func tab(_ id: BrowserTab.ID) -> BrowserTab? { tabLists.lazy.flatMap(\.tabs).first { $0.id == id } }
-
-    func index(of tab: BrowserTab, in row: TabRowPlace.Kind) -> Int? {
-        row == .pins ? currentProfile.tabs.filter(\.pinned).firstIndex { $0 === tab } : topItems(currentProfile).firstIndex { $0.id == "t-\(tab.id)" }
+    func canMoveToNewWindow(_ group: TabGroup) -> Bool {
+        app.openPageWindow != nil && !(members(of: group.id).count == currentProfile.tabs.count && holdsOnlyTabs?() == true)
     }
 
-    func place(_ tab: BrowserTab, at index: Int) {
-        guard self.index(of: tab, in: tab.pinned ? .pins : .tabs) != index else { return }
+    /// The one of these tabs to show: the one you're on, or the first.
+    func lead(of tabs: [BrowserTab], in set: Profile) -> BrowserTab? { tabs.first { $0.id == set.selectedTabID } ?? tabs.first }
+
+    // MARK: For what's being dragged (TabPull)
+
+    /// By its TopItem.id.
+    func tab(_ item: String) -> BrowserTab? { tabLists.lazy.flatMap(\.tabs).first { "t-\($0.id)" == item } }
+    /// A group's tabs, whichever window they're in.
+    func held(_ group: TabGroup) -> [BrowserTab] { tabLists.flatMap(\.tabs).filter { $0.groupID == group.id } }
+
+    func index(of item: HeldItem, in row: TabRowPlace.Kind) -> Int? {
+        if row == .pins { return currentProfile.tabs.filter(\.pinned).firstIndex { "t-\($0.id)" == item.id } }
+        return topItems(currentProfile).firstIndex { $0.id == item.id }
+    }
+
+    func place(_ item: HeldItem, at index: Int) {
+        guard case .tab(let tab) = item else { if case .group(let id) = item { placeGroup(id, at: index) }; return }
+        guard self.index(of: item, in: tab.pinned ? .pins : .tabs) != index else { return }
         if tab.pinned { placePinned(tab, at: index) } else { placeTop(tab, at: index) }
     }
 

@@ -56,6 +56,16 @@ import Testing
         }
     }
 
+    @Test func aHeldGroupIsCountedWithoutItsTabsAndStaysOutOfOtherGroups() {
+        // A label of 60 with two tabs of its own, then a tab, then another open group's label and two tabs.
+        let row = TabRowPlace(frame: CGRect(x: 0, y: 0, width: 700, height: 32), ids: ["g-1", "a", "b", "c", "g-2", "d", "e"],
+                              widths: [60, 100, 100, 100, 60, 100, 100], gap: 0, visitor: 60).without(["a", "b"])
+        #expect(row.ids == ["g-1", "c", "g-2", "d", "e"])
+        // Between the others (c, g-2, d, e): not after g-2 or after d.
+        #expect((0...4).map { row.index(at: row.origin($0, of: "g-1").x + 30, of: "g-1", closed: [2, 3]) } == [0, 1, 1, 4, 4])
+        #expect(row.index(at: 100 + 60 + 100 + 30, of: "g-1") == 3)
+    }
+
     // MARK: How wide
 
     private func want(_ least: CGFloat, _ most: CGFloat) -> TabWidths.Want { .init(least: least, most: most) }
