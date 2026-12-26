@@ -40,7 +40,7 @@ The half you used last gets the shortcuts. Click in the page, and `⌘W` closes 
 
 Use it when your window isn't wide enough for two halves, or when you want the full width for both.
 
-One card is on top. The other shows only its edge, with its name running down. Point at that edge, or click it, and that card comes on top at once. The keyboard goes with it.
+One card is on top. The other shows only its edge, with its name running down. Rest the pointer on that edge for a moment, or click it, and that card comes on top. Passing over it does nothing. The keyboard goes with it.
 
 When the chat is underneath and your AI needs you, its edge turns yellow.
 

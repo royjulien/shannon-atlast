@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.20
+
+Better:
+
+- Stacked: the card underneath comes up once the pointer has rested on its edge for about a third of a second. Passing over it no longer switches. A click still switches at once.
+
 ## 0.2.19
 
 Fixed:
