@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+Better:
+
+- Stacked is instant: the other card is there as soon as you point at its edge, without sliding open.
+
 ## 0.2.7
 
 New:
