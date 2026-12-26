@@ -315,6 +315,14 @@ struct ProjectRail: View {
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity)
             }
+            VStack(spacing: 2) {
+                Rectangle().fill(.look(Look.hairline)).frame(width: 28, height: 1).padding(.bottom, 4)
+                ForEach(WindowStage.Place.allCases, id: \.self) { place in
+                    LookIcon(place.symbol, "\(place.title). \(place.help)", box: 34, lit: model.place(of: windowID) == place) {
+                        withAnimation(.snappy(duration: 0.18)) { model.go(to: place, in: windowID) }
+                    }
+                }
+            }
             ElsewhereTile(windowID: windowID, model: model)
             UpdateTile()
             SettingsButton(windowID: windowID, model: model).padding(.bottom, 12)

@@ -216,6 +216,7 @@ public struct LookIcon: View {
             LookIconLabel(symbol: symbol, size: size, box: box, tint: tint, hovering: hovering && enabled, lit: lit)
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .focusEffectDisabled()
         .opacity(enabled ? 1 : 0.35)
         .onHover { hovering = $0 }
@@ -292,7 +293,7 @@ public struct LookMenu<Items: View>: View {
 
     public var body: some View {
         Menu { items } label: { LookIconLabel(symbol: symbol, size: size, hovering: hovering) }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
             .onHover { hovering = $0 }
             .help(name)
             .accessibilityLabel(name)
@@ -342,6 +343,7 @@ public struct LookSwitch<Choice: Hashable>: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .focusEffectDisabled()
                 .onHover { over = $0 ? item.id : over == item.id ? nil : over }
                 .help(item.help)
@@ -480,6 +482,7 @@ public struct LookMenuRow<Icon: View, Trailing: View>: View {
             .opacity(enabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -626,6 +629,7 @@ public struct LookCheckStyle: ToggleStyle {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
@@ -667,7 +671,7 @@ public struct LookPick<Value: Hashable>: View {
             Picker(name, selection: $value) { ForEach(options, id: \.value) { Text($0.title).tag($0.value) } }
                 .pickerStyle(.inline).labelsHidden()
         } label: { LookPickFace(options.first { $0.value == value }?.title ?? "") }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().pointerStyle(.link)
         .accessibilityLabel("\(name): \(options.first { $0.value == value }?.title ?? "")")
     }
 }

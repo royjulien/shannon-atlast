@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.9
+
+New:
+
+- Ask in a chat to pause, change or delete a routine. Shannon asks you first.
+- With the sidebar folded, Library, Design, Scheduled and Plugins are there as icons.
+
+Better:
+
+- A routine runs in the browser profile it was made in, and its sessions are listed in that profile's window only. You can pick another profile in its form.
+
+Fixed:
+
+- The pointer no longer flickers between an arrow, a hand and a text cursor over buttons and lists that lie on top of a chat, a terminal or a web page.
+
 ## 0.2.8
 
 Better:

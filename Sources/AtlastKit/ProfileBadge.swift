@@ -19,6 +19,7 @@ struct ProfileBadge: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .focusEffectDisabled()
         .onHover { hovering = $0 }
         .help("\(profile.name), your browser profile" + (elsewhere.isEmpty ? "" : ". Claude has tabs in \(elsewhere.map(\.profile.name).formatted())"))
@@ -46,6 +47,7 @@ struct PrivateLabel: View {
             .fixedSize()
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .focusEffectDisabled()
         .help("Private browsing: nothing here is kept, and it all goes when you close its last tab")
         .pops($open, width: 260) { ProfileList { open = false } }

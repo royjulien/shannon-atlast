@@ -82,15 +82,15 @@ public struct Routine: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// The window a run goes in: one of its profile, whichever you're in. The one with its project's sessions before
-    /// others, then those in `preferred`, in that order. With no window of that profile, the one its project's own
-    /// sessions are in (it was turned to another profile for a while), and nil if there's none: it gets a window.
+    /// others, then those in `preferred`, in that order. Nil with no window of that profile: it gets one of its own, and
+    /// is never listed in another profile's.
     public static func window(profile: String?, project: UUID?, in windows: [WindowLayout], preferred: [UUID] = [],
                               showing: (WindowLayout) -> String?) -> UUID? {
         func isHome(_ w: WindowLayout) -> Bool { project != nil && w.tabs.contains { $0.projectID == project && $0.routineID == nil } }
         let first = preferred.compactMap { id in windows.first { $0.id == id } } + windows.filter { !preferred.contains($0.id) }
         guard let profile else { return first.first?.id }
         let its = first.filter { showing($0) == profile }
-        return (its.first(where: isHome) ?? its.first { !$0.isEmpty } ?? its.first ?? first.first(where: isHome))?.id
+        return (its.first(where: isHome) ?? its.first { !$0.isEmpty } ?? its.first)?.id
     }
 
     /// The first time it's due after `date`.

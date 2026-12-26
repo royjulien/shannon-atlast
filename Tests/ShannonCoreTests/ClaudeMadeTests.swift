@@ -195,7 +195,7 @@ struct RoutineTests {
         #expect(pick("work", [mine, work, other], front: other) == work.id) // where its project is
         #expect(pick("work", [mine, pages], front: mine) == pages.id)
         #expect(pick("work", [mine], front: mine) == nil) // an earlier run there doesn't make it its home: a window of its own
-        #expect(pick("work", [mine, window("me", [chat(shop)])]) != nil) // its project's, turned to another profile
+        #expect(pick("work", [mine, window("me", [chat(shop)])], front: mine) == nil) // nor do its project's own chats
         #expect(pick(nil, [work, mine], front: mine) == mine.id)
         #expect(pick(nil, []) == nil)
     }

@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Appearance.shared.applyMode() // menus, alerts and sheets match the windows
+        _ = ShannonTerminalView.leavesPointerWhenCovered
         UserDefaults.standard.removeObject(forKey: WebBrowser.key) // Shannon is the browser: no other to send links to
         appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.model.sessions.applyMode() }

@@ -368,6 +368,27 @@ final class DebugChannel {
             if let w = model.layout.windows.first {
                 write("\(model.view(of: w.id).rawValue) active \(w.activeTab?.displayTitle ?? "-") of \(w.tabs.count) place \(model.place(of: w.id)?.rawValue ?? "-") profile \(model.atlast(w.id).homeProfileID)", to: a1)
             }
+        case "cursor?":
+            // cursor? <path> <x> <y>: the pointer moves there in the first window, as every view under it is told, those
+            // that are covered too: what shape comes of it, who may choose it, and which pages are told to leave it.
+            guard let window = debugWindow as? TerminalWindow, let content = window.contentView, let x = Double(args[nth: 2] ?? ""), let y = Double(args[nth: 3] ?? "") else { return }
+            let at = NSPoint(x: x, y: window.frame.height - y)
+            guard let moved = mouse(.mouseMoved, at: at, in: window) else { return }
+            NSCursor.arrow.set()
+            let began = CACurrentMediaTime()
+            window.pointerMoved(to: at)
+            let took = (CACurrentMediaTime() - began) * 1000
+            NSCursor.pointingHand.set() // as what's on top sets it
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            let under = all(content).filter { ($0 is NSTextView || $0 is ShannonTerminalView) && $0.visibleRect.contains($0.convert(at, from: nil)) }
+            for view in under {
+                view.mouseMoved(with: moved)
+                if let update = NSEvent.enterExitEvent(with: .cursorUpdate, location: at, modifierFlags: [], timestamp: moved.timestamp, windowNumber: window.windowNumber,
+                                                       context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { view.cursorUpdate(with: update) }
+            }
+            let shape = [(NSCursor.arrow, "arrow"), (.iBeam, "text"), (.pointingHand, "hand")].first { $0.0 == NSCursor.current }?.1 ?? "other"
+            let pages = all(content).compactMap { $0 as? WKWebView }.map { "\($0.value(forKey: "ignoresMouseMoveEvents") ?? "?")" }
+            write("\(shape) told \(under.map { kind($0) }) owner \(kind(window.underPointer)) pages leaving it \(pages) in \(String(format: "%.2f", took)) ms", to: a1)
         case "do":
             // do <selector> [tag]: a menu command, as if picked (a copy that's never in front has no key window, so
             // its menu stays grey): the app's own, or what has the keyboard's.

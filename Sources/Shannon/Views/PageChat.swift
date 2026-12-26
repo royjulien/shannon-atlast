@@ -379,6 +379,7 @@ struct PageChat: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("The chat you're talking to")

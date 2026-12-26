@@ -313,7 +313,7 @@ private final class DiffScrollView: NSScrollView {
 }
 
 /// Draws each line's color, number and sign.
-final class DiffTextView: NSTextView {
+final class DiffTextView: CoverableTextView {
     static let identifier = "shannon.review"
     var onEscape: (() -> Void)?
     private var page = DiffPage()

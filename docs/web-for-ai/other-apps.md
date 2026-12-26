@@ -54,7 +54,7 @@ ChatGPT in a Shannon chat doesn't need this. Shannon gives it the browser each t
 
 ## What they can do
 
-They have all [the browser tools](tools.md), but not the 2 for scheduled jobs. Those only work in chats inside Shannon.
+They have all [the browser tools](tools.md), but not the 3 for scheduled jobs. Those only work in chats inside Shannon.
 
 The same rules hold: their own tabs only, never yours, and no saved passwords.
 

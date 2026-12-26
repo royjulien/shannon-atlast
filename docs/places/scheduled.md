@@ -18,6 +18,7 @@ Some jobs come back every day: look at the new orders, read the news, check that
 | **AI** | Which AI does it. This only shows if you use more than one |
 | **What should Claude do?** | The whole job, in your own words |
 | **Project** | Where it works. **None** means your home folder |
+| **Profile** | Which browser profile it runs in. This only shows if you have more than one |
 | **Repeat** | **Every hour**, **Every day**, **Weekdays** or **Every week**, and the time |
 | **Show its runs with my sessions** | On: you see each run on the left. Off: you only hear from it when it needs you |
 
@@ -33,7 +34,7 @@ Say it: `Every weekday at 8, look at last night's orders and tell me which to se
 
 Your AI writes the routine, and Shannon asks you first: **Add a routine for Claude?** You see the name, the times, the project and the whole job. Press **Add Routine** if it's right.
 
-The routine goes in the project of that chat. Claude does the runs, whichever AI you asked. To give the runs to another AI, change it after. Gemini can't make routines, because it can't use Shannon's tools yet.
+The routine goes in the project of that chat, and runs in that chat's browser profile. Claude does the runs, whichever AI you asked. To give the runs to another AI, change it after. Gemini can't make routines, because it can't use Shannon's tools yet.
 
 ## See what it did
 
@@ -43,6 +44,7 @@ You can answer a run and go on with it, like any chat.
 
 - A run that needs you moves up to **Needs you**, and you get a notification.
 - When a new run starts, Shannon closes the old ones you have read. One you haven't read stays.
+- A run is listed in a window of its own profile, never in another profile's. If that profile has no window open, one opens behind what you're doing.
 - A run never takes you away from what you're doing.
 
 ## Run, pause, change or remove one
@@ -56,6 +58,8 @@ Open **Scheduled**. Right-click a routine, or press the `⋯` button on its row.
 | **Pause** | It stops running until you pick **Turn Back On** |
 | **Change…** | Opens the form again. A click on the row does the same |
 | **Delete…** | It's gone. Sessions it already started stay |
+
+You can also ask in a chat: `Pause the morning check`, `Run it at 9 instead`, or `Delete the old one`. Shannon asks you before anything changes.
 
 Each row also says how it's going: when it runs next, **Running now**, **Paused**, or **Didn’t run**. Point at **Didn’t run** to see why.
 
@@ -87,7 +91,7 @@ So a job that should finish alone needs its permissions up front:
 - Run it once with **Run Now** while you're there. When it asks, pick the answer that says always. Next time it won't ask that again.
 - Or give the project a Claude start button that allows more. Routines start Claude the same way that button does: see [Projects](../window/projects.md).
 
-In the browser it's signed in as the project's profile: see [The right account](../web-for-ai/right-account.md). If a site signed you out, the run asks you to sign in and waits.
+In the browser it's signed in as the routine's profile: see [The right account](../web-for-ai/right-account.md). If a site signed you out, the run asks you to sign in and waits.
 
 ## Claude's own cloud tasks
 
