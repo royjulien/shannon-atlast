@@ -1080,6 +1080,10 @@ struct ReaderView: View {
     private func handleKey(_ key: InputKey, offered: [Completion]) -> Bool {
         if keepsLetters, !dialogSeen, key == .enter { return true }
         if keepsLetters, draft.isEmpty, let view = model.screen(of: paneID)?.view {
+            // Asked while it works, Esc would stop the work: it leaves only the question.
+            if key == .escape, let dialog, let skip = dialog.keys.first(where: { $0.leaves && $0.label == "Skip" }) { press(skip, dialog); return true }
+            // Nothing to move through: the arrows would bring back an older message of yours.
+            if simpleAsk?.wordsOnly == true, key != .escape { return true }
             let sent: [InputKey: String] = [.up: "\u{1B}[A", .down: "\u{1B}[B", .enter: "\r", .escape: "\u{1B}"]
             if let code = sent[key] { view.send(txt: code); return true }
         }
@@ -1345,6 +1349,8 @@ private struct DialogBox: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if plain.count > 10, plain.allSatisfy({ "─╌▔".contains($0) }) {
                             Rectangle().fill(.look(Look.hairline)).frame(height: 1).padding(.vertical, 7)
+                        } else if plain.isEmpty, i == 0 || dialog.text[i - 1].allSatisfy(\.isWhitespace) {
+                            EmptyView() // one empty row says as much as ten
                         } else if let option = options[i], let current {
                             Button { pick(option, current) } label: {
                                 text

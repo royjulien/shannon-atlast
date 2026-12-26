@@ -224,14 +224,16 @@ struct ChoiceBox: View {
 
     var body: some View {
         AskCard(question: ask.title, detail: ask.note, floats: floats) {
-            AnswerGrid {
-                ForEach(ask.options.filter(\.submits), id: \.number) { option in
-                    AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current) { pick(option) }
+            if !ask.wordsOnly {
+                AnswerGrid {
+                    ForEach(ask.options.filter(\.submits), id: \.number) { option in
+                        AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current) { pick(option) }
+                    }
                 }
             }
-            if ask.ownWords != nil || leave != nil {
+            if ask.ownWords != nil || ask.wordsOnly || leave != nil {
                 HStack(spacing: 12) {
-                    if ask.ownWords != nil { Text("Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)) }
+                    if ask.ownWords != nil || ask.wordsOnly { Text(ask.wordsOnly ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)) }
                     Spacer(minLength: 0)
                     if let leave { Button(leave.label) { press(leave) }.buttonStyle(.look(.quiet, height: 28)) }
                 }

@@ -37,6 +37,7 @@ final class SessionRegistry {
                                       agentStillRunning: s.agentStillRunning, tmux: s.tmuxSession)
             self?.model?.claudeAsksFirst(pane: s.paneID, s.claudeAsksFirst)
         }
+        s.mayOpenQuestions = { [weak self] in self?.model?.mayOpenQuestions(paneID) ?? false }
         s.onTerminalTitle = { [weak self] s in
             self?.model?.titleBarChanged(paneID: s.paneID, info: TitleBarInfo(
                 programTitle: s.shellTitle.map { ClaudeTitle.parse($0)?.title ?? $0 }, command: s.commandLine, cols: s.gridSize.cols, rows: s.gridSize.rows))

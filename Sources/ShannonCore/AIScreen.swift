@@ -43,7 +43,8 @@ public struct AIScreen: Equatable, Sendable {
         if let numbered, numbered == mark, hint != nil || (ai == .google && options(rows, around: numbered) >= 2) {
             return AIScreen(.question, rows: top(rows, above: numbered)..<(end + 1), keys: hint.map { keys(rows, at: $0) } ?? [])
         }
-        if let hint { return AIScreen(.question, rows: top(rows, above: mark.map { min($0, hint) } ?? hint)..<(end + 1), keys: keys(rows, at: hint)) }
+        // (A mark with the conversation under it is a message of yours, over a question that has none.)
+        if let hint { return AIScreen(.question, rows: top(rows, above: mark.map { m in rows[m..<max(m, hint)].contains { $0.first.map(history.contains) == true } ? hint : min(m, hint) } ?? hint)..<(end + 1), keys: keys(rows, at: hint)) }
         // A list with one picked and no word on how to answer. A numbered list you wrote in the field looks
         // the same but for the field's hints under it.
         if let numbered, numbered == mark, options(rows, around: numbered) >= 2, !rows[numbered...].contains(where: isFieldHint) {
@@ -145,6 +146,29 @@ public struct AIScreen: Equatable, Sendable {
         guard ai == .openai, read(screen, by: ai).state == .field else { return false }
         let rows = screen.map { plain($0, by: ai) }
         return rows.lastIndex(where: isMark).flatMap { newChatRow(rows, over: $0) } != nil
+    }
+
+    /// ChatGPT has asked you something while it goes on working. Its field stays, and only a line over it says so:
+    /// "? 2 questions · 15s", "⇧← to answer". `openQuestions` opens them.
+    public static func foldsQuestions(_ screen: [String], by ai: AIProvider) -> Bool {
+        guard ai == .openai, let end = screen.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }), end > 0 else { return false }
+        return (max(0, end - 24)..<end).contains { i in
+            screen[i].range(of: #"^  \? \d+ questions?( · \d+s)?\s*$"#, options: .regularExpression) != nil
+                && screen[i + 1].trimmingCharacters(in: .whitespaces).hasSuffix(" to answer")
+        }
+    }
+
+    /// Shift and the left arrow.
+    public static let openQuestions = "\u{1B}[1;2D"
+
+    /// Under a question it asks while working: "enter submit   ⌃] skip   ⇧→ main prompt".
+    static func canSkip(_ row: String) -> Bool { KeyHint.parse(row).contains { $0.key == KeyHint.skip } }
+
+    /// Where a question without answers to pick takes yours: "› Type your answer (optional)", with Return sending it.
+    static func answerLine(_ rows: [String]) -> Int? {
+        guard let line = rows.lastIndex(where: { $0.range(of: #"^\s*(❯ )?Type your answer( \(optional\))?$"#, options: .regularExpression) != nil }),
+              rows[line...].contains(where: { KeyHint.parse($0).contains { $0.key == KeyHint.enter && $0.label.hasPrefix("Submit") } }) else { return nil }
+        return line
     }
 
     /// Codex's own row over the field of a chat with nothing in it, gone with the first message:
@@ -397,15 +421,17 @@ public struct KeyHint: Equatable, Sendable {
 
     public init(key: String, label: String) { self.key = key; self.label = label }
 
-    static let enter = "\r", escape = "\u{1B}"
-    private static let names: [String: String] = ["enter": enter, "return": enter, "⏎": enter, "↵": enter, "esc": escape, "escape": escape, "space": " "]
+    /// `skip`: ⌃], as a terminal says it whole; its old code, 0x1D, reads as ⌃5.
+    static let enter = "\r", escape = "\u{1B}", skip = "\u{1B}[93;5u"
+    private static let names: [String: String] = ["enter": enter, "return": enter, "⏎": enter, "↵": enter, "esc": escape, "escape": escape, "space": " ",
+                                                "⌃]": skip, "^]": skip, "ctrl-]": skip, "ctrl+]": skip]
     /// What the message field's own hints do, never an answer.
     private static let fieldWords = ["send", "queue", "newline", "interrupt", "stop", "edit previous", "insert", "esc", "shortcuts", "again", "browse", "main prompt"]
 
     private static let writingWords = ["send", "queue", "newline", "interrupt", "stop"]
 
-    /// It leaves without answering: Esc.
-    public var leaves: Bool { key == Self.escape }
+    /// It leaves without answering: Esc, or ⌃] for a question asked while it works.
+    public var leaves: Bool { key == Self.escape || key == Self.skip }
     /// It answers a list: Return or Esc.
     var answers: Bool { key == Self.enter || key == Self.escape }
     /// The same under a list with one picked: a list you're writing in the field has "⏎ send" under it.
@@ -438,7 +464,8 @@ public struct KeyHint: Equatable, Sendable {
             // "enter/esc confirm": either does.
             let keys = first.split(separator: "/").compactMap { names[String($0)] ?? ($0.count == 1 && $0.first!.isASCII && $0.first!.isLetter ? String($0) : nil) }
             guard keys.count == first.split(separator: "/").count else { return [] }
-            return keys.map { KeyHint(key: $0, label: shown) }
+            // Its line wraps when it's narrow, and what follows would run into it: "skip ⇧→ main prompt".
+            return keys.map { KeyHint(key: $0, label: $0 == skip ? "Skip" : shown) }
         }
     }
 }

@@ -9,6 +9,8 @@ public struct DialogOption: Equatable, Sendable {
     public let selected: Bool
     /// What it means, where the row says so beside it ("1. Allow      Run the tool and continue").
     public var detail: String?
+    /// It takes your own words: the last answer to a question ChatGPT asks while it works ("Other").
+    public var takesWords = false
 
     public init(number: Int, label: String, selected: Bool, detail: String? = nil) {
         self.number = number
@@ -20,7 +22,7 @@ public struct DialogOption: Equatable, Sendable {
     /// ⏎ once there. Not for the free-text answer, which wants your words first.
     public var submits: Bool {
         let l = label.lowercased()
-        return !l.hasPrefix("type something") && !l.hasPrefix("type another") && !l.hasPrefix("enter a custom value")
+        return !takesWords && !l.hasPrefix("type something") && !l.hasPrefix("type another") && !l.hasPrefix("enter a custom value")
     }
 
     /// The option each row belongs to: its own row, and the indented lines under it (an
@@ -49,7 +51,14 @@ public struct DialogOption: Equatable, Sendable {
         }
         // A list over them that happens to line up (a plan's own steps) isn't one of theirs: they start at the last 1.
         if let one = found[...on].lastIndex(where: { $0?.option.number == 1 && $0?.column == column }) { for i in 0..<one { found[i] = nil } }
-        if ai == .openai { joinWrappedLabels(rows, &found, column) }
+        if ai == .openai {
+            joinWrappedLabels(rows, &found, column)
+            if rows.contains(where: AIScreen.canSkip), let last = found.lastIndex(where: { $0?.column == column }) {
+                // Too many to show at once: "option 2/3" says how many there are.
+                let all = rows.lazy.compactMap { $0.firstMatch(of: /option \d+\/(\d+)/).flatMap { Int($0.1) } }.first
+                if all == nil || all == found[last]?.option.number { found[last]?.option.takesWords = true }
+            }
+        }
         var out: [DialogOption?] = []
         var last: DialogOption?
         for (row, hit) in zip(rows, found) {
@@ -70,7 +79,11 @@ public struct DialogOption: Equatable, Sendable {
     /// Codex wraps a long label under itself, where another AI puts a description: it's one label.
     private static func joinWrappedLabels(_ rows: [String], _ found: inout [(option: DialogOption, column: Int, label: Int)?], _ column: Int) {
         for i in rows.indices {
-            guard let hit = found[i], hit.column == column, hit.option.detail == nil else { continue }
+            guard let hit = found[i], hit.column == column else { continue }
+            if let detail = hit.option.detail {
+                joinColumns(rows, &found, i, detail: detail)
+                continue
+            }
             var label = hit.option.label, next = i + 1
             while next < rows.count, found[next] == nil, rows[next].prefix(while: { $0 == " " }).count == hit.label, !rows[next].isEmpty {
                 label += " " + rows[next].trimmingCharacters(in: .whitespaces)
@@ -80,6 +93,20 @@ public struct DialogOption: Equatable, Sendable {
                 found[i]?.option = DialogOption(number: hit.option.number, label: unkeyed(label), selected: hit.option.selected)
             }
         }
+    }
+
+    /// With what it means beside it, both wrap, each in its own column.
+    private static func joinColumns(_ rows: [String], _ found: inout [(option: DialogOption, column: Int, label: Int)?], _ i: Int, detail: String) {
+        guard let hit = found[i], let at = rows[i].range(of: "  " + detail).map({ rows[i].distance(from: rows[i].startIndex, to: $0.lowerBound) + 2 }) else { return }
+        var label = [hit.option.label], means = [detail], next = i + 1
+        while next < rows.count, found[next] == nil, !rows[next].isEmpty, rows[next].prefix(while: { $0 == " " }).count >= hit.label {
+            let left = rows[next].prefix(at).trimmingCharacters(in: .whitespaces), right = rows[next].dropFirst(at).trimmingCharacters(in: .whitespaces)
+            if !left.isEmpty { label.append(left) }
+            if !right.isEmpty { means.append(right) }
+            next += 1
+        }
+        found[i]?.option = DialogOption(number: hit.option.number, label: unkeyed(label.joined(separator: " ")), selected: hit.option.selected,
+                                        detail: means.joined(separator: " "))
     }
 
     /// "Yes, proceed (y)" → "Yes, proceed". What it runs for it ("Update now (runs `npm …`)") goes too.

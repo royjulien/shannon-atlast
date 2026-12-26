@@ -197,7 +197,11 @@ extension Conversation.Turn {
             let started = agents.filter { $0.name != "SendMessage" }.count
             said.append(started == 0 ? "talked to an agent" : "started " + n(started, "agent", "agents"))
         }
-        if let asked = of[.question] { said.append("asked you " + n(asked.count, "question", "questions")) }
+        if let asked = of[.question] {
+            // ChatGPT's come one by one, and again with your answer.
+            let count = Set(asked.flatMap { call in call.questions.isEmpty ? [call.id] : call.questions.map(\.text) }).count
+            said.append("asked you " + n(count, "question", "questions"))
+        }
         let plans = Set(["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ToolSearch"])
         if let others = of[.other]?.filter({ !plans.contains($0.name) }), !others.isEmpty {
             let apps = Set(others.map { StepWords.app(of: $0.name) })
