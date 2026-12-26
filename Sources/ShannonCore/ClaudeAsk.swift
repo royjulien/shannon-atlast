@@ -27,8 +27,10 @@ public struct ClaudeAsk: Equatable, Sendable {
     public var alsoAllow: [DialogOption] { options.filter { $0.submits && $0.number != allow?.number && $0.number != refuse?.number } }
     /// The one that takes your own words.
     public var ownWords: DialogOption? { options.first { !$0.submits } }
+    /// Nothing to pick: only your own words answer it.
+    public var wordsOnly: Bool { options.isEmpty }
     /// Typing answers it: with the option for your own words, or by not allowing it and saying what to do instead.
-    public var takesWords: Bool { ownWords != nil || isPermission }
+    public var takesWords: Bool { ownWords != nil || isPermission || wordsOnly }
     /// The same question, wherever Claude's cursor is in it.
     public func isSame(as other: ClaudeAsk) -> Bool {
         title == other.title && subject == other.subject && options.map(\.label) == other.options.map(\.label)
@@ -70,23 +72,24 @@ public struct ClaudeAsk: Equatable, Sendable {
     /// Another AI's, not Claude Code's.
     private let fromAnother: Bool
 
-    /// Nil when the box has no numbered options to pick.
+    /// Nil when the box has no numbered options to pick, and no line to write an answer on.
     public init?(rows drawn: [String], by ai: AIProvider = .claude) {
         let rows = ai == .claude ? drawn : drawn.map { AIScreen.plain($0, by: ai) }
         let parsed = DialogOption.parse(drawn, by: ai)
         fromAnother = ai != .claude
         var options: [DialogOption] = []
         for option in parsed.compactMap({ $0 }) where !options.contains(where: { $0.number == option.number }) { options.append(option) }
-        guard let first = parsed.firstIndex(where: { $0 != nil }), let on = options.first(where: \.selected) else { return nil }
-        current = on.number
+        guard let first = parsed.firstIndex(where: { $0 != nil }) ?? (ai == .openai ? AIScreen.answerLine(rows) : nil) else { return nil }
+        guard options.isEmpty || options.contains(where: \.selected) else { return nil }
+        current = options.first(where: \.selected)?.number ?? 0
         self.options = options
         var details: [Int: String] = [:]
         for (row, option) in zip(rows, parsed) {
             guard let option else { continue }
             if row.firstMatch(of: /^\s*(❯\s*)?\d+\.\s/) != nil { details[option.number] = option.detail; continue }
             let text = row.trimmingCharacters(in: .whitespaces)
-            // The rest of a label over several lines, already in it.
-            if ai == .openai, option.detail == nil, option.label.contains(text.replacing(/\s*\((?:[a-z]|esc|enter)\)$/, with: "")) { continue }
+            // The rest of a label over several lines, or of what it means: already in it.
+            if ai == .openai, option.detail != nil || option.label.contains(text.replacing(/\s*\((?:[a-z]|esc|enter)\)$/, with: "")) { continue }
             details[option.number] = details[option.number].map { $0 + " " + text } ?? text
         }
         self.details = details

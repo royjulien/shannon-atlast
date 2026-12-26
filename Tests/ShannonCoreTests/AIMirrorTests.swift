@@ -34,6 +34,25 @@ import Testing
         #expect(turns[0].duration != nil)
     }
 
+    /// What Codex asks, and your answers: as its call's result, or, asked while it works, as a message of yours.
+    @Test func codexQuestionsAndAnswers() {
+        var mirror = AIMirror(ai: .openai)
+        var out: [String] = []
+        func item(_ payload: [String: Any]) { out += mirror.lines(from: AIMirror.json(["timestamp": "2026-12-26T10:00:00.000Z", "type": "response_item", "payload": payload])) }
+        func said(_ text: String) { item(["type": "message", "role": "user", "content": [["type": "input_text", "text": text]]]) }
+        said("Plan the sale")
+        item(["type": "function_call", "name": "request_user_input_async", "call_id": "a", "arguments": #"{"questions":[{"title":"Which size?","options":["Queen","King"]},{"title":"Which words?"}]}"#])
+        item(["type": "function_call_output", "call_id": "a", "output": #"{"accepted":true}"#])
+        said("<send_user_message_question_reply>\n{\"questionItemId\":\"q\",\"question\":\"Which size?\",\"answer\":\"King\"}\n</send_user_message_question_reply>")
+        item(["type": "function_call", "name": "request_user_input", "call_id": "b", "arguments": #"{"questions":[{"id":"c","header":"Color","question":"Which color?","options":[{"label":"Blue","description":"Calm"}]}]}"#])
+        item(["type": "function_call_output", "call_id": "b", "output": #"{"answers":{"c":{"answers":["Blue"]}}}"#])
+        let turns = conversation(out).turns
+        #expect(turns.count == 1 && mirror.turnOpen)
+        #expect(turns[0].asked.flatMap(\.answers).map { [$0.question, $0.answer] } == [["Which size?", "King"], ["Which color?", "Blue"]])
+        #expect(turns[0].workSummary == "Asked you 3 questions")
+        #expect(AIMirror.codexAnswers("<send_user_message_question_reply>[]</send_user_message_question_reply>") == nil)
+    }
+
     @Test func aTurnIsOpenUntilItEnds() {
         var mirror = AIMirror(ai: .grok)
         _ = mirror.lines(from: #"{"update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"}}}"#)

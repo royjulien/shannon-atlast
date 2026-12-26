@@ -83,7 +83,7 @@ import Testing
         #expect(ask.details[2] == "Second choice.")
     }
 
-    /// A box to write in, a list without numbers, a panel with letters for keys: all keys go there.
+    /// A box to write in takes your words; a list without numbers, or a panel with letters for keys, takes all keys.
     @Test func questionsWithoutNumbers() {
         let freeform = ["", "  Question 1/1 (1 unanswered)", "  Share details.", "", "  › Type your answer (optional)", "", "", "",
                         "  enter to submit answer | esc to interrupt"]
@@ -93,8 +93,9 @@ import Testing
                     "  Event     PreToolUse", "  Trust     New hook - review required", "", "", "  t trust · esc back"]
         for rows in [freeform, gateway, hook] {
             #expect(AIScreen.read(rows, by: .openai).state == .question)
-            #expect(asked(rows) == nil)
         }
+        #expect(asked(freeform)?.title == "Share details." && asked(freeform)?.wordsOnly == true)
+        #expect(asked(gateway) == nil && asked(hook) == nil)
         #expect(AIScreen.read(gateway, by: .openai).keys.map(\.label) == ["Use as default", "Go back"])
         #expect(AIScreen.read(hook, by: .openai).keys == [KeyHint(key: "t", label: "Trust"), KeyHint(key: "\u{1B}", label: "Back")])
     }

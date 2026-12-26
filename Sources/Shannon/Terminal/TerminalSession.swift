@@ -526,6 +526,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         guard let now = agent else { covered = CoveredField(); return }
         let ai = now.ai ?? .claude
         let rows = screenRows()
+        noteFoldedQuestions(&agent, rows, ai)
         let screen = AIScreen.read(rows, by: ai)
         // Working, Claude redraws its whole screen: a moment without its box says nothing.
         let state = now.status == .busy && screen.state == .other ? .field : screen.state
@@ -536,6 +537,24 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             agent?.status = .waiting
             agent?.waitingFor = ai == .claude ? nil : ai.question(onScreen: rows)
         }
+    }
+
+    /// Whether Chat may open the questions ChatGPT folds away while it works: you read this chat there, and
+    /// nothing is on its way into the field.
+    var mayOpenQuestions: (() -> Bool)?
+    private var openings = 0
+
+    /// ChatGPT asked while it goes on working, and its terminal only says "2 questions": opened, they're a question
+    /// like any other. In the terminal you open them yourself; there, and if it won't open, the chat needs you.
+    private func noteFoldedQuestions(_ agent: inout AgentSnapshot?, _ rows: [String], _ ai: AIProvider) {
+        guard AIScreen.foldsQuestions(rows, by: ai) else { openings = 0; return }
+        if openings < 4, let mayOpenQuestions, mayOpenQuestions() {
+            openings += 1
+            view.send(txt: AIScreen.openQuestions)
+            return
+        }
+        agent?.status = .waiting
+        agent?.waitingFor = "something, while it works"
     }
 
     private static func attributed(_ line: BufferLine) -> AttributedString {

@@ -40,6 +40,9 @@ public struct AIMirror: Sendable {
     /// The whole list was replaced: all of it is looked at with the next line.
     private var geminiReplaced = false
 
+    /// What Codex asked in a call that has no answer yet, by the call's id.
+    private var codexAsked: [String: [(id: String, text: String)]] = [:]
+
     public init(ai: AIProvider) { self.ai = ai }
 
     // MARK: Writing Claude Code lines
@@ -306,7 +309,9 @@ public struct AIMirror: Sendable {
             switch item["role"] as? String {
             case "assistant": return self.text(Self.codexCitations(text, cwd: cwd), at: time)
             // Your prompt; not what Codex adds as the user (its environment, AGENTS.md, its modes).
-            case "user": return Self.codexAdded(text) ? [] : prompt(text, at: time)
+            case "user":
+                if let answers = Self.codexAnswers(text) { return answers.flatMap { answered($0.question, $0.answer, at: time) } }
+                return Self.codexAdded(text) ? [] : prompt(text, at: time)
             default: return []
             }
         case "function_call", "custom_tool_call", "local_shell_call":
@@ -320,6 +325,9 @@ public struct AIMirror: Sendable {
             } else if let action = item["action"] as? [String: Any] {
                 arguments = action
             }
+            if name.hasPrefix("request_user_input") {
+                codexAsked[id] = (arguments["questions"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["question"] as? String ?? $0["title"] as? String ?? "") }
+            }
             let (tool, input) = Self.codexTool(name, arguments)
             return self.tool(id: id, name: tool, input: input, at: time)
         case "function_call_output", "custom_tool_call_output":
@@ -330,6 +338,14 @@ public struct AIMirror: Sendable {
             if let data = output.data(using: .utf8), let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 output = decoded["output"] as? String ?? output
                 failed = ((decoded["metadata"] as? [String: Any])?["exit_code"] as? Int).map { $0 != 0 } ?? false
+            }
+            if let asked = codexAsked.removeValue(forKey: id) {
+                // {"answers": {"<question's id>": {"answers": ["Blue"]}}}: as Claude Code writes it.
+                let answers = (output.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["answers"] as? [String: Any] ?? [:]
+                output = asked.compactMap { q in
+                    let given = ((answers[q.id] as? [String: Any])?["answers"] as? [String] ?? []).joined(separator: ", ")
+                    return given.isEmpty ? nil : "\"\(q.text)\"=\"\(given)\""
+                }.joined(separator: ", ")
             }
             return result(id: id, output: output, isError: failed, at: time)
         case "web_search_call":
@@ -354,6 +370,24 @@ public struct AIMirror: Sendable {
             let target = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
             return "[\(name)](\(target))"
         }
+    }
+
+    /// Your answer to what it asked while it went on working, which its file has as a message of yours:
+    /// `<send_user_message_question_reply>{"question": "Which one?", "answer": "Blue"}</…>`, or a list of them.
+    static func codexAnswers(_ text: String) -> [(question: String, answer: String)]? {
+        let tag = "send_user_message_question_reply>", t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("<" + tag), t.hasSuffix("</" + tag) else { return nil }
+        let json = try? JSONSerialization.jsonObject(with: Data(t.dropFirst(tag.count + 1).dropLast(tag.count + 2).utf8))
+        let list = (json as? [[String: Any]]) ?? (json as? [String: Any]).map { [$0] } ?? []
+        let answers = list.compactMap { a in (a["question"] as? String).flatMap { q in (a["answer"] as? String).map { (q, $0) } } }
+        return answers.isEmpty ? nil : answers
+    }
+
+    /// What it asked and what you said, as Claude Code writes both.
+    private mutating func answered(_ question: String, _ answer: String, at time: Date) -> [String] {
+        let id = UUID().uuidString
+        return tool(id: id, name: "AskUserQuestion", input: ["questions": [["question": question, "options": [[String: Any]]()]]], at: time)
+            + result(id: id, output: "\"\(question)\"=\"\(answer)\"", at: time)
     }
 
     /// Text Codex itself puts in the user's place: tagged blocks (<environment_context>…) and AGENTS.md.
@@ -384,6 +418,13 @@ public struct AIMirror: Sendable {
                 return nil
             }.first
             return ("Edit", ["file_path": file ?? "files"])
+        case "request_user_input", "request_user_input_async":
+            // Asked while it goes on working, a question is a title, and its answers plain words.
+            let questions = (args["questions"] as? [[String: Any]] ?? []).map { q -> [String: Any] in
+                let options = (q["options"] as? [Any] ?? []).compactMap { ($0 as? String) ?? ($0 as? [String: Any])?["label"] as? String }
+                return ["question": q["question"] as? String ?? q["title"] as? String ?? "", "options": options.map { ["label": $0] }]
+            }
+            return ("AskUserQuestion", ["questions": questions])
         case "read_file", "view_image":
             return ("Read", ["file_path": args["path"] as? String ?? args["file_path"] as? String ?? ""])
         case "search":

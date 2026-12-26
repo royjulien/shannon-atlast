@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.26
+
+Better:
+
+- ChatGPT's questions are easy to answer. It can ask you something while it goes on working, and until now only its terminal showed that. The question now comes up in the chat, with its answers as buttons. You can also type your own answer, or skip it. The chat shows under Needs you, and your answers stay in the conversation.
+- A question that has no answers to pick from shows as a card too, and you type your answer below it.
+
+Fixed:
+
+- Long answers from ChatGPT with an explanation beside them no longer get mixed up.
+- When Shannon shows a screen from ChatGPT as it is, it leaves out the big empty space.
+
 ## 0.2.25
 
 Fixed:

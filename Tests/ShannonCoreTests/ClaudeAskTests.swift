@@ -101,6 +101,43 @@ struct ClaudeAskTests {
         #expect(!names.isPermission)
     }
 
+    /// What ChatGPT asks while it goes on working: folded to a line over its field, then opened there.
+    @Test func whatChatGPTAsksWhileItWorks() throws {
+        let working = ["› plan the winter sale", "", "• Working (4s • esc to interrupt)", ""], field = ["", "› Ask Codex to do anything", "", "  gpt-6.3 high · ~/shop"]
+        for line in ["  ? 1 question", "  ? 2 questions · 15s"] {
+            #expect(AIScreen.foldsQuestions(working + [line, "    ⇧← to answer"] + field, by: .openai), "\(line)")
+        }
+        #expect(!AIScreen.foldsQuestions(working + ["  ? 2 questions left", "  Press a key to answer"] + field, by: .openai))
+        #expect(!AIScreen.foldsQuestions(working + field, by: .openai))
+
+        let picks = working + ["  1 of 2", "  Which size goes first?", "", "  › 1. Queen, as it sells the most every", "       winter", "    2. King", "    3. Other", "",
+                               "  enter submit   ⌃] skip   ⇧→ main prompt", "  ⇧← next question"]
+        let screen = AIScreen.read(picks, by: .openai)
+        #expect(screen.state == .question && screen.keys.map(\.label) == ["Skip"] && screen.keys.allSatisfy(\.leaves))
+        let ask = try #require(ClaudeAsk(rows: Array(picks[screen.rows]), by: .openai))
+        #expect(ask.title == "Which size goes first?" && ask.note == nil && ask.isSimple && ask.takesWords)
+        #expect(ask.options.map(\.label) == ["Queen, as it sells the most every winter", "King", "Other"] && ask.ownWords?.number == 3)
+        // More than it can show: the last one there isn't the one for your own words.
+        let part = ["  Which size?", "", "  › 2. King", "", "  enter submit   ⌃] skip", "  option 2/3   ⇧→ main prompt"]
+        #expect(ClaudeAsk(rows: part, by: .openai)?.ownWords == nil && AIScreen.read(part, by: .openai).keys.map(\.label) == ["Skip"])
+
+        // Nothing to pick.
+        let words = working + ["  What should the banner say?", "", "  Type your answer", "", "  enter submit   ⌃] skip   ⇧→ main prompt"]
+        let open = AIScreen.read(words, by: .openai)
+        let say = try #require(ClaudeAsk(rows: Array(words[open.rows]), by: .openai))
+        #expect(open.state == .question && say.title == "What should the banner say?" && say.note == nil && say.wordsOnly && say.takesWords && say.isSimple)
+    }
+
+    /// An answer and what it means, side by side, each over several lines.
+    @Test func twoColumns() throws {
+        let rows = ["  Question 1/1 (1 unanswered)", "  Choose one.", "",
+                    "  › 1. Keep the long status words (Recommended    Keeps every state, with", "       for work that runs overnight)              room to debug.",
+                    "    2. Add a short one                            Simpler words.", "", "  tab to add notes | enter to submit answer | esc to interrupt"]
+        let ask = try #require(ClaudeAsk(rows: rows, by: .openai))
+        #expect(ask.options.map(\.label) == ["Keep the long status words (Recommended for work that runs overnight)", "Add a short one"])
+        #expect(ask.details == [1: "Keeps every state, with room to debug.", 2: "Simpler words."])
+    }
+
     @Test func nothingToPick() { #expect(ClaudeAsk(rows: ["Loading…"]) == nil) }
 
     /// Two commands in a row look alike: a click meant for the first must not answer the second.

@@ -74,9 +74,13 @@ extension AppModel {
 
     /// Your own words for a question Claude asks: its "type something else", then the words, then ⏎.
     func answerInWords(_ text: String, to ask: ClaudeAsk, in paneID: UUID) {
-        guard let option = ask.ownWords else { return }
+        guard ask.ownWords != nil || ask.wordsOnly else { return }
         Task { @MainActor in
-            guard await pick(option, from: ask.current, seen: ask, in: paneID) else { return giveBack(text, to: paneID) }
+            if let option = ask.ownWords {
+                guard await pick(option, from: ask.current, seen: ask, in: paneID) else { return giveBack(text, to: paneID) }
+            } else {
+                guard self.ask(in: paneID)?.isSame(as: ask) == true else { return giveBack(text, to: paneID) }
+            }
             try? await Task.sleep(for: .milliseconds(60))
             send(text, toPane: paneID, pressReturn: true, focus: false, answering: true)
         }
@@ -96,7 +100,7 @@ extension AppModel {
     /// What you typed while Claude waits for an answer: your own words for its question, or instead of what it
     /// wants to do, which isn't allowed then. Never just typed at the box, where ⏎ would pick "Yes".
     func reply(_ text: String, attaching files: [URL] = [], to ask: ClaudeAsk, in paneID: UUID) {
-        if ask.ownWords != nil {
+        if ask.ownWords != nil || ask.wordsOnly {
             answerInWords(([text] + files.map(\.path)).filter { !$0.isEmpty }.joined(separator: " "), to: ask, in: paneID)
         } else if let refuse = ask.refuse {
             Task { @MainActor in

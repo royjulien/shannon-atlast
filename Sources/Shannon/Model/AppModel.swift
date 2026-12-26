@@ -449,6 +449,11 @@ final class AppModel {
 
     static let handOverTime: TimeInterval = 5
 
+    /// The Return of a message just handed over would answer a question opened under it.
+    func mayOpenQuestions(_ paneID: UUID) -> Bool {
+        dialogsInGodMode && isReading(paneID) && Date().timeIntervalSince(handedOver[paneID] ?? .distantPast) > 2
+    }
+
     /// A message of yours waits here for the AI to be ready for it.
     func isHolding(_ paneID: UUID) -> Bool { heldMessages[paneID]?.isEmpty == false || unsent[paneID] != nil || asksSomething(paneID) }
 
