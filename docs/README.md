@@ -37,6 +37,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 - [Agents and commands at work](ai/helpers.md): See what Claude started on the side, look inside each one, and know when it’s all done.
 - [The terminal under a chat](ai/terminal.md): Every chat has a real terminal behind it. Switch to it, open plain ones, find text, use tmux.
 - [Long tasks](ai/long-tasks.md): Let your AI work through the night, quit without losing your chats, and pick up where you were.
+- [Work in the cloud](ai/cloud.md): Run a Claude or ChatGPT chat on its maker’s computers instead of your Mac.
 
 ## The browser
 

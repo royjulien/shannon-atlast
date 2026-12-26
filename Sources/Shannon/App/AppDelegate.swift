@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         watchWindowKey()
         QuitWatch.shared.start(self)
+        CloudChats.shared.model = model
         model.restoreOrCreate()
         model.watchLaunch()
         AtlastHost.onOpenSettings { [model] pane in SettingsPanel.shared.show(tab: "browser." + pane, model: model) }

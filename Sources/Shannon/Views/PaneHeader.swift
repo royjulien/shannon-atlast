@@ -34,12 +34,13 @@ struct PaneHeader: View {
                 .truncationMode(.tail)
                 .layoutPriority(1)
                 .padding(.leading, 2)
+            if let cloud = model.cloud(paneID) { CloudMark(ai: cloud.ai, size: 13) }
             if width > 345, let about = about(tab, title: title, claude: claude) {
                 Text(about).font(Look.body).foregroundStyle(.look(Look.faint)).lineLimit(1).truncationMode(claude ? .tail : .head)
             }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
-                if claude { TerminalToggle(paneID: paneID, model: model) }
+                if claude, model.cloud(paneID) == nil { TerminalToggle(paneID: paneID, model: model) }
                 if tab.isSplit { LookIcon("xmark", "Close this pane", keys: "⌘W", size: 12) { model.requestClosePane(paneID) } }
                 LookMenu("ellipsis", "More for this session") { items(tab, windowID: windowID, claude: claude) }
             }

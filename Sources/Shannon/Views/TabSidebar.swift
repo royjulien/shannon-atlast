@@ -390,6 +390,7 @@ struct SidebarTabRow: View {
                 .foregroundStyle(.look(Look.faint))
                 .help("Pinned to the top of its project")
         }
+        if let cloud = tab.panes.lazy.compactMap(\.cloud).first { CloudMark(ai: cloud.ai, size: 11 * scale) }
         if tab.isSplit {
             // One dot per pane, in its status color.
             HStack(spacing: 3) {

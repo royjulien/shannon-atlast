@@ -14,6 +14,8 @@ Some jobs take an hour, or all night. Give your AI the job, leave your Mac on, a
 
 In the morning, chats that are done have a blue circle. A chat that got stuck on a question is under **Needs you**.
 
+To have the work done on another computer than yours, see [Work in the cloud](cloud.md).
+
 For a job you want every day or every week, use [Scheduled](../places/scheduled.md).
 
 ## Keep your Mac awake

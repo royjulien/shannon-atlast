@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.24
+
+New:
+
+- Chats in the cloud, for Claude and ChatGPT. In a new chat, pick Cloud in place of This Mac, and the AI works on its maker's own computers, on your project's copy on GitHub. A small cloud marks those chats. ChatGPT answers in the chat as usual. Claude answers on its page on claude.ai, which opens beside the chat, and "Continue on this Mac" brings the work back here. Grok and Gemini have no cloud Shannon can use yet.
+
+Fixed:
+
+- Closing a chat now ends its AI. The AI could stay at work unseen, taking memory, until you quit Shannon.
+
 ## 0.2.23
 
 Better:

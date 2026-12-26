@@ -217,6 +217,7 @@ extension AppModel {
     func interrupted(by paneIDs: [UUID]) -> (working: [AIProvider], commands: [String]) {
         var working: [AIProvider] = [], commands: [String] = []
         for pane in paneIDs {
+            if cloud(pane) != nil { continue } // it goes on without this Mac
             if let agent = agents[pane] {
                 let ai = agent.ai ?? .claude
                 if agent.status == .busy { working.append(ai) }
