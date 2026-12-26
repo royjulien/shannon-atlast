@@ -64,9 +64,11 @@ import Testing
         func text(_ seconds: TimeInterval?) -> String? {
             PlanUsage(limits: [.init(.week, percent: 12.9, resetsAt: seconds.map { now + $0 })], at: now).line(model: nil, now: now)?.text
         }
-        #expect(text(3 * 86_400 + 4 * 3600 + 12 * 60 + 59) == "12% used · resets in 3d 4h 12m")
-        #expect(text(5 * 3600 + 60) == "12% used · resets in 5h 1m")
-        #expect(text(30) == "12% used · resets in 1m")
+        let h = 3600.0, m = 60.0
+        for (left, words) in [(76 * h, "3 days"), (95 * h, "4 days"), (25 * h, "1 day"), (24 * h, "1 day"), (23.6 * h, "1 day"), (23 * h, "23 hours"),
+                              (5 * h + m, "5 hours"), (3 * h, "3 hours"), (3 * h - m, "2h 59m"), (2 * h, "2h"), (61 * m, "1h 1m"), (45 * m, "45m"), (30, "1m")] {
+            #expect(text(left) == "12% used · resets in \(words)")
+        }
         #expect(text(nil) == "12% used")
     }
 
@@ -91,8 +93,8 @@ import Testing
         // 60% in three days: two more days, and four to go.
         let out = week(60, daysGone: 3).limits[0].runsOut(now: now)
         #expect(out.map { abs($0.timeIntervalSince(now) - 2 * 86_400) < 1 } == true)
-        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.text.hasPrefix("60% used · resets in 4d 0h 0m · at this pace, runs out ") == true)
-        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.medium == "60% used · resets in 4d 0h 0m")
+        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.text.hasPrefix("60% used · resets in 4 days · at this pace, runs out ") == true)
+        #expect(week(60, daysGone: 3).line(model: nil, now: now)?.medium == "60% used · resets in 4 days")
         // Too early to tell, or used up already.
         #expect(week(15, daysGone: 0.3).outlook(now: now) == nil)
         #expect(week(100, daysGone: 3).outlook(now: now) == nil)
@@ -103,7 +105,7 @@ import Testing
     @Test func aLimitThatStartedOverIsUnknown() {
         let usage = PlanUsage(limits: [.init(.hours(5), percent: 99, resetsAt: now - 60), .init(.week, percent: 40, resetsAt: now + 86_400 * 3)], at: now - 3600)
         #expect(usage.isPast(now: now))
-        #expect(usage.line(model: nil, now: now)?.text == "40% used · resets in 3d 0h 0m")
+        #expect(usage.line(model: nil, now: now)?.text == "40% used · resets in 3 days")
         #expect(!usage.isPast(now: now - 120))
     }
 

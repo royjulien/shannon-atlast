@@ -54,10 +54,10 @@ A line under the message field, at the right, says how much of your plan is used
 
 | The line says | It means |
 | --- | --- |
-| 12% used · resets in 3d 4h 12m | All is well. That's your week's limit, and the days, hours and minutes until it starts over |
+| 12% used · resets in 3 days | All is well. That's your week's limit, and when it starts over: in days, then hours, then hours and minutes for the last three hours |
 | 82% of 5-hour limit used · resets in 2h 10m | Another limit than the week's is close, so the line names it |
-| 60% used · resets in 4d 1h 5m · at this pace, runs out Friday | You use it faster than the week goes by |
-| Weekly limit reached · resets in 1d 2h 23m | Your AI stops until then |
+| 60% used · resets in 4 days · at this pace, runs out Friday | You use it faster than the week goes by |
+| Weekly limit reached · resets in 5 hours | Your AI stops until then |
 | Past the weekly limit · now on paid credits | You go on, and it costs extra |
 
 The line is gray. It turns yellow when a limit gets close, and red when you're nearly there.
