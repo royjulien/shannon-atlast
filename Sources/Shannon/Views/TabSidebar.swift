@@ -302,8 +302,11 @@ struct SidebarTabRow: View {
         let status = model.status(ofTab: tab)
         // One line: what it's doing as a circle, and its name. What it was asked, and the folder, are in the tooltip.
         HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
-            StatusDot(status: status, background: model.hasBackgroundWork(tab))
-                .padding(.top, asks ? 2 * scale : 0)
+            HStack(spacing: 7 * scale) {
+                if let other { AIBadge(ai: other, size: StatusDot.side * scale).help("Runs \(other.name)") }
+                StatusDot(status: status, background: model.hasBackgroundWork(tab), who: model.ai(ofTab: tab)?.name ?? "Claude")
+            }
+            .padding(.top, asks ? 2 * scale : 0)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8 * scale) {
                     if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
@@ -355,7 +358,7 @@ struct SidebarTabRow: View {
         .handCursor()
         .simultaneousGesture(TapGesture().onEnded { if !overClose { model.open(tab.id) } })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.displayTitle)
+        .accessibilityLabel(other.map { "\(tab.displayTitle), \($0.name)" } ?? tab.displayTitle)
         .accessibilityValue(status == .needsYou ? "Needs you" : status == .working ? "Working" : status == .finished ? "Done"
             : status == .background ? "Running in the background" : "")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
@@ -376,11 +379,11 @@ struct SidebarTabRow: View {
             .compactMap { $0 }.joined(separator: "\n"))
     }
 
-    /// Small, after the name: another AI, pinned, split.
+    /// The AI it runs, when it isn't the one new sessions start with: a mark on every row would say nothing.
+    private var other: AIProvider? { model.ai(ofTab: tab).flatMap { $0 == AIAccounts.shared.defaultAI ? nil : $0 } }
+
+    /// Small, after the name: pinned, split.
     @ViewBuilder private var marks: some View {
-        if let ai = model.ai(ofTab: tab), ai != .claude {
-            AIBadge(ai: ai, size: 14).help("Runs \(ai.name)")
-        }
         if tab.important == true {
             Image(systemName: "pin")
                 .font(.system(size: 11 * scale, weight: .medium))

@@ -245,12 +245,14 @@ struct StatusDot: View {
     let status: AppModel.PaneStatus
     /// What it started still runs: an answer you haven't seen stays blue, and turns as the green O does.
     var background = false
+    /// The AI in it.
+    var who = "Claude"
     /// Big enough for the three lines to read.
     static let side: CGFloat = 14
 
     var body: some View {
         if background && (status == .finished || status == .activity) {
-            ring(.done, turning: true).help("Claude answered. What it started is still running")
+            ring(.done, turning: true).help("\(who) answered. What it started is still running")
         } else {
             dotForStatus
         }
@@ -259,11 +261,11 @@ struct StatusDot: View {
     @ViewBuilder private var dotForStatus: some View {
         switch status {
         case .needsYou: ring(.needsYou).help("Needs you")
-        case .finished: ring(.done).help("Claude finished")
-        case .working: ring(.working).help("Claude is working")
+        case .finished: ring(.done).help("\(who) finished")
+        case .working: ring(.working).help("\(who) is working")
         case .activity: ring(.done).help("New output")
         case .background: ring(.background).help("Still running in the background")
-        case .idle: ring(.quiet).help("Claude is idle")
+        case .idle: ring(.quiet).help("\(who) is idle")
         case .none: ring(.quiet)
         }
     }

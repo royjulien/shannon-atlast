@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.17
+
+Better:
+
+- ChatGPT, Claude, Grok and Gemini show with their own icons instead of a letter in a box, everywhere in Shannon.
+- In the sidebar the icon comes first, before the circle, and is the same size. Only chats with another AI than the one your new sessions start with have one, so a long list stays calm. Pick that AI in Settings › AI, "Start with".
+
 ## 0.2.16
 
 New:
