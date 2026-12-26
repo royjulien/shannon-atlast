@@ -200,6 +200,18 @@ final class DebugChannel {
                 let point = NSPoint(x: x, y: window.frame.height - y)
                 for type in cmd == "click" ? [NSEvent.EventType.leftMouseDown, .leftMouseUp] : [.mouseMoved] { post(mouse(type, at: point, in: window)) }
             }
+        case "goTo":
+            // goTo <address>: in the first window's tab, as typed in its address field.
+            if let w = keyWindowID { model.atlast(w).debugGo(a1) }
+        case "button":
+            // button <n> <x> <y>: another mouse button in the first window: 2 the wheel, 3 back, 4 forward.
+            if let window = debugWindow, let n = Int64(a1), let x = Double(a2), let y = Double(args[nth: 3] ?? "") {
+                for type in [NSEvent.EventType.otherMouseDown, .otherMouseUp] {
+                    let event = mouse(type, at: NSPoint(x: x, y: window.frame.height - y), in: window)?.cgEvent
+                    event?.setIntegerValueField(.mouseEventButtonNumber, value: n)
+                    post(event.flatMap(NSEvent.init(cgEvent:)))
+                }
+            }
         case "openPage":
             // openPage <url>: a new web tab at that address, in the first window.
             if let w = keyWindowID, let url = URL(string: a1) { model.showPage(in: w); model.atlast(w).open(url) }

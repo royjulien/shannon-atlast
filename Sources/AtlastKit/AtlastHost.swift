@@ -520,6 +520,8 @@ public final class AtlastWindow {
             }
         }.joined(separator: " ")
     }
+    /// As typed in the address field.
+    public func debugGo(_ address: String) { browser.go(address) }
     /// "Move Tab to New Window".
     public func debugMoveToNewWindow(_ n: Int) { if browser.currentProfile.tabs.indices.contains(n) { browser.moveToNewWindow(browser.currentProfile.tabs[n]) } }
     /// The same menu's "Move Tab to Other Window".

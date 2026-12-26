@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.18
+
+New:
+
+- The back and forward buttons on your mouse go back and forward on the page.
+- Click the wheel on a web tab to close it, or on a link to open it in a tab behind this one.
+
 ## 0.2.17
 
 Better:
