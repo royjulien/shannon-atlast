@@ -232,6 +232,12 @@ Any other AI that runs in a terminal can run in a tab too.
 2. Open Shannon. A few short steps bring your browser over.
 3. Sign in to your AI in Settings › AI, and start a chat.
 
+Or with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask royjulien/tap/shannon-atlast
+```
+
 It updates itself. Every version, with its checksum, is under [Releases](https://github.com/royjulien/shannon-atlast/releases).
 Don't like it? Drop it in the trash. Your Chrome stays the way it is.
 
