@@ -56,9 +56,31 @@ import Testing
 
     @Test func spaceAnswersWhenThePageDoesNot() {
         let c = start(PlayerAnswers.script)
-        #expect(!paused(c, after: "answers = false; space(); pass(300)"))
+        #expect(!paused(c, after: "answers = false; space(); pass(200)"))
         #expect(paused(c, after: "pass(300)"))
         #expect(!paused(c, after: "pass(10); space(); pass(600)"))
+    }
+
+    /// Netflix's player only believes its video plays once "playing" is said, and doesn't pause one it thinks is paused.
+    @Test func playingIsSaidWhenWebKitForgets() {
+        let c = start(PlayerAnswers.script + """
+        ; var said = 0; addEventListener('playing', () => { said++; });
+        var run = ms => { for (let t = 0; t < ms; t += 20) { pass(20); if (!video.paused) video.currentTime += 0.02; } };
+        """)
+        func said(_ script: String) -> Int32 { c.evaluateScript("said = 0; \(script); said").toInt32() }
+        #expect(said("video.readyState = 2; video.pause(); video.play(); run(100)") == 1)
+        #expect(said("run(6000)") == 0)
+        // It's still short of data: its clock doesn't move until it comes, later than the first looks.
+        #expect(said("video.pause(); video.play(); pass(5000)") == 0)
+        #expect(said("video.currentTime += 1; fire('timeupdate', { target: video })") == 1)
+        // Healthy, WebKit says it itself.
+        #expect(said("video.readyState = 4; video.pause(); video.play(); run(2000)") == 0)
+        // Paused again before it was said.
+        #expect(said("video.readyState = 2; video.pause(); video.play(); video.pause(); run(2000)") == 0)
+        // Short of data while it plays: not while the last of it may be running out, nor for a jump.
+        #expect(said("video.readyState = 4; video.play(); video.readyState = 2; fire('waiting', { target: video }); run(500)") == 0)
+        #expect(said("video.currentTime = 9000; fire('seeking', { target: video }); run(500)") == 0)
+        #expect(said("run(700)") == 1)
     }
 
     @Test func spaceElsewhereIsNotForTheVideo() {
@@ -172,5 +194,16 @@ import Testing
         #expect(c.evaluateScript("pressed").toInt32() == 1)
         // The site only turned it down: no play button in sight.
         #expect(!paused(c, after: "buttons = []; video.muted = false; video.volume = 1; pass(3000); \(shut)"))
+    }
+}
+
+@Suite struct SafariVersionTests {
+    @Test func itsThisMacsOwn() {
+        #expect(Atlast.safariVersion("26.6.2", mac: (26, 6)) == "26.6.2")
+        #expect(Atlast.safariVersion("26.4", mac: (26, 3)) == "26.4")
+        #expect(Atlast.safariVersion(nil, mac: (26, 6)) == "26.6")
+        #expect(Atlast.safariVersion("beta 3", mac: (27, 0)) == "27.0")
+        #expect(Atlast.userAgent.contains(" Version/\(Atlast.safariVersion) Safari/605.1.15"))
+        #expect(Atlast.safariVersion.hasPrefix("26.") || Atlast.safariVersion > "27")
     }
 }

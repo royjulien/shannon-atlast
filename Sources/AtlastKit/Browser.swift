@@ -5,7 +5,21 @@ import Security
 
 enum Atlast {
     /// Safari's user agent, so sites (Google sign-in in particular) treat Atlast as a full browser.
-    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safariVersion) Safari/605.1.15"
+
+    /// This Mac's own Safari: the same WebKit as ours, and sites work around the faults of each one by its number.
+    /// Saying 26.0 on a newer one kept Netflix's cure for a player that stops pausing (from 26.4) switched off.
+    static let safariVersion: String = {
+        let safari = NSDictionary(contentsOfFile: "/Applications/Safari.app/Contents/Info.plist")?["CFBundleShortVersionString"] as? String
+        let mac = ProcessInfo.processInfo.operatingSystemVersion
+        return safariVersion(safari, mac: (mac.majorVersion, mac.minorVersion))
+    }()
+
+    /// Without Safari to ask, the Mac's own number, which is the same since 26.
+    static func safariVersion(_ safari: String?, mac: (Int, Int)) -> String {
+        if let safari, safari.wholeMatch(of: /\d+(\.\d+){1,2}/) != nil { return safari }
+        return "\(mac.0).\(mac.1)"
+    }
 
     /// Passkeys in a web view need an entitlement Apple grants to browsers. Without it, WebKit turns
     /// every passkey request down without asking for Touch ID, and sites like Google stop at "Something
