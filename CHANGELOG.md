@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.11
+
+New:
+
+- After your AIs have finished three jobs, a small card at the foot of the sidebar asks for a star on GitHub. One click adds it if you use GitHub's `gh`, or else opens the page. Say "Not now" and it asks once more, two weeks later at the earliest, then never again. It doesn't ask if `gh` says you've given one.
+
 ## 0.2.10
 
 Better:

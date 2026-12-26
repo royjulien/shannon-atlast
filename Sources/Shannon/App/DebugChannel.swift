@@ -1231,6 +1231,9 @@ final class DebugChannel {
         case "update":
             // update <version|none>: as if that version were downloaded; update restart: the sidebar's button.
             if a1 == "restart" { AppDelegate.restartToUpdate() } else { Updater.shared.pretend(a1 == "none" ? nil : a1) }
+        case "star":
+            // star: as if the third job had just ended. star give | no: the card's buttons.
+            if a1 == "give" { StarAsking.shared.give() } else if a1 == "no" { StarAsking.shared.notNow() } else { StarAsking.shared.pretend() }
         case "resumeAll":
             model.resumeAll()
         case "closeChats":

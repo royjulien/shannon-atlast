@@ -17,6 +17,7 @@ Shannon Atlast has no account, no ads and no tracking. There's no Shannon server
 | Once a week, with the ad blocker on | pgl.yoyo.org | A request for the list of ad servers. Nothing about you |
 | Once a day | GitHub | A check for a new version of Shannon |
 | The right panel is open on a project that's on GitHub | GitHub | Questions about its pull requests, signed in as you |
+| Shannon is about to ask you for a star, and `gh` is on your Mac | GitHub | Whether you've given one already, signed in as you. Press **Star**, and the star is added. Stars are public |
 | You press **Install** for an AI | The maker of that AI. For Gemini, also nodejs.org and npm | A download |
 
 The first line is the big one. What you tell an AI goes to its maker, as it does in the AI's own app. Your plan and your settings there decide what they do with it.
@@ -87,7 +88,7 @@ You may want to know, before you let an app do this much:
 - It reads the chats of Claude Code, ChatGPT, Grok and Gemini on your Mac, to show them. It never changes them.
 - It adds its browser to Claude Code's settings when it opens, under the name `atlast`. It copies your `~/.claude.json` first if it has to write in it itself.
 - It runs your [routines](../places/scheduled.md) on time, while it's open.
-- It runs `git` and GitHub's `gh` while the right panel is open, to show your changes. They only look, until you press a button there.
+- It runs `git` and GitHub's `gh` while the right panel is open, to show your changes. They only look, until you press a button there. It also runs `gh` before it asks you for a star.
 - It copies from Chrome only when you ask, and macOS asks you for Chrome's key first. Chrome's own files are never changed. In a profile that came from Chrome, Shannon also lists the sites Chrome has passwords for.
 - If Shannon freezes, it writes down where it got stuck, in a file on your Mac. Nobody gets it unless you send it.
 

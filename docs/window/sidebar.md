@@ -106,6 +106,7 @@ Each browser profile remembers whether the panel is open. [What changed](../code
 
 ## Good to know
 
+- After your AIs have finished 3 jobs, a small card at the foot asks for a star on GitHub. **Star** adds it if GitHub's `gh` is signed in on your Mac, or else opens the page. Press **Not now** and it asks once more, 2 weeks later at the earliest, and then never again.
 - A window shows the projects of its own browser profile, and those with a chat in it. A project that isn't in the list belongs to another profile. Go to that profile, or find its chats with `⌘K`.
 - In a narrow window the sidebar folds by itself. Its button opens it over the page.
 - Your name at the foot is your Claude account. Your other AIs are in **Settings › AI**.

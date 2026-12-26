@@ -252,6 +252,7 @@ struct WindowContentView: View {
             // At the foot of the sidebar when there is one.
             if !model.tabsOnLeft {
                 ElsewhereTile(windowID: windowID, model: model, box: Look.target)
+                StarTile(box: Look.target)
                 UpdateTile(box: Look.target)
                 LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { SettingsPanel.shared.toggle(windowID: windowID, model: model) }
             }
