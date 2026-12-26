@@ -292,6 +292,8 @@ public final class AtlastWindow {
     public func tabRowContains(_ point: CGPoint) -> Bool {
         browser.tabRows.values.contains { $0.frame.insetBy(dx: -2, dy: -2).contains(point) }
     }
+    /// What a press there is on, for a window that isn't in front (TabPress). `view`: what it landed on.
+    public func tabPress(at point: CGPoint, on view: NSView) -> TabPress? { browser.press(at: point, on: view) }
     /// The page, each of its corners this round, and carried on past its frame by `reach`, under the sidebar and the
     /// right panel (Safari-like). `foot`: how much of its bottom something floats over.
     public func page(corners: RectangleCornerRadii = .init(), reach: EdgeInsets = .init(), foot: CGFloat = 0) -> some View {
@@ -520,6 +522,8 @@ public final class AtlastWindow {
     }
     /// "Move Tab to New Window".
     public func debugMoveToNewWindow(_ n: Int) { if browser.currentProfile.tabs.indices.contains(n) { browser.moveToNewWindow(browser.currentProfile.tabs[n]) } }
+    /// The same menu's "Move Tab to Other Window".
+    public func debugMoveToOtherWindow(_ n: Int) { if browser.currentProfile.tabs.indices.contains(n), let other = browser.otherWindows.first { browser.moveToWindow(browser.currentProfile.tabs[n], other) } }
     /// The row's band on the screen.
     public var debugBand: CGRect? { browser.tabBand }
     /// Its tabs, what's drawn of a drag, and the page it shows.

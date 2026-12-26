@@ -14,6 +14,8 @@ public enum TabLook: Sendable {
     /// Safari's tabs share the whole row.
     var most: CGFloat { switch self { case .cards: 200; case .safari: .infinity; case .chrome: 212 } }
     var pin: CGFloat { self == .chrome ? 40 : 32 }
+    /// How wide a pinned tab is in a row this high.
+    static func pin(_ height: CGFloat) -> CGFloat { height > 32 ? 40 : 32 }
 }
 
 /// The row of tabs: whose they are, pinned ones, yours, a new one, and at the end Claude's, a group per chat. A tab
@@ -238,6 +240,26 @@ struct ChromeTabShape: Shape {
     }
 }
 
+/// "Move Tab to Other Window", or which one when the profile has several. Nothing when it has none.
+struct OtherWindowMenu: View {
+    let what: String
+    let move: (Browser) -> Void
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let others = browser.otherWindows
+        if others.count == 1 {
+            Button("Move \(what) to Other Window") { move(others[0]) }
+        } else if !others.isEmpty {
+            Menu("Move \(what) to Window") {
+                ForEach(others, id: \.windowID) { other in
+                    Button(other.currentTab?.displayTitle ?? "New tab") { move(other) }
+                }
+            }
+        }
+    }
+}
+
 /// A tab's right-click menu, in every style.
 struct TabMenu: View {
     let tab: BrowserTab
@@ -248,6 +270,7 @@ struct TabMenu: View {
         Button(tab.pinned ? "Unpin Tab" : "Pin Tab") { if tab.pinned { browser.unpin(tab) } else { browser.pin(tab) } }
         if tab.showsSound { Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMuted() } }
         Button("Move Tab to New Window") { browser.moveToNewWindow(tab) }.disabled(!browser.canMoveToNewWindow)
+        OtherWindowMenu(what: "Tab") { browser.moveToWindow(tab, $0) }
         Divider()
         Button("Close Tab") { browser.close(tab) }
         Button("Close Other Tabs") { browser.closeOtherTabs(than: tab) }

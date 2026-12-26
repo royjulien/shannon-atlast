@@ -55,6 +55,17 @@ struct TabRowPlace: Equatable {
         return CGPoint(x: frame.minX + others.reduce(0) { $0 + $1.1 + gap }, y: frame.minY)
     }
 
+    /// What's at a point, and its frame.
+    func item(at point: CGPoint) -> (id: String, frame: CGRect)? {
+        var left = frame.minX
+        for (id, width) in zip(ids, widths) {
+            let place = CGRect(x: left, y: frame.minY, width: width, height: frame.height)
+            if place.contains(point) { return (id, place) }
+            left += width + gap
+        }
+        return nil
+    }
+
     /// The place among the others that's nearest for a tab held with its middle at `x`. `closed`: places it can't take.
     func index(at x: CGFloat, of id: String, closed: Set<Int> = []) -> Int {
         let half = size(of: id).width / 2

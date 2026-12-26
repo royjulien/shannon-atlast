@@ -48,6 +48,9 @@ import Testing
         #expect(row.index(at: -500, of: "c") == 0)
         #expect(row.index(at: 5000, of: "c") == 3)
         #expect(row.index(at: 5000, of: "z") == 4)
+        // What a press is on: a tab, or the gap between two.
+        #expect(row.item(at: CGPoint(x: 190, y: 20))?.id == "b" && row.item(at: CGPoint(x: 190, y: 20))?.frame == CGRect(x: 184, y: 6, width: 60, height: 32))
+        #expect(row.item(at: CGPoint(x: 182, y: 20)) == nil && row.item(at: CGPoint(x: 190, y: 40)) == nil && row.item(at: CGPoint(x: 460, y: 20)) == nil)
         // Put where a place is, it's that place.
         for id in ["a", "b", "c", "d", "z"] {
             for place in 0...(id == "z" ? 4 : 3) {

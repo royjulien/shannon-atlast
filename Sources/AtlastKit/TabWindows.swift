@@ -185,6 +185,29 @@ extension Browser {
         tabsGone(from: set)
     }
 
+    var windowID: ObjectIdentifier { ObjectIdentifier(self) }
+
+    /// The profile's other windows, which its tabs can go to.
+    var otherWindows: [Browser] {
+        app.openBrowsers.filter { $0 !== self && $0.claimed && $0.currentProfile !== currentProfile && $0.currentProfile.home === currentProfile.home }
+    }
+
+    /// From the menu: to the end of another window's tabs, and shown there.
+    func moveToWindow(_ tab: BrowserTab, _ other: Browser) { moveToWindow([tab], showing: tab, other) }
+    func moveToWindow(_ group: TabGroup, _ other: Browser) {
+        let tabs = members(of: group.id)
+        if let lead = lead(of: tabs, in: currentProfile) { moveToWindow(tabs, showing: lead, other) }
+    }
+
+    private func moveToWindow(_ tabs: [BrowserTab], showing lead: BrowserTab, _ other: Browser) {
+        // The menu can stay open while a window closes or goes to another profile.
+        guard let set = profile(holding: lead.id), otherWindows.contains(where: { $0 === other }) else { return }
+        other.takeIn(tabs, from: set)
+        other.window?.makeKeyAndOrderFront(nil)
+        other.select(lead)
+        tabsGone(from: set)
+    }
+
     /// Whether a tab has a window to leave: a window's only tab, with nothing else in it, is there already.
     var canMoveToNewWindow: Bool { app.openPageWindow != nil && !(currentProfile.tabs.count == 1 && holdsOnlyTabs?() == true) }
 
