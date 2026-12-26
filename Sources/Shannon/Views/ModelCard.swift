@@ -2,7 +2,7 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// How hard the AI thinks before it answers: a dot for each, small to big, the one picked raised.
+/// How hard the AI thinks before it answers: a dot for each, small to big and warmer, the one picked raised.
 struct EffortDots: View {
     let efforts: [(id: String, name: String)]
     let effort: String?
@@ -14,7 +14,7 @@ struct EffortDots: View {
             ForEach(Array(efforts.enumerated()), id: \.element.id) { i, option in
                 let on = option.id == effort
                 Button { if !on { pick(option.id) } } label: {
-                    Circle().fill(.look(on || over == option.id ? Look.text : Look.muted)).frame(width: 5 + CGFloat(i) * 2, height: 5 + CGFloat(i) * 2)
+                    Circle().fill(Look.effort(option.id)).opacity(on || over == option.id ? 1 : 0.55).frame(width: 5 + CGFloat(i) * 2, height: 5 + CGFloat(i) * 2)
                         .frame(maxWidth: .infinity).frame(height: 28)
                         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(on ? 1 : 0))
                         .contentShape(.rect)
@@ -50,6 +50,19 @@ extension AppModel {
 
     func otherEffort(ofPane paneID: UUID, model: AIModel?) -> String? {
         effort(ofPane: paneID) ?? model?.defaultEffort
+    }
+
+    /// The efforts a chat's model takes, least to most, and the one it answers with.
+    func efforts(ofPane paneID: UUID, info: StatusLineInfo?) -> (all: [(id: String, name: String)], current: String?) {
+        if let ai = ai(ofPane: paneID), ai != .claude {
+            let now = otherModel(ofPane: paneID, ai: ai)
+            return ((now?.efforts ?? []).map { ($0.id, $0.name) }, otherEffort(ofPane: paneID, model: now))
+        }
+        let now = pickedClaudeModel(ofPane: paneID) ?? info?.model ?? agents[paneID]?.usage?.model
+        let option = now.flatMap { now in ModelChoice.options(including: now).first { ClaudeModels.same($0.id, now) } }
+        if option?.efforts?.isEmpty == true { return ([], nil) }
+        return (ModelChoice.efforts(of: option).map { ($0.level, $0.name) },
+                effort(ofPane: paneID, reported: info?.effort) ?? option.flatMap { ModelChoice.savedEffort(model: $0.id) ?? $0.defaultEffort })
     }
 
     func pickOtherModel(_ id: String, ai: AIProvider, inPane paneID: UUID) {

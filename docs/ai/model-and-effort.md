@@ -3,7 +3,7 @@ title: Model, effort and permissions
 description: Pick which model answers, how hard it thinks, and what it may do without asking you.
 ---
 
-Click the ring with the model's name in the message field. A card opens: **This session**. Everything about how this chat answers is there. Close it with `esc`, the ×, or a click next to it.
+The message field shows which model answers and at which effort. Click them, or the ring next to them. A card opens: **This session**. Everything about how this chat answers is there. Close it with `esc`, the ×, or a click next to it.
 
 ![Everything about this chat, in one card](../images/session.webp)
 
@@ -27,6 +27,8 @@ You can also type it. In a Claude chat, type `/model` and a space, then pick.
 ## Change the effort
 
 Effort is how long the AI thinks before it answers. Click a dot, from least on the left to most on the right. More effort takes longer.
+
+The message field shows the effort next to the model. Its color gets warmer as it goes up, from grey at **Low** to violet, pink and orange together at **Max**.
 
 Claude has **Low**, **Medium**, **High**, **Extra high** and **Max**. Some models have fewer. ChatGPT and Grok models have their own. Gemini has no effort to pick, so you don't see it there.
 

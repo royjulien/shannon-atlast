@@ -396,6 +396,8 @@ public struct ClaudeUsage: Sendable, TranscriptReader {
                 signedOut = ClaudeAccountStatus.isSignedOutError(obj)
                 if signedOut { lastReplyAt = time ?? lastReplyAt }
                 if let level = obj["effort"] as? String { effort = level }
+                // Another model that says none: not the last one's.
+                else if let now = (obj["message"] as? [String: Any])?["model"] as? String, now != "<synthetic>", now != model { effort = nil }
             }
             guard let message = obj["message"] as? [String: Any],
                   let usage = message["usage"] as? [String: Any] else { return }
