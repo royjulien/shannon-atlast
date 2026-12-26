@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Dragging web tabs, as in Chrome: along their row, out of it into a window of their own, and into the row of
-// another window of the same profile. This file is the row's side: where each tab is drawn meanwhile. What a
+// Dragging web tabs, and whole groups of them by their label, as in Chrome: along their row, out of it into a window
+// of their own, and into the row of another window of the same profile. This file is the row's side: where each tab is drawn meanwhile. What a
 // drag does, and where the tab goes, is TabPull.
 
 /// How wide each tab of a row is: all the same, each between its own least and most, so together they fill the
@@ -42,20 +42,27 @@ struct TabRowPlace: Equatable {
         CGSize(width: ids.firstIndex(of: id).map { widths[$0] } ?? visitor, height: frame.height)
     }
 
+    func without(_ gone: Set<String>) -> TabRowPlace {
+        var row = self
+        let left = zip(ids, widths).filter { !gone.contains($0.0) }
+        (row.ids, row.widths) = (left.map(\.0), left.map(\.1))
+        return row
+    }
+
     /// Where a tab's left edge is at a place among the others, counted without it.
     func origin(_ place: Int, of id: String) -> CGPoint {
         let others = zip(ids, widths).filter { $0.0 != id }.prefix(max(place, 0))
         return CGPoint(x: frame.minX + others.reduce(0) { $0 + $1.1 + gap }, y: frame.minY)
     }
 
-    /// The place among the others that's nearest for a tab held with its middle at `x`.
-    func index(at x: CGFloat, of id: String) -> Int {
+    /// The place among the others that's nearest for a tab held with its middle at `x`. `closed`: places it can't take.
+    func index(at x: CGFloat, of id: String, closed: Set<Int> = []) -> Int {
         let half = size(of: id).width / 2
         var best = 0, nearest = CGFloat.infinity, left = frame.minX
         let others = zip(ids, widths).filter { $0.0 != id }.map(\.1)
         for place in 0...others.count {
             let away = abs(left + half - x)
-            if away < nearest { nearest = away; best = place }
+            if away < nearest, !closed.contains(place) { nearest = away; best = place }
             if place < others.count { left += others[place] + gap }
         }
         return best
@@ -115,15 +122,33 @@ struct TabRowLayout: Equatable {
     func offset(_ index: Int) -> CGFloat { shift.offset(index, widths, gap: gap, held: held) }
 }
 
-/// A tab held over a window's row, or just let go: what that window draws.
+/// A tab or a group held over a window's row, or just let go: what that window draws. A held group is folded into its
+/// label, so it takes one place, as a tab does.
 struct TabDrag: Equatable {
     enum Phase { case held, dropped, cancelled }
-    let tab: BrowserTab.ID
+    /// TopItem.id
+    let item: String
     let row: TabRowPlace.Kind
     /// Where it would land, counted without it; nil while it's out of this window's row.
     var to: Int?
     /// Let go or given up, the tab is already where it goes: only its picture still glides there.
     var phase = Phase.held
+
+    func holds(_ id: String) -> Bool { phase == .held && item == id }
+}
+
+/// What a drag can pick up.
+enum HeldItem {
+    case tab(BrowserTab)
+    case group(String)
+
+    /// TopItem.id
+    var id: String {
+        switch self {
+        case .tab(let tab): "t-\(tab.id)"
+        case .group(let id): "g-\(id)"
+        }
+    }
 }
 
 struct TabRowsKey: PreferenceKey {
@@ -137,8 +162,11 @@ extension Browser {
     /// How a row makes room now. `ids`: what it shows, in order (TopItem.id).
     func shift(in row: TabRowPlace.Kind, _ ids: [String]) -> TabShift {
         guard let drag = tabDrag, drag.phase == .held, drag.row == row else { return TabShift() }
-        return TabShift(from: ids.firstIndex(of: "t-\(drag.tab)"), to: drag.to)
+        return TabShift(from: ids.firstIndex(of: drag.item), to: drag.to)
     }
+
+    /// The group in hand over this window's row, or out of it.
+    var heldGroup: TabGroup? { tabDrag.flatMap { drag in tabLists.lazy.flatMap(\.groups).first { "g-\($0.id)" == drag.item } } }
 
     /// A row slides as the tab moves over it, and back when it's given up. Dropped, the tab takes the place
     /// made for it: nothing moves.
@@ -162,8 +190,8 @@ extension View {
     /// What tells the browser where its rows are, on the whole strip: a tab held over it belongs to this window.
     func tabStripPlace() -> some View { modifier(TabStripPlace()) }
 
-    /// A tab that can be picked up.
-    func draggable(_ tab: BrowserTab) -> some View { modifier(DraggableTab(tab: tab)) }
+    /// A tab, or a group by its label, that can be picked up.
+    func draggable(_ item: HeldItem) -> some View { modifier(Draggable(item: item)) }
 }
 
 private struct TabStripPlace: ViewModifier {
@@ -190,46 +218,58 @@ private struct TabStripPlace: ViewModifier {
     }
 }
 
-private struct DraggableTab: ViewModifier {
-    let tab: BrowserTab
+private struct Draggable: ViewModifier {
+    let item: HeldItem
     @Environment(Browser.self) private var browser
     @State private var frame: CGRect = .zero
 
     func body(content: Content) -> some View {
         content
-            .opacity(browser.tabDrag?.tab == tab.id ? 0 : 1)
+            .opacity(browser.tabDrag?.item == item.id ? 0 : 1)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             // Only the start: from there on the drag follows the mouse itself (TabPull), so it goes on whatever
             // happens to this view.
             .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged {
-                TabPull.pickUp(tab, at: $0.startLocation, frame: frame, in: browser)
+                TabPull.pickUp(item, at: $0.startLocation, frame: frame, in: browser)
             })
     }
 }
 
-/// The floating copy of the tab held over this window's row, above everything in the window.
+/// The floating copy of what's held over this window's row, above everything in the window.
 struct DragGhostLayer: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
         GeometryReader { geo in
-            if let drag = browser.tabDrag, drag.to != nil || drag.phase != .held, let tab = browser.tab(drag.tab) {
-                let origin = geo.frame(in: .global).origin, picture = browser.tabPicture, named = picture.width > TabLook.iconOnly
-                HStack(spacing: 9) {
-                    Favicon(url: tab.address, title: tab.displayTitle)
-                    if named {
-                        Text(tab.displayTitle).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
+            if let drag = browser.tabDrag, drag.to != nil || drag.phase != .held {
+                let origin = geo.frame(in: .global).origin, picture = browser.tabPicture
+                Group {
+                    if let group = browser.heldGroup { label(group) }
+                    else if let tab = browser.tab(drag.item) { self.tab(tab, named: picture.width > TabLook.iconOnly) }
                 }
-                .padding(.horizontal, named ? 10 : 0)
                 .frame(width: picture.width, height: picture.height)
-                .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).shadow(color: .black.opacity(0.35), radius: 12, y: 5))
                 .offset(x: picture.minX - origin.x, y: picture.minY - origin.y)
                 .animation(drag.phase == .held ? nil : .snappy(duration: TabPull.glide), value: picture)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func tab(_ tab: BrowserTab, named: Bool) -> some View {
+        HStack(spacing: 9) {
+            Favicon(url: tab.address, title: tab.displayTitle)
+            if named {
+                Text(tab.displayTitle).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, named ? 10 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).shadow(color: .black.opacity(0.35), radius: 12, y: 5))
+    }
+
+    private func label(_ group: TabGroup) -> some View {
+        GroupChip(group: group, count: browser.held(group).count, folded: true).padding(.horizontal, 2).shadow(color: .black.opacity(0.35), radius: 12, y: 5)
     }
 }
