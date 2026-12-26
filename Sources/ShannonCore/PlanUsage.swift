@@ -213,13 +213,16 @@ public struct PlanUsage: Equatable, Sendable {
         return week.elapsed(now: now) == nil ? nil : "At this pace you’re good for the week."
     }
 
-    /// "3d 4h 12m", "2h 10m", "9m".
+    /// As exact as it's close: "3 days", "5 hours", then from three hours on "2h 10m", "45m".
     static func left(until date: Date, now: Date) -> String {
-        let minutes = max(1, Int(date.timeIntervalSince(now)) / 60), days = minutes / 1440, hours = minutes / 60
-        return (days > 0 ? "\(days)d " : "") + (hours > 0 ? "\(hours % 24)h " : "") + "\(minutes % 60)m"
+        func some(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
+        let minutes = max(1, Int(date.timeIntervalSince(now)) / 60), hours = (minutes + 30) / 60
+        if hours >= 24 { return some((minutes + 720) / 1440, "day") }
+        if minutes >= 180 { return some(hours, "hour") }
+        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)m")
     }
 
-    /// "in 2h 10m" within a day, then "Fri 3 PM".
+    /// "in 5 hours" within a day, then "Fri 3 PM".
     public static func when(_ date: Date, now: Date) -> String {
         if date.timeIntervalSince(now) < 86_400 { return "in " + left(until: date, now: now) }
         return date.formatted(.dateTime.weekday(.abbreviated).hour())

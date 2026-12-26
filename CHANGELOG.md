@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.23
+
+Better:
+
+- The time until your limit starts over is easier to read: "resets in 3 days", then "resets in 5 hours", then "resets in 2h 10m" or "45m" once it's close.
+
 ## 0.2.22
 
 Better:
