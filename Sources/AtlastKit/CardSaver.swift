@@ -60,8 +60,8 @@ struct TypedCard: Equatable {
 ///
 /// The page script (Autofill's, in its own content world) says what's in the card fields as you leave them, and when
 /// something is sent. The code on the back is never read, only whether it's there. What's typed stays in memory, for that
-/// page, until the offer is answered; it goes to the profile's keychain item, and only with a click. Never in Claude's
-/// tabs or in private ones.
+/// page, until the offer is answered; it goes to the profile's keychain item, and only with a click. In Claude's tabs only
+/// a card you typed yourself. Never in private ones.
 @MainActor @Observable
 final class CardSaver {
     static let shared = CardSaver()
@@ -188,7 +188,7 @@ struct KeepCardQuestion: View {
 
     var body: some View {
         PageQuestion(symbol: "creditcard", title: offer.known == nil ? "Keep this card?" : "Update this card?",
-                     detail: "It goes in your Mac’s keychain\(offer.profileName.isEmpty ? "" : ", with \(offer.profileName)"). Not the code on the back. Claude never sees it.",
+                     detail: "It goes in your Mac’s keychain\(offer.profileName.isEmpty ? "" : ", with \(offer.profileName)"). Not the code on the back. Claude can’t read the cards you keep.",
                      close: ("Not now", { saver.dismiss(offer) })) {
             VStack(spacing: 8) {
                 QuestionLine(name: "Card", value: offer.title)

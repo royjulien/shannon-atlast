@@ -6,6 +6,10 @@ Better:
 
 - The time until your limit starts over is easier to read: "resets in 3 days", then "resets in 5 hours", then "resets in 2h 10m" or "45m" once it's close.
 
+Fixed:
+
+- Pay by typing your card in one of your AI's tabs, and Shannon now offers to keep it, as it does in your own tabs. A card your AI typed isn't offered.
+
 ## 0.2.22
 
 Better:

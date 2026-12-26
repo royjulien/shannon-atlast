@@ -180,9 +180,10 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String,
               let webView = message.webView else { return }
-        // A Claude tab: only while Claude is waiting for you there, and only sign-ins.
-        if let session = Self.session(of: webView) {
-            guard session.state == .needsYou, !["cards-here", "card", "sent", "entries"].contains(type), body["kind"] as? String != "card" else { return }
+        // A Claude tab: only while Claude is waiting for you there, and only sign-ins. But a card you typed there yourself is
+        // yours to keep, whoever sends it.
+        if let session = Self.session(of: webView), !(type == "card" && body["hand"] as? Bool == true), type != "sent" {
+            guard session.state == .needsYou, !["cards-here", "card", "entries"].contains(type), body["kind"] as? String != "card" else { return }
         }
         switch type {
         case "cards-here":
@@ -645,9 +646,19 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         const now = JSON.stringify(card);
         if (now === cardTold) return;
         cardTold = now;
-        post({ type: 'card', card });
+        post({ type: 'card', card, hand: numberByHand ?? cardByHand });
       };
+      // Whether you typed it, not Claude, whose typing is the page's own events.
+      let numberByHand = null, cardByHand = false;
       const ofCard = el => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) && cardKind(el) !== null;
+      for (const type of ['input', 'change']) document.addEventListener(type, e => {
+        if (!ofCard(e.target)) return;
+        // A page's script sends events of its own as you type: only another number is another hand's.
+        const number = cardKind(e.target) === 'number', digits = e.target.value.replace(/\\D/g, '');
+        if (e.isTrusted) { cardByHand = true; if (number) { numberByHand = true; handTyped = digits; } }
+        else if (number && digits !== handTyped) numberByHand = false;
+      }, true);
+      let handTyped = '';
       for (const type of ['focusout', 'change']) document.addEventListener(type, e => { if (ofCard(e.target)) tellCard(); }, true);
       // The code is often last, and the page can be gone right after: said as soon as it's there.
       document.addEventListener('input', e => { if (e.target instanceof HTMLInputElement && cardKind(e.target) === 'csc') tellCard(); }, true);
