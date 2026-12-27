@@ -111,9 +111,8 @@ public struct PastChatIndex: Sendable {
         var mirror = AIMirror(ai: ai), said: String?
         func take(_ lines: [String]) {
             for line in lines where said == nil {
-                guard let line = TranscriptLine.object(line), line["type"] as? String == "user",
-                      let text = (line["message"] as? [String: Any])?["content"] as? String, !text.isEmpty else { continue }
-                said = text
+                guard let text = TranscriptLine.object(line).flatMap(AIMirror.written), !text.isEmpty else { continue }
+                said = Conversation.withoutImageMarkers(text)
             }
         }
         if file.pathExtension == "json" {
