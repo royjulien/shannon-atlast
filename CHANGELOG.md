@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.32
+
+Better:
+
+- In the sidebar, an AI's logo has clear space around it inside the chat's circle, so the circle's color is easy to see: blue for done, yellow for needs you, orange for working.
+
 ## 0.2.31
 
 Better:
