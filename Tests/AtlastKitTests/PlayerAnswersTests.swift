@@ -174,6 +174,35 @@ import Testing
         #expect(!paused(c, after: "players['watch-1'].play = players['watch-1'].pause = () => {}; space(); pass(600); pass(500)"))
     }
 
+    /// Netflix holds a click for 300 ms, in case a second one makes it full screen: its own count of the clicks.
+    @Test func netflixDoesNotWaitForASecondClick() {
+        let c = start(Self.netflix + """
+        ; minds['watch-1'].paused = false; var count = 0, wait, full = 0, event;
+        var picture = Object.assign(new Element('div'), { dispatchEvent(e) { deliver(Object.assign(e, { composedPath: () => [picture, body] })); } });
+        var deliver = e => {
+          const outer = event; event = e;
+          let stopped = false; e.stopImmediatePropagation = () => { stopped = true; };
+          fire('click', e);
+          if (!stopped) { count++; wait ||= window.setTimeout(() => { wait = 0; if (count > 1) full++; else minds['watch-1'].paused ? players['watch-1'].play() : players['watch-1'].pause(); count = 0; }, 300); }
+          event = outer;
+        };
+        var tap = (more) => deliver(person(picture, Object.assign({ timeStamp: now }, more)));
+        """)
+        #expect(paused(c, after: "tap(); pass(1)"))
+        #expect(!paused(c, after: "pass(1000); tap(); pass(1)"))
+        // Twice: full screen, and the film as it was. A third in a row is nothing.
+        #expect(!paused(c, after: "pass(1000); tap(); pass(150); tap({ detail: 2 }); pass(1)"))
+        #expect(c.evaluateScript("full").toInt32() == 1)
+        #expect(!paused(c, after: "pass(100); tap({ detail: 3 }); pass(1000)"))
+        // Slower than Netflix's own time for it: two clicks.
+        #expect(paused(c, after: "tap(); pass(1); pass(400); tap({ detail: 2 }); pass(400); tap({ detail: 3 }); pass(1)"))
+        #expect(c.evaluateScript("full").toInt32() == 1)
+        // Elsewhere than on the picture, its own time stands.
+        #expect(paused(c, after: "pass(1000); tap({ clientY: 900 }); pass(200)"))
+        #expect(!paused(c, after: "pass(100)"))
+        #expect(c.evaluateScript("window.setTimeout(() => {}, 300); timers.at(-1).at - now").toInt32() == 300)
+    }
+
     @Test func playedFromElsewhereTheSiteIsTold() {
         let c = start(Self.netflix)
         #expect(c.evaluateScript("minds['watch-1'].paused = true; video.paused = true; video.play(); pass(1100); minds['watch-1'].paused").toBool() == false)

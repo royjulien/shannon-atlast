@@ -232,6 +232,47 @@ final class PlayerAnswers: NSObject, WKScriptMessageHandler {
         try { tell(p, play); e.preventDefault(); } catch {}
       }, true);
 
+      // Netflix holds a click on the picture for 300 ms, in case a second one makes it full screen. Its own answer
+      // comes at once instead. At a second click within its time, the film goes on as it was, and the click it has
+      // already answered is given again, so it counts two: full screen.
+      let first = null, held = [], full = -1e9, hurries = false;
+      const hurry = () => {
+        if (hurries) return;
+        hurries = true;
+        window.setTimeout = new Proxy(window.setTimeout, {
+          apply(target, self, args) {
+            const [run, wait, ...more] = args;
+            if (typeof run !== 'function' || !(wait >= 150 && wait <= 350) || !held.includes(window.event)) return Reflect.apply(target, self, args);
+            if (first) first.answered = true;
+            return Reflect.apply(target, self, [run, 0, ...more]);
+          }
+        });
+      };
+      addEventListener('click', e => {
+        if (!window.netflix || !e.isTrusted) return;
+        const was = first, v = e.button || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey ? null : main();
+        first = null;
+        held = [];
+        if (!v || e.composedPath().some(el => el instanceof Element && el.matches('button, a[href], input, [role=button], [role=slider], [role^=menuitem], [role=dialog]'))) return;
+        const r = v.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+        if (e.timeStamp - full < 300) { e.stopImmediatePropagation(); return; } // a third
+        hurry();
+        if (!was || !was.answered || was.v !== v || e.timeStamp - was.at >= 300) {
+          first = { v, at: e.timeStamp, paused: v.paused, answered: false };
+          held = [e];
+          return;
+        }
+        if (v.paused !== was.paused) {
+          const p = own(v), play = !was.paused;
+          try { p ? tell(p, play) : play ? v.play().catch(() => {}) : v.pause(); } catch {}
+        }
+        full = e.timeStamp;
+        const again = new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, clientX: e.clientX, clientY: e.clientY });
+        held = [e, again];
+        e.composedPath()[0].dispatchEvent(again);
+      }, true);
+
       // Played from elsewhere (Control Center, headphones): a player that still thinks it's paused is told.
       let look = null;
       addEventListener('play', e => {
