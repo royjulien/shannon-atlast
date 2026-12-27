@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.35
+
+Fixed:
+
+- A ChatGPT chat could turn yellow and show a card with nothing to answer, only a "Latest" button, while it was still working. That was its terminal scrolled up. The chat now goes on showing that it works, also when text is selected or a step is open in the terminal, and takes your messages as usual.
+
 ## 0.2.34
 
 Better:

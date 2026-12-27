@@ -208,6 +208,26 @@ import Testing
         #expect(AIScreen.read(["» hello", "", "Working (3s • esc to interrupt)", "", "» Ask Codex to do anything"] + foot, by: .openai).state == .field)
     }
 
+    /// Its terminal scrolled up, with text selected or a step opened: the line under its field says how to get
+    /// back, not how to answer. (The first is a screen from a chat that turned yellow while it worked.)
+    @Test func scrolledUp() {
+        let above = ["■ An error from before.", "", "• Older words.", "", "Estimating wing pitch (14m 28s • esc to interrupt)", "  └ Tip: Use /archive to archive the current session.", "             New activity · ↓ Back to bottom · esc", "", "› Ask Codex to do anything", "",
+                     "  GPT-6.3 Astra max · ~/Documents/apps/video · on this mac i have installed a game.", "  make the g…"]
+        let scrolled = above + ["  New activity · enter/esc latest · ? shortcuts          ⚠ 4 warnings · f2 to view"]
+        #expect(AIScreen.read(scrolled, by: .openai) == AIScreen(.field))
+        #expect(AIScreen.said(scrolled, by: .openai) == nil && AIScreen.notices(scrolled, by: .openai).isEmpty)
+        for line in ["enter/esc latest", "esc latest", "New · enter/esc latest", "Retry history: ⌥</⌃home.  esc latest", "↑ Loading earlier messages… · New activity · enter/esc latest",
+                     "Selecting text · esc cancel", "⌃c copy · enter copy & follow · esc clear", "enter copy & follow · esc clear", "enter copy+↓ · esc", "esc clear",
+                     "New activity · ⌃c copy · enter copy & follow · esc clear", "↑ previous · ↓ next · enter expand · esc back", "enter collapse · esc back"] {
+            for text in ["Ask Codex to do anything", "1. look at the prices", "write this"] {
+                let screen = ["• Older words.", "", "› " + text, "", "  gpt-6.3 high · ~/shop", "  " + line]
+                #expect(AIScreen.read(screen, by: .openai).state == .field, "\(line) under \(text)")
+            }
+        }
+        // It still asks what it asks.
+        #expect(AIScreen.read(["  Trust this folder?", "", "› 1. Yes", "  2. No", "", "  enter continue · esc back"], by: .openai).state == .question)
+    }
+
     /// Codex's last line has the conversation's name: your first words, though the message was taken.
     @Test func namedUnderTheField() {
         let sent = "make the best video to go viral for our product, " + String(repeating: "and more ", count: 60)
