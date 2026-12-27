@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.30
+
+Better:
+
+- On Netflix, a click on the picture pauses and plays at once. Netflix itself waits a third of a second after every click, in case a second one makes it full screen. A double click still does, sooner too, and the film goes on as it was.
+
 ## 0.2.29
 
 Fixed:
