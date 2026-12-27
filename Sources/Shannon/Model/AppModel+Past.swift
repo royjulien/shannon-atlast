@@ -108,7 +108,15 @@ extension AppModel {
     }
 
     private func keptDraft(_ pane: UUID) -> KeptDraft? {
-        let draft = readerDrafts[pane], words = notTaken(pane)
+        var draft = readerDrafts[pane]
+        let words = notTaken(pane)
+        // Being written in a question's card, which may be gone by then.
+        let answers = typedAnswers.values.filter { $0.chat == pane && !$0.text.isEmpty }.map(\.text)
+        if !answers.isEmpty {
+            var with = draft ?? ReaderDraft()
+            with.text = (answers + [with.text]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            draft = with
+        }
         guard draft != nil || !words.isEmpty else { return nil }
         return KeptDraft(text: draft?.text ?? "", files: draft?.files.map(\.path) ?? [], memory: draft?.memory ?? DraftMemory(), unsent: words)
     }

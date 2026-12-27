@@ -279,12 +279,18 @@ struct ReaderView: View {
                 // Queued messages stay listed when you switch tabs and come back.
                 .onChange(of: pending) { _, list in model.readerDrafts[paneID, default: ReaderDraft()].pending = list }
                 .onChange(of: isBehindPage) { _, hidden in if !hidden { takeUpDraft() } }
-                .onChange(of: model.draftsGivenBack) { if !isBehindPage { takeUpDraft() } }
+                .onChange(of: model.draftsGivenBack) {
+                    guard !isBehindPage else { return }
+                    takeUpDraft()
+                    // Written for a question that's over: not the answer to the next one.
+                    if model.lateAnswers.remove(paneID) != nil, dialog != nil { midMessage = true }
+                }
             VStack(spacing: 8) {
                 if let windowID { AttentionLine(windowID: windowID, model: model, place: .chat, pane: paneID) }
                 if let dialog, let ask = simpleAsk {
                     if ask.isPermission, ask.runs { CommandBox(ask: ask) { pick($0, from: ask.current) } }
-                    else { ChoiceBox(ask: ask, leave: Self.leave(dialog, ask), press: { press($0, dialog) }) { pick($0, from: ask.current) } }
+                    else { ChoiceBox(ask: ask, words: model.typedAnswer(to: ask, in: paneID), leave: Self.leave(dialog, ask), press: { press($0, dialog) },
+                                   send: { model.sendTypedAnswer(to: ask, in: paneID); focusRequest += 1 }) { pick($0, from: ask.current) } }
                 } else if let dialog {
                     DialogBox(dialog: dialog, heading: Self.heading(dialog), asks: !dialog.isUpdating, press: { press($0, dialog) }) { option, current in pick(option, from: current) }
                 } else if agent?.status == .waiting {
@@ -1210,8 +1216,8 @@ struct ReaderView: View {
             attachments = []
             return
         }
-        // Claude's box as it draws it: nothing typed goes to it from here.
-        guard dialog == nil || midMessage || keepsLetters else { return }
+        // Over its box as it draws it, too: the message waits until that's answered. Send did nothing there, and had
+        // to be pressed again once the box was gone.
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
         deliver(text, attachments)

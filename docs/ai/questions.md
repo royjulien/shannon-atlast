@@ -27,7 +27,7 @@ Click one. Or use the keyboard, with nothing typed in the message field:
 - `⏎` picks.
 - `esc` leaves the question.
 
-If the card says **Or type an answer below.**, you can also answer in your own words. Type them in the message field and press `⏎`.
+To answer in your own words, click **Something else**, the last row of the card. Type them and press `⏎`. The message field below works too. If the question goes away before you send them, your words move to the message field.
 
 Were you in the middle of a message when the question came up? Then what you typed stays a message. It goes after you've answered. Keys also do nothing for the first moment, so you can't answer by accident.
 
@@ -68,7 +68,7 @@ If you enter the code in the page itself, your AI notices and goes on. See [Sign
 Their questions show in the chat, with the answers as buttons.
 
 - Click an answer, or use `↑` `↓` and `⏎`. Letters you type stay in the message field, as a message for later.
-- ChatGPT can also ask while it goes on working. Click an answer, type your own and press `⏎`, or click **Skip**. If it finishes first, the question goes away.
+- ChatGPT can also ask while it goes on working. Click an answer, type your own in **Something else**, or click **Skip**. If it finishes first, the question goes away.
 - Some of their screens show as their terminal draws them, with a button for each key you can press.
 - If Shannon doesn't know a screen, you see **Answer in the terminal**. The chat comes back when you've answered.
 

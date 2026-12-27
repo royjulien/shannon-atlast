@@ -1,6 +1,16 @@
-import Foundation
+import SwiftUI
 import AtlastKit
 import ShannonCore
+
+/// An answer being written in a question's card.
+struct TypedAnswer {
+    let token = UUID()
+    var text: String
+    /// Where the words go if the question is over first.
+    let chat: UUID?
+    /// The question, when it's one in an AI's terminal.
+    var ask: ClaudeAsk?
+}
 
 /// An AI's dialogs (a permission, /model, an update to install) are drawn in its terminal. Chat
 /// shows them itself (ReaderView's DialogBox); with that off, it switches the pane to the
@@ -60,6 +70,7 @@ extension AppModel {
         guard let on = options().first(where: \.selected), on.number == option.number else { return false }
         guard option.submits else { return true }
         guard on.label == option.label else { return false }
+        typedAnswers[paneID] = nil // answered another way
         view.send(txt: "\r")
         return true
     }
@@ -69,7 +80,70 @@ extension AppModel {
         guard let session = sessions.existing(paneID), let open = session.openDialog(waiting: true), open.keys.contains(key),
               open.ask?.title == seen.ask?.title, lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return }
         lastPick[paneID] = Date()
+        if key.leaves { typedAnswers[paneID] = nil }
         session.view.send(txt: key.key)
+    }
+
+    // MARK: Words written in a question's own card
+
+    /// `by`: its chat, or the question itself when it's asked in the browser. Once what it asks is over without
+    /// them (answered in the terminal, or the AI went on), they're back in the chat's message field: never lost.
+    func writeAnswer(_ text: String, by id: UUID, chat: UUID?, while asked: @escaping @MainActor (AppModel) -> Bool) {
+        if typedAnswers[id] != nil { typedAnswers[id]?.text = text; return }
+        guard !text.isEmpty else { return }
+        let typed = TypedAnswer(text: text, chat: chat)
+        typedAnswers[id] = typed
+        Task { @MainActor [weak self] in
+            // Its screen can be without the question for a moment, while it's drawn again.
+            var gone = 0
+            while let self, let left = self.typedAnswers[id], left.token == typed.token {
+                gone = asked(self) ? 0 : gone + 1
+                if gone == 4 {
+                    self.typedAnswers[id] = nil
+                    return self.late(left)
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+        }
+    }
+
+    private func late(_ answer: TypedAnswer) {
+        guard let chat = answer.chat, !answer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        lateAnswers.insert(chat)
+        giveBack(answer.text, to: chat)
+    }
+
+    /// The words written for a question an AI asks in its terminal.
+    func typedAnswer(to ask: ClaudeAsk, in paneID: UUID) -> Binding<String> {
+        Binding { self.typedAnswers[paneID].flatMap { $0.ask?.isSame(as: ask) == true ? $0.text : nil } ?? "" } set: { text in
+            // The words for the question before it, not seen to be over yet.
+            if let old = self.typedAnswers[paneID], old.ask?.isSame(as: ask) != true { self.typedAnswers[paneID] = nil; self.late(old) }
+            self.writeAnswer(text, by: paneID, chat: paneID) { model in
+                model.sessions.existing(paneID)?.openDialog(waiting: true)?.ask?.isSame(as: ask) == true
+            }
+            self.typedAnswers[paneID]?.ask = ask
+        }
+    }
+
+    /// Return in the card, or its arrow.
+    func sendTypedAnswer(to ask: ClaudeAsk, in paneID: UUID) {
+        guard let typed = typedAnswers[paneID], typed.ask?.isSame(as: ask) == true,
+              case let words = typed.text.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return }
+        typedAnswers[paneID] = nil
+        reply(words, to: ask, in: paneID)
+    }
+
+    /// The same for one asked in the browser.
+    func typedAnswer(to question: BrowserQuestion) -> Binding<String> {
+        Binding { self.typedAnswers[question.id]?.text ?? "" } set: { text in
+            self.writeAnswer(text, by: question.id, chat: question.chat) { _ in AtlastHost.questions.contains { $0.id == question.id } }
+        }
+    }
+
+    func sendTypedAnswer(to question: BrowserQuestion) {
+        guard let words = typedAnswers[question.id]?.text.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return }
+        typedAnswers[question.id] = nil
+        question.reply(words)
     }
 
     /// Your own words for a question Claude asks: its "type something else", then the words, then ⏎.
