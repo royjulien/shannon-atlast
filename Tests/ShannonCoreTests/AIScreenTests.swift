@@ -245,6 +245,14 @@ import Testing
         #expect(AIScreen.isSame("look at  this again\n\nAttached files:", "look at this again") && !AIScreen.isSame("something else", "look at this again"))
     }
 
+    /// What's written down of a screen has none of your words.
+    @Test func blotted() {
+        let screen = ["› make me an offer, José 42", "", "  Local  ⌃x b cycle", "", "  gpt-6.3 high · ~/shop", "", ""]
+        #expect(MissedMessage.masked(screen) == ["› aaaa aa aa aaaaa, aaaa 00", "", "  Local  ⌃a a cycle", "", "  aaa-0.0 aaaa · ~/aaaa"])
+        let line = MissedMessage.line(.openai, version: "1", returns: 3, pasted: 0, taken: 9, screen: ["› a"], at: Date(timeIntervalSince1970: 0))
+        #expect(line == "1970-01-01T00:00:00Z Shannon 1, ChatGPT: taken after 9 s, 3 more returns\n  | › a\n")
+    }
+
     @Test func itUpdates() {
         let rows = ["Updating Codex via `npm install -g @openai/codex`...", "npm warn deprecated something@1.0"]
         #expect(AIProvider.openai.isUpdating(onScreen: rows) && !AIProvider.openai.quitToUpdate(onScreen: rows))

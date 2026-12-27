@@ -338,36 +338,51 @@ final class AppModel {
         settle(unsent: text, in: paneID)
         confirming[paneID]?.cancel()
         // Images went in before the words: those can't be sent again alone.
-        var mayRepeat = imagesGiven.remove(paneID) == nil
+        let pastes = imagesGiven.remove(paneID) == nil ? 2 : 0
         confirming[paneID] = Task { @MainActor [weak self] in
-            var looks = 0, returns = 0
-            while looks < 6 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self, let agent = self.agents[paneID], let session = self.sessions.existing(paneID) else { return }
-                if self.asksSomething(paneID) { continue }
-                looks += 1
-                // In its conversation: sent, whatever its screen looks like.
-                if let prompt = agent.lastPrompt, prompt != before, AIScreen.isSame(prompt, text) { return }
-                if session.holds(text) {
-                    if returns < 3 { returns += 1; session.view.send(txt: "\r") }
-                } else if agent.status == .busy || self.busySince[paneID].map({ $0 > sent }) == true || agent.lastPrompt != before || session.shows(text) {
-                    return
-                } else if mayRepeat, looks >= 2, session.isNewChat {
-                    mayRepeat = false
-                    looks = 0
-                    DebugLog.write("agent \(paneID.uuidString.prefix(4)) lost its first message: sent again")
-                    self.paste(text, into: session)
-                    try? await Task.sleep(for: .seconds(Self.pasteTime(text)))
-                    guard !Task.isCancelled else { return }
-                    session.view.send(txt: "\r")
-                }
-            }
-            guard let self, let agent = self.agents[paneID], let session = self.sessions.existing(paneID),
-                  session.holds(text) || agent.ai != nil else { return }
-            DebugLog.write("agent \(paneID.uuidString.prefix(4)) didn't take a message, returns=\(returns)")
-            self.unsent[paneID, default: []].append(text)
-            if !self.isVisibleToUser(pane: paneID) { self.tellNeedsYou(paneID, agent) }
+            await self?.seeTaken(text, in: paneID, sent: sent, before: before, pastes: pastes)
+            if !Task.isCancelled { self?.confirming[paneID] = nil }
         }
+    }
+
+    private func seeTaken(_ text: String, in paneID: UUID, sent: Date, before: String?, pastes: Int) async {
+        var pastes = pastes, looks = 0, returns = 0, pasted = 0, stuck: [String]?
+        func noted(_ looks: Int?) {
+            guard let stuck else { return }
+            MissedMessage.note(agents[paneID]?.ai ?? .claude, returns: returns, pasted: pasted, taken: looks, screen: stuck)
+        }
+        while true {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let agent = agents[paneID], let session = sessions.existing(paneID) else { return }
+            if asksSomething(paneID) { continue }
+            looks += 1
+            // In its conversation: sent, whatever its screen looks like.
+            if let prompt = agent.lastPrompt, prompt != before, AIScreen.isSame(prompt, text) { return noted(looks) }
+            if session.holds(text) {
+                if looks == 3 { stuck = MissedMessage.masked(session.screenRows()) }
+                if looks <= 3 || looks % 3 == 0 { returns += 1; session.view.send(txt: "\r") }
+            } else if agent.status == .busy || busySince[paneID].map({ $0 > sent }) == true || agent.lastPrompt != before || session.shows(text) {
+                return noted(looks)
+            } else if pastes > 0, looks >= pasted + (pasted == 0 ? 2 : 6), session.isNewChat {
+                pastes -= 1
+                pasted = looks
+                stuck = MissedMessage.masked(session.screenRows())
+                DebugLog.write("agent \(paneID.uuidString.prefix(4)) lost its first message: sent again")
+                paste(text, into: session)
+                try? await Task.sleep(for: .seconds(Self.pasteTime(text)))
+                guard !Task.isCancelled else { return }
+                session.view.send(txt: "\r")
+            }
+            // A new ChatGPT chat can be a while before it takes anything: a Return or a whole message is lost until
+            // then. "Not sent" too soon left it to you to press "Send again", which then worked. Last in each look:
+            // a message just taken isn't in its field either.
+            if looks > 6, looks > 30 || agent.ai == nil || !(session.holds(text) || session.isNewChat) { break }
+        }
+        guard let agent = agents[paneID], let session = sessions.existing(paneID), session.holds(text) || agent.ai != nil else { return }
+        DebugLog.write("agent \(paneID.uuidString.prefix(4)) didn't take a message, returns=\(returns)")
+        noted(nil)
+        unsent[paneID, default: []].append(text)
+        if !isVisibleToUser(pane: paneID) { tellNeedsYou(paneID, agent) }
     }
 
     /// "Send again", under a message that wasn't sent; `edit` puts it back in Chat's field instead.
@@ -399,7 +414,8 @@ final class AppModel {
     /// and Shannon sees that at its next look).
     private func readyForMessage(_ paneID: UUID) -> Bool {
         guard let agent = agents[paneID] else { return true }
-        guard sessions.existing(paneID)?.takesMessage != false else { return false }
+        // One still in its field, maybe: the next would be typed onto it.
+        guard sessions.existing(paneID)?.takesMessage != false, confirming[paneID] == nil else { return false }
         return agent.status != .busy && Date().timeIntervalSince(handedOver[paneID] ?? .distantPast) > Self.handOverTime
     }
 
@@ -523,7 +539,7 @@ final class AppModel {
                 guard !Task.isCancelled, let self, let session = self.sessions.existing(paneID), self.agents[paneID] != nil else { return }
                 let back = given.filter { $0.text.isEmpty ? (session.pastedImageCount() ?? 0) > 0 : session.holds($0.text) }
                 guard !back.isEmpty else { continue }
-                self.confirming[paneID]?.cancel()
+                self.confirming.removeValue(forKey: paneID)?.cancel()
                 session.view.send(txt: "\u{3}")
                 self.given[paneID] = nil
                 self.takenBack.insert(paneID)
@@ -622,6 +638,10 @@ final class AppModel {
     var draftStore = DraftStore()
     @ObservationIgnored var savedDrafts: DraftStore?
     @ObservationIgnored var draftSave: Task<Void, Never>?
+    /// What you're writing in a question's own card, by its chat or, asked in the browser, by the question.
+    var typedAnswers: [UUID: TypedAnswer] = [:] { didSet { saveDraftsSoon() } }
+    /// Chats that got such words back in their message field, while another question may be open there.
+    @ObservationIgnored var lateAnswers: Set<UUID> = []
     /// Goes up when an answer came too late and is back among the drafts.
     var draftsGivenBack = 0
     /// When you last answered each Claude's question: a double click is one answer.
@@ -876,6 +896,7 @@ final class AppModel {
             self[keyPath: kept].remove(pane)
             if let new { self[keyPath: kept].insert(new) }
         }
+        if let typed = typedAnswers.removeValue(forKey: pane), !typed.text.isEmpty { giveBack(typed.text, to: pane) }
         move(\.agents); move(\.liveTmux); move(\.tmuxAlive); move(\.keptConversation); move(\.resumeLaunched)
         move(\.running); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
         move(\.readerPanes); move(\.dialogPanes); move(\.focusRequests); move(\.readerDrafts); move(\.readerPlaces); move(\.fileEditors)

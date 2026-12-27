@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.34
+
+Better:
+
+- When an AI asks you something, you can type your own answer in the yellow card itself: it's the last row, "Something else". Questions over a web page and from the browser have it too. If the question goes away while you type, your words move to the message field.
+
+Fixed:
+
+- The first message in a new ChatGPT chat could say "Not sent" and need a second try from you. Shannon now keeps trying for half a minute by itself before it says so.
+- Send did nothing while something else stood in the message field's place in the AI's terminal. Your message now waits and goes in after it.
+
 ## 0.2.33
 
 Better:

@@ -862,6 +862,15 @@ final class DebugChannel {
             guard let window = frontWindow,
                   let field = window.firstResponder as? NSTextView else { return } // Chat's field, or a file editor
             field.insertText(a1, replacementRange: field.selectedRange())
+        case "focusOn":
+            // focusOn <n>: the keyboard into the nth text field on show, from 0. `readerType` then types there.
+            let fields = debugWindow.map { views(NSTextField.self, in: $0.contentView!).filter { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor } } ?? []
+            if let field = fields[nth: Int(a1) ?? 0] {
+                DebugLog.write("focusOn \(a1) of \(fields.map { NSStringFromRect($0.convert($0.bounds, to: nil)) }) -> \(field.window?.makeFirstResponder(field) == true)")
+            } else { DebugLog.write("focusOn \(a1): no such field") }
+        case "return":
+            // return: ⏎ in whatever is being typed in.
+            (debugWindow?.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         case "responder":
             // responder <path>: the key window and its first responder.
             let w = NSApp.keyWindow ?? frontWindow

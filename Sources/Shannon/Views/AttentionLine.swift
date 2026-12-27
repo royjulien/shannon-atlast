@@ -25,11 +25,11 @@ struct AttentionLine: View {
         ZStack {
             switch shown {
             case .question(let question, let more):
-                QuestionBox(question: question, position: more, mine: question.chat == speaker && place == .chat && speaker.map(model.hasClaude) == true,
-                            floats: floats, windowID: windowID, model: model)
+                QuestionBox(question: question, position: more, floats: floats, windowID: windowID, model: model)
             case .waiting(let pane):
                 WaitingLine(ask: ask, name: (model.agents[pane]?.ai ?? .claude).name, isClaude: model.agents[pane]?.ai == nil,
-                            fallback: model.agents[pane]?.waitingFor, floats: floats, pick: { pick($0, in: pane) }, open: { openChat(pane) })
+                            fallback: model.agents[pane]?.waitingFor, floats: floats, words: ask.map { model.typedAnswer(to: $0, in: pane) },
+                            send: { if let ask { model.sendTypedAnswer(to: ask, in: pane) } }, pick: { pick($0, in: pane) }, open: { openChat(pane) })
             case .working(let work):
                 SayPill {
                     HStack(spacing: 10) {
@@ -177,6 +177,9 @@ private struct WaitingLine: View {
     let isClaude: Bool
     let fallback: String?
     let floats: Bool
+    /// The answer being written in the card.
+    let words: Binding<String>?
+    let send: () -> Void
     let pick: (DialogOption) -> Void
     let open: () -> Void
 
@@ -194,8 +197,8 @@ private struct WaitingLine: View {
                 // A plan, a tool of another app: what it's about is over the question, in the chat.
                 AskBar(question: ask.title, floats: floats) { Button("Answer in chat", action: open).buttonStyle(.look(.main)) }
             }
-        } else if let ask, !ask.options.isEmpty {
-            ChoiceBox(ask: ask, floats: floats, open: open, pick: pick)
+        } else if let ask, let words, !ask.options.isEmpty || ask.isSimple {
+            ChoiceBox(ask: ask, words: words, floats: floats, open: open, send: send, pick: pick)
         } else {
             AskBar(question: fallback.map { isClaude ? "Claude is waiting for \($0)" : "\(name) asks: \($0)" } ?? "\(name) is asking you something", floats: floats) {
                 Button("Answer in chat", action: open).buttonStyle(.look(.main))
@@ -204,15 +207,17 @@ private struct WaitingLine: View {
     }
 }
 
-/// An AI's own question: its answers to click, and for other words the message field: below, or in the chat.
+/// An AI's own question: its answers to click, and where it takes your own words, a field for them as the last one.
 struct ChoiceBox: View {
     let ask: ClaudeAsk
+    @Binding var words: String
     /// Leaving it without picking ("Skip", "Back"), where it says a key does that.
     var leave: KeyHint?
     var floats = false
     var press: (KeyHint) -> Void = { _ in }
-    /// Over a page or a terminal there's no message field below: this opens the chat.
+    /// Over a page or a terminal: opens the chat.
     var open: (() -> Void)?
+    let send: () -> Void
     let pick: (DialogOption) -> Void
 
     var body: some View {
@@ -220,15 +225,18 @@ struct ChoiceBox: View {
             if !ask.wordsOnly {
                 AnswerGrid {
                     ForEach(ask.options.filter(\.submits), id: \.number) { option in
-                        AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current) { pick(option) }
+                        AnswerButton(option.label, detail: ask.details[option.number], marked: option.number == ask.current && words.isEmpty) { pick(option) }
                     }
                 }
             }
-            if ask.ownWords != nil || ask.wordsOnly || leave != nil {
+            if ask.ownWords != nil || ask.wordsOnly {
+                AnswerField(prompt: ask.wordsOnly ? "Type your answer" : AnswerField.other, text: $words, marked: ask.ownWords?.number == ask.current, send: send)
+                    .padding(.top, ask.wordsOnly ? 0 : -4) // as far from the answers as they are from each other
+            }
+            if open != nil || leave != nil {
                 HStack(spacing: 12) {
-                    if open == nil, ask.ownWords != nil || ask.wordsOnly { Text(ask.wordsOnly ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)) }
                     Spacer(minLength: 0)
-                    if let open { Button("Answer in chat", action: open).buttonStyle(.look(ask.wordsOnly ? .main : .quiet, height: 28)) }
+                    if let open { Button("Answer in chat", action: open).buttonStyle(.look(.quiet, height: 28)) }
                     if let leave { Button(leave.label) { press(leave) }.buttonStyle(.look(.quiet, height: 28)) }
                 }
             }
@@ -291,12 +299,10 @@ struct CommandBox: View {
 }
 
 /// A question from an AI in the browser: who asks, what it needs, what you do step by step, and the answers. The same
-/// card in every window, on its page too, until you answer or fold it to a line. Your own words go in the message
-/// field below, if that's the same chat.
+/// card in every window, on its page too, until you answer or fold it to a line. Your own words go in its last row.
 private struct QuestionBox: View {
     let question: BrowserQuestion
     let position: (Int, Int)?
-    let mine: Bool
     let floats: Bool
     let windowID: UUID
     let model: AppModel
@@ -349,15 +355,19 @@ private struct QuestionBox: View {
                 }
             }
             // A code: its own field, where macOS offers the one Messages just got.
-            let field = !question.permission && (!mine || WordsField.asksForCode(question))
+            let code = !question.permission && CodeField.isAsked(by: question)
+            if !question.permission, !code {
+                AnswerField(prompt: question.choices.isEmpty ? "Type your answer" : AnswerField.other, text: model.typedAnswer(to: question)) { model.sendTypedAnswer(to: question) }
+                    .padding(.top, options.isEmpty ? 0 : -6) // as far from the answers as they are from each other
+            }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { words(field); Spacer(minLength: 8); pageButtons.fixedSize(); answers.fixedSize() }
+                HStack(spacing: 8) { if code { CodeField(question: question) }; Spacer(minLength: 8); pageButtons.fixedSize(); answers.fixedSize() }
                 VStack(alignment: .leading, spacing: 10) {
-                    words(field)
+                    if code { CodeField(question: question) }
                     HStack(spacing: 8) { pageButtons.fixedSize(); Spacer(minLength: 8); answers.fixedSize() }
                 }
                 // Several sites, in a narrow chat.
-                VStack(alignment: .leading, spacing: 8) { words(field); pageButtons; answers }
+                VStack(alignment: .leading, spacing: 8) { if code { CodeField(question: question) }; pageButtons; answers }
             }
         }
         .padding(16)
@@ -377,13 +387,6 @@ private struct QuestionBox: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-        }
-    }
-
-    @ViewBuilder private func words(_ field: Bool) -> some View {
-        if field { WordsField(question: question) }
-        else if !question.permission {
-            Text(question.choices.isEmpty ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize()
         }
     }
 
@@ -411,27 +414,66 @@ private struct QuestionBox: View {
     }
 }
 
-/// An answer in words, where the message field below is for another chat, or there's none.
-private struct WordsField: View {
+/// Your own words, as the last of the answers: where the AI's app has "Type something" or "Other".
+private struct AnswerField: View {
+    static let other = "Something else"
+    let prompt: String
+    @Binding var text: String
+    /// The one ⏎ picks in the AI's app.
+    var marked = false
+    let send: () -> Void
+    @FocusState private var focused: Bool
+    @State private var hovering = false
+
+    private var written: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).lineLimit(1...6).font(Look.bodyOn).foregroundStyle(.look(Look.text))
+                .focused($focused).onSubmit(send)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty { Text(prompt).font(Look.bodyOn).foregroundStyle(.look(Look.muted)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                }
+                .accessibilityLabel(prompt)
+                .padding(.vertical, 9)
+            if written {
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.look(Look.card))
+                        .frame(width: 24, height: 24).background(Circle().fill(.look(Look.text))).contentShape(Circle())
+                }
+                .buttonStyle(.pointer).help("Send this answer").accessibilityLabel("Send this answer").padding(.vertical, 6)
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, written ? 6 : 12)
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).brightness(hovering && !focused ? 0.04 : 0))
+        .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.muted), lineWidth: 1.5).opacity(focused || marked ? 1 : 0))
+        .contentShape(.rect)
+        .onTapGesture { focused = true }
+        .onHover { hovering = $0 }
+        .pointerStyle(.horizontalText)
+    }
+}
+
+/// A code sent by text or email, or from an app: sent as soon as it's in.
+private struct CodeField: View {
     let question: BrowserQuestion
     @State private var words = ""
 
-    /// It asks for a code sent by text or email, or from an app.
-    static func asksForCode(_ question: BrowserQuestion) -> Bool {
+    static func isAsked(by question: BrowserQuestion) -> Bool {
         let text = (question.text + " " + (question.detail ?? "")).lowercased()
         return ["code", "passcode", "verification", "2fa", "one-time", "otp"].contains { text.contains($0) }
     }
 
     var body: some View {
-        let code = Self.asksForCode(question)
-        LookField(code ? "Code" : question.choices.isEmpty ? "Your answer" : "Or type an answer", text: $words) { send() }
-            .textContentType(code ? .oneTimeCode : nil)
+        LookField("Code", text: $words) { send() }
+            .textContentType(.oneTimeCode)
             .onChange(of: words) { before, now in
                 // Filled in one go (macOS's suggestion from Messages, or a paste): sent as it is.
                 let digits = now.filter(\.isNumber)
-                if code, now.count - before.count >= 4, digits.count >= 4, digits.count <= 8, digits.count == now.filter({ !$0.isWhitespace }).count { send() }
+                if now.count - before.count >= 4, digits.count >= 4, digits.count <= 8, digits.count == now.filter({ !$0.isWhitespace }).count { send() }
             }
-            .frame(maxWidth: code ? 180 : 260)
+            .frame(maxWidth: 180)
     }
 
     private func send() {
