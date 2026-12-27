@@ -13,8 +13,6 @@ import AtlastKit
 final class DebugUI {
     static let shared = DebugUI()
     var subagentPopover: String?
-    /// Seamless: as if the pointer were over the floating chat.
-    var dockHover = false
     /// Every edge you can drag, as if the pointer were on it.
     var edges = false
     /// On the screen, for what reads where the pointer is. Nil: where it really is.
@@ -490,10 +488,6 @@ final class DebugChannel {
             let open = NSApp.orderedWindows.filter { $0 is TerminalWindow }
             let ids = open.compactMap { ($0 as? TerminalWindow)?.windowID.uuidString.prefix(4) }.joined(separator: " ")
             write("\(open.first?.windowNumber ?? 0) of \(open.map(\.windowNumber).sorted()) front-to-back \(ids) saved \(AppModel.savedWindowOrder.map { $0.uuidString.prefix(4) }.joined(separator: " "))", to: a1)
-        case "pageChat":
-            // pageChat floating|below|hidden [height]
-            model.pageChat = AppModel.PageChat(rawValue: a1) ?? .floating
-            if let h = Double(a2) { model.pageChatHeight = h }
         case "film":
             // film <folder> <seconds> [again|last]: the first window every 0.1 s, each picture named by its moment;
             // `again`: from the opening screen, shown again; `last`: the last window, as fast as it goes.
@@ -657,10 +651,6 @@ final class DebugChannel {
             if let pane = activeTab?.focusedPaneID {
                 let keys = ["down": "\u{1B}[B", "up": "\u{1B}[A", "enter": "\r", "esc": "\u{1B}", "ctrlc": "\u{3}"]
                 if let key = keys[a1] { model.sessions.existing(pane)?.view.send(txt: key) }
-            }
-        case "fullAnswer":
-            if let w = keyWindowID {
-                if a1 == "off" { model.seamlessAnswerOpen.remove(w) } else { model.seamlessAnswerOpen.insert(w) }
             }
         case "profile":
             // profile <id> [window index]: that window's browser goes to the profile, as its profile menu does.
@@ -962,9 +952,6 @@ final class DebugChannel {
             w.title = "Subagent"
             w.makeKeyAndOrderFront(nil)
             debugWindows.append(w)
-        case "dockHover":
-            // dockHover on|off: as moving the pointer over Seamless's floating chat, or away.
-            DebugUI.shared.dockHover = a1 == "on"
         case "subagentPopover":
             // Opens (N = 0 is the newest) or closes (no N) a subagent's hover popover.
             let subs = activeTab.flatMap { model.agents[$0.focusedPaneID]?.usage?.subagents } ?? []

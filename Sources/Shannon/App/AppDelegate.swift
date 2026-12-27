@@ -306,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard let id = keyWindowID, WindowStage.View.allCases.indices.contains(sender.tag) else { return }
         withAnimation(.snappy(duration: 0.2)) { model.pick(WindowStage.View.allCases[sender.tag], in: id) }
     }
-    @objc func togglePageChat(_ sender: Any?) { if let id = keyWindowID { withAnimation(.snappy(duration: 0.2)) { model.toggleChat(in: id) } } }
+    @objc func toggleChat(_ sender: Any?) { if let id = keyWindowID { withAnimation(.snappy(duration: 0.2)) { model.toggleChat(in: id) } } }
     @objc func openLocation(_ sender: Any?) {
         guard let id = keyWindowID else { return }
         model.showPage(in: id)
@@ -601,10 +601,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return NSApp.keyWindow != nil
         case #selector(closeWindow(_:)):
             return NSApp.keyWindow != nil
-        case #selector(togglePageChat(_:)):
+        case #selector(toggleChat(_:)):
             guard let wid else { return false }
-            item.title = model.view(of: wid).isPair || (model.view(of: wid) == .web && model.pageChat != .hidden) ? "Hide Chat" : "Show Chat Beside the Page"
-            if model.view(of: wid) == .web, model.pageChat == .hidden { item.title = "Show Chat" }
+            item.title = model.view(of: wid).isPair ? "Hide Chat" : "Show Chat Beside the Page"
             return model.stage(wid).allowsToggleChat
         case #selector(reloadPage(_:)), #selector(findOnPage(_:)), #selector(toggleDevices(_:)), #selector(goBackPage(_:)), #selector(goForwardPage(_:)),
              #selector(toggleInspector(_:)), #selector(inspectElement(_:)), #selector(showConsole(_:)), #selector(printPage(_:)):

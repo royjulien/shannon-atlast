@@ -219,7 +219,7 @@ private struct ChatCard: View {
     }
 }
 
-/// The page: a bar over it with its address or its tabs, and the page, with the chat on it when it's on its own.
+/// The page: a bar over it with its address or its tabs, and the page.
 private struct PageCard: View {
     enum Bar { case address, tabs }
     let windowID: UUID
@@ -249,9 +249,8 @@ private struct PageCard: View {
                 }
                 .frame(height: Self.barHeight)
             }
-            PageWithChat(windowID: windowID, model: model, alone: alone, corners: page, reach: reach) { corners in
-                atlast.page(corners: corners, reach: reach, foot: alone && model.pageChat == .floating ? 118 : atlast.showsPagePill ? 60 : 0)
-            }
+            atlast.page(corners: page, reach: reach, foot: atlast.showsPagePill ? 60 : 0)
+                .overlay(alignment: .bottom) { PageLines(windowID: windowID, model: model, alone: alone) }
         }
         .background { if !onWindow { UnevenRoundedRectangle(cornerRadii: corners, style: .continuous).fill(.look(Look.card)) } }
         .overlay { InspectorCard(atlast: atlast, bar: bar == nil ? 0 : Self.barHeight, radius: chrome ? 0 : Look.medium) }

@@ -59,13 +59,11 @@ The screen still turns off. Closing the lid still puts the Mac to sleep, whateve
 | **Color of switches and what’s picked** | **Plain**, **Blue**, **Green**, **Teal**, **Purple**, **Pink**, **Yellow** | **Plain** |
 | **Text size** | Smaller, bigger, **Reset** | 14 |
 | **Browser style** | **Cards**, **Safari-like**, **Chrome-like** | **Cards** |
-| **Chat on a page** | **Floating**, **Below**, **Hidden** | **Floating** |
 | **On the left** | On, off | On |
 | **Smaller rows** | On, off | Off |
 
 - **Text size** counts for Chat and the terminal, not for web pages. `⌘+` and `⌘−` do the same: see [Shortcuts](shortcuts.md#make-things-bigger-or-smaller).
 - **Browser style** is where the tabs and the address sit. **Cards**: tabs at the top, the address on the page. **Safari-like**: the address at the top, tabs on the page. **Chrome-like**: tabs at the very top.
-- **Chat on a page** is where the message field sits when you look at a page alone. `⌘J` shows or hides it.
 - **On the left** is for your sessions. Off puts them in a row at the top.
 
 ## Chat

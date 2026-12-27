@@ -140,8 +140,6 @@ final class ConversationFeed {
 struct ReaderView: View {
     let paneID: UUID
     let model: AppModel
-    /// The one shown under a web page, not the chat the page covers.
-    var onPage = false
 
     @State private var feed: ConversationFeed?
     @State private var draft = ""
@@ -972,11 +970,8 @@ struct ReaderView: View {
         if model.takenBack.remove(paneID) != nil, let feed { Task { await feed.takeBackLast() } }
     }
 
-    /// The window shows only the page, whose own message field takes the attachments.
-    private var isBehindPage: Bool {
-        // Under the page it's this view's turn; the chat the page covers stays out of it.
-        model.layout.location(ofPane: paneID).map { (model.view(of: $0.windowID) == .web) != onPage } ?? false
-    }
+    /// The window shows only the page.
+    private var isBehindPage: Bool { model.layout.location(ofPane: paneID).map { model.view(of: $0.windowID) == .web } ?? false }
 
     /// The chat is what you're using. It never takes the keyboard from a page, or from behind one.
     private var mayTakeKeyboard: Bool {

@@ -231,10 +231,6 @@ struct WindowContentView: View {
             ViewSwitch(stage: stage, box: box, iconsOnly: size.width < (vibe == .safari && stage.view == .stack ? 900 : 700)) { view in
                 withAnimation(.snappy(duration: 0.2)) { model.pick(view, in: windowID) }
             }
-            // The chat you put away on pages: back with a click.
-            if stage.view == .web, stage.place == nil, model.pageChat == .hidden {
-                LookIcon("bubble.left", "Show the chat on this page", keys: "⌘J") { withAnimation(.snappy(duration: 0.2)) { model.toggleChat(in: windowID) } }
-            }
         }
     }
 
@@ -458,82 +454,22 @@ private struct InspectorGap: Shape {
     }
 }
 
-/// A page, and the chat where you want it when the page has the window to itself: floating on it, below it,
-/// or away (⌘J, Settings, or a right-click on the message field). Below, the edge between them pulls the whole
-/// conversation up.
-struct PageWithChat<Page: View>: View {
+/// What an AI has to say about the page, over its bottom: what it does there, and what it needs from you.
+struct PageLines: View {
     let windowID: UUID
-    @Bindable var model: AppModel
-    /// The page has the window to itself; beside the chat there's nothing to add to it.
+    let model: AppModel
+    /// The page has the window to itself, not a chat beside it.
     let alone: Bool
-    let corners: RectangleCornerRadii
-    /// How far the page's card runs on past its frame, under the sidebar and the panel (Safari-like).
-    let reach: EdgeInsets
-    @ViewBuilder let page: (RectangleCornerRadii) -> Page
-    @State private var dragStart: Double?
-    @State private var room: CGFloat = 800
-
-    private static var smallest: Double { 190 }
 
     var body: some View {
-        let atlast = model.atlast(windowID)
-        let pane = model.seamlessPane(windowID)
-        let open = model.pageChatHeight > 0 && pane != nil
-        let below = alone && model.pageChat == .below
-        VStack(spacing: 0) {
-            // Always the same view, whatever the chat does, so the page never reloads.
-            page(below ? .init(topLeading: corners.topLeading, topTrailing: corners.topTrailing) : corners).overlay(alignment: .bottom) {
-                ClearOfInspector(atlast: atlast) {
-                    VStack(spacing: 8) {
-                        // Watching Claude at work: what it does, and the way back to your page.
-                        if atlast.showsPagePill, !model.cardSpeaksForPage(in: windowID, place: !alone ? .shared : model.pageChat == .hidden ? .alone : .page) { atlast.pagePill.padding(.bottom, alone && model.pageChat == .floating ? 0 : 16) }
-                        if alone, model.pageChat == .floating { PageChat(windowID: windowID, model: model) }
-                        if !alone || model.pageChat == .hidden {
-                            AttentionLine(windowID: windowID, model: model, place: alone ? .alone : .shared).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 16)
-                        }
-                    }
-                }
-            }
-            if below {
-                // One view whichever it holds, so the edge keeps the drag that swaps them.
-                ZStack {
-                    if open, let pane {
-                        ReaderView(paneID: pane, model: model, onPage: true)
-                            .id(pane)
-                            .frame(height: min(model.pageChatHeight, room - 160))
-                            .clipped()
-                    } else {
-                        PageChat(windowID: windowID, model: model, below: true)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .background {
-                    UnevenRoundedRectangle(bottomLeadingRadius: corners.bottomLeading, bottomTrailingRadius: corners.bottomTrailing, style: .continuous)
-                        .fill(Color(Theme.terminal))
-                        .overlay(alignment: .top) { Rectangle().fill(Color(Theme.hairline)).frame(height: 1) }
-                        .padding(.leading, -reach.leading).padding(.trailing, -reach.trailing)
-                }
-                .overlay(alignment: .top) {
-                    EdgeResizer(axis: .vertical, drag: resize, ended: { dragStart = nil }, toggle: toggle,
-                                help: "Drag up for the conversation, down for just the message field")
-                        .offset(y: -EdgeResizer.grab / 2)
-                }
-                .zIndex(1)
-                .transition(.move(edge: .bottom))
+        let atlast = model.atlast(windowID), place: AttentionLine.Place = alone ? .alone : .shared
+        ClearOfInspector(atlast: atlast) {
+            VStack(spacing: 8) {
+                // Watching Claude at work: what it does, and the way back to your page.
+                if atlast.showsPagePill, !model.cardSpeaksForPage(in: windowID, place: place) { atlast.pagePill.padding(.bottom, 16) }
+                AttentionLine(windowID: windowID, model: model, place: place).frame(maxWidth: 620).padding(.horizontal, 16).padding(.bottom, 16)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
-    }
-
-    private func resize(_ dy: CGFloat) {
-        let start = dragStart ?? (model.pageChatHeight > 0 ? model.pageChatHeight : 60)
-        dragStart = start
-        let wanted = start - dy
-        model.pageChatHeight = wanted < Self.smallest * 0.7 ? 0 : min(max(Self.smallest, wanted), room - 160)
-    }
-
-    private func toggle() {
-        withAnimation(.snappy(duration: 0.2)) { model.pageChatHeight = model.pageChatHeight > 0 ? 0 : min(380, room / 2) }
     }
 }
 

@@ -99,12 +99,6 @@ If Claude hadn't answered yet, your message comes back to the box, with its file
 
 What it did so far stays. Tell it what to do instead.
 
-## On a web page
-
-When a page fills the window, the message box floats on it. It talks to the chat that's picked in the sidebar. If there's no chat, your first message starts one.
-
-`⌘J` hides it and brings it back. Right-click it, or use **Settings › Appearance**, to put it **Below** the page or keep it **Hidden**. See [The four views](../window/views.md).
-
 ## Good to know
 
 - What you typed stays in the box when you go to another chat and come back. The files too. It's gone when you quit.

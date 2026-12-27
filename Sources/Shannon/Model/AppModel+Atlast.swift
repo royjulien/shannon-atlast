@@ -293,11 +293,7 @@ extension AppModel {
     func showNewChat(in windowID: UUID) { stage(windowID) { $0.newChat() } }
 
     /// ⌘J.
-    func toggleChat(in windowID: UUID) {
-        var hidden = pageChat == .hidden
-        stage(windowID) { hidden = $0.toggleChat(hidden: hidden) }
-        if hidden != (pageChat == .hidden) { togglePageChat() }
-    }
+    func toggleChat(in windowID: UUID) { stage(windowID) { $0.toggleChat() } }
 
     /// The window closed, and its browser with it. `whenGone` is for its views, a moment later (it fades out).
     func closeAtlast(_ windowID: UUID, whenGone: (() -> Void)? = nil) {

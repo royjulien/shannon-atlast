@@ -79,42 +79,9 @@ final class AppModel {
     }
     /// Chat's Focus (only Claude's answers), per pane, once you've switched it there.
     var chatFocus: [UUID: Bool] = [:]
-    /// The chat while you're on a web page: floating on it, in a bar below it, or not there.
-    enum PageChat: String, CaseIterable {
-        case floating, below, hidden
-
-        var title: String {
-            switch self {
-            case .floating: "Floating on the page"
-            case .below: "Below the page"
-            case .hidden: "Hidden"
-            }
-        }
-        var symbol: String {
-            switch self {
-            case .floating: "dock.rectangle"
-            case .below: "rectangle.bottomthird.inset.filled"
-            case .hidden: "rectangle"
-            }
-        }
-    }
-    var pageChat = PageChat(rawValue: UserDefaults.standard.string(forKey: "pageChat") ?? "") ?? .floating {
-        didSet {
-            UserDefaults.standard.set(pageChat.rawValue, forKey: "pageChat")
-            if pageChat != .hidden { UserDefaults.standard.set(pageChat.rawValue, forKey: "pageChatShown") }
-        }
-    }
-    /// ⌘J: away, and back where it was.
     /// Questions you folded to one line, in every window, until you open them again.
     var foldedQuestions: Set<UUID> = []
 
-    func togglePageChat() {
-        pageChat = pageChat == .hidden ? PageChat(rawValue: UserDefaults.standard.string(forKey: "pageChatShown") ?? "") ?? .floating : .hidden
-    }
-    /// Below the page: how tall the conversation is; 0 shows only the message field.
-    var pageChatHeight = UserDefaults.standard.double(forKey: "pageChatHeight") {
-        didSet { UserDefaults.standard.set(pageChatHeight, forKey: "pageChatHeight") }
-    }
     /// Terminal.app's tabs you can bring over, and the window that asks.
     var importing: (candidates: [ImportCandidate], windowID: UUID)?
     /// The window whose search (⌘K) is open.
@@ -123,8 +90,6 @@ final class AppModel {
     @ObservationIgnored var searchStart: String?
     /// The chat whose AI, model, permissions and memory show over its window.
     var sessionCard: UUID?
-    /// Windows whose floating chat shows Claude's full answer.
-    var seamlessAnswerOpen: Set<UUID> = []
     var renamingTabID: UUID?
     var editingGroupID: UUID?
     /// The project whose editor is open (in the sidebar of the window it was opened from).
@@ -1321,7 +1286,7 @@ final class AppModel {
         guard let (wid, tab) = layout.location(ofPane: paneID), let w = window(wid) else { return nil }
         markAttention(pane: paneID, force: true)
         // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
-        // above the message field, says enough. No banner.
+        // over the page, says enough. No banner.
         guard !isInFront(tab.id) else { return nil }
         // In another window than the one you're in: that one shows it (NewsWatch).
         guard !news.tells(ofWindow: wid) else { return nil }
