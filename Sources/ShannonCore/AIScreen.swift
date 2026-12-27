@@ -135,6 +135,8 @@ public struct AIScreen: Equatable, Sendable {
             field = box - 1
         } else {
             guard read(screen, by: ai).state == .field, let mark = rows.lastIndex(where: isMark) else { return nil }
+            // Scrolled up, what's over the field is from before: "New activity · ↓ Back to bottom · esc".
+            if rows[max(0, mark - 3)..<mark].contains(where: { $0.contains("↓ Back to bottom") }) { return nil }
             field = mark
         }
         if let sent, holds(screen, by: ai, sent) { return nil }
@@ -342,6 +344,15 @@ public struct AIScreen: Equatable, Sendable {
         return parts.count >= 2 && KeyHint.parse(parts[0]).isEmpty && parts.dropFirst().contains { $0 == "~" || $0.hasPrefix("~/") || $0.hasPrefix("/") }
     }
 
+    /// Under Codex's field while its terminal is scrolled up, has text selected or a step opened: "New activity ·
+    /// enter/esc latest", "⌃c copy · enter copy & follow · esc clear". They move about in what's there: it asks
+    /// nothing, and takes a message as ever.
+    static func isReadingLine(_ row: String) -> Bool {
+        let line = row.trimmingCharacters(in: .whitespaces).lowercased()
+        if line.hasPrefix("selecting text") || line.hasPrefix("new activity") || line == "esc clear" { return true }
+        return KeyHint.parse(row).contains { ["latest", "copy & follow", "copy+↓", "expand", "collapse"].contains($0.label.lowercased()) }
+    }
+
     /// What starts a line of the conversation, at its left edge: the AI's words, an error, a warning, a rule.
     static let history: Set<Character> = ["•", "◦", "■", "⚠", "✔", "✘", "ⓘ", "─", "✦", "✕", "ℹ", "└"]
 
@@ -377,7 +388,7 @@ public struct AIScreen: Equatable, Sendable {
     /// key counts; elsewhere the message field's own hints ("tab to queue message") must not.
     private static func keysLine(_ rows: [String], from: Int, picked: Bool) -> Int? {
         rows.indices.last { i in
-            guard i > from || (i == from && !isMark(rows[i])), !isStatusLine(rows[i]) else { return false }
+            guard i > from || (i == from && !isMark(rows[i])), !isStatusLine(rows[i]), !isReadingLine(rows[i]) else { return false }
             return KeyHint.parse(rows[i]).contains { hint in picked ? hint.answersList : hint.answersAlone }
         }.map { last in
             // The first of its lines, when it's wrapped.
