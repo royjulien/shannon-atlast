@@ -40,6 +40,28 @@ public struct AIMirror: Sendable {
     /// The whole list was replaced: all of it is looked at with the next line.
     private var geminiReplaced = false
 
+    /// Something came since your message: a step, words of its answer.
+    private var workedOn = false
+    /// What it said since its last step: its answer, if the turn ends here.
+    private var said: String?
+    /// Its app marked that as the turn's answer.
+    private var saidFinal = false
+    /// Its app marked that as words on the way to the answer. (Older ones mark nothing.)
+    private var isNarrating = false
+    /// Your message came at the very end of a turn in the file: the next one is its own.
+    private var askedAhead = false
+    /// Its file says where its turns begin and end (Codex), and one has begun.
+    private var taskOpen = false
+    /// A turn its file began and nobody wrote for, so far: what it goes on about. It gets a turn of its own with
+    /// its first step, which would otherwise go to the turn before and fold its answer in among the steps.
+    private var ownTurn: String?
+    /// All that turn did so far was sum up what came before.
+    private var summedUp = false
+    /// Your messages in this turn, each time its file has one: twice, once for the AI and once for the app.
+    private var forAI: [String: Int] = [:], forApp: [String: Int] = [:]
+    /// Which message Grok's last piece was of, when it was a piece of one.
+    private var grokPiece: Int??
+
     /// What Codex asked in a call that has no answer yet, by the call's id.
     private var codexAsked: [String: [(id: String, text: String)]] = [:]
 
@@ -54,15 +76,64 @@ public struct AIMirror: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    mutating func prompt(_ text: String, at time: Date) -> [String] {
+    mutating func prompt(_ text: String, images: [String] = [], at time: Date) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         var lines = flush(at: time)
         if turnOpen { lines += endTurn(at: time) }
+        begin(at: time)
+        // Marked as Claude Code marks what you typed: it may begin like one of an app's own tags.
+        lines.append(Self.json(["type": "user", "timestamp": Self.iso(time), "origin": ["kind": "human"], "promptSource": "typed",
+                                "message": ["role": "user", "content": trimmed]]))
+        return lines + images.map { imageLine($0, at: time) }
+    }
+
+    /// Where a picture in your message came from, as Claude Code says it right after.
+    private func imageLine(_ path: String, at time: Date) -> String {
+        Self.json(["type": "user", "isMeta": true, "timestamp": Self.iso(time), "message": ["role": "user", "content": "[Image: source: \(path)]"]])
+    }
+
+    /// A message you sent while it works, which it reads as it goes: part of the turn, as with Claude.
+    private mutating func midTurn(_ text: String, images: [String], at time: Date) -> [String] {
+        flush(at: time) + [Self.json(["type": "attachment", "timestamp": Self.iso(time),
+                                      "attachment": ["type": "queued_command", "commandMode": "prompt", "prompt": text]])]
+            + images.map { imageLine($0, at: time) }
+    }
+
+    /// What you wrote, in one of a mirror's lines that has it.
+    public static func written(in line: [String: Any]) -> String? {
+        if line["type"] as? String == "user", line["isMeta"] as? Bool != true { return (line["message"] as? [String: Any])?["content"] as? String }
+        guard line["type"] as? String == "attachment", let sent = line["attachment"] as? [String: Any], sent["commandMode"] as? String == "prompt" else { return nil }
+        return sent["prompt"] as? String
+    }
+
+    private mutating func begin(at time: Date) {
         turnOpen = true
         turnStart = time
-        lines.append(Self.json(["type": "user", "timestamp": Self.iso(time), "message": ["role": "user", "content": trimmed]]))
-        return lines
+        (workedOn, said, saidFinal, ownTurn) = (false, nil, false, nil)
+    }
+
+    /// The turn that began without a message of yours has something to show: it's a turn in Chat too.
+    private mutating func beginOwn(at time: Date) -> [String] {
+        guard let about = ownTurn else { return [] }
+        let lines = endTurn(at: time)
+        begin(at: time)
+        return lines + [Self.json(["type": "system", "subtype": "own_turn", "content": about, "timestamp": Self.iso(time)])]
+    }
+
+    private var byItself: String { "\(ai.name) went on by itself" }
+
+    /// Your last message went back to its app's field, unanswered.
+    private mutating func takenBack(at time: Date) -> [String] {
+        guard !workedOn, turnStart != nil, ownTurn == nil else { return [] }
+        turnOpen = false
+        turnStart = nil
+        return [Self.json(["type": "system", "subtype": "taken_back", "timestamp": Self.iso(time)])]
+    }
+
+    /// You stopped it, as Claude Code writes it.
+    private func stoppedLine(at time: Date) -> String {
+        Self.json(["type": "user", "timestamp": Self.iso(time), "message": ["role": "user", "content": [["type": "text", "text": "[Request interrupted by user]"]]]])
     }
 
     /// Something came after the turn was taken as done (the AI only paused): it's going again.
@@ -73,17 +144,23 @@ public struct AIMirror: Sendable {
     /// Answer text still waiting for the rest of it.
     public var hasPending: Bool { !pendingText.isEmpty }
 
-    mutating func text(_ text: String, at time: Date, usage: [String: Int]? = nil) -> [String] {
+    mutating func text(_ text: String, at time: Date, usage: [String: Int]? = nil, isFinal: Bool = false) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
+        let lines = beginOwn(at: time)
         reopen()
-        return [assistant([["type": "text", "text": trimmed]], at: time, usage: usage)]
+        (workedOn, said, saidFinal) = (true, trimmed, isFinal)
+        return lines + [assistant([["type": "text", "text": trimmed]], at: time, usage: usage)]
     }
 
     /// A tool call, named the way Chat knows (Bash, Read, Edit…) when it's one of those.
     mutating func tool(id: String, name: String, input: [String: Any], at time: Date) -> [String] {
-        reopen()
         var lines = flush(at: time)
+        // Its answer was given: what it does now is something else, and the answer stays one.
+        if saidFinal, ownTurn == nil { ownTurn = byItself }
+        lines += beginOwn(at: time)
+        reopen()
+        (workedOn, said) = (true, nil)
         openTools.insert(id)
         lines.append(assistant([["type": "tool_use", "id": id, "name": name, "input": input]], at: time, stop: "tool_use"))
         return lines
@@ -109,6 +186,13 @@ public struct AIMirror: Sendable {
         let ms = turnStart.map { time.timeIntervalSince($0) * 1000 } ?? 0
         lines.append(Self.json(["type": "system", "subtype": "turn_duration", "durationMs": ms, "timestamp": Self.iso(time)]))
         return lines
+    }
+
+    /// The turn's answer, as its app has it at the end: the last thing in the turn, whatever came in between.
+    private mutating func answer(_ text: String?, at time: Date) -> [String] {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return [] }
+        if let said, said.contains(text) || text.contains(said) { return [] }
+        return self.text(text, at: time, isFinal: true)
     }
 
     /// Text that came in pieces, written out.
@@ -177,15 +261,29 @@ public struct AIMirror: Sendable {
             if let list = content as? [[String: Any]] { return list.compactMap { ($0["text"] as? String) ?? (($0["content"] as? [String: Any])?["text"] as? String) }.joined() }
             return content as? String ?? ""
         }
-        switch update["sessionUpdate"] as? String ?? update["type"] as? String {
+        let kind = update["sessionUpdate"] as? String ?? update["type"] as? String
+        if kind?.hasPrefix("user_message") != true { grokPiece = nil }
+        switch kind {
         case "user_message_chunk", "user_message":
-            return prompt(text(update["content"]), at: time)
+            // A message with a picture comes in pieces, which say which message they're of.
+            let index = (update["_meta"] as? [String: Any])?["promptIndex"] as? Int
+            defer { grokPiece = .some(index) }
+            let content = update["content"] as? [String: Any], isPicture = content?["type"] as? String == "image"
+            let path = isPicture ? (content?["uri"] as? String).flatMap { $0.hasPrefix("file:") ? URL(string: $0)?.path : nil } : nil
+            let words = isPicture ? "" : text(update["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !Self.isAppsOwn(words) else { return [] }
+            if case .some(let last) = grokPiece, last == index, turnOpen, !workedOn {
+                if isPicture { return path.map { [imageLine($0, at: time)] } ?? [] }
+                return words.isEmpty ? [] : [Self.json(["type": "system", "subtype": "prompt_more", "content": words, "timestamp": Self.iso(time)])]
+            }
+            return prompt(isPicture ? "[Image #1]" : words, images: path.map { [$0] } ?? [], at: time)
         case "agent_message_chunk", "agent_message", "text":
             reopen()
             pendingText += text(update["content"] ?? update["data"])
             return []
         case "agent_thought_chunk", "thought":
-            return []
+            // It thinks again: what it wrote was whole.
+            return flush(at: time)
         case "tool_call":
             guard let id = update["toolCallId"] as? String else { return [] }
             let (name, input) = Self.grokTool(update)
@@ -198,6 +296,18 @@ public struct AIMirror: Sendable {
             guard let id = update["toolCallId"] as? String, let status = update["status"] as? String,
                   status == "completed" || status == "failed" else { return [] }
             return flush(at: time) + result(id: id, output: Self.acpOutput(update), isError: status == "failed", at: time)
+        case "turn_completed":
+            var lines = flush(at: time)
+            // Its answer whole, when none of it came.
+            if said == nil { lines += answer(update["agent_result"] as? String, at: time) }
+            if let kind = update["error_kind"] as? String, !kind.isEmpty {
+                lines.append(notice(AIScreen.Notice("Grok stopped: " + kind.replacingOccurrences(of: "_", with: " "), isError: true), at: time))
+            }
+            if turnOpen, (update["stop_reason"] as? String)?.hasPrefix("cancel") == true { lines.append(stoppedLine(at: time)) }
+            lines += endTurn(at: time)
+            // Anything before your next message is a turn of its own.
+            ownTurn = byItself
+            return lines
         case "usage":
             var lines = flush(at: time)
             if let u = update["usage"] as? [String: Any] {
@@ -253,8 +363,8 @@ public struct AIMirror: Sendable {
 
     /// Each line is `{"timestamp", "type", "payload"}`: the session's meta, each turn's context (model,
     /// effort), the items the model saw and made (`response_item`), and events (`event_msg`). Your prompt is
-    /// taken from its `user_message` event (the model's own `user` items carry context Codex adds); the
-    /// answer and tool calls from the response items.
+    /// taken from the model's own `user` items (which also carry context Codex adds) or from the app's own note
+    /// of what you typed (`item_completed`, `UserMessage`); the answer and tool calls from the response items.
     mutating func codex(_ obj: [String: Any], now: Date) -> [String] {
         let time = Self.date(obj["timestamp"]) ?? now
         lastActivity = time
@@ -276,8 +386,38 @@ public struct AIMirror: Sendable {
                       let last = info["last_token_usage"] as? [String: Any] else { return [] }
                 return usage(input: last["input_tokens"] as? Int ?? 0, cached: last["cached_input_tokens"] as? Int ?? 0,
                              output: last["output_tokens"] as? Int ?? 0, at: time)
-            case "task_complete", "turn_complete", "turn_aborted":
-                return endTurn(at: time)
+            case "task_started", "turn_started":
+                // The one before never ended: its app was closed.
+                let lines = endTurn(at: time)
+                (taskOpen, summedUp) = (true, false)
+                // Your message came just before (as in a chat from an older version): this is what comes of it.
+                if askedAhead { askedAhead = false; return lines }
+                (ownTurn, saidFinal, forAI, forApp) = (byItself, false, [:], [:])
+                return lines
+            case "task_complete", "turn_complete":
+                var lines = answer(codexWords(payload["last_agent_message"] as? String ?? ""), at: time)
+                // Why there's none: out of credits, a model that's too busy.
+                let error = (payload["error"] as? [String: Any])?["message"] as? String ?? ""
+                if !error.isEmpty { lines += beginOwn(at: time) + [notice(AIScreen.Notice(error, isError: true), at: time)] }
+                askedAhead = turnOpen && !workedOn && error.isEmpty
+                // You asked it to sum up what came before (/compact).
+                if ownTurn != nil, summedUp { lines.append(Self.json(["type": "system", "subtype": "compact_boundary", "timestamp": Self.iso(time)])) }
+                (taskOpen, ownTurn) = (false, nil)
+                return lines + endTurn(at: time)
+            case "turn_aborted":
+                let stopped = (turnOpen || taskOpen) && ownTurn == nil && payload["reason"] as? String == "interrupted"
+                (taskOpen, ownTurn, askedAhead) = (false, nil, false)
+                return (stopped ? [stoppedLine(at: time)] : []) + endTurn(at: time)
+            case "thread_rolled_back":
+                return takenBack(at: time)
+            case "item_completed":
+                // What you typed, word for word, even where the AI's own copy looks like something its app added.
+                guard let item = payload["item"] as? [String: Any], item["type"] as? String == "UserMessage", item["client_id"] is String else { return [] }
+                let parts = item["content"] as? [[String: Any]] ?? []
+                let words = parts.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+                guard Self.codexAnswers(words) == nil else { return [] }
+                return codexPrompt(words, images: parts.compactMap { $0["path"] as? String }, pictures: parts.filter { $0["type"] as? String != "text" }.count,
+                                   counting: \.forApp, at: time)
             case "thread_settings_applied":
                 // A /model change, the moment Codex takes it.
                 let settings = payload["thread_settings"] as? [String: Any] ?? [:]
@@ -288,6 +428,9 @@ public struct AIMirror: Sendable {
             }
         case "response_item":
             return codexItem(payload, at: time)
+        case "compacted":
+            summedUp = true
+            return []
         default:
             return []
         }
@@ -305,15 +448,32 @@ public struct AIMirror: Sendable {
     private mutating func codexItem(_ item: [String: Any], at time: Date) -> [String] {
         switch item["type"] as? String {
         case "message":
-            let text = (item["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            let parts = item["content"] as? [[String: Any]] ?? []
             switch item["role"] as? String {
-            case "assistant": return self.text(Self.codexCitations(text, cwd: cwd), at: time)
+            case "assistant":
+                let text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                isNarrating = item["phase"] as? String == "commentary"
+                return self.text(codexWords(text), at: time, isFinal: item["phase"] as? String == "final_answer")
             // Your prompt; not what Codex adds as the user (its environment, AGENTS.md, its modes).
             case "user":
-                if let answers = Self.codexAnswers(text) { return answers.flatMap { answered($0.question, $0.answer, at: time) } }
-                return Self.codexAdded(text) ? [] : prompt(text, at: time)
+                let (text, images, pictures) = Self.codexMessage(parts)
+                if let answers = Self.codexAnswers(text) {
+                    if ownTurn != nil || saidFinal { ownTurn = "Your answer came in" }
+                    return answers.flatMap { answered($0.question, $0.answer, at: time) }
+                }
+                guard !Self.codexAdded(text) else {
+                    if ownTurn != nil {
+                        if text.contains("source=\"goal\"") { ownTurn = "\(ai.name) went on with your goal" }
+                        if text.contains("<subagent_notification>") { ownTurn = "An agent finished" }
+                    }
+                    return []
+                }
+                return codexPrompt(text, images: images, pictures: pictures, counting: \.forAI, at: time)
             default: return []
             }
+        case "agent_message":
+            if ownTurn != nil { ownTurn = "An agent reported back" }
+            return []
         case "function_call", "custom_tool_call", "local_shell_call":
             let id = item["call_id"] as? String ?? item["id"] as? String ?? UUID().uuidString
             let name = item["name"] as? String ?? (item["type"] as? String == "local_shell_call" ? "shell" : "tool")
@@ -357,6 +517,56 @@ public struct AIMirror: Sendable {
         }
     }
 
+    /// Your message as you wrote it, without the tags Codex puts around a picture in it (`<image name=[Image #1]
+    /// path="…">`, the picture, `</image>`): taken for one of its own tags, the message never came to Chat, and
+    /// the next answer's steps went to the turn before, over its answer.
+    static func codexMessage(_ parts: [[String: Any]]) -> (text: String, images: [String], pictures: Int) {
+        func isFile(_ i: Int) -> Bool { parts.indices.contains(i) && parts[i]["text"] == nil }
+        var words: [String] = [], images: [String] = []
+        for i in parts.indices {
+            guard let text = parts[i]["text"] as? String else { continue }
+            let tag = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isFile(i + 1), tag.hasPrefix("<image") || tag.hasPrefix("<audio"), tag.hasSuffix(">") {
+                if let open = tag.range(of: " path=\""), tag.hasSuffix("\">") {
+                    images.append(String(tag[open.upperBound...].dropLast(2)))
+                }
+                continue
+            }
+            if isFile(i - 1), tag == "</image>" || tag == "</audio>" { continue }
+            words.append(text)
+        }
+        return (words.joined(separator: "\n"), images, parts.indices.filter(isFile).count)
+    }
+
+    /// A message of yours, which the file has twice: it's shown once, whichever of the two comes first, and once
+    /// more when you did send the same words again.
+    private mutating func codexPrompt(_ text: String, images: [String], pictures: Int, counting: WritableKeyPath<AIMirror, [String: Int]>, at time: Date) -> [String] {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // What your editor adds comes before it.
+        if text.hasPrefix(Self.fromEditor) {
+            guard let asked = text.range(of: "## My request for Codex:") else { return [] }
+            text = text[asked.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if text.isEmpty, pictures > 0 { text = (1...pictures).map { "[Image #\($0)]" }.joined(separator: " ") }
+        guard !text.isEmpty else { return [] }
+        let shown = max(forAI[text] ?? 0, forApp[text] ?? 0)
+        self[keyPath: counting][text, default: 0] += 1
+        guard self[keyPath: counting][text]! > shown else { return [] }
+        // Sent while it works, it's read on the way. After the answer, it's the next message.
+        if taskOpen, turnOpen, ownTurn == nil, !saidFinal, said == nil || isNarrating { return midTurn(text, images: images, at: time) }
+        return prompt(text, images: images, at: time)
+    }
+
+    /// What it wrote, without what's only for its app: where it remembers something from, the tags around a plan.
+    private func codexWords(_ text: String) -> String {
+        guard text.contains("<") || text.contains(":codex-file-citation{") else { return text }
+        let plain = text.replacing(#/<oai-mem-citation>.*?(?:</oai-mem-citation>|$)/#.dotMatchesNewlines(), with: "")
+            .replacing(#/(?m)^[ \t]*</?proposed_plan>[ \t]*$/#, with: "")
+        return Self.codexCitations(plain, cwd: cwd)
+    }
+
+    private static let fromEditor = "# Context from my IDE"
+
     /// Codex points at files it made or read with `:codex-file-citation{path="…" purpose="…"}`, which its
     /// terminal shows as the file's path: here a link to it, named by its path from the session's folder.
     static func codexCitations(_ text: String, cwd: String?) -> String {
@@ -393,8 +603,11 @@ public struct AIMirror: Sendable {
     /// Text Codex itself puts in the user's place: tagged blocks (<environment_context>…) and AGENTS.md.
     static func codexAdded(_ text: String) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.hasPrefix("<") || t.hasPrefix("# AGENTS.md") || t.hasPrefix("# Context from my IDE")
+        return t.hasPrefix("<") || t.hasPrefix("# AGENTS.md")
     }
+
+    /// What Grok's and Gemini's apps put in your place: `<session_context>…`, `<system-reminder>…`.
+    static func isAppsOwn(_ text: String) -> Bool { text.prefixMatch(of: #/\s*<[a-z]+[_-][a-z_-]+[ >]/#) != nil }
 
     /// Codex's tools as Chat knows them: its shell, its patches, its reads.
     static func codexTool(_ name: String, _ args: [String: Any]) -> (String, [String: Any]) {
@@ -450,11 +663,11 @@ public struct AIMirror: Sendable {
     /// `id`, written again whenever it changes (its tools' status, its tokens): the last one counts.
     /// `$set` changes the metadata (or, with `messages`, the whole list); `$patch` updates messages.
     mutating func geminiLine(_ obj: [String: Any]) -> [String] {
-        let changed: (id: String, message: [String: Any])
+        var changed: [[String: Any]] = []
         if let id = obj["id"] as? String {
             if geminiJSON[id] == nil { geminiOrder.append(id) }
             geminiJSON[id] = Self.json(obj)
-            changed = (id, obj)
+            changed = [obj]
         } else if let set = obj["$set"] as? [String: Any] {
             if let list = set["messages"] as? [[String: Any]] {
                 geminiOrder = []; geminiJSON = [:]
@@ -462,15 +675,27 @@ public struct AIMirror: Sendable {
                 geminiReplaced = true
             }
             return []
-        } else if let patch = obj["$patch"] as? [String: Any], let id = patch["id"] as? String,
-                  let raw = geminiJSON[id], var message = Self.object(raw) {
-            if let content = patch["content"] { message["content"] = content }
-            if let results = patch["toolCalls"] as? [[String: Any]], var calls = message["toolCalls"] as? [[String: Any]] {
-                for r in results { if let i = calls.firstIndex(where: { $0["id"] as? String == r["id"] as? String }) { calls[i].merge(r) { $1 } } }
-                message["toolCalls"] = calls
+        } else if let patch = obj["$patch"] as? [String: Any] {
+            // One message's changes, or those of several. What it forgets to make room stays in Chat.
+            for change in [patch] + (patch["updates"] as? [[String: Any]] ?? []) {
+                guard let id = change["id"] as? String, let raw = geminiJSON[id], var message = Self.object(raw) else { continue }
+                if let content = change["content"] { message["content"] = content }
+                if let results = change["toolCalls"] as? [[String: Any]], var calls = message["toolCalls"] as? [[String: Any]] {
+                    for r in results { if let i = calls.firstIndex(where: { $0["id"] as? String == r["id"] as? String }) { calls[i].merge(r) { $1 } } }
+                    message["toolCalls"] = calls
+                }
+                geminiJSON[id] = Self.json(message)
+                changed.append(message)
             }
-            geminiJSON[id] = Self.json(message)
-            changed = (id, message)
+        } else if let first = obj["$rewindTo"] as? String {
+            // Back to before a message: one with no answer is in its field again.
+            let cut = geminiOrder.firstIndex(of: first) ?? geminiOrder.count
+            var lines: [String] = []
+            if let last = geminiOrder.last(where: { geminiJSON[$0].flatMap(Self.object)?["type"] as? String == "user" }),
+               let at = geminiOrder.lastIndex(of: last), at >= cut, geminiDone.contains("u" + last) { lines = takenBack(at: lastActivity ?? Date()) }
+            for id in geminiOrder[cut...] { geminiJSON[id] = nil }
+            geminiOrder.removeSubrange(cut...)
+            return lines
         } else {
             sessionID = obj["sessionId"] as? String ?? sessionID
             return []
@@ -481,8 +706,8 @@ public struct AIMirror: Sendable {
         }
         // The others are written already. The last one says which model answers.
         let model = model
-        defer { if changed.id != geminiOrder.last { self.model = model } }
-        return gemini(messages: [changed.message])
+        defer { if !changed.contains(where: { $0["id"] as? String == geminiOrder.last }) { self.model = model } }
+        return gemini(messages: changed)
     }
 
     static func object(_ json: String) -> [String: Any]? {
@@ -501,7 +726,9 @@ public struct AIMirror: Sendable {
             case "user":
                 guard geminiDone.insert("u" + key).inserted else { continue }
                 lastActivity = time
-                out += prompt(Self.geminiText(message["content"]), at: time)
+                // As you typed it, where what the AI got has more (a file's content).
+                let typed = Self.geminiText(message["displayContent"]), text = typed.isEmpty ? Self.geminiText(message["content"]) : typed
+                if !typed.isEmpty || !Self.isAppsOwn(text) { out += prompt(text, at: time) }
             case "gemini", "model", "assistant":
                 noteModel(message["model"] as? String)
                 let calls = message["toolCalls"] as? [[String: Any]] ?? []
@@ -555,7 +782,9 @@ public struct AIMirror: Sendable {
 
     static func geminiText(_ content: Any?) -> String {
         if let s = content as? String { return s }
-        return (content as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+        let parts = (content as? [Any]) ?? content.map { [$0] } ?? []
+        // Not what it thought on the way.
+        return parts.compactMap { ($0 as? String) ?? ($0 as? [String: Any]).flatMap { $0["thought"] as? Bool == true ? nil : $0["text"] as? String } }.joined(separator: "\n")
     }
 
     static func geminiResult(_ call: [String: Any]) -> String {

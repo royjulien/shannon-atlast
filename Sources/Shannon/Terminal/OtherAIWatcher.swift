@@ -464,8 +464,7 @@ final class OtherAIWatcher {
             for line in lines {
                 guard let line = TranscriptLine.object(line) else { continue }
                 usage.ingest(line)
-                // Tool results come as blocks, not text.
-                if line["type"] as? String == "user", let text = (line["message"] as? [String: Any])?["content"] as? String {
+                if let text = AIMirror.written(in: line).map(Conversation.withoutImageMarkers) {
                     if firstPrompt == nil { firstPrompt = text }
                     lastPrompt = text
                     prompts += 1

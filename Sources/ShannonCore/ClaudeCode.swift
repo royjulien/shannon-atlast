@@ -471,7 +471,7 @@ public struct ClaudeUsage: Sendable, TranscriptReader {
                 charsBeforeFirstReply += Self.size(of: message["content"])
             }
             guard obj["toolUseResult"] == nil, obj["isMeta"] as? Bool != true,
-                  let message = obj["message"] as? [String: Any], Self.isTypedPrompt(message["content"]) else { return }
+                  let message = obj["message"] as? [String: Any], Conversation.isTyped(obj) || Self.isTypedPrompt(message["content"]) else { return }
             prompts += 1
             if let time { lastPromptAt = time }
         case "queue-operation":

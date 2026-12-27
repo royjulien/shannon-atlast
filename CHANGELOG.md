@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.36
+
+Better:
+
+- ChatGPT, Grok and Gemini chats now work like Claude's in every case we could find. A message you send ChatGPT while it works shows in the turn it's part of. Work it starts by itself, for a goal or after an agent reports back, is a turn of its own. If it ends without an answer, the chat says why, such as being out of credits.
+
+Fixed:
+
+- In a ChatGPT chat, an answer could disappear when your next message had a picture: the message stayed gray, and its work covered the answer. Chats where that happened show it all again when you open them.
+- Messages that start with a tag, such as "<div> is too wide", and messages sent from ChatGPT's code editor extension were missing from the chat.
+- A Grok message with a picture could show as two.
+
 ## 0.2.35
 
 Fixed:

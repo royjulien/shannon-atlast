@@ -220,17 +220,29 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         case "system":
             switch obj["subtype"] as? String {
             case "turn_duration":
-                guard !turns.isEmpty else { return }
+                // Of a message that's in the field again: not of the turn before it.
+                guard !turns.isEmpty, takenBack == nil else { return }
                 turns[turns.count - 1].duration = (obj["durationMs"] as? Double).map { $0 / 1000 }
                 turns[turns.count - 1].endedAt = time
             case "compact_boundary":
                 startTurn(.compacted, time: time)
                 turns[turns.count - 1].byItself = (obj["compactMetadata"] as? [String: Any])?["trigger"] as? String == "auto"
+            // The three that only another AI's mirror has (`AIMirror`).
+            case "own_turn":
+                startTurn(.notice(obj["content"] as? String ?? ""), time: time)
+            case "taken_back":
+                if takenBack == nil { takeBackLast() }
+            case "prompt_more":
+                if let more = obj["content"] as? String, case .prompt(let text)? = turns.last?.kind, turns.last?.steps.isEmpty == true {
+                    turns[turns.count - 1].kind = .prompt(text + "\n" + more)
+                }
             case "local_command":
                 if let text = obj["content"] as? String { command(text, time: time) }
             case "informational", "away_summary":
                 // That it made room while you were away is its own housekeeping.
-                if obj["isMeta"] as? Bool != true, let text = (obj["content"] as? String).map(Self.plainOutput), !text.isEmpty, !text.hasPrefix("Compacted while idle") {
+                if obj["isMeta"] as? Bool != true, let text = (obj["content"] as? String).map(Self.plainOutput), !text.isEmpty, !text.hasPrefix("Compacted while idle"),
+                   // Another AI's says it on its screen and in its file.
+                   turns.last?.notes.contains(where: { $0.text == text }) != true {
                     append(.note(text, isError: obj["level"] as? String == "error"), time: time)
                 }
             case "api_error":
@@ -278,12 +290,16 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         let text = (content as? String) ?? Self.text(of: blocks)
         let images = blocks.filter { $0["type"] as? String == "image" }.count
         let t = Self.unwrapPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.contains("<task-notification>") { notifications(t, midTurn: false, time: time); return }
+        let typed = Self.isTyped(obj)
+        if !typed, t.contains("<task-notification>") { notifications(t, midTurn: false, time: time); return }
         if case let origin = obj["origin"] as? [String: Any], Self.isFromAnotherClaude(origin, t) { report(origin, t, midTurn: false, time: time); return }
-        if t.hasPrefix("[Request interrupted") { append(.notice(Self.stopped), time: time); return }
-        if command(t, time: time) { return }
+        if !typed, t.hasPrefix("[Request interrupted") {
+            if takenBack == nil { append(.notice(Self.stopped), time: time) }
+            return
+        }
+        if !typed, command(t, time: time) { return }
         // Hook messages, reminders: not something you typed.
-        guard !t.hasPrefix("<") else { return }
+        guard typed || !t.hasPrefix("<") else { return }
         guard !t.isEmpty || images > 0 else { return }
         let after = obj["parentUuid"] as? String
         // You stopped the one before, unanswered, and wrote it again.
@@ -293,11 +309,18 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         turns[turns.count - 1].after = after
     }
 
+    /// Written by you, says its app: also when it begins like one of the app's own tags ("<div> is too wide").
+    static func isTyped(_ obj: [String: Any]) -> Bool {
+        (obj["origin"] as? [String: Any])?["kind"] as? String == "human" && ["typed", "queued"].contains(obj["promptSource"] as? String)
+    }
+
     /// Your last message, stopped before any answer: it's in the message field again, not in the conversation.
     mutating func takeBackLast() {
-        guard let last = turns.last, case .prompt = last.kind, last.steps.isEmpty else { return }
-        turns.removeLast()
+        guard let last = turns.last, case .prompt = last.kind, last.steps.allSatisfy({ $0 == .notice(Self.stopped) }) else { return }
+        takenBack = turns.removeLast()
     }
+    /// The one taken back last, until your next: what its app still says of it isn't about the turn before.
+    private var takenBack: Turn?
 
     /// A slash command, a shell command ("! ls") or what either printed, which Claude Code logs in tags.
     @discardableResult
@@ -430,6 +453,7 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
 
     private mutating func startTurn(_ kind: Turn.Kind, time: Date?) {
         announced = [:]
+        takenBack = nil
         turns.append(Turn(id: nextID, kind: kind, startedAt: time))
         nextID += 1
     }
@@ -437,6 +461,13 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
     /// Steps before any prompt (a resumed session's first reply) get a turn of their own.
     private mutating func append(_ step: Step, time: Date?) {
         dropRetry()
+        if let back = takenBack {
+            // It's answered after all.
+            switch step {
+            case .text, .tool: turns.append(back); takenBack = nil
+            default: break
+            }
+        }
         if turns.isEmpty { startTurn(.notice(Self.earlier), time: time) }
         announced = [:]
         turns[turns.count - 1].steps.append(step)
