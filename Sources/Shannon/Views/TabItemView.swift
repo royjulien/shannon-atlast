@@ -247,7 +247,8 @@ struct StatusDot: View {
     var background = false
     /// The AI in it.
     var who = "Claude"
-    /// Its mark, inside the circle. The circle is bigger then, and takes the same room, so the names stay in line.
+    /// Its mark, inside the circle, with clear space all around it: no line of the circle touches it, whatever the
+    /// row's color. The circle is bigger then, and takes the same room, so the names stay in line.
     var around: AIProvider?
     /// Big enough for the three lines to read.
     static let side: CGFloat = 14
@@ -273,9 +274,9 @@ struct StatusDot: View {
     }
 
     private func ring(_ mode: VoiceRing.Mode, turning: Bool = false) -> some View {
-        let side = around == nil ? Self.side : 22
-        return VoiceRing(mode: mode, turning: turning).frame(width: side * scale, height: side * scale)
-            .background { if let around { AIBadge(ai: around, size: side / 2 * scale) } }
+        let side = around == nil ? Self.side : 26
+        return VoiceRing(mode: mode, turning: turning, hollow: around != nil).frame(width: side * scale, height: side * scale)
+            .background { if let around { AIBadge(ai: around, size: 11 * scale) } }
             .frame(width: Self.side * scale, height: Self.side * scale)
     }
 }

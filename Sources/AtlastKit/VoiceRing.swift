@@ -21,10 +21,12 @@ public struct VoiceRing: NSViewRepresentable {
     /// Something still runs beside the chat: a bead goes round, in the circle's own color (an answer you haven't
     /// seen stays blue).
     let turning: Bool
+    /// Something sits inside it, such as an AI's logo: the lines sway less, and never come near it.
+    let hollow: Bool
 
-    public init(mode: Mode, turning: Bool = false) { self.mode = mode; self.turning = turning }
+    public init(mode: Mode, turning: Bool = false, hollow: Bool = false) { self.mode = mode; self.turning = turning; self.hollow = hollow }
 
-    public func makeNSView(context: Context) -> VoiceRingView { VoiceRingView(mode: mode, turning: turning) }
+    public func makeNSView(context: Context) -> VoiceRingView { VoiceRingView(mode: mode, turning: turning, hollow: hollow) }
 
     public func updateNSView(_ view: VoiceRingView, context: Context) { view.show(mode, turning: turning) }
 }
@@ -32,11 +34,13 @@ public struct VoiceRing: NSViewRepresentable {
 public final class VoiceRingView: NSView {
     private var mode: VoiceRing.Mode
     private var turning: Bool
+    private let hollow: Bool
     private var builtFor: (size: CGSize, mode: VoiceRing.Mode, turning: Bool, dark: Bool)?
 
-    init(mode: VoiceRing.Mode, turning: Bool) {
+    init(mode: VoiceRing.Mode, turning: Bool, hollow: Bool) {
         self.mode = mode
         self.turning = turning
+        self.hollow = hollow
         super.init(frame: .zero)
         wantsLayer = true
     }
@@ -140,7 +144,7 @@ public final class VoiceRingView: NSView {
     /// From 22 points: three lines, each turning at its own speed and rising and dipping as it goes.
     private func three(_ pen: Pen, _ colors: [NSColor], turn: [Double], on root: CALayer) {
         for i in 0..<3 {
-            let shape = VoiceRingFilm.loop(i, radius: 36, amplitude: 7.5, phase: Double(i) * 0.5, loose: .pi + Double(i) * 0.6, least: 0.3, side: pen.side)
+            let shape = VoiceRingFilm.loop(i, radius: hollow ? 38 : 36, amplitude: hollow ? 5 : 7.5, phase: Double(i) * 0.5, loose: .pi + Double(i) * 0.6, least: 0.3, side: pen.side)
             // The rose line shows from 40 points; smaller, it read as red, as a warning does.
             let line = pen.stroke(shape, width: pen.line, mode == .working && pen.side < 40 ? colors[min(i, 1)] : colors[i])
             let beat = [1.05, 1.4, 1.75][i], late = [0, 0.5, 0.9][i]
