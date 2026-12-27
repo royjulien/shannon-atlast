@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.33
+
+Better:
+
+- A window's name is now its profile, then the chat or the page in front of you there: "Work — Winter sale prices". You see it in the Dock when you point at a minimized window, in Mission Control and in the Window menu. Before, it was the folder, the command and the terminal's size.
+
+Fixed:
+
+- When Shannon opened again, chats that were only loading could turn yellow as Needs you for a few seconds, and some stayed blue afterwards. They now stay gray until they really ask you something.
+
 ## 0.2.32
 
 Better:

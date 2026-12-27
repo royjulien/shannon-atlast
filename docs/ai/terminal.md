@@ -79,13 +79,13 @@ If you leave tmux yourself, Shannon forgets it.
 
 ## The window's name
 
-You see a window's name in the **Window** menu and in Mission Control. It tells you what runs in it, from left to right:
+You see a window's name in the **Window** menu, in Mission Control, and in the Dock when you point at a window you minimized. It's the window's profile, then the chat or the page in front of you there:
 
 ```
-group — folder — what the program calls itself — the command — 132×38
+Work — Winter sale prices
 ```
 
-The numbers are how many letters fit across and down. The folder comes first when the chat isn't in a group.
+Side by side, it's the half you used last.
 
 ## Good to know
 

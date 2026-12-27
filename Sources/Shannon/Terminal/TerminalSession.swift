@@ -263,9 +263,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Claude Code session in the foreground, if any.
     private(set) var agent: AgentSnapshot?
     /// Claude is running but hasn't started its chat: it asks something first (trust this folder, resume a long
-    /// chat from a summary), only in the terminal. Set after a few seconds, so a Claude starting up isn't it.
+    /// chat from a summary), only in the terminal. Set once that has stood there a while, so a Claude starting up isn't it.
     private(set) var claudeAsksFirst = false
-    private var claudeWithoutChatSince: Date?
     /// What to persist so this Claude session can be resumed after a restart.
     var agentRef: AgentSessionRef? {
         guard let agent, let id = agent.sessionID else { return nil }
@@ -295,14 +294,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     var agentStillRunning: Bool { lastAgentPID > 0 && kill(lastAgentPID, 0) == 0 }
 
     var onChange: ((TerminalSession) -> Void)?
-    /// Title-bar inputs changed: program title (not its spinner), command, grid size.
-    var onTerminalTitle: ((TerminalSession) -> Void)?
+    /// Another command runs in front (`commandLine`).
+    var onCommand: ((TerminalSession) -> Void)?
     /// Terminal.app-style process part: "caffeinate ◂ claude --dangerously-skip-permissions", or "-zsh".
     private(set) var commandLine: String?
-    var gridSize: (cols: Int, rows: Int) {
-        let t = view.getTerminal()
-        return (t.cols, t.rows)
-    }
     private var lastGlyphStatus: AgentStatus?
     var onExit: ((TerminalSession, Int32?) -> Void)?
     var onBell: ((TerminalSession) -> Void)?
@@ -363,7 +358,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     func terminate() {
         onExit = nil
         onChange = nil
-        onTerminalTitle = nil
+        onCommand = nil
         onFocus = nil
         pollTimer?.invalidate()
         pollTimer = nil
@@ -430,6 +425,14 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// What has stood where the AI's message field should be, looked at once a second.
     private var covered = CoveredField()
 
+    /// What the AI's screen shows. While it loads there's only the command that started it: nothing of its own yet.
+    private func read(_ rows: [String], by ai: AIProvider) -> AIScreen {
+        let screen = AIScreen.read(rows, by: ai)
+        guard screen.state == .other, !covered.fieldSeen,
+              AIScreen.isOnlyStarted(rows, arguments: ai == .claude ? claude.arguments : otherAI.arguments) else { return screen }
+        return AIScreen(.blank)
+    }
+
     /// The word Claude Code's spinner shows while it works ("Cogitating…"), read off the
     /// screen above its message box, so Chat knows it started before its files say so.
     func claudeActivity() -> String? {
@@ -488,7 +491,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let t = view.getTerminal()
         let lines = (0..<t.rows).map { t.getLine(row: $0) }
         let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
-        let screen = AIScreen.read(text, by: ai)
+        let screen = read(text, by: ai)
         let updating = screen.state == .other && ai.isUpdating(onScreen: text)
         switch screen.state {
         case .field, .blank: return nil
@@ -523,13 +526,14 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Notes what stands in the field's place, and marks an AI that waits there as waiting: what isn't in its
     /// own files (an update to install, a session to pick up from a summary) is only on its screen.
     private func noteField(_ agent: inout AgentSnapshot?) {
-        guard let now = agent else { covered = CoveredField(); return }
+        guard let now = agent else { return }
         let ai = now.ai ?? .claude
         let rows = screenRows()
         noteFoldedQuestions(&agent, rows, ai)
-        let screen = AIScreen.read(rows, by: ai)
-        // Working, Claude redraws its whole screen: a moment without its box says nothing.
-        let state = now.status == .busy && screen.state == .other ? .field : screen.state
+        let screen = read(rows, by: ai)
+        // Working, Claude redraws its whole screen: a moment without its box says nothing. Nor that it has had one:
+        // opening an earlier chat, it says it works before it draws anything.
+        let state = now.status == .busy && screen.state == .other ? .blank : screen.state
         covered.note(state, rows[screen.rows])
         guard now.status == .idle else { return }
         if state == .other, ai.isUpdating(onScreen: rows) { agent?.status = .busy; return }
@@ -679,20 +683,21 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         noteField(&newAgent)
         var asksFirst = false
         if newAgent == nil, let group = claudeGroup, ProcessInspector.commandName(of: group) == "claude" {
-            let since = claudeWithoutChatSince ?? Date()
-            claudeWithoutChatSince = since
-            if AIScreen.read(screenRows(), by: .claude).state == .question, let asking = claude.asking(cwd: cwd) {
+            let rows = screenRows(), screen = read(rows, by: .claude)
+            covered.note(screen.state, rows[screen.rows])
+            if screen.state == .question, let asking = claude.asking(cwd: cwd) {
                 newAgent = asking // Chat shows what it asks
             } else {
-                asksFirst = Date().timeIntervalSince(since) > 4
+                // A sign-in can go on moving: after a while it counts all the same.
+                asksFirst = screen.state == .other && (covered.waits() || covered.shows(for: 30))
             }
-        } else {
-            claudeWithoutChatSince = nil
+        } else if newAgent == nil {
+            covered = CoveredField()
         }
         let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
         if newCommand != commandLine {
             commandLine = newCommand
-            onTerminalTitle?(self)
+            onCommand?(self)
         }
         // Always report the first poll: a tab that starts in its folder and whose shell
         // never sets a title would otherwise keep the placeholder name.
@@ -710,9 +715,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     // MARK: - LocalProcessTerminalViewDelegate
 
-    nonisolated func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {
-        MainActor.assumeIsolated { onTerminalTitle?(self) }
-    }
+    nonisolated func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
 
     nonisolated func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         MainActor.assumeIsolated {
@@ -723,7 +726,6 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             let glyphStatus = now?.status
             let statusFlipped = glyphStatus != lastGlyphStatus
             lastGlyphStatus = glyphStatus
-            onTerminalTitle?(self)
             // Only a busy/idle flip needs a re-read.
             if statusFlipped, glyphStatus != nil { poll() }
             onChange?(self)
