@@ -38,10 +38,7 @@ final class SessionRegistry {
             self?.model?.claudeAsksFirst(pane: s.paneID, s.claudeAsksFirst)
         }
         s.mayOpenQuestions = { [weak self] in self?.model?.mayOpenQuestions(paneID) ?? false }
-        s.onTerminalTitle = { [weak self] s in
-            self?.model?.titleBarChanged(paneID: s.paneID, info: TitleBarInfo(
-                programTitle: s.shellTitle.map { ClaudeTitle.parse($0)?.title ?? $0 }, command: s.commandLine, cols: s.gridSize.cols, rows: s.gridSize.rows))
-        }
+        s.onCommand = { [weak self] s in self?.model?.running[s.paneID] = s.commandLine }
         s.onBell = { [weak self] s in self?.model?.rang(pane: s.paneID) }
         s.onOutput = { [weak self] s in self?.model?.markActivity(pane: s.paneID) }
         s.onFocus = { [weak self] s in self?.model?.focusPane(s.paneID) }

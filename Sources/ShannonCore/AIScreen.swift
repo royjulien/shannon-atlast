@@ -55,6 +55,19 @@ public struct AIScreen: Equatable, Sendable {
         return AIScreen(.other, rows: max(0, end + 1 - most)..<(end + 1))
     }
 
+    /// Nothing is on it but the command that started the AI: it's still loading, and asks nothing. `arguments`: how
+    /// the program was started, maybe by another (`node …/codex resume …`).
+    public static func isOnlyStarted(_ screen: [String], arguments: [String]) -> Bool {
+        func bare(_ text: String) -> String { text.filter { !$0.isWhitespace && !"'\"\\".contains($0) } }
+        guard let end = screen.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }) else { return true }
+        let typed = (0..<min(2, arguments.count)).map { at in
+            bare((arguments[at] as NSString).lastPathComponent + arguments[(at + 1)...].joined())
+        }
+        // A long command goes on over several rows.
+        let shown = bare(screen[max(0, end - 11)...end].joined())
+        return typed.contains { !$0.isEmpty && shown.hasSuffix($0) }
+    }
+
     // MARK: Claude Code
 
     /// Claude Code's own: its message box is the "❯" row under a rule, and its dialogs take the box's place.
@@ -389,7 +402,10 @@ public struct AIScreen: Equatable, Sendable {
 /// moment; what stays is there for you to see, and once it no longer changes, it waits for you.
 public struct CoveredField: Equatable, Sendable {
     /// How long before it's shown, and how long without a change before it's taken for a question.
-    static let settles: TimeInterval = 2, stands: TimeInterval = 4
+    public static let settles: TimeInterval = 2
+    static let stands: TimeInterval = 4
+    /// The same before its field has been up: it draws itself piece by piece, slowly when many chats open at once.
+    static let standsAtStart: TimeInterval = 10
 
     /// The field has been seen since this AI started: how it looks is known.
     public private(set) var fieldSeen = false
@@ -408,8 +424,10 @@ public struct CoveredField: Equatable, Sendable {
         if changed == nil || new != self.rows { changed = now; self.rows = new }
     }
 
-    public func shows(at now: Date = Date()) -> Bool { since.map { now.timeIntervalSince($0) >= Self.settles } ?? false }
-    public func waits(at now: Date = Date()) -> Bool { shows(at: now) && (changed.map { now.timeIntervalSince($0) >= Self.stands } ?? false) }
+    public func shows(for time: TimeInterval = settles, at now: Date = Date()) -> Bool { since.map { now.timeIntervalSince($0) >= time } ?? false }
+    public func waits(at now: Date = Date()) -> Bool {
+        shows(at: now) && (changed.map { now.timeIntervalSince($0) >= (fieldSeen ? Self.stands : Self.standsAtStart) } ?? false)
+    }
 }
 
 /// A key an AI's screen says you can press, and what it does: "enter continue", "esc to go back", "t trust".

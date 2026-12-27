@@ -49,6 +49,21 @@ extension AppModel {
         stages[windowID] ?? WindowStage(window(windowID)?.view.flatMap(WindowStage.View.init(rawValue:)) ?? .chat)
     }
 
+    /// The window's name in the Dock, Mission Control and the Window menu: its profile, then what you have in front of
+    /// you there, the chat or the page.
+    func windowName(_ windowID: UUID) -> String {
+        let stage = stage(windowID), web = atlast(windowID)
+        let shown: String
+        if let place = stage.place {
+            shown = place.title
+        } else if !stage.onPage, let tab = window(windowID)?.activeTab {
+            shown = tab.displayTitle
+        } else {
+            shown = web.title ?? "New tab"
+        }
+        return "\(web.homeProfileName) — \(shown)"
+    }
+
     /// Says a value again in a moment. Changed inside `withAnimation` from outside SwiftUI's own events (a timer, a menu,
     /// an AppKit view), SwiftUI can draw a view in the middle of the change, before the new value is in, and never look
     /// again: Stacked kept showing one card while the window was already on the other, and nothing could swap them.

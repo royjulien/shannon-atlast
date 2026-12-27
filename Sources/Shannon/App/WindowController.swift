@@ -302,30 +302,10 @@ final class WindowController: NSWindowController, NSWindowDelegate {
 
     private func updateTitle() {
         window?.titleVisibility = .hidden // Atlast's window: no title, the backdrop runs under the buttons
-        guard let w = model.window(windowID) else { return }
-        guard let tab = w.activeTab else { // web tabs alone: the page's
-            let page = model.atlast(windowID).title ?? "New tab"
-            if window?.title != page { window?.title = page }
-            return
-        }
-        let group = tab.groupID.flatMap { w.group($0) }
-        // Terminal.app's layout: folder — program title — process ◂ command — cols×rows. Group and tab name go in
-        // front. It shows in the Window menu and Mission Control: Claude Code's spinner is left out, or the
-        // whole window would be laid out again at each of its frames.
-        let info = model.titleBars[tab.focusedPaneID]
-        let cwd = tab.pane(tab.focusedPaneID)?.cwd
-        let folder = cwd.map(TerminalSession.prettyFolder)
-        let program = info?.programTitle?.trimmingCharacters(in: .whitespaces)
-        var parts: [String?] = [group?.name, tab.customTitle]
-        parts.append(folder)
-        if let program, !program.isEmpty { parts.append(program) }
-        else if tab.customTitle == nil, tab.autoTitle != folder { parts.append(tab.autoTitle) }
-        parts.append(info?.command)
-        if let info, info.cols > 0 { parts.append("\(info.cols)×\(info.rows)") }
-        var seen = Set<String>()
-        let title = parts.compactMap { $0 }.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: " — ")
+        guard model.window(windowID) != nil else { return }
+        let title = model.windowName(windowID)
         if window?.title != title { window?.title = title }
-        if let cwd, window?.representedURL?.path != cwd {
+        if let tab = model.window(windowID)?.activeTab, let cwd = tab.pane(tab.focusedPaneID)?.cwd, window?.representedURL?.path != cwd {
             window?.representedURL = URL(fileURLWithPath: cwd)
         }
     }

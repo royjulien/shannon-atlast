@@ -425,7 +425,7 @@ struct SidebarTabRow: View {
 
     /// In a terminal; what an AI does shows in the circle at the start of the row.
     private var runningCommand: String? {
-        guard model.agent(inTab: tab) == nil, let command = model.titleBars[tab.focusedPaneID]?.command, !command.hasPrefix("-") else { return nil }
+        guard model.agent(inTab: tab) == nil, let command = model.running[tab.focusedPaneID], !command.hasPrefix("-") else { return nil }
         return command.split(separator: " ").first.map(String.init) ?? command
     }
 
@@ -440,7 +440,7 @@ struct SidebarTabRow: View {
             case .idle: return agent.lastPrompt ?? "Nothing going on"
             }
         }
-        guard let command = model.titleBars[tab.focusedPaneID]?.command, !command.hasPrefix("-") else { return nil }
+        guard let command = model.running[tab.focusedPaneID], !command.hasPrefix("-") else { return nil }
         return command
     }
 

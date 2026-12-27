@@ -21,15 +21,6 @@ enum DragPayload: Equatable {
     case group(UUID)
 }
 
-/// Inputs for a Terminal.app-style window title.
-struct TitleBarInfo: Equatable {
-    /// The program's own title (OSC 0/2), without Claude's spinner: "Fix drag bug".
-    var programTitle: String?
-    var command: String?
-    var cols: Int
-    var rows: Int
-}
-
 struct ProjectDropHint: Equatable {
     let project: UUID
     let after: Bool
@@ -146,8 +137,8 @@ final class AppModel {
     private(set) var paneTitles: [UUID: String] = [:]
     /// Tabs that printed output while in the background.
     private(set) var activity: Set<UUID> = []
-    /// Per pane: what Terminal.app would show in the title bar (not persisted).
-    private(set) var titleBars: [UUID: TitleBarInfo] = [:]
+    /// What runs in each terminal: "npm run dev", or "-zsh" when nothing does (not persisted).
+    var running: [UUID: String] = [:]
     /// Claude Code sessions running in panes (a tab's own pane has the tab's id).
     private(set) var agents: [UUID: AgentSnapshot] = [:]
 
@@ -886,7 +877,7 @@ final class AppModel {
             if let new { self[keyPath: kept].insert(new) }
         }
         move(\.agents); move(\.liveTmux); move(\.tmuxAlive); move(\.keptConversation); move(\.resumeLaunched)
-        move(\.titleBars); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
+        move(\.running); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
         move(\.readerPanes); move(\.dialogPanes); move(\.focusRequests); move(\.readerDrafts); move(\.readerPlaces); move(\.fileEditors)
         move(\.claudeAsking); move(\.startupUntil); move(\.askedAtStart); move(\.prompted); move(\.busySince); move(\.lastPick)
         move(\.heldMessages); move(\.handedOver); move(\.unsent); move(\.runnerPanes); move(\.openedRunnerPanes); move(\.panelShows)
@@ -1165,10 +1156,6 @@ final class AppModel {
     }
 
     // MARK: - Indicators
-
-    func titleBarChanged(paneID: UUID, info: TitleBarInfo) {
-        if titleBars[paneID] != info { titleBars[paneID] = info }
-    }
 
     func agentUpdated(paneID: UUID, agent: AgentSnapshot?, ref: AgentSessionRef?,
                       agentStillRunning: Bool = false, tmux: TmuxSessionRef? = nil, inCloud: Bool = false) {
@@ -1476,8 +1463,8 @@ final class AppModel {
     }
 
     func markActivity(pane paneID: UUID) {
-        // Claude's spinner redraws constantly; its status glyph already says "working".
-        guard agents[paneID] == nil, let tabID = layout.location(ofPane: paneID)?.tab.id,
+        // Claude's spinner redraws constantly; its status glyph already says "working". Nor is an earlier chat's loading news.
+        guard agents[paneID] == nil, !resumeLaunched.contains(paneID), let tabID = layout.location(ofPane: paneID)?.tab.id,
               !isFrontmost(tabID), !activity.contains(tabID) else { return }
         activity.insert(tabID)
     }

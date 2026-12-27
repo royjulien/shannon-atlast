@@ -284,10 +284,29 @@ import Testing
         #expect(!covered.shows(at: at(1)) && covered.shows(at: at(2)) && !covered.waits(at: at(3)))
         // Still changing: it works, it doesn't wait.
         covered.note(.other, ["Loading 50%"], at: at(3))
-        #expect(covered.shows(at: at(5)) && !covered.waits(at: at(5)) && covered.waits(at: at(7)))
+        #expect(covered.shows(at: at(5)) && !covered.waits(at: at(5)))
+        // It hasn't had its field yet: many chats opening at once are slow to draw it.
+        #expect(!covered.waits(at: at(8)) && covered.waits(at: at(13)))
         #expect(!covered.fieldSeen)
-        covered.note(.field, [], at: at(8))
+        covered.note(.field, [], at: at(14))
         #expect(!covered.shows(at: at(20)) && covered.fieldSeen)
+        // Once it had it, what stands in its place waits sooner.
+        covered.note(.other, ["Sign in again"], at: at(20))
+        #expect(!covered.waits(at: at(23)) && covered.waits(at: at(24)))
+    }
+
+    /// A chat that opens again asks nothing while its terminal only has the command that started it.
+    @Test func startingIsNotAsking() {
+        let id = "00fb1093-1057-4fca-840b-d15aa0c1b2c3"
+        #expect(AIScreen.isOnlyStarted(["", ""], arguments: ["claude"]))
+        #expect(AIScreen.isOnlyStarted(["Last login: Sun Dec 27", "me@mac shop % claude --resume \(id)", "", ""], arguments: ["claude", "--resume", id]))
+        // Over two rows in a narrow window, with a folder in quotes and what the shell puts before it.
+        #expect(AIScreen.isOnlyStarted(["me@mac % CLAUDE_CONFIG_DIR=/x claude --add-dir 'My", " Shop' --resume 00fb1093-1057-", "4fca-840b-d15aa0c1b2c3"],
+                                       arguments: ["/usr/local/bin/claude", "--add-dir", "My Shop", "--resume", id]))
+        #expect(AIScreen.isOnlyStarted(["me@mac % codex resume \(id)"], arguments: ["node", "/opt/bin/codex", "resume", id]))
+        // It has drawn something of its own.
+        #expect(!AIScreen.isOnlyStarted(["me@mac % claude --resume \(id)", "", "Sign in to go on"], arguments: ["claude", "--resume", id]))
+        #expect(!AIScreen.isOnlyStarted(["Sign in to go on"], arguments: []))
     }
 }
 
