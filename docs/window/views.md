@@ -10,7 +10,7 @@ A window has two things in it: a chat and a web page. The 4 views decide which o
 | **Chat** | Only the chat | `⌃⌘1` |
 | **Side by side** | The chat on the left, the page on the right | `⌃⌘2` |
 | **Stacked** | Both as cards, one over the other, each nearly as wide as the window | `⌃⌘3` |
-| **Web** | Only the page, with a message field on it if you like | `⌃⌘4` |
+| **Web** | Only the page | `⌃⌘4` |
 
 ![Chat, Side by side, Stacked and Web](../images/four-views.webp)
 
@@ -44,26 +44,14 @@ One card is on top. The other shows only its edge, with its name running down. R
 
 When the chat is underneath and your AI needs you, its edge turns yellow.
 
-## Web, with the chat on the page
+## Web
 
-In **Web** a small message field stays with the page. Type a question about what you see, and the answer comes up right above the field. It talks to the chat that's picked in the sidebar. No chat in this window? What you type starts a new one.
+The page has the whole window. The chat goes on without you, and Shannon still tells you what matters, in a small card over the page:
 
-It has three places. Pick one in **Settings › Appearance**, under **Chat on a page**. Or right-click the message field:
+- A question or a permission shows with its answers as buttons. **Not now** says no. **Answer in chat** brings the chat up beside the page, when the question needs more room.
+- When your AI is done, a line says so. **Read answer** brings the chat up beside the page.
 
-| Place | What it does |
-| --- | --- |
-| **Floating** | The field floats over the bottom of the page |
-| **Below** | The field sits under the page. Drag its top edge up for the whole conversation, and down for only the field |
-| **Hidden** | No field. When your AI needs you, a line still shows |
-
-Press `⌘J` to put the chat away, and again to bring it back. When it's hidden, a small bubble beside the views does the same.
-
-Whatever your AI needs also comes up there, so you can stay on the page:
-
-- A question or a permission shows with its answers as buttons. **Not now** says no. **Answer in chat** takes you to the chat, when the question needs more room.
-- When your AI is done, a line says so. Point at the field and click **Read all of it** for the whole answer, or **Open chat** to go there.
-
-In **Side by side** and **Stacked**, `⌘J` puts the chat away and leaves the page. Press it again and the chat is back beside it.
+Press `⌘J` to have the chat beside the page. Press it again to put it away. In a window too narrow for two halves, the chat comes up as a card over the page, as in **Stacked**.
 
 ## Keep a chat and its page together
 

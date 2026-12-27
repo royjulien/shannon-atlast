@@ -98,7 +98,7 @@ enum MainMenu {
             item("Stacked", #selector(AppDelegate.pickView(_:)), "3", [.command, .control], tag: 2),
             item("Web", #selector(AppDelegate.pickView(_:)), "4", [.command, .control], tag: 3),
             item("Switch Back to the Last View", #selector(AppDelegate.flipView(_:)), "\\"),
-            item("Show Chat", #selector(AppDelegate.togglePageChat(_:)), "j"),
+            item("Show Chat Beside the Page", #selector(AppDelegate.toggleChat(_:)), "j"),
             item("Show Right Panel", #selector(AppDelegate.toggleSidebar(_:)), "s", [.command, .control]),
             item("Sessions on the Left", #selector(AppDelegate.toggleTabPlacement(_:))),
             .separator(),

@@ -46,7 +46,7 @@ Keys like `⌘1` and `⌘W` follow you. In a chat they mean sessions. On a page 
 | `⌃⌘3` | Stacked |
 | `⌃⌘4` | The page alone |
 | `⌘\` | Go back to the last view |
-| `⌘J` | Show or hide the chat on a page |
+| `⌘J` | Show or hide the chat beside a page |
 | `⌃⌘S` | Show or hide the right panel |
 | `⌃⌘F` | Full screen |
 
@@ -198,7 +198,7 @@ The menu shows `⌃←` and `⌃→` for moving. Your Mac usually takes those fo
 
 ### Right-click
 
-A right-click shows what you can do with a thing. Try it on a session, a group, a project, the `+` beside a project, **New session**, a web tab, a file, a profile, your AI's tabs, the message field on a page, a card in the Library, a routine or a plugin.
+A right-click shows what you can do with a thing. Try it on a session, a group, a project, the `+` beside a project, **New session**, a web tab, a file, a profile, your AI's tabs, a card in the Library, a routine or a plugin.
 
 ### Drag
 

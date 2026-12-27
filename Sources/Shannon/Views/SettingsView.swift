@@ -300,12 +300,6 @@ private struct SettingsList: View {
                 }
             }
             SettingsGroup("Browser style") { BrowserStyles(model: model) }
-            SettingsGroup("On a page") {
-                SettingsLine("Chat on a page", "⌘J shows or hides it") {
-                    LookSwitch([.init(AppModel.PageChat.floating, "Floating"), .init(.below, "Below"), .init(.hidden, "Hidden")],
-                               on: model.pageChat, box: Look.card) { model.pageChat = $0 }
-                }
-            }
             SettingsGroup("Sessions") {
                 switchLine("On the left", "Off puts them in a row at the top", $model.tabsOnLeft, said: "Sessions on the left")
                 switchLine("Smaller rows", nil, $compactSidebar)
@@ -432,7 +426,7 @@ private struct FeaturesGuide: View {
         ("Web", [
             Feature(title: "New web tab", detail: "A site, a search, or something to ask Claude.", keys: ["⌘T", "⌘L"]),
             Feature(title: "Closed one by mistake", detail: "It comes back where it was. Again for the one before.", keys: ["⇧⌘T"]),
-            Feature(title: "The chat on a page", detail: "What Claude says floats over the page. Pull it down below, or put it away.", keys: ["⌘J"]),
+            Feature(title: "The chat beside a page", detail: "Bring it up next to the page you’re on, or put it away.", keys: ["⌘J"]),
             Feature(title: "Claude’s tabs", detail: "One group per chat, at the end of your tabs. Click it to see all of them at work, live.", keys: ["⇧⌘K"]),
             Feature(title: "Private window", detail: "Nothing you do there is kept.", keys: ["⌥⌘N"]),
             Feature(title: "History and bookmarks", detail: "Where you’ve been, and what you kept with the star.", keys: ["⌘Y", "⌥⌘B"]),

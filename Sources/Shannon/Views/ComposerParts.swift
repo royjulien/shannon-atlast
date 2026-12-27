@@ -73,14 +73,11 @@ struct SendOrStop: View {
     }
 }
 
-/// The field's box, the same everywhere; over a page it casts a shadow.
+/// The field's box, the same everywhere.
 struct ComposerBox: ViewModifier {
-    var floats = false
-
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Composer.radius, style: .continuous)
-        content.background(shape.fill(.look(floats ? Look.card : Look.field)).shadow(color: .black.opacity(floats ? 0.35 : 0), radius: 25, y: 12))
-            .overlay(shape.strokeBorder(.look(Look.fieldEdge)))
+        content.background(shape.fill(.look(Look.field))).overlay(shape.strokeBorder(.look(Look.fieldEdge)))
     }
 }
 

@@ -4,21 +4,18 @@ import ShannonCore
 
 /// The one place for what an AI needs from you, right above the message field: a question, then a
 /// permission, then what it's doing in a tab you're not watching, then that it's done. The most urgent
-/// shows, alone. With the chat away from the page, the line still shows.
+/// shows, alone. On a page without the chat, it's over the page.
 struct AttentionLine: View {
-    /// In a chat, over a terminal, over a page's message field, on a page without one, or on a page that shares
-    /// the window with the chat.
-    enum Place { case chat, terminal, page, alone, shared
+    /// In a chat, over a terminal, on a page that has the window to itself, or on one that shares it with the chat.
+    enum Place { case chat, terminal, alone, shared
         var inChat: Bool { self == .chat || self == .terminal }
     }
 
     let windowID: UUID
     let model: AppModel
     let place: Place
-    /// The pane it speaks for; nil: the one the page's message field talks to.
+    /// The pane it speaks for; nil: the one you're on.
     var pane: UUID?
-    /// Opens the full answer, where there's a place for it.
-    var readAnswer: (() -> Void)?
 
     /// What Claude's own dialog asks, read off its screen while it waits.
     @State private var ask: ClaudeAsk?
@@ -28,7 +25,7 @@ struct AttentionLine: View {
         ZStack {
             switch shown {
             case .question(let question, let more):
-                QuestionBox(question: question, position: more, mine: question.chat == speaker && (place == .chat || place == .page) && speaker.map(model.hasClaude) == true,
+                QuestionBox(question: question, position: more, mine: question.chat == speaker && place == .chat && speaker.map(model.hasClaude) == true,
                             floats: floats, windowID: windowID, model: model)
             case .waiting(let pane):
                 WaitingLine(ask: ask, name: (model.agents[pane]?.ai ?? .claude).name, isClaude: model.agents[pane]?.ai == nil,
@@ -47,10 +44,10 @@ struct AttentionLine: View {
                 SayPill {
                     HStack(spacing: 10) {
                         VoiceRing(mode: .done).frame(width: 14, height: 14)
-                        Text(doneText(pane)).lineLimit(1).truncationMode(.tail)
+                        Text("\((model.agents[pane]?.ai ?? .claude).name) is done").lineLimit(1).truncationMode(.tail)
                     }
                 } buttons: {
-                    Button("Read answer") { if let readAnswer { readAnswer() } else { openChat(pane) } }.buttonStyle(.look(.plain, height: 28))
+                    Button("Read answer") { openChat(pane) }.buttonStyle(.look(.plain, height: 28))
                     LookIcon("xmark", "Dismiss", size: 11) { model.markSeen(pane: pane) }
                 }
             case .nothing: EmptyView()
@@ -84,15 +81,9 @@ struct AttentionLine: View {
     private func openChat(_ pane: UUID?) {
         guard let pane, let tab = model.window(windowID)?.tab(containingPane: pane) else { return }
         if !model.isReading(pane) { model.toggleReader(pane) }
+        // Beside the page you're on, which stays.
+        if place == .alone { model.toggleChat(in: windowID) }
         model.open(tab.id)
-    }
-
-    /// What came out of it, if that's been summed up; else who's done.
-    private func doneText(_ pane: UUID) -> String {
-        guard let path = model.agents[pane]?.transcriptPath, let pills = OutcomeStore.shared.latest(path: path), let first = pills.first else {
-            return "\((model.agents[pane]?.ai ?? .claude).name) is done"
-        }
-        return pills.count > 1 ? pills.map(\.label).joined(separator: ", ") : [first.label, first.detail].compactMap { $0 }.joined(separator: " ")
     }
 }
 
@@ -204,7 +195,7 @@ private struct WaitingLine: View {
                 AskBar(question: ask.title, floats: floats) { Button("Answer in chat", action: open).buttonStyle(.look(.main)) }
             }
         } else if let ask, !ask.options.isEmpty {
-            ChoiceBox(ask: ask, floats: floats, pick: pick)
+            ChoiceBox(ask: ask, floats: floats, open: open, pick: pick)
         } else {
             AskBar(question: fallback.map { isClaude ? "Claude is waiting for \($0)" : "\(name) asks: \($0)" } ?? "\(name) is asking you something", floats: floats) {
                 Button("Answer in chat", action: open).buttonStyle(.look(.main))
@@ -213,13 +204,15 @@ private struct WaitingLine: View {
     }
 }
 
-/// An AI's own question: its answers to click, and the message field below for other words.
+/// An AI's own question: its answers to click, and for other words the message field: below, or in the chat.
 struct ChoiceBox: View {
     let ask: ClaudeAsk
     /// Leaving it without picking ("Skip", "Back"), where it says a key does that.
     var leave: KeyHint?
     var floats = false
     var press: (KeyHint) -> Void = { _ in }
+    /// Over a page or a terminal there's no message field below: this opens the chat.
+    var open: (() -> Void)?
     let pick: (DialogOption) -> Void
 
     var body: some View {
@@ -233,8 +226,9 @@ struct ChoiceBox: View {
             }
             if ask.ownWords != nil || ask.wordsOnly || leave != nil {
                 HStack(spacing: 12) {
-                    if ask.ownWords != nil || ask.wordsOnly { Text(ask.wordsOnly ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)) }
+                    if open == nil, ask.ownWords != nil || ask.wordsOnly { Text(ask.wordsOnly ? "Type your answer below." : "Or type an answer below.").font(Look.body).foregroundStyle(.look(Look.muted)) }
                     Spacer(minLength: 0)
+                    if let open { Button("Answer in chat", action: open).buttonStyle(.look(ask.wordsOnly ? .main : .quiet, height: 28)) }
                     if let leave { Button(leave.label) { press(leave) }.buttonStyle(.look(.quiet, height: 28)) }
                 }
             }
@@ -516,7 +510,12 @@ enum Attention: Equatable {
 
 extension AppModel {
     /// The pane a window's line speaks for: the Claude you'd talk to, else the pane you're in.
-    func speaker(in windowID: UUID) -> UUID? { seamlessPane(windowID) ?? window(windowID)?.activeTab?.focusedPaneID }
+    func speaker(in windowID: UUID) -> UUID? {
+        guard let tab = window(windowID)?.activeTab else { return nil }
+        return ([tab.focusedPaneID] + tab.paneIDs).first(where: hasClaude) ?? tab.focusedPaneID
+    }
+    func hasClaude(_ pane: UUID) -> Bool { agents[pane] != nil }
+
 
     /// Stacked with the page on top: the chat, and what it asks, is under it.
     private func hidesChat(_ windowID: UUID) -> Bool {
@@ -562,7 +561,7 @@ extension AppModel {
         let work = AtlastHost.work.first { $0.chat == pane && pane != nil && !(stage(windowID).showsPage && atlast(windowID).isWatching($0)) }
         switch AttentionKind.pick(question: !questions.isEmpty,
                                   waiting: !place.inChat && (place != .shared || hidesChat(windowID)) && agent?.status == .waiting, // in the chat, the whole dialog shows
-                                  // In the chat, what it does is at the end of it; over its message field, PageChat says it.
+                                  // In the chat, what it does is at the end of it.
                                   working: work != nil && (place == .terminal || place == .alone),
                                   done: !place.inChat && place != .shared && agent?.status == .idle && pane.map(attentionPanes.contains) == true) {
         case .question: return .question(questions[0], questions.count > 1 ? (1, questions.count) : nil)

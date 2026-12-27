@@ -58,7 +58,6 @@ A new Shannon starts with **Cards**.
 ## Where things go
 
 - **On the left**: turn it off and your chats sit in a row at the top, with no sidebar.
-- **Chat on a page**: where the message field goes when a page has the window to itself. **Floating**, **Below** or **Hidden**. See [the 4 views](views.md#web-with-the-chat-on-the-page).
 
 ## Make the terminal look like yours
 

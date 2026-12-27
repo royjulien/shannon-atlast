@@ -5,9 +5,7 @@ import SwiftUI
 /// give one side more room. Pushed far enough it folds that side away, pulled back it opens it again;
 /// a double-click does either.
 struct EdgeResizer: View {
-    /// A line between left and right, or between above and below.
-    var axis: Axis = .horizontal
-    /// How far the pointer has moved since the drag began, in points to the right (or down).
+    /// How far the pointer has moved since the drag began, in points to the right.
     let drag: (CGFloat) -> Void
     var ended: () -> Void = {}
     let toggle: () -> Void
@@ -17,17 +15,15 @@ struct EdgeResizer: View {
     static let grab: CGFloat = 10
     static let line: CGFloat = 2.5
 
-    private var side: Bool { axis == .horizontal }
-
     var body: some View {
         Capsule()
             .fill(Color(Theme.blue))
-            .frame(width: side ? Self.line : nil, height: side ? nil : Self.line)
+            .frame(width: Self.line)
             .opacity(lit || isShownForDebug ? 1 : 0)
             .animation(.easeOut(duration: 0.12), value: lit)
-            .frame(width: side ? Self.grab : nil, height: side ? nil : Self.grab)
-            .frame(maxWidth: side ? nil : .infinity, maxHeight: side ? .infinity : nil)
-            .overlay { EdgeGrip(side: side, lit: $lit, drag: drag, ended: ended, toggle: toggle) }
+            .frame(width: Self.grab)
+            .frame(maxHeight: .infinity)
+            .overlay { EdgeGrip(lit: $lit, drag: drag, ended: ended, toggle: toggle) }
             .help(help)
             .accessibilityHidden(true)
     }
@@ -44,7 +40,6 @@ struct EdgeResizer: View {
 /// The mouse part, in AppKit: it keeps the drag while the edge moves under the pointer, and the resize
 /// cursor comes and goes with it.
 private struct EdgeGrip: NSViewRepresentable {
-    let side: Bool
     @Binding var lit: Bool
     let drag: (CGFloat) -> Void
     let ended: () -> Void
@@ -53,7 +48,6 @@ private struct EdgeGrip: NSViewRepresentable {
     func makeNSView(context: Context) -> Grip { Grip() }
 
     func updateNSView(_ view: Grip, context: Context) {
-        if view.side != side { view.side = side; view.window?.invalidateCursorRects(for: view) }
         view.light = { on in if lit != on { lit = on } }
         view.drag = drag
         view.ended = ended
@@ -61,7 +55,6 @@ private struct EdgeGrip: NSViewRepresentable {
     }
 
     final class Grip: NSView {
-        var side = true
         var light: (Bool) -> Void = { _ in }
         var drag: (CGFloat) -> Void = { _ in }
         var ended: () -> Void = {}
@@ -78,7 +71,7 @@ private struct EdgeGrip: NSViewRepresentable {
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
         }
 
-        override func resetCursorRects() { addCursorRect(bounds, cursor: side ? .resizeLeftRight : .resizeUpDown) }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
 
         override func mouseEntered(with event: NSEvent) { light(true) }
         override func mouseExited(with event: NSEvent) { if from == nil { light(false) } }
@@ -92,7 +85,7 @@ private struct EdgeGrip: NSViewRepresentable {
 
         override func mouseDragged(with event: NSEvent) {
             guard let from else { return }
-            let distance = side ? event.locationInWindow.x - from.x : from.y - event.locationInWindow.y
+            let distance = event.locationInWindow.x - from.x
             guard moved || abs(distance) > 2 else { return }
             moved = true
             drag(distance)

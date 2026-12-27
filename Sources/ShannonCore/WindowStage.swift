@@ -26,9 +26,6 @@ public struct WindowStage: Equatable, Sendable, Codable {
     public private(set) var wanted: View
     public private(set) var side: Side
     public private(set) var narrow: Bool
-    /// ⌘J put the chat away from beside the page, so ⌘J brings it back there; and whether pages on their own
-    /// had it hidden before, which that leaves alone.
-    private var beside: Bool?
     /// The sidebar page covering the window, if one is.
     public private(set) var place: Place?
     /// The view shown before the one now, for ⌘\ to go back to, as ⌘Tab goes back to the app before.
@@ -72,7 +69,6 @@ public struct WindowStage: Equatable, Sendable, Codable {
         noting {
             $0.place = nil
             $0.wanted = view
-            $0.beside = nil
             if view.isPair { $0.pairPicked = view }
             if view == .chat { $0.side = .chat }
             if view == .web { $0.side = .page }
@@ -106,7 +102,6 @@ public struct WindowStage: Equatable, Sendable, Codable {
         noting {
             $0.place = nil
             $0.side = .page
-            $0.beside = nil
             if $0.wanted == .chat { $0.wanted = $0.pair }
         }
     }
@@ -116,7 +111,6 @@ public struct WindowStage: Equatable, Sendable, Codable {
         noting {
             $0.place = nil
             $0.side = .chat
-            $0.beside = nil
             if $0.wanted == .web { $0.wanted = .chat }
         }
     }
@@ -126,29 +120,16 @@ public struct WindowStage: Equatable, Sendable, Codable {
         noting {
             $0.place = nil
             $0.side = .chat
-            $0.beside = nil
             if $0.wanted == .web { $0.wanted = $0.pair }
         }
     }
 
-    /// ⌘J on a page. `hidden`: whether the chat on pages is away now. Returns whether it should be after.
-    /// Nothing in the chat itself, where the command is off.
-    public mutating func toggleChat(hidden: Bool) -> Bool {
-        guard place == nil else { return hidden }
-        let was = view
-        defer { if view != was { previous = was } }
-        switch view {
-        case .chat: return hidden
-        case .both, .stack:
-            wanted = .web
-            side = .page
-            beside = hidden
-            return true
-        case .web:
-            guard hidden else { beside = nil; return true }
-            guard let before = beside else { return false }
-            (wanted, side, beside) = (pair, .chat, nil)
-            return before
+    /// ⌘J: the chat away from beside the page, and back there. In the chat alone, where the command is off, nothing.
+    public mutating func toggleChat() {
+        guard place == nil, showsPage else { return }
+        noting {
+            // Too narrow for two halves, the chat comes up as a card over the page.
+            ($0.wanted, $0.side) = $0.showsChat ? (.web, .page) : ($0.narrow ? .stack : $0.pair, .chat)
         }
     }
 

@@ -140,10 +140,8 @@ Useful context if you are assessing risk.
 - `claude -p … /usage`, now and then while a Claude chat is on screen, for the line that shows how much of your plan is used.
   `/usage` is a local command too: no message is sent. Settings › Chat turns the line off. For ChatGPT the numbers come from
   Codex's own chat files.
-- `claude -p --model haiku --no-session-persistence …`, with no tools, when a turn's outcome is summed up in
-  a few words: up to 2,000 characters of what you asked and 8,000 of Claude's answer go to Anthropic through
-  your own Claude Code, and count toward your usage. Only for chats with Claude: what another AI says is never sent there.
-- The same, when you press **Write It for Me** on a new pull request: the names of the changed files, up to about
+- `claude -p --model haiku --no-session-persistence …`, with no tools, when you press **Write It for Me** on a new pull request:
+  through your own Claude Code, and counted toward your usage: the names of the changed files, up to about
   60,000 characters of the changes, and your commits' messages. The text of files whose names usually hold passwords or keys is left out.
 - During an import, and only for the tabs you checked: AppleScript that lists
   Terminal.app's tabs and types `/exit` into the Claude sessions being handed over,

@@ -317,8 +317,8 @@ struct WindowPlaceTests {
         #expect(s.place == .library && !s.chatInUse && !s.allowsPageCommands && !s.allowsToggleChat)
         // Underneath, nothing moved.
         #expect(s.view == .both)
-        let hidden = s.toggleChat(hidden: false)
-        #expect(hidden == false && s.place == .library && s.view == .both)
+        s.toggleChat()
+        #expect(s.place == .library && s.view == .both)
         s.use(.page)
         #expect(s.side == .chat)
         s.openChat()

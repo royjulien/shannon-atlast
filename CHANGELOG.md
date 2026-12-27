@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.31
+
+Better:
+
+- The message field over a web page is gone, and its setting "Chat on a page" with it. A page now has its whole space, and the chat is beside it when you want it: press ⌘J.
+- In Web, an AI's question still shows over the page with its answers. Answer in chat, and Read answer when it's done, bring the chat up beside the page.
+- Shannon no longer asks Claude to sum up an answer that comes in while you look at a page. It used a little of your plan each time.
+
 ## 0.2.30
 
 Better:
