@@ -899,8 +899,8 @@ final class DebugChannel {
             guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID),
                   let open = s.openDialog(waiting: model.agents[t.focusedPaneID]?.status == .waiting) else { return }
             let options = DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
-            if let current = options.first(where: \.selected)?.number, let option = options.first(where: { $0.number == Int(a1) }) {
-                model.pickDialogOption(option, from: current, in: t.focusedPaneID)
+            if let option = options.first(where: { $0.number == Int(a1) }) {
+                model.pickDialogOption(option, from: options.first(where: \.selected)?.number ?? 0, in: t.focusedPaneID)
             }
         case "openLink":
             // openLink <url>: as a click on a web link.

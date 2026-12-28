@@ -55,6 +55,11 @@ extension AppModel {
         guard now.contains(where: { $0.number == option.number && $0.label == option.label }) else { return false }
         if let seen, let open = session.openDialog(waiting: true)?.ask, !open.isSame(as: seen) { return false }
         lastPick[paneID] = Date()
+        if let key = option.key { // it has its own letter: no mark to move
+            typedAnswers[paneID] = nil
+            session.view.send(txt: key)
+            return true
+        }
         let view = session.view, from = now.first(where: \.selected)?.number ?? current
         let key = option.number > from ? "\u{1B}[B" : "\u{1B}[A"
         let steps = abs(option.number - from)

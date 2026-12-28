@@ -194,6 +194,55 @@ import Testing
         }
     }
 
+    /// Grok 1.0.116's and 1.0.121's first screen in a folder it doesn't know, as drawn (110 wide).
+    private static let trust = [
+        "", "   master ~/shop", "", "",
+        "                                                ⠀⠀⠀⠀⠀⠀⣀⣀⡀⠀⠀⠀⢀⠄", "                                                ⠐⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀", "",
+        "                                 Do you trust the contents of this directory?", "                                              ~/shop", "",
+        "                           Grok Build may run or modify contents in this directory,", "                                            posing security risks.", "",
+        "                                        Yes, proceed                 y", "                                        No, quit                     n", "", "",
+        "                                                                                Grok Build  1.0.116 [stable]",
+    ]
+    /// Its start screen, with its field.
+    private static let grokStart = [
+        "", "   ╭────────────────────────────────────────────────────────────────────────────╮",
+        "   │  ⠀⠀⠀⠀⠀⠀⣀⣀⡀⠀⠀⠀⢀⠄   Grok Build  1.0.116                                      │",
+        "   │  ⠐⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀   Resume session                                   ctrl+r  │",
+        "   │                   New worktree                                     ctrl+w  │",
+        "   │                   Quit                                             ctrl+q  │",
+        "   ╰────────────────────────────────────────────────────────────────────────────╯", "", "",
+        "  Help improve Grok                                              [Opt out] [Opt in]",
+        "  Off by default. Opt-in to allow SpaceXSI to retain coding data, e.g., prompts, traces,", "",
+        "  ╭──────────────────────────────────────────────────────────────────────────────╮",
+        "  │ ❯                                                                            │",
+        "  ╰──────────────────────────────────────────────────────────── Grok 4.7 (high) ─╯", "",
+        "                                                                          [stable]",
+    ]
+
+    /// A message sent from Chat to a new Grok was typed over this: lost, and its Return trusted the folder.
+    @Test func grokAsksWhetherYouTrustTheFolder() throws {
+        let screen = AIScreen.read(Self.trust, by: .grok)
+        #expect(screen.state == .question && screen.rows == 7..<15)
+        let ask = try #require(ClaudeAsk(rows: Array(Self.trust[screen.rows]), by: .grok))
+        #expect(ask.title == "Do you trust the contents of this directory?" && ask.question == ask.title)
+        #expect(ask.note == "~/shop\n\nGrok Build may run or modify contents in this directory, posing security risks.")
+        #expect(ask.options.map(\.label) == ["Yes, proceed", "No, quit"] && ask.options.map(\.key) == ["y", "n"])
+        // Its answers only: words would go to "No, quit", and nothing is picked for Return to take.
+        #expect(ask.isSimple && ask.isKeyed && !ask.takesWords && ask.current == 0 && ask.details.isEmpty)
+        #expect(AIProvider.grok.question(onScreen: Self.trust) == ask.title)
+        #expect(!AIScreen.isNewChat(Self.trust, by: .grok))
+    }
+
+    @Test func grokReadyForItsFirstMessage() {
+        #expect(AIScreen.read(Self.grokStart, by: .grok).state == .field && AIScreen.isNewChat(Self.grokStart, by: .grok))
+        var typed = Self.grokStart
+        typed[13] = "  │ ❯ fix the checkout                                                           │"
+        #expect(AIScreen.holds(typed, by: .grok, "fix the checkout"))
+        // Sent: its menu is gone, and what it writes with a letter at the end of a line asks nothing.
+        let sent = ["", "     ❯ which keys?", "", "     Which one do you want?", "", "       Go on          y", "       Stop           n", ""] + Self.grokStart.suffix(5)
+        #expect(AIScreen.read(sent, by: .grok).state == .field && !AIScreen.isNewChat(sent, by: .grok))
+    }
+
     /// At effort Ultra, Codex's field starts with "»": still its field, empty, written in or after an answer.
     @Test func theFieldAtUltra() {
         let foot = ["", "  GPT-6.3 Astra ultra · ~/Documents/websites/osc & tbsc", "  design/shop", "", "  ← for agents   ⚠ 3 warnings · f2 to view"]
