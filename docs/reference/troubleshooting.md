@@ -169,7 +169,8 @@ You see **Hold ⌘Q to quit**. That's so you don't quit by mistake. Hold the key
 - You only get one for a chat you can't see. If you're looking at it, or it's in front in Shannon's window, there's none.
 - Go to **Settings › Permissions**. **Notifications** should say **Allowed**.
 - Is a Focus on, like Do Not Disturb? It hides them. Allow Shannon in it, in System Settings.
-- Only a question makes a sound. An answer that's ready comes silently.
+- Only a question makes a sound. For a soft one when an answer is ready too, click the bell at the foot of the sidebar, then **Sound off**.
+- A schedule that's done sends none. One that needs your answer does.
 
 ### Your AI can't open files in Documents or on the Desktop
 

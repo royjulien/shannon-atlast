@@ -41,6 +41,7 @@ SHIM="${ATLAST_SHIM_BINARY:-$(dirname "$BIN")/atlast-mcp}"
 # Licences of the open-source parts, shipped with the app.
 cp Resources/THIRD_PARTY_NOTICES.txt "$APP/Contents/Resources/"
 cp Resources/open-in-atlast "$APP/Contents/Resources/"   # pages opened from the shells
+cp Resources/Done.wav "$APP/Contents/Resources/"   # when a chat is done (NewsSound)
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"    # Jost, for titles (Look.title)
 [[ -n "${SHANNON_STAND_IN:-}" ]] && cp "$SHANNON_STAND_IN" "$APP/Contents/Resources/ai"   # onboarding.sh
 # Sparkle, the updater (Updater.swift), from next to the binary: SwiftPM puts the framework there.

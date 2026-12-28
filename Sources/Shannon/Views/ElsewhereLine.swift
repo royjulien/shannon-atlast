@@ -4,8 +4,8 @@ import ShannonCore
 
 /// A chat in another window (another profile's, most often) that's done or asks for you. It's told as a
 /// notification would: a card opens from that profile's circle at the foot of the sidebar, folds back into it after
-/// a few seconds, and the circle pulses until the pointer rests on it, which opens the card again. A click goes
-/// there. It goes once you've looked at the chat, like the dot in its own sidebar. `NewsCard` has the rules.
+/// a few seconds, and the circle pulses until the pointer rests on it, which opens the card again. A click
+/// opens the list of the latest news (`NewsListLayer`); "Open chat" on the card goes there. It goes once you've looked at the chat, like the dot in its own sidebar. `NewsCard` has the rules.
 struct ElsewhereNews: Identifiable, Equatable {
     let windowID: UUID
     let tabID: UUID
@@ -24,9 +24,9 @@ extension AppModel {
         return ElsewhereNews(windowID: item.window, tabID: tab.id, title: tab.displayTitle, asking: item.asking)
     }
 
-    func go(to news: ElsewhereNews) {
-        self.news.went(to: news.tabID)
-        reveal(tabID: news.tabID)
+    func go(toChat chat: UUID) {
+        news.went(to: chat)
+        reveal(tabID: chat)
     }
 }
 
@@ -41,7 +41,7 @@ struct ElsewhereLine: View {
         Group {
             if let first = news.first {
                 let more = news.count - 1
-                Button { model.go(to: first) } label: {
+                Button { model.news.openList(in: windowID, from: .circle) } label: {
                     HStack(spacing: 10) {
                         // The ring tells done from asking, as in the rows above.
                         VoiceRing(mode: first.ring).frame(width: StatusDot.side, height: StatusDot.side)
@@ -67,7 +67,7 @@ struct ElsewhereLine: View {
     }
 }
 
-/// The folded sidebar's version: that profile's picture with its dot; a click goes there. In a window whose chats
+/// The folded sidebar's version: that profile's picture with its dot. In a window whose chats
 /// are in a row at the top, it's up there too, beside Settings.
 struct ElsewhereTile: View {
     let windowID: UUID
@@ -79,7 +79,7 @@ struct ElsewhereTile: View {
         Group {
             if let first = news.first {
                 let side: CGFloat = box < 32 ? 20 : 24
-                Button { model.go(to: first) } label: {
+                Button { model.news.openList(in: windowID, from: .circle) } label: {
                     model.atlast(first.windowID).homeProfileBadge(side)
                         .background { if model.news.pulsing.contains(windowID) { Halo(mode: first.ring) } }
                         .overlay(alignment: .topLeading) {
@@ -109,7 +109,8 @@ private struct OpensNews: ViewModifier {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.news.places[windowID] = $0 }
             // Its place stays known: as the sidebar folds, the next circle is there before this one goes.
             .onDisappear { model.news.pointer(on: .circle, false, in: windowID) }
-            .accessibilityLabel("\(news.title), \(news.asking ? "needs you" : "done") in \(model.atlast(news.windowID).homeProfileName). Go there")
+            .accessibilityLabel("\(news.title), \(news.asking ? "needs you" : "done") in \(model.atlast(news.windowID).homeProfileName)")
+            .accessibilityHint("Opens your notifications")
     }
 }
 
@@ -136,7 +137,7 @@ struct ElsewhereCard: View {
             let place = place ?? CGRect(x: 10, y: room.size.height - 80, width: 36, height: 36)
             // At the circle: up from the foot of the window, down from its top.
             let up = place.midY > room.size.height / 2, right = place.midX > room.size.width / 2
-            NewsBox(news: shown, more: model.news.elsewhere(than: windowID).count - 1, model: model,
+            NewsBox(windowID: windowID, news: shown, more: model.news.elsewhere(than: windowID).count - 1, model: model,
                     fold: NewsFold(from: place.size, up: up, right: right, open: open != nil, still: still))
                 .frame(width: min(max(Self.width, place.width + 8), room.size.width - 16))
                 .onHover { model.news.pointer(on: .card, $0 && open != nil, in: windowID) }
@@ -154,7 +155,7 @@ struct ElsewhereCard: View {
 }
 
 /// How the card folds into the circle.
-private struct NewsFold: Equatable {
+struct NewsFold: Equatable {
     /// The circle, and which way the card goes from it.
     let from: CGSize
     let up: Bool, right: Bool
@@ -187,6 +188,7 @@ private struct Opening: Shape {
 }
 
 private struct NewsBox: View {
+    let windowID: UUID
     let news: ElsewhereNews?
     let more: Int
     let model: AppModel
@@ -203,7 +205,7 @@ private struct NewsBox: View {
         let shape = RoundedRectangle(cornerRadius: Look.menu, style: .continuous)
         // As the box a question is in, in its own chat.
         let asking = news?.asking == true, fill = asking ? Look.needsBox : Look.raised
-        Button { if let news { model.go(to: news) } } label: {
+        Button { model.news.openList(in: windowID, from: .card) } label: {
             HStack(alignment: .top, spacing: 12) {
                 if let news {
                     model.atlast(news.windowID).homeProfileBadge(Self.picture)
@@ -214,12 +216,18 @@ private struct NewsBox: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // The picture over the folded sidebar's own, which it opens from.
-            .padding(EdgeInsets(top: Self.top, leading: 10, bottom: 14, trailing: 14))
+            .padding(EdgeInsets(top: Self.top, leading: 10, bottom: 46, trailing: 14))
             .background(shape.fill(.look(fill)).brightness(hovering ? 0.03 : 0))
             .overlay(shape.strokeBorder(asking ? .look(Look.needsYou).opacity(0.45) : .look(Look.fieldEdge)))
             .contentShape(shape)
         }
         .buttonStyle(.pointer)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens your notifications")
+        // Beside the words, not in the button they are.
+        .overlay(alignment: .bottomTrailing) {
+            Button("Open chat") { if let news { model.go(toChat: news.tabID) } }.buttonStyle(.look(.plain, height: 28)).padding(10)
+        }
         .disabled(!fold.open)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .clipShape(Opening(share: fold.open ? 1 : 0, fold: fold))
@@ -228,8 +236,6 @@ private struct NewsBox: View {
         // Folding, it's gone only once it's the size of the circle.
         .animation(fold.open ? .easeOut(duration: 0.12) : fold.still ? .easeIn(duration: 0.28) : .easeIn(duration: 0.12).delay(0.24)) { $0.opacity(fold.open ? 1 : 0) }
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Goes to the chat")
         .task(id: news) { if let news { await tell(news) } }
     }
 
@@ -237,9 +243,12 @@ private struct NewsBox: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text(news.asking ? "Needs you" : "Done").font(Look.labelStrong).foregroundStyle(news.ring.ink())
-                Text("in \(model.atlast(news.windowID).homeProfileName)").font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1)
+                let project = model.window(news.windowID)?.tab(news.tabID).flatMap { model.project(ofTab: $0) }
+                Text("in").font(Look.label).foregroundStyle(.look(Look.muted))
+                if let project { ProjectTile(project: project, model: model, side: 16) }
+                Text([project?.name, model.atlast(news.windowID).homeProfileName].compactMap { $0 }.joined(separator: ", "))
+                    .font(Look.label).foregroundStyle(.look(Look.muted)).lineLimit(1)
                 Spacer(minLength: 0)
-                if more > 0 { Text("+\(more) more").font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize() }
             }
             Text(news.title).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.tail)
             if let detail, detail != news.title {
@@ -248,6 +257,9 @@ private struct NewsBox: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottomLeading) {
+            if more > 0 { Text("\(more) more").font(Look.label).foregroundStyle(.look(Look.muted)).offset(y: 30) }
+        }
     }
 
     private func tell(_ news: ElsewhereNews) async {
@@ -267,10 +279,13 @@ private struct NewsBox: View {
 
 extension AppModel {
     fileprivate func detail(of news: ElsewhereNews) -> String? {
-        guard let tab = window(news.windowID)?.tab(news.tabID) else { return nil }
-        let said = news.asking ? question(in: tab) : agent(inTab: tab)?.lastPrompt
+        window(news.windowID)?.tab(news.tabID).flatMap { newsDetail(of: $0, asking: news.asking) }
+    }
+
+    func newsDetail(of tab: TerminalTab, asking: Bool) -> String? {
+        let said = asking ? question(in: tab) : agent(inTab: tab)?.lastPrompt
         guard let line = said?.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " "), !line.isEmpty else { return nil }
-        return news.asking ? String(line.prefix(200)) : "“\(line.prefix(200))”"
+        return asking ? String(line.prefix(200)) : "“\(line.prefix(200))”"
     }
 }
 

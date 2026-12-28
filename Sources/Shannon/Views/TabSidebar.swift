@@ -243,7 +243,7 @@ private struct AccountRow: View {
         // Someone who only uses ChatGPT isn't told to sign in to Claude, nor is Claude with your API key.
         let other = status?.signedIn != true && (ai != .claude || ready)
         let name = other ? (ready ? ai.name : "Set up \(ai.name)") : Self.name(status)
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             Button { SettingsPanel.shared.show(tab: other ? "ai" : "setup", model: model) } label: {
                 HStack(spacing: 10 * scale) {
                     if other { AIBadge(ai: ai, size: 26 * scale) } else {
@@ -251,7 +251,7 @@ private struct AccountRow: View {
                             .frame(width: 26 * scale, height: 26 * scale).background(Circle().fill(Color(NSColor(hex: 0x6B4E9B))))
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(name).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.look(Look.text))
+                        Text(name).font(.system(size: 13 * scale, weight: .semibold)).foregroundStyle(.look(Look.text)).minimumScaleFactor(0.85)
                         // Signed out, the name already says what to do.
                         if other ? ready : status?.signedIn == true { Text(other ? "Ready" : "Claude account").font(.system(size: 12 * scale)).foregroundStyle(.look(Look.faint)) }
                     }
@@ -267,6 +267,7 @@ private struct AccountRow: View {
             .onHover { hovering = $0 }
             .help(other ? "Your AIs" : status?.email.map { "\($0)\nYour Claude account" } ?? "Your Claude account")
             .accessibilityLabel(other ? name : "Claude account: \(name)")
+            NewsBell(windowID: windowID, model: model)
             SettingsButton(windowID: windowID, model: model)
         }
         .padding(.trailing, 4)

@@ -339,6 +339,7 @@ struct ProjectRail: View {
             ElsewhereTile(windowID: windowID, model: model)
             StarTile()
             UpdateTile()
+            NewsBell(windowID: windowID, model: model)
             SettingsButton(windowID: windowID, model: model).padding(.bottom, 12)
         }
         .padding(.top, floats ? 8 : 4)

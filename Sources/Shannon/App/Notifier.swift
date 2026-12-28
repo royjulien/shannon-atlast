@@ -25,13 +25,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = headline
         content.subtitle = [place, title].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")
         if let detail, !detail.isEmpty, detail != headline { content.body = String(detail.prefix(180)) }
-        content.sound = kind == .needsInput ? .default : nil
+        let rings = kind == .finished && NewsSound.isOn
+        content.sound = kind == .needsInput ? .default : rings ? UNNotificationSound(named: .init(NewsSound.file)) : nil
         DebugLog.write("notify: \(content.title) | \(content.subtitle)")
         #if DEBUG
         if BackgroundCopy.on { return } // it's tested while you do something else
         #endif
         content.threadIdentifier = tabID.uuidString
         content.userInfo = ["tabID": tabID.uuidString]
+        if rings {
+            // Not allowed to notify: the sound still comes.
+            center.getNotificationSettings { settings in
+                if settings.authorizationStatus != .authorized { Task { @MainActor in NewsSound.play() } }
+            }
+        }
         // One notification per tab: a newer one replaces the older.
         center.add(UNNotificationRequest(identifier: tabID.uuidString, content: content, trigger: nil)) { error in
             if let error { NSLog("Shannon: notification failed: \(error)") }
@@ -72,5 +79,26 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         await MainActor.run { [weak self] in
             if let id { self?.model?.reveal(tabID: id) }
         }
+    }
+}
+
+/// The soft sound when a chat is done, turned on with the bell in the list of news.
+@MainActor
+enum NewsSound {
+    static let key = "newsSound", file = "Done.wav"
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+    private static let sound = Bundle.main.url(forResource: file, withExtension: nil).flatMap { NSSound(contentsOf: $0, byReference: false) }
+    private static var last = Date.distantPast
+
+    /// Several chats done together ring once. `trying`: you just turned it on.
+    static func play(trying: Bool = false) {
+        guard isOn, trying || Date().timeIntervalSince(last) > 2 else { return }
+        last = Date()
+        DebugLog.write("news sound\(sound == nil ? " missing" : "")")
+        #if DEBUG
+        if BackgroundCopy.on { return } // it's tested while you do something else
+        #endif
+        sound?.stop()
+        sound?.play()
     }
 }

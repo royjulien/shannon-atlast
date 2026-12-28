@@ -48,7 +48,8 @@ Click a routine's row. You see its latest run, like any chat. Above it are the e
 
 You can answer the latest run and go on with it.
 
-- A run that needs you moves up to **Needs you**, and you get a notification.
+- A run that's done sends no notification, since some run every few minutes. Its circle turns blue.
+- A run that needs you moves up to **Needs you**, and you do get a notification: it waits for your answer.
 - A run that still works, needs you, is on your screen, or has a message you haven't sent keeps its own session beside the new one. A number after the routine's name says so: click it to see them.
 - The × on a routine's row closes its session. Its runs are still in [Search](../window/search.md), like any chat.
 - A run is listed in a window of its own profile, never in another profile's. If that profile has no window open, one opens behind what you're doing.

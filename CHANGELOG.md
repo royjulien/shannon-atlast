@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.45
+
+New:
+
+- A list of your last notifications, up to 10, read or not. Click a notification's card in Shannon, or the new bell beside **Settings**. They're grouped by profile, then by project, each project in its own color, and what needs you comes first. Click one to go to its chat.
+- **Sound on**, in that list, plays a soft sound when a chat is done. It's off until you turn it on.
+
+Changed:
+
+- A schedule that's done no longer sends a notification, bounces the Dock icon or adds to its number: some run every hour, or more often. Its circle turns blue under **Scheduled**, and that's all. A run that needs your answer still tells you, and so does one you've gone on with yourself.
+- The card that tells you about a chat in another window names its project, in its color, and has an **Open chat** button.
+- While Videos and Plugins load, you see Shannon's circle draw itself.
+
 ## 0.2.44
 
 Changed:

@@ -271,14 +271,13 @@ struct PlaceNote<Action: View>: View {
     }
 }
 
-/// While a place looks for what's in it.
+/// While a place looks for what's in it: Shannon's circle drawing itself, as when it opens. The words are for VoiceOver.
 struct PlaceLooking: View {
     let words: String
     var body: some View {
-        HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
-            Text(words).font(Look.body).foregroundStyle(.look(Look.muted))
-        }
+        VoiceRing(mode: .loading).frame(width: 96, height: 96)
+        .accessibilityElement()
+        .accessibilityLabel(words)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

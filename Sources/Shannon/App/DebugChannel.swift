@@ -644,6 +644,9 @@ final class DebugChannel {
             if let pane = model.layout.windows[nth: Int(a1)]?.tabs[nth: Int(a2)]?.focusedPaneID, let line = args[nth: 3] {
                 if args.last == "key" { model.sessions.existing(pane)?.view.send(txt: line) } else { model.send(line, toPane: pane, pressReturn: true, focus: false) }
             }
+        case "selectIn":
+            // selectIn <window> <tab>: goes to the nth window's nth session, both from 0, as a click there does.
+            if let tab = model.layout.windows[nth: Int(a1)]?.tabs[nth: Int(a2)] { model.select(tab.id) }
         case "inFront":
             // inFront <n>: the nth window (from 0) over this copy's others, as when you click it.
             if let w = model.layout.windows[nth: Int(a1)] { model.windows?.focusWindow(for: w.id) }
@@ -651,6 +654,9 @@ final class DebugChannel {
             // newsPointer <circle|card> <on|off>: the pointer resting there, in the last window. SwiftUI says so only in a
             // window that's in front, which this copy's never is.
             if let w = model.layout.windows.last?.id { model.news.pointer(on: a1 == "card" ? .card : .circle, a2 == "on", in: w) }
+        case "newsList":
+            // newsList <bell|card|off>: the list of news, in the last window.
+            if let w = model.layout.windows.last?.id { if a1 == "off" { model.news.closeList() } else { model.news.openList(in: w, from: a1 == "card" ? .card : .bell) } }
         case "news?":
             // news? <path>: the card that's open, what there is, whose circle pulses and where the circles are.
             func name(_ id: UUID) -> String { String(id.uuidString.prefix(4)) }
@@ -658,6 +664,7 @@ final class DebugChannel {
             write("""
                 card \(news.card.map { "\(name($0.item.chat)) \($0.item.asking ? "asks" : "done") in \(name($0.window))" } ?? "-")
                 news \(news.news.map { "\(name($0.chat)) \($0.asking ? "asks" : "done")" })
+                list \(news.list.map { "\(name($0.window)) \($0.from)" } ?? "-") log \(news.log.entries.map { "\(name($0.chat)) \($0.asking ? "asks" : "done")" }) badge \(NSApp.dockTile.badgeLabel ?? "-")
                 pulsing \(news.pulsing.map(name)) places \(news.places.map { "\(name($0)) \($1)" })
                 """, to: a1)
         case "rawKey":

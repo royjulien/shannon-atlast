@@ -1285,6 +1285,7 @@ final class AppModel {
         if finished { reloadLinkedPage(ofPane: paneID) }
         if finished, askedAtStart.remove(paneID) != nil {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) answered what it was started with")
+            if tab(ofRun: paneID) != nil { prompted[paneID] = nil } // from here on, a Return is yours
         } else if finished, !asked, let until = startupUntil[paneID], let began, began < until {
             DebugLog.write("agent \(paneID.uuidString.prefix(4)) startup turn, not a finish")
             finished = false
@@ -1295,8 +1296,22 @@ final class AppModel {
         if finished, let began { StarAsking.shared.finished(after: Date().timeIntervalSince(began), transcript: agent.transcriptPath) }
         guard !isVisibleToUser(pane: paneID) else { return }
         if agent.status == .waiting { return tellNeedsYou(paneID, agent) }
+        // Some schedules run every minute: a run that's done turns blue under Scheduled, and that's all.
+        if finished, tab(ofRun: paneID).map(isQuietRun) == true {
+            markAttention(pane: paneID, force: true, quietly: true)
+            return updateBadge()
+        }
         guard finished, let (tab, title, place) = news(of: paneID, agent) else { return }
         notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.lastPrompt)
+    }
+
+    private func tab(ofRun paneID: UUID) -> TerminalTab? {
+        layout.location(ofPane: paneID).flatMap { $0.tab.routineID == nil ? nil : $0.tab }
+    }
+
+    /// A schedule's run you haven't written to: being done isn't news. Once you go on with it, it's a chat like any other.
+    func isQuietRun(_ tab: TerminalTab) -> Bool {
+        tab.routineID != nil && tab.paneIDs.allSatisfy { prompted[$0] == nil }
     }
 
     /// Marks a chat you can't see, and says how macOS tells it; nil when something in Shannon does.
@@ -1463,14 +1478,14 @@ final class AppModel {
     }
 
     /// A bell (unless you're looking at the pane), or Claude finishing or asking (`force`).
-    func markAttention(pane paneID: UUID, force: Bool = false) {
+    func markAttention(pane paneID: UUID, force: Bool = false, quietly: Bool = false) {
         guard let tab = layout.location(ofPane: paneID)?.tab,
               force || !(isFrontmost(tab.id) && tab.focusedPaneID == paneID),
               !attentionPanes.contains(paneID) else { return }
         attentionPanes.insert(paneID)
         keepUnread(paneID, true)
         updateBadge()
-        if !isInFront(tab.id) { NSApp.requestUserAttention(.informationalRequest) }
+        if !quietly, !isInFront(tab.id) { NSApp.requestUserAttention(.informationalRequest) }
     }
 
     private func clearAttention(pane paneID: UUID, reason: String) {
@@ -1517,9 +1532,12 @@ final class AppModel {
         }
     }
 
-    /// Dock badge: how many panes are waiting for you.
+    /// Dock badge: how many panes are waiting for you. Not a schedule's run that's done.
     private func updateBadge() {
-        notifier?.setBadge(attentionPanes.count)
+        notifier?.setBadge(attentionPanes.count { pane in
+            guard let tab = tab(ofRun: pane), isQuietRun(tab) else { return true }
+            return status(ofPane: pane, in: tab) != .finished
+        })
     }
 
     // MARK: - Status
