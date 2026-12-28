@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.40
+
+New:
+
+- **Videos**, a new page at the foot of the sidebar. It shows every video your chats made, with Claude, ChatGPT, Grok or Gemini, by project or by chat. Click one to play it right there, drag it into a page or a message, or go back to the chat that made it. `⌘K` finds them too.
+
 ## 0.2.39
 
 Fixed:

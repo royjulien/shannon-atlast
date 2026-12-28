@@ -72,6 +72,7 @@ Claude gets the most. This is where the others stand.
 | [List of agents and commands at work](helpers.md) | Yes | No | No | No |
 | Guesses your next message | Yes | No | No | No |
 | [Scheduled jobs](../places/scheduled.md) | Yes | Yes | Yes | Yes |
+| [Videos](../places/videos.md) | Yes | Yes | Yes | Yes |
 | [Library](../places/library.md), [Design](../places/design.md), [Plugins](../places/plugins.md) | Yes | No | No | No |
 
 Another AI that runs in a terminal works too. Open a plain terminal with `⌥⌘T` and start it there. Shannon shows it as a terminal, not as a chat.

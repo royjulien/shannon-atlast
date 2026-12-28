@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import AVKit
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -1160,8 +1161,17 @@ final class DebugChannel {
         case "pagePID":
             // pagePID <path>: the current page's process (kill it to try what macOS does under memory pressure).
             if let w = model.layout.windows.first?.id { write(model.atlast(w).debugPagePID(), to: a1) }
+        case "playing?":
+            // playing? <path>: how the video open in Videos is doing.
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            let views = NSApp.windows.compactMap(\.contentView).flatMap(all)
+            if let view = views.lazy.compactMap({ $0 as? AVPlayerView }).first, let player = view.player {
+                write("rate \(player.rate) at \(player.currentTime().seconds) ready \(view.isReadyForDisplay) in \(view.videoBounds) of \(view.bounds) keyboard \((view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true) muted \(player.isMuted)", to: a1)
+            } else if let view = views.lazy.compactMap({ $0 as? WKWebView }).first(where: { $0.url?.pathExtension == "webm" }) {
+                view.evaluateJavaScript("(v => v ? [v.paused, v.currentTime, v.videoWidth, v.readyState, v.error && v.error.message].join(' ') : 'no video')(document.querySelector('video'))") { said, _ in write("web \(said ?? "-")", to: a1) }
+            } else { write("none", to: a1) }
         case "place":
-            // place <library|design|scheduled|plugins|none>: as its row in the sidebar.
+            // place <library|videos|design|scheduled|plugins|none>: as its row in the sidebar.
             if let w = model.layout.windows.first?.id {
                 if let place = WindowStage.Place(rawValue: a1) { model.go(to: place, in: w) } else { model.leavePlace(in: w) }
             }

@@ -4,7 +4,7 @@ import Foundation
 /// commands go. Kept apart
 /// from the views so its rules can be checked: every command shows its effect, and a window too narrow for
 /// two never tries to show two. (specs/Window.tla says the same, checked over every order of events.)
-/// A place from the sidebar (Library, Design, Scheduled, Plugins) can cover all of it; the chat and the
+/// A place from the sidebar (Library, Videos, Design, Scheduled, Plugins) can cover all of it; the chat and the
 /// page stay as they were underneath, and anything that shows one of them leaves the place.
 public struct WindowStage: Equatable, Sendable, Codable {
     /// `stack`: both as two cards, the one you're using on top at nearly the window's width, the other peeking
@@ -15,7 +15,7 @@ public struct WindowStage: Equatable, Sendable, Codable {
         public var isPair: Bool { self == .both || self == .stack }
     }
     /// The sidebar's own pages.
-    public enum Place: String, CaseIterable, Sendable, Codable { case library, design, scheduled, plugins }
+    public enum Place: String, CaseIterable, Sendable, Codable { case library, videos, design, scheduled, plugins }
     /// The half you used last: where ⌘W, ⌘1…9 and zoom go while both show.
     public enum Side: String, Sendable, Codable { case chat, page }
 

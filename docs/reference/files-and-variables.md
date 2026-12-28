@@ -19,6 +19,7 @@ In `~/Library/Application Support/Shannon/`:
 | `cloud` | Your chats in the cloud, as they came back. Only you can read it |
 | `routines.json` | Your [routines](../places/scheduled.md) |
 | `made.json` | The list in the [Library](../places/library.md) |
+| `videos.json` | The list in [Videos](../places/videos.md) |
 | `pictures/` | The pictures on the Library's cards |
 | `keys/` | The API keys you added in **Settings › AI**, one file for each AI. Only you can read them |
 | `ai/` | The AI apps Shannon installed for you, like Codex |

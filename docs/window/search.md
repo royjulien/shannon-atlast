@@ -36,6 +36,7 @@ So when a chat waits for an answer, `⌘K` and then Return takes you there.
 | **Earlier sessions** | Conversations with Claude, ChatGPT, Grok and Gemini that aren't open now, by name, AI or project |
 | **Web tabs** | The tabs open in this window, and the ones your AI has open |
 | **Library** | Pages, designs and docs Claude made |
+| **Videos** | Videos your chats made |
 | **Scheduled** | Your scheduled jobs, by name or by what they do |
 | **Sites** | Your bookmarks and the pages you've been to, in this profile |
 | **Your commands** | Commands you saved. Picking one runs it. See [Write a message](../ai/message-field.md#keep-what-you-often-type) |
@@ -52,7 +53,7 @@ Type what you want. These all work:
 | `new` | **New session**, **New terminal**, **New web tab**, **New project**, **New routine** |
 | `side`, `stacked`, `web`, `chat` | One of [the 4 views](views.md) |
 | `history`, `bookmarks`, `downloads` | That list |
-| `library`, `design`, `plugins` | That page |
+| `library`, `videos`, `design`, `plugins` | That page |
 | `files` | **Your project's files and changes**, in the right panel |
 | `dark` or `light` | The other look, at once |
 | `passwords`, `appearance`, or another page of Settings | That page |

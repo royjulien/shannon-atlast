@@ -59,6 +59,8 @@ final class AppModel {
     /// A design or page from the Library, open inside it.
     struct Viewed { let thing: MadeThing; let page: EmbeddedPage }
     var viewing: [UUID: Viewed] = [:]
+    /// The video playing in Videos, by window.
+    var watching: [UUID: MadeVideo] = [:]
     /// The browser in each window, made the first time the window shows.
     @ObservationIgnored var atlastWindows: [UUID: AtlastWindow] = [:]
     /// Where the tabs and the address sit (Settings → Appearance).

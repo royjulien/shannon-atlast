@@ -146,13 +146,17 @@ struct SearchPalette: View {
             PaletteItem(id: "m-\(thing.id)", icon: .symbol(Made.symbol(thing.kind)), title: thing.title,
                         detail: model.chatTitle(session: thing.session).map { "Made in \($0)" } ?? "In your library") { model.view(thing, in: windowID) }
         }
+        let videos = text.isEmpty ? [] : VideoShelf.shared.videos.filter { $0.finished && matches($0.name) }.prefix(5).map { video in
+            PaletteItem(id: "v-\(video.path)", icon: .symbol("film"), title: video.name,
+                        detail: model.chatTitle(of: video).map { "Made in \($0)" } ?? "In your videos") { model.watch(video, in: windowID) }
+        }
         let routines = text.isEmpty ? [] : RoutineBook.shared.routines.filter { matches($0.name, $0.prompt) }.prefix(4).map { routine in
             PaletteItem(id: "r-\(routine.id)", icon: .symbol("clock"), title: routine.name, detail: routine.schedule()) { model.go(to: .scheduled, in: windowID) }
         }
         let actions = text.isEmpty ? self.usual : Array(self.actions.filter { matches($0.title, $0.detail ?? "") }.prefix(6))
         var out = [PaletteSection(title: "Sessions", items: Array(sessions)), PaletteSection(title: "Not sent yet", items: Array(written) + Array(closed)),
                    PaletteSection(title: "Earlier sessions", items: Array(past)), PaletteSection(title: "Web tabs", items: Array(pages)),
-                   PaletteSection(title: "Library", items: Array(made)), PaletteSection(title: "Scheduled", items: Array(routines)),
+                   PaletteSection(title: "Library", items: Array(made)), PaletteSection(title: "Videos", items: Array(videos)), PaletteSection(title: "Scheduled", items: Array(routines)),
                    PaletteSection(title: "Sites", items: places), PaletteSection(title: "Your commands", items: commands),
                    PaletteSection(title: "Do something", items: actions)].filter { !$0.items.isEmpty }
         if AtlastWindow.isAddress(text) {

@@ -39,33 +39,19 @@ public struct PastChatIndex: Sendable {
     public mutating func refresh(home: URL, claude: URL, folders: [String] = [], titles: [String: String] = [:]) -> [PastChat] {
         var seen: [String: Entry] = [:]
         let names = Self.codexNames(home)
-        func look(_ files: [URL], _ read: (URL, Date) -> PastChat?) {
-            for file in files {
-                guard let about = try? FileManager.default.attributesOfItem(atPath: file.path),
-                      let size = (about[.size] as? NSNumber)?.uint64Value, size > 0, let modified = about[.modificationDate] as? Date else { continue }
-                if let known = entries[file.path], known.size == size, known.modified == modified { seen[file.path] = known; continue }
-                seen[file.path] = Entry(size: size, modified: modified, chat: read(file, modified))
-            }
+        func look(_ file: URL, _ read: (URL, Date) -> PastChat?) {
+            guard let about = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  let size = (about[.size] as? NSNumber)?.uint64Value, size > 0, let modified = about[.modificationDate] as? Date else { return }
+            if let known = entries[file.path], known.size == size, known.modified == modified { seen[file.path] = known; return }
+            seen[file.path] = Entry(size: size, modified: modified, chat: read(file, modified))
         }
-        look(Self.children(claude).flatMap(Self.children).filter { $0.pathExtension == "jsonl" }) { Self.claude($0, $1) }
-        let codex = home.appending(path: ".codex")
-        look(["sessions", "archived_sessions"].flatMap { Self.under(codex.appending(path: $0)) }.filter { file in
-            let name = file.lastPathComponent
-            return name.hasPrefix("rollout-") && (name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl" + PackedFile.suffix))
-        }) { Self.other(.openai, $0, $1, folder: nil) }
-        for group in Self.children(home.appending(path: ".grok/sessions")) {
-            let folder = group.lastPathComponent.removingPercentEncoding
-            look(Self.children(group).map { $0.appending(path: "updates.jsonl") }) { file, date in
-                var chat = Self.other(.grok, file, date, folder: folder)
-                chat?.session = file.deletingLastPathComponent().lastPathComponent
+        for file in Self.files(home: home, claude: claude, folders: folders) {
+            look(file.url) { url, date in
+                if file.ai == .claude { return Self.claude(url, date) }
+                var chat = Self.other(file.ai, url, date, folder: file.folder)
+                if file.ai == .grok { chat?.session = url.deletingLastPathComponent().lastPathComponent }
                 return chat
             }
-        }
-        let prints = Dictionary(folders.map { (Self.fingerprint($0), $0) }, uniquingKeysWith: { a, _ in a })
-        for project in Self.children(home.appending(path: ".gemini/tmp")) {
-            let said = try? String(contentsOf: project.appending(path: ".project_root"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let folder = said ?? prints[project.lastPathComponent] else { continue }
-            look(Self.children(project.appending(path: "chats")).filter { $0.lastPathComponent.hasPrefix("session-") }) { Self.other(.google, $0, $1, folder: folder) }
         }
         entries = seen
         var best: [String: PastChat] = [:]
@@ -79,6 +65,31 @@ public struct PastChatIndex: Sendable {
             best[chat.id] = chat
         }
         return best.values.sorted { ($0.last, $0.id) > ($1.last, $1.id) }
+    }
+
+    // MARK: The files
+
+    /// A conversation's file, and its folder when the file itself doesn't say it.
+    struct ChatFile: Sendable { var url: URL; var ai: AIProvider; var folder: String? }
+
+    /// Where each app keeps its conversations.
+    static func files(home: URL, claude: URL, folders: [String]) -> [ChatFile] {
+        var files = children(claude).flatMap(children).filter { $0.pathExtension == "jsonl" }.map { ChatFile(url: $0, ai: .claude) }
+        files += ["sessions", "archived_sessions"].flatMap { under(home.appending(path: ".codex/" + $0)) }.filter { file in
+            let name = file.lastPathComponent
+            return name.hasPrefix("rollout-") && (name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl" + PackedFile.suffix))
+        }.map { ChatFile(url: $0, ai: .openai) }
+        for group in children(home.appending(path: ".grok/sessions")) {
+            let folder = group.lastPathComponent.removingPercentEncoding
+            files += children(group).map { ChatFile(url: $0.appending(path: "updates.jsonl"), ai: .grok, folder: folder) }
+        }
+        let prints = Dictionary(folders.map { (fingerprint($0), $0) }, uniquingKeysWith: { a, _ in a })
+        for project in children(home.appending(path: ".gemini/tmp")) {
+            let said = try? String(contentsOf: project.appending(path: ".project_root"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let folder = said ?? prints[project.lastPathComponent] else { continue }
+            files += children(project.appending(path: "chats")).filter { $0.lastPathComponent.hasPrefix("session-") }.map { ChatFile(url: $0, ai: .google, folder: folder) }
+        }
+        return files
     }
 
     // MARK: One file
@@ -150,7 +161,7 @@ public struct PastChatIndex: Sendable {
 
     static func fingerprint(_ folder: String) -> String { SHA256.hash(data: Data(folder.utf8)).map { String(format: "%02x", $0) }.joined() }
 
-    private static func children(_ folder: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
+    static func children(_ folder: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
     private static func under(_ folder: URL) -> [URL] { FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? [] }
 
     private struct Enough: Error {}

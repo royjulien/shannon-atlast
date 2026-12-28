@@ -66,9 +66,10 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 - [Send your changes](code/pull-requests.md): Name your changes, press one button, and Shannon makes the pull request on GitHub. Then follow its tests, fix what fails and merge it.
 - [Files](code/files.md): Browse the project’s files, open one from the chat, and change it beside your AI, with colors, line numbers and find.
 
-## Library, Design, Scheduled, Plugins
+## Library, Videos, Design, Scheduled, Plugins
 
 - [Library](places/library.md): Every page, design and doc Claude made in your chats, in one place. Find one, open it, or go back to the chat that made it.
+- [Videos](places/videos.md): Every video your chats made, by project or by chat. Play one, drag it out, or go back to the chat that made it.
 - [Design](places/design.md): Say what you want to see, and Claude draws it. All your designs in one place, ready to go on with.
 - [Scheduled](places/scheduled.md): Routines are jobs your AI does by itself, every hour, day or week. Make one, watch it, pause it, and see what it did.
 - [Plugins](places/plugins.md): Add new skills and tools to Claude with a click, turn them on or off, and take them out again.

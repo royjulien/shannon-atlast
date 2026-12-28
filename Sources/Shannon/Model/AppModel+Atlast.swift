@@ -99,6 +99,7 @@ extension AppModel {
         }
         // What the Library had open closes with it, or with a move to another place.
         if stage.place != before.place, viewing[windowID] != nil { closeViewer(in: windowID) }
+        if stage.place != before.place, watching[windowID] != nil { stopWatching(in: windowID) }
         // A routine's dialog belongs to Scheduled.
         if stage.place != .scheduled, RoutineBook.shared.editing?.windowID == windowID { RoutineBook.shared.editing = nil }
         if stage.place == nil, before.place != nil {
@@ -118,11 +119,12 @@ extension AppModel {
 
     func place(of windowID: UUID) -> WindowStage.Place? { stage(windowID).place }
 
-    /// Library, Design, Scheduled or Plugins, over the window.
+    /// Library, Videos, Design, Scheduled or Plugins, over the window.
     func go(to place: WindowStage.Place, in windowID: UUID) {
         stage(windowID) { $0.go(to: place) }
         switch place {
         case .library, .design, .scheduled: ClaudeLibrary.shared.refresh()
+        case .videos: break // the page looks by itself, as long as it's there
         case .plugins: if !PluginShelf.shared.loadedOnce { PluginShelf.shared.load() }
         }
     }
