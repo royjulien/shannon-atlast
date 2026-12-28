@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.39
+
+Fixed:
+
+- In the Chrome-like style, the + after your web tabs sat lower than the tabs once you had made them smaller with `⌘-`, and higher once bigger. It's now level with them at every size.
+- With more web tabs than fit, making the tabs bigger or the window narrower could cut off the end of the one you're on.
+
 ## 0.2.38
 
 Fixed:
