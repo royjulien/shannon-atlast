@@ -14,7 +14,7 @@ The sidebar is the list down the left of the window. It shows every project and 
 | **Needs you** | Chats with a question for you, with the question under the name. They're here only while they wait |
 | Your projects | Each with its chats under its name. See [Projects](projects.md) |
 | **Other sessions** | Chats that are in no project |
-| **Scheduled** | What your scheduled jobs did, folded into one line. A project's own jobs are listed under that project |
+| **Scheduled** | What your scheduled jobs did, folded into one line. Open, it has one row for each job. A project's own jobs are listed under that project |
 | **New project** | Picks a folder and makes a project of it |
 | **Library**, **Videos**, **Design**, **Scheduled**, **Plugins** | Five pages that open where the chat was. See [Library](../places/library.md), [Videos](../places/videos.md), [Design](../places/design.md), [Scheduled](../places/scheduled.md) and [Plugins](../places/plugins.md) |
 | Your name, and the settings button | Your Claude account, and **Settings** |

@@ -110,7 +110,8 @@ struct SearchPalette: View {
         }
         // Every window's sessions, this one's first.
         let windows = model.layout.windows.filter { $0.id == windowID } + model.layout.windows.filter { $0.id != windowID }
-        let all = windows.flatMap(\.tabs)
+        // Of a routine's runs, the latest, as in the sidebar: they all have its name.
+        let all = windows.flatMap(\.tabs).filter { tab in model.listedRuns(with: tab).map { $0.latest.id == tab.id } ?? true }
         // What needs you first.
         let asking = all.filter { model.status(ofTab: $0) == .needsYou }, rest = all.filter { model.status(ofTab: $0) != .needsYou }
         let sessions = (asking + rest).filter { matches($0.displayTitle, model.project(ofTab: $0)?.name ?? "") }.prefix(text.isEmpty ? 5 : 8).map { tab in

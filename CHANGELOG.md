@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.43
+
+Changed:
+
+- A schedule is now one row under **Scheduled** in the sidebar, however often it ran. The row opens its latest run. When earlier runs are still there, it shows how many: click the number to see them, each with the time it ran.
+- Reading a schedule's latest run marks its earlier ones as read too, so its circle goes grey at once. Its × closes them all.
+- Each schedule keeps its place in the list when it runs again, and `⌘K` shows only its latest run.
+
+Fixed:
+
+- A new run of a schedule could close the earlier run you were reading. The one you're on now stays.
+
 ## 0.2.42
 
 Fixed:

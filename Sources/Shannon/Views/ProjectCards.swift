@@ -554,21 +554,21 @@ struct PopoverWithoutFade: NSViewRepresentable {
     }
 }
 
-/// A project's routine runs (Scheduled), one line folded: each routine's latest run, and any still working,
-/// waiting for you, or done and not seen yet. Folded, its dot is one for all of them (blue: one is
+/// A project's routine runs (Scheduled), one line folded; open, one row per routine, for its latest run, with the
+/// earlier ones that are still there under it (still working, or done and not seen yet). Folded, its dot is one for all of them (blue: one is
 /// done to look at, and none still works). A routine that runs in the background (a job for something else) isn't listed.
 struct ScheduledRuns: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let project: UUID?
-    let runs: [TerminalTab]
+    let runs: [RoutineRuns]
     let model: AppModel
     @State private var hovering = false
     @AppStorage(SidebarDensity.key) private var compact = false
 
     var body: some View {
         let open = model.isScheduledOpen(project)
-        let status = AppModel.PaneStatus.together(runs.map { model.status(ofTab: $0) })
+        let status = AppModel.PaneStatus.together(runs.flatMap(\.all).map { model.status(ofTab: $0) })
         VStack(spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.2)) { model.toggleScheduledOpen(project) } } label: {
                 HStack(spacing: 10) {
@@ -597,10 +597,20 @@ struct ScheduledRuns: View {
             .contextMenu {
                 Button("Manage Routines…") { model.go(to: .scheduled, in: windowID) }
             }
-            .accessibilityLabel("Scheduled, \(runs.count) \(runs.count == 1 ? "run" : "runs")")
+            .accessibilityLabel("Scheduled, \(runs.count) \(runs.count == 1 ? "routine" : "routines")")
             .accessibilityValue(open ? "Open" : "Folded")
             if open {
-                StripRows(windowID: windowID, items: runs.map { .tab($0) }, model: model)
+                let active = model.place(of: windowID) == nil ? model.window(windowID)?.activeTabID : nil
+                ForEach(runs) { routine in
+                    let rows = model.rows(of: routine), folded = rows.count < routine.all.count
+                    ForEach(rows) { run in
+                        let latest = run.id == routine.latest.id
+                        SidebarTabRow(windowID: windowID, tab: run, isActive: active == run.id || folded && routine.earlier.contains { $0.id == active },
+                                      model: model, runs: latest ? routine : nil, ran: latest || run.displayTitle != routine.latest.displayTitle ? nil : run.ranAt.map(SidebarTabRow.when) ?? run.autoTitle)
+                            .padding(.leading, latest ? 0 : 20 * scale)
+                            .id(run.id)
+                    }
+                }
             }
         }
         // Open, a line down its side: the runs belong to Scheduled, not to the sessions above.

@@ -394,10 +394,10 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         }
     }
 
-    /// The runs of routines in a project (nil: in none), newest first: listed under its Scheduled, not
+    /// The runs of routines in a project (nil: in none), as they came: listed under its Scheduled, not
     /// with your sessions. One you put in a group stays in the group.
     public func routineRuns(inProject id: UUID?) -> [TerminalTab] {
-        tabs.filter { $0.routineID != nil && $0.groupID == nil && $0.projectID == id }.reversed()
+        tabs.filter { $0.routineID != nil && $0.groupID == nil && $0.projectID == id }
     }
 
     /// Takes tabs out of a project that's gone (they stay where they are, in no project).

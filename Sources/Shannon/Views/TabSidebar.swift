@@ -290,16 +290,24 @@ struct SidebarTabRow: View {
     let isActive: Bool
     let model: AppModel
     var asks = false
+    /// The latest run of a routine: this row stands for all its runs while they're folded.
+    var runs: RoutineRuns?
+    /// An earlier run, under the latest: when it ran, as they share their name.
+    var ran: String?
     /// What it asks, once its question is on its screen.
     @State private var question: String?
     @State private var hovering = false
     /// Over the close button, whose click the row gets too: closing a tab isn't opening it.
     @State private var overClose = false
+    /// Where the button that unfolds the earlier runs is, in the row: a click there isn't one on the row either.
+    @State private var runsButton = CGRect.null
+    @State private var overRuns = false
     @State private var height: CGFloat = 30
     @AppStorage(SidebarDensity.key) private var compact = false
 
     var body: some View {
-        let status = model.status(ofTab: tab)
+        let folded = foldedRuns
+        let status = AppModel.PaneStatus.together((folded?.all ?? [tab]).map { model.status(ofTab: $0) })
         // One line: what it's doing as a circle (around its AI's mark, when that's another one), and its name. What it was asked, and the folder, are in the tooltip.
         HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
             StatusDot(status: status, background: model.hasBackgroundWork(tab), who: model.ai(ofTab: tab)?.name ?? "Claude", around: other)
@@ -307,13 +315,14 @@ struct SidebarTabRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8 * scale) {
                     if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
-                        Text(tab.displayTitle)
+                        Text(name)
                             .font(.system(size: 13 * scale, weight: asks || status == .finished ? .semibold : .regular))
                             .foregroundStyle(.look(Look.text))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     marks
+                    if let runs, !runs.earlier.isEmpty { earlierRuns(runs, folded: folded != nil) }
                     Spacer(minLength: 0)
                 }
                 if asks {
@@ -349,18 +358,22 @@ struct SidebarTabRow: View {
         .padding(.bottom, hint == .afterTab(tab.id) ? DropGap.size(compact) : 0)
         .animation(.snappy(duration: 0.22), value: hint)
         .contentShape(Rectangle())
-        .onHover { hovering = $0; if !$0 { overClose = false } }
-        .onChange(of: model.currentDrag) { _, _ in hovering = false; overClose = false }
-        .onTapGesture(count: 2) { model.renamingTabID = tab.id }
+        .onHover { hovering = $0; if !$0 { overClose = false; overRuns = false } }
+        .onChange(of: model.currentDrag) { _, _ in hovering = false; overClose = false; overRuns = false }
+        .coordinateSpace(.named(Self.space))
+        .onTapGesture(count: 2, coordinateSpace: .named(Self.space)) { if !runsButton.contains($0) { model.renamingTabID = tab.id } }
         .handCursor()
-        .simultaneousGesture(TapGesture().onEnded { if !overClose { model.open(tab.id) } })
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { if !overClose, !runsButton.contains($0.location) { model.open(tab.id) } })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(other.map { "\(tab.displayTitle), \($0.name)" } ?? tab.displayTitle)
+        .accessibilityLabel([name, other?.name, runs.flatMap { $0.earlier.isEmpty ? nil : "\($0.all.count) runs" }].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue(status == .needsYou ? "Needs you" : status == .working ? "Working" : status == .finished ? "Done"
             : status == .background ? "Running in the background" : "")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.open(tab.id) }
-        .accessibilityAction(named: "Close session") { model.requestCloseTab(tab.id) }
+        .accessibilityAction(named: "Close session", close)
+        .accessibilityActions {
+            if let runs, !runs.earlier.isEmpty { Button(folded == nil ? "Fold the earlier runs" : "Show the earlier runs") { model.toggleEarlierRuns(runs.id) } }
+        }
         .onDrag {
             model.beginDrag(.tab(tab.id))
             return NSItemProvider(item: tab.id.uuidString as NSString,
@@ -371,8 +384,11 @@ struct SidebarTabRow: View {
             let above = hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0
             return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
         }
-        .contextMenu { TabContextMenu(tab: tab, windowID: windowID, model: model) }
-        .help(([subtitle] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
+        .contextMenu {
+            TabContextMenu(tab: tab, windowID: windowID, model: model)
+            if let runs, !runs.earlier.isEmpty { Button("Close All \(runs.all.count) Runs") { model.requestClose(runs) } }
+        }
+        .help(([subtitle, runs == nil ? nil : tab.ranAt.map { "Ran " + Self.when($0) }] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
             .compactMap { $0 }.joined(separator: "\n"))
     }
 
@@ -400,10 +416,45 @@ struct SidebarTabRow: View {
         }
     }
 
+    private static let space = "session row"
+    private var name: String { ran ?? tab.displayTitle }
+
+    /// Its routine's runs, when there are earlier ones and this row stands for them too.
+    private var foldedRuns: RoutineRuns? { runs.flatMap { $0.earlier.isEmpty || model.earlierRunsOpen.contains($0.id) ? nil : $0 } }
+
+    private func close() { if let foldedRuns { model.requestClose(foldedRuns) } else { model.requestCloseTab(tab.id) } }
+
+    /// "7:50 PM", "Yesterday, 7:50 PM", "Dec 26, 7:50 PM".
+    static func when(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened), calendar = Calendar.current
+        if calendar.isDateInToday(date) { return time }
+        return (calendar.isDateInYesterday(date) ? "Yesterday" : date.formatted(.dateTime.month(.abbreviated).day())) + ", " + time
+    }
+
+    /// How many runs its routine has here, and the button that unfolds them, as on the Scheduled line above.
+    private func earlierRuns(_ runs: RoutineRuns, folded: Bool) -> some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { model.toggleEarlierRuns(runs.id) } } label: {
+            HStack(spacing: 6 * scale) {
+                Text("\(runs.all.count)").font(.system(size: 12 * scale))
+                Image(systemName: "chevron.down").font(.system(size: 11 * scale, weight: .medium)).rotationEffect(.degrees(folded ? -90 : 0))
+            }
+            .foregroundStyle(.look(overRuns ? Look.text : Look.faint))
+            .padding(.horizontal, 4)
+            .frame(height: (compact ? 24 : 28) * scale)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pointer)
+        .onHover { overRuns = $0 }
+        .fixedSize()
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { runsButton = $0 }
+        .onDisappear { runsButton = .null }
+        .help(folded ? "Show the earlier runs" : "Fold the earlier runs")
+    }
+
     /// The close button on hover; else the command running in it.
     @ViewBuilder private func trailing(_ status: AppModel.PaneStatus) -> some View {
         if hovering {
-            Button { model.requestCloseTab(tab.id) } label: {
+            Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11 * scale, weight: .medium))
                     .foregroundStyle(.look(overClose ? Look.text : Look.muted))
@@ -412,7 +463,7 @@ struct SidebarTabRow: View {
             }
             .buttonStyle(.pointer)
             .onHover { overClose = $0 }
-            .help("Close session")
+            .help(foldedRuns.map { "Close its \($0.all.count) runs" } ?? "Close session")
             .padding(.trailing, asks ? -6 : -7)
         } else if !asks, let command = runningCommand {
             Text(command)

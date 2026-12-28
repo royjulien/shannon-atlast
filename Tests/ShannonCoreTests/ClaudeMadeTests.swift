@@ -200,6 +200,18 @@ struct RoutineTests {
         #expect(pick(nil, []) == nil)
     }
 
+    @Test func itsRunsAreOneEntryWithTheLatestFirst() {
+        let ads = UUID(), mail = UUID(), gone = UUID(), now = Date(timeIntervalSince1970: 1_800_000_000)
+        func run(_ of: UUID?, _ hour: Double?) -> TerminalTab { var t = TerminalTab(cwd: "/"); t.routineID = of; t.ranAt = hour.map { now.addingTimeInterval($0 * 3600) }; return t }
+        let a1 = run(ads, 1), a2 = run(ads, 2), a3 = run(ads, 3), m = run(mail, 2.5), g = run(gone, 0), chat = run(nil, 9)
+        let all = RoutineRuns.grouped([g, a1, a2, m, a3, chat], routines: [mail, ads])
+        #expect(all.map(\.id) == [mail, ads, gone]) // each keeps its place, whichever ran last
+        #expect(all[1].latest == a3 && all[1].earlier == [a2, a1] && all[0].earlier.isEmpty)
+        #expect(RoutineRuns.grouped([a3, a1, a2], routines: []).first?.all == [a3, a2, a1]) // moved around by hand
+        let old1 = run(ads, nil), old2 = run(ads, nil) // from before runs said when: the later in the list, and all before those that say
+        #expect(RoutineRuns.grouped([a1, old1, old2], routines: []).first?.all == [a1, old2, old1])
+    }
+
     @Test func isChangedAsTheToolsSay() {
         var r = Routine(name: "Ads", prompt: "Look", projectID: nil, repeats: .daily, hour: 7, minute: 0)
         r.lastRun = date("2026-12-26T12:00:00Z")
