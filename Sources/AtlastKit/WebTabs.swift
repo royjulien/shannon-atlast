@@ -22,6 +22,7 @@ public enum TabLook: Sendable {
 /// or a whole group drags along the row, out into a window of its own, or into another window's row (TabDragging).
 struct TabStrip: View {
     let look: TabLook
+    @Environment(\.interfaceScale) private var scale
     @Environment(Browser.self) private var browser
     /// What Claude's groups take; your tabs share the rest.
     @State private var claudeWidth: CGFloat = 0
@@ -43,8 +44,9 @@ struct TabStrip: View {
             let row = TabRowLayout(ids: ids, wants: items.map(want), visitor: visitor, gap: look.gap,
                                    shift: browser.shift(in: .tabs, ids), in: max(room, 0))
             let fits = row.width <= room + 0.5
+            // What's beside the tabs is as high as they are, so it's level with them at every zoom.
             HStack(alignment: look == .chrome ? .bottom : .center, spacing: 0) {
-                if !profile.isPrivate { ProfileBadge().landmark(.profile).padding(.trailing, 4).padding(.bottom, look == .chrome ? 3 : 0) }
+                if !profile.isPrivate { ProfileBadge().landmark(.profile).padding(.trailing, 4).frame(height: look.height) }
                 if pinsWidth > 0 {
                     HStack(spacing: 2) {
                         ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
@@ -85,9 +87,14 @@ struct TabStrip: View {
                     .onChange(of: profile.selectedTabID, initial: true) { _, id in
                         if let id, !fits { withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo("t-\(id)") } }
                     }
+                    // Also when the row gets narrower, or what's beside it bigger: once it's laid out.
+                    .onChange(of: [geo.size.width, scale]) { _, _ in
+                        guard let id = profile.selectedTabID, !fits else { return }
+                        DispatchQueue.main.async { scroller.scrollTo("t-\(id)") }
+                    }
                 }
                 LookIcon("plus", "New tab", keys: "⌘T") { browser.newTab() }
-                    .padding(.leading, look == .chrome ? 6 : 4).padding(.bottom, look == .chrome ? 3 : 0)
+                    .padding(.leading, look == .chrome ? 6 : 4).frame(height: look.height)
                 Spacer(minLength: 0)
                 if hasClaude { Color.clear.frame(width: claudeRoom + 8, height: 1) }
             }
