@@ -436,7 +436,9 @@ struct ReaderView: View {
                     // measured, and heights that are never estimates can't feed back into the
                     // layout. SwiftUI's lazy stack is where Chat hung for minutes.
                     VStack(alignment: .leading, spacing: ReaderStyle.gap) {
-                        if feed.hasEarlier { pageHint("Scroll up for earlier messages") }
+                        if feed.hasEarlier { pageHint("Scroll up for earlier messages") } else {
+                            EarlierRunsView(paneID: paneID, model: model) { showedRun() }
+                        }
                         let latest = turns.last?.id
                         // Each of your messages heads its section and sticks to the top while
                         // you scroll through what followed; the next one pushes it away.
@@ -673,6 +675,16 @@ struct ReaderView: View {
         pinned = true
         frames.held = false
         frames.read = feed.flatMap { QuietChat.mark($0.rows) }
+    }
+
+    /// An earlier run of the routine was opened or folded above: what you clicked stays where it is.
+    private func showedRun() {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor in
+            pinned = false
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { stoppedScrolling(); settleTask = nil }
+        }
     }
 
     /// Your own scroll ended: at the end, or back where a new answer starts, it goes on by itself.

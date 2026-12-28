@@ -132,7 +132,7 @@ final class ClaudeWatcher {
     // MARK: - Transcript
 
     /// The file of a conversation, by its id.
-    private static func transcript(_ sessionID: String, cwd: String?) -> URL? {
+    nonisolated static func transcript(_ sessionID: String, cwd: String?) -> URL? {
         let projects = claudeDir.appendingPathComponent("projects", isDirectory: true)
         let file = "\(sessionID).jsonl"
         let fm = FileManager.default

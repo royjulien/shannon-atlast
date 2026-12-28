@@ -92,8 +92,8 @@ final class RoutineBook {
 struct RoutineProblem: Error { let message: String }
 
 extension AppModel {
-    /// A routine's run: a new session in its project, named after it and started with its words, without
-    /// taking you from what you're doing. It shows in the sidebar, and says when it needs you or is done.
+    /// A routine's run: a new conversation in its project, named after it and started with its words, without
+    /// taking you from what you're doing. The runs before it are read above it, in the same session. It shows in the sidebar, and says when it needs you or is done.
     func startRoutine(_ routine: Routine, in chosen: UUID? = nil) -> Result<UUID, RoutineProblem> {
         var command = "claude"
         var tab: TerminalTab
@@ -111,7 +111,6 @@ extension AppModel {
         tab.customTitle = routine.name
         tab.routineID = routine.id
         tab.ranAt = Date()
-        retireRuns(of: routine.id)
         // Another AI, when it was given one and it's ready (Settings › AI); Claude otherwise.
         if let ai = routine.ai, ai != .claude {
             guard AIAccounts.shared.status(ai).ready else {
@@ -137,6 +136,7 @@ extension AppModel {
         }
         askedAtStart.insert(made.focusedPaneID)
         enter(Self.start(command, with: routine.prompt), in: made.focusedPaneID)
+        foldRuns(of: routine.id)
         return .success(made.id)
     }
 
@@ -159,16 +159,38 @@ extension AppModel {
         if let home = windowID(containingTab: tabID) { windows?.focusWindow(for: home) }
     }
 
-    /// Earlier runs of a routine that are done and seen give way to the new one: one run per routine stays
-    /// listed, plus any still working (its agents or a workflow too, though the chat is free), waiting for you, or
-    /// done and not looked at yet. Nor does one go from under you while it's the chat you're on.
-    private func retireRuns(of routine: UUID) {
-        for window in layout.windows {
-            for old in window.tabs where old.routineID == routine && old.id != window.activeTabID && status(ofTab: old) < .working && old.paneIDs.allSatisfy({ pane in
-                agents[pane]?.status != .busy && (agents[pane]?.usage).map { $0.runningAgents + $0.running(.workflow) == 0 } != false
-            }) {
-                closeTab(old.id)
+    /// One session per routine: its earlier runs' conversations go above the latest one's, and their sessions close.
+    /// `read`: only those with nothing new, as Shannon opens (what's unread stays blue until you look).
+    func foldRuns(of routine: UUID, onlyRead read: Bool = false) {
+        let runs = layout.windows.flatMap(\.tabs).filter { $0.routineID == routine && $0.groupID == nil }
+        guard let all = RoutineRuns.grouped(runs, routines: []).first, case let latest = all.latest, !all.earlier.isEmpty else { return }
+        let done = all.earlier.filter { canFold($0) && !(read && status(ofTab: $0) == .finished) }
+        guard !done.isEmpty else { return }
+        let before = done.flatMap { run -> [EarlierRun] in
+            guard let pane = run.panes.first, let session = pane.agentSession else { return run.earlierRuns ?? [] }
+            return (run.earlierRuns ?? []) + [EarlierRun(session: session, ranAt: run.ranAt, transcript: agents[pane.id]?.transcriptPath)]
+        }
+        updateTab(latest.id) { $0.earlierRuns = EarlierRun.kept(before + ($0.earlierRuns ?? [])) }
+        for run in done {
+            // The one its window was left on: still this routine's session, so its latest run.
+            if let home = windowID(containingTab: run.id), window(home)?.activeTabID == run.id, window(home)?.tab(latest.id) != nil {
+                update(home) { $0.select(latest.id) }
             }
+            closeTab(run.id)
+        }
+    }
+
+    /// Done, and nothing of yours in it: not at work (its agents or a workflow neither, though the chat is free), nor
+    /// waiting for you, nor what you're reading or writing in, nor one you split.
+    private func canFold(_ run: TerminalTab) -> Bool {
+        let status = status(ofTab: run)
+        guard status < .working || status == .finished, !run.isSplit, !isTabVisible(run.id) else { return false }
+        // Just started, its AI isn't up yet.
+        if run.paneIDs.contains(where: askedAtStart.contains), let ran = run.ranAt, Date().timeIntervalSince(ran) < 120 { return false }
+        return run.paneIDs.allSatisfy { pane in
+            let draft = readerDrafts[pane]
+            return draft?.text.isEmpty != false && draft?.files.isEmpty != false && draft?.pending.isEmpty != false
+                && agents[pane]?.status != .busy && (agents[pane]?.usage).map { $0.runningAgents + $0.running(.workflow) == 0 } != false
         }
     }
 
@@ -182,6 +204,7 @@ extension AppModel {
         }
         for r in routines { // nor did they say when they ran
             if let last = r.lastTab, let at = r.lastRun, layout.windows.contains(where: { $0.tab(last).map { $0.ranAt == nil } == true }) { updateTab(last) { $0.ranAt = at } }
+            foldRuns(of: r.id, onlyRead: true)
         }
     }
 

@@ -212,6 +212,28 @@ struct RoutineTests {
         #expect(RoutineRuns.grouped([a1, old1, old2], routines: []).first?.all == [a1, old2, old1])
     }
 
+    @Test func itsEarlierRunsAreKeptOnceAndInOrder() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func run(_ id: String, _ hour: Double?) -> EarlierRun {
+            var session = AgentSessionRef(sessionID: id, title: nil, arguments: ["claude"], cwd: "/")
+            session.ended = true
+            return EarlierRun(session: session, ranAt: hour.map { now.addingTimeInterval($0 * 3600) }, transcript: nil)
+        }
+        #expect(EarlierRun.kept([run("b", 2), run("a", 1), run("b", 2), run("", 3), run("old", nil)]).map(\.id) == ["old", "a", "b"]) // no id: nothing was said
+        let many = EarlierRun.kept((0..<150).map { run("\($0)", Double($0)) })
+        #expect(many.count == EarlierRun.most && many.last?.id == "149" && many.first?.id == "50")
+        #expect(run("a", 1).session.ended == nil) // opened again, it goes on
+        var tab = TerminalTab(cwd: "/")
+        tab.earlierRuns = [run("a", 1)]
+        #expect(try JSONDecoder().decode(TerminalTab.self, from: JSONEncoder().encode(tab)) == tab)
+    }
+
+    @Test func aRunIsToldByTheFirstLineOfItsAnswer() {
+        #expect(EarlierRun.line(["\n## **Spend** sent\n\nGoogle took $212"]) == "Spend sent")
+        #expect(EarlierRun.line(["---", "| Day | Spend |"]) == "Day | Spend |")
+        #expect(EarlierRun.line(["- `app.js` changed"]) == "app.js changed" && EarlierRun.line([]) == nil && EarlierRun.line(["***"]) == nil)
+    }
+
     @Test func isChangedAsTheToolsSay() {
         var r = Routine(name: "Ads", prompt: "Look", projectID: nil, repeats: .daily, hour: 7, minute: 0)
         r.lastRun = date("2026-12-26T12:00:00Z")
