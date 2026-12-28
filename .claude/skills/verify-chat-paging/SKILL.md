@@ -58,4 +58,6 @@ Invariants: `Settles` (at most 8 paging steps without you scrolling), `NeverStuc
 Change the model with the code, in the same change. Read a failure's trace with `/statechart` if it isn't obvious.
 Run `specs/check.sh` and, for anything that draws, `scripts/perf/run.sh` before and after: say both numbers.
 
-Synced with the code: 2026-12-24, when a new answer began to hold the view at its first line (`Poll` away from the end).
+A routine's earlier runs (`EarlierRunsView`) are drawn above the first turn, once it's reached, and aren't part of the window.
+
+Synced with the code: 2026-12-28; the paging last changed on 2026-12-24, when a new answer began to hold the view at its first line (`Poll` away from the end).

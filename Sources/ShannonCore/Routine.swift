@@ -168,6 +168,40 @@ public struct RoutineRuns: Identifiable, Hashable, Sendable {
     }
 }
 
+/// A run whose session gave way to a later one of its routine: the conversation it was.
+public struct EarlierRun: Codable, Hashable, Sendable, Identifiable {
+    public var session: AgentSessionRef
+    public var ranAt: Date?
+    /// The file Chat read it from, when it was known (another AI's is Shannon's own copy).
+    public var transcript: String?
+    public var id: String { session.sessionID }
+
+    /// Most kept: four days of every hour, three months of every day. The older ones are still in Search.
+    public static let most = 100
+
+    public init(session: AgentSessionRef, ranAt: Date?, transcript: String?) {
+        self.session = session; self.ranAt = ranAt; self.transcript = transcript
+        self.session.ended = nil
+    }
+
+    /// An answer on one line: its first with words in it, without the marks of a heading, a list or bold.
+    public static func line(_ answer: [String]) -> String? {
+        for line in answer.joined(separator: "\n").split(whereSeparator: \.isNewline) {
+            let words = line.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "").drop { "#>-*•| \t".contains($0) }
+            if words.contains(where: \.isLetter) { return String(words) }
+        }
+        return nil
+    }
+
+    /// What `latest` keeps once `runs` gave way to it: theirs and its own, each once, oldest first.
+    public static func kept(_ runs: [EarlierRun]) -> [EarlierRun] {
+        var seen = Set<String>()
+        return Array(runs.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }.enumerated().sorted {
+            ($0.element.ranAt ?? .distantPast, $0.offset) < ($1.element.ranAt ?? .distantPast, $1.offset)
+        }.map(\.element).suffix(most))
+    }
+}
+
 /// Reads and writes the routines, `routines.json` beside the layout.
 public struct RoutineStore: Sendable {
     public let url: URL

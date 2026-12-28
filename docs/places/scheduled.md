@@ -14,7 +14,7 @@ Some jobs come back every day: look at the new orders, read the news, check that
 
 | In the form | What to put |
 | --- | --- |
-| **Name** | A short name. Its sessions get this name too |
+| **Name** | A short name. Its session gets this name too |
 | **AI** | Which AI does it. This only shows if you use more than one |
 | **What should Claude do?** | The whole job, in your own words |
 | **Project** | Where it works. **None** means your home folder |
@@ -24,7 +24,7 @@ Some jobs come back every day: look at the new orders, read the news, check that
 
 Under **Repeat**, a line tells you when the first run is.
 
-Write the job so that someone who knows nothing about it could do it. Each run is a new session. It doesn't remember your other chats, or the run before.
+Write the job so that someone who knows nothing about it could do it. Each run starts fresh. It doesn't remember your other chats, or the run before.
 
 ![What, where and how often](../images/routine.webp)
 
@@ -38,16 +38,19 @@ The routine goes in the project of that chat, and runs in that chat's browser pr
 
 ## See what it did
 
-Each run is a normal session. You find it on the left, in its project, under **Scheduled**. That row is folded: click it to see your routines, one row each. A blue circle means there's something new to read.
+Each routine is one session, however often it runs. You find it on the left, in its project, under **Scheduled**. That row is folded: click it to see your routines, one row each. A blue circle means there's something new to read.
 
-Click a routine's row to open its latest run. A number after the name means earlier runs are still there too: click the number to see them, each with the time it ran.
+Click a routine's row. You see its latest run, like any chat. Above it are the earlier runs, a line each, with the time and how it ended:
 
-You can answer a run and go on with it, like any chat.
+- Click a line to read that run right there.
+- Press **Open as a chat** under it to go on with that run, in a session of its own.
+- The last 5 show. A link beside their number brings the ones before, up to 100. Older ones are in [Search](../window/search.md).
+
+You can answer the latest run and go on with it.
 
 - A run that needs you moves up to **Needs you**, and you get a notification.
-- When a new run starts, Shannon closes the old ones you have read. One you haven't read stays, and so does the one you're on.
-- Opening the latest run marks the earlier ones as read.
-- The × on a routine's row closes all of its runs. A closed run is still in [Search](../window/search.md), like any chat.
+- A run that still works, needs you, is on your screen, or has a message you haven't sent keeps its own session beside the new one. A number after the routine's name says so: click it to see them.
+- The × on a routine's row closes its session. Its runs are still in [Search](../window/search.md), like any chat.
 - A run is listed in a window of its own profile, never in another profile's. If that profile has no window open, one opens behind what you're doing.
 - A run never takes you away from what you're doing.
 
@@ -58,10 +61,10 @@ Open **Scheduled**. Right-click a routine, or press the `⋯` button on its row.
 | Pick | What happens |
 | --- | --- |
 | **Run Now** | It runs right away. Its usual time stays |
-| **Go to Its Last Run** | Opens the session of the last run |
+| **Go to Its Last Run** | Opens its session, at the last run |
 | **Pause** | It stops running until you pick **Turn Back On** |
 | **Change…** | Opens the form again. A click on the row does the same |
-| **Delete…** | It's gone. Sessions it already started stay |
+| **Delete…** | It's gone. Its session stays |
 
 You can also ask in a chat: `Pause the morning check`, `Run it at 9 instead`, or `Delete the old one`. Shannon asks you before anything changes.
 

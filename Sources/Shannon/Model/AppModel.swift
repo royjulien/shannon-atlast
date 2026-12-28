@@ -708,7 +708,10 @@ final class AppModel {
     }
 
     func update(_ windowID: UUID, _ change: (inout WindowLayout) -> Void) {
+        let left = window(windowID)?.activeTab
         mutate { $0.update(windowID, change) }
+        // Off an earlier run of a routine, which stayed while you read it: it goes above the latest one.
+        if let left, let routine = left.routineID, window(windowID)?.activeTabID != left.id { Task { foldRuns(of: routine) } }
     }
 
     func updateTab(_ tabID: UUID, _ change: (inout TerminalTab) -> Void) {
@@ -1337,7 +1340,7 @@ final class AppModel {
 
     /// The chat is on screen in front of you: app active, its window key, its tab the active one, and the
     /// window showing the chat, not only a page.
-    private func isTabVisible(_ tabID: UUID) -> Bool {
+    func isTabVisible(_ tabID: UUID) -> Bool {
         isInFront(tabID) && windowID(containingTab: tabID).map { stage($0).chatOnScreen } == true
     }
 

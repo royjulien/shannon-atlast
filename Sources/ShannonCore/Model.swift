@@ -150,6 +150,8 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     public var routineID: UUID?
     /// When that run started: runs of one routine share its name, and this tells them apart.
     public var ranAt: Date?
+    /// The routine's runs before this one, oldest first: read above it in its chat, one session for them all.
+    public var earlierRuns: [EarlierRun]?
 
     public init(id: UUID = UUID(), customTitle: String? = nil, autoTitle: String = "Terminal",
                 cwd: String? = nil, groupID: UUID? = nil, agentSession: AgentSessionRef? = nil,

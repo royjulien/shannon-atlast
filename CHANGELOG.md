@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.44
+
+Changed:
+
+- A schedule is now one session, however often it runs. Its chat shows the latest run, with the earlier ones above it: when each ran and how it ended, on one line. Click a line to read that run right there, or open it as a chat of its own to go on with it.
+- Shannon no longer keeps an AI running for every run you haven't read. An hourly job left overnight has one, not one for each hour.
+- A run stays a session of its own only while it works, needs you, is on your screen, or has a message you haven't sent.
+
 ## 0.2.43
 
 Changed:
