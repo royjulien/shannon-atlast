@@ -37,8 +37,10 @@ extension AppModel {
     }
 
     func lookForPastChats() {
-        PastChats.shared.look(folders: Array(Set(projects.map(\.folder) + layout.windows.flatMap(\.tabs).compactMap(\.cwd))))
+        PastChats.shared.look(folders: foldersInUse)
     }
+
+    var foldersInUse: [String] { Array(Set(projects.map(\.folder) + layout.windows.flatMap(\.tabs).compactMap(\.cwd))) }
 
     func projectName(ofFolder folder: String) -> String { Project.holding(folder: folder, in: projects)?.name ?? Folder.short(folder) }
 

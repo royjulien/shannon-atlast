@@ -4,7 +4,7 @@
 \* (Browser.focusClaudeTab) and pages a chat opens for you (AppModel.openPage).
 \* Two chats, each in a project bound to a profile of its own, both able to use the browser at once.
 \* And where the keyboard is (TerminalContainer.focus, ReaderView.mayTakeKeyboard, AppModel.send).
-\* And the sidebar's places (Library, Design, Scheduled, Plugins: WindowStage.place), which cover the chat and the
+\* And the sidebar's places (Library, Videos, Design, Scheduled, Plugins: WindowStage.place), which cover the chat and the
 \* page without changing them, until something shows one of them.
 \* Two ways to show both: side by side, or stacked as two cards, the one you're using on top at nearly the
 \* window's width and the other peeking out at its edge; hovering the other brings it up, with the keyboard.

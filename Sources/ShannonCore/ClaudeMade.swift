@@ -340,7 +340,7 @@ public struct MadeIndex: Codable, Sendable {
 
     // MARK: Helpers
 
-    private static func parseDate(_ s: String) -> Date? {
+    static func parseDate(_ s: String) -> Date? {
         (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(s)) ?? (try? Date.ISO8601FormatStyle().parse(s))
     }
 
@@ -385,7 +385,7 @@ public struct MadeIndex: Codable, Sendable {
     }
 
     /// The JSON string right after `mark` (`"cwd":"`), without parsing the whole line.
-    private static func quickString(after mark: [UInt8], in line: UnsafeRawBufferPointer) -> String? {
+    static func quickString(after mark: [UInt8], in line: UnsafeRawBufferPointer) -> String? {
         guard let found = mark.withUnsafeBytes({ n in memmem(line.baseAddress, line.count, n.baseAddress, n.count) }) else { return nil }
         let start = UnsafeRawPointer(found) - line.baseAddress! + mark.count
         var end = start, escaped = false

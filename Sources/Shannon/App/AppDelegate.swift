@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         RoutineBook.shared.start(model)
         KeepAwake.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
+        VideoShelf.shared.start(folder: model.supportFolder)
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
         FirstRunCopy.keepDiary()
@@ -334,7 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard let id = keyWindowID else { return }
         model.atlast(id).showClaudeTab()
     }
-    /// View → Library, Design, Scheduled, Plugins: the place, or back from it.
+    /// View → Library, Videos, Design, Scheduled, Plugins: the place, or back from it.
     @objc func showPlace(_ sender: NSMenuItem) {
         guard WindowStage.Place.allCases.indices.contains(sender.tag) else { return }
         let place = WindowStage.Place.allCases[sender.tag], id = keyWindowID ?? model.newWindow()
@@ -481,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// ⌘W closes the focused pane of a split tab, else the tab. Over a place, it closes the place.
     @objc func closeTab(_ sender: Any?) {
         if let id = keyWindowID, model.viewing[id] != nil { withAnimation(.snappy(duration: 0.2)) { model.closeViewer(in: id) }; return }
+        if let id = keyWindowID, model.watching[id] != nil { withAnimation(.snappy(duration: 0.2)) { model.stopWatching(in: id) }; return }
         if let id = keyWindowID, model.place(of: id) != nil { withAnimation(.snappy(duration: 0.2)) { model.leavePlace(in: id) }; return }
         if let id = keyWindowID, model.reviewTakesClose(in: id) { withAnimation(.snappy(duration: 0.2)) { model.closeReview(in: id) }; return }
         if let page = browsingWindow { page.closeTab(); return }

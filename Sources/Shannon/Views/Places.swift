@@ -7,6 +7,7 @@ extension WindowStage.Place {
     var title: String {
         switch self {
         case .library: "Library"
+        case .videos: "Videos"
         case .design: "Design"
         case .scheduled: "Scheduled"
         case .plugins: "Plugins"
@@ -16,6 +17,7 @@ extension WindowStage.Place {
     var symbol: String {
         switch self {
         case .library: "books.vertical"
+        case .videos: "film"
         case .design: "pencil"
         case .scheduled: "clock"
         case .plugins: "powerplug"
@@ -26,6 +28,7 @@ extension WindowStage.Place {
     var help: String {
         switch self {
         case .library: "Pages, designs and docs Claude made"
+        case .videos: "Videos your chats made"
         case .design: "Ask Claude to design something"
         case .scheduled: "What Claude does on a schedule"
         case .plugins: "Skills and tools for Claude"
@@ -52,7 +55,7 @@ struct PlaceView: View {
                 pages
             }
         }
-        .animation(.snappy(duration: 0.18), value: model.viewing[windowID] == nil)
+        .animation(.snappy(duration: 0.18), value: model.viewing[windowID] == nil && model.watching[windowID] == nil)
         .background(PlaceMarker())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Without the sidebar there's no session to click: a way back, at the end of the place's bar.
@@ -65,6 +68,11 @@ struct PlaceView: View {
     @ViewBuilder private var pages: some View {
         switch place {
         case .library: LibraryPage(windowID: windowID, model: model)
+        case .videos:
+            // The player goes over the list, which stays where you had scrolled it.
+            let video = model.watching[windowID]
+            VideosPage(windowID: windowID, model: model).accessibilityHidden(video != nil)
+                .overlay { if let video { VideoViewer(video: video, windowID: windowID, model: model).background(.look(Look.card)) } }
         case .design: DesignPage(windowID: windowID, model: model)
         case .scheduled: ScheduledPage(windowID: windowID, model: model)
         case .plugins: PluginsPage(windowID: windowID, model: model)

@@ -16,7 +16,7 @@ The sidebar is the list down the left of the window. It shows every project and 
 | **Other sessions** | Chats that are in no project |
 | **Scheduled** | What your scheduled jobs did, folded into one line. A project's own jobs are listed under that project |
 | **New project** | Picks a folder and makes a project of it |
-| **Library**, **Design**, **Scheduled**, **Plugins** | Four pages that open where the chat was. See [Library](../places/library.md), [Design](../places/design.md), [Scheduled](../places/scheduled.md) and [Plugins](../places/plugins.md) |
+| **Library**, **Videos**, **Design**, **Scheduled**, **Plugins** | Five pages that open where the chat was. See [Library](../places/library.md), [Videos](../places/videos.md), [Design](../places/design.md), [Scheduled](../places/scheduled.md) and [Plugins](../places/plugins.md) |
 | Your name, and the settings button | Your Claude account, and **Settings** |
 
 A chat in another window can be done or have a question too. Then the picture of that window's profile shows near the foot. Click it to go there.
@@ -96,7 +96,7 @@ A double click on the empty space under your projects opens a new terminal.
 
 Like a row of tabs better? Turn off **On the left** in **Settings › Appearance**, or pick **View › Sessions on the Left**.
 
-The sidebar goes, and your chats sit in a row above the chat. The settings button moves to the right end of the top row. The four pages are in the **View** menu and in `⌘K`.
+The sidebar goes, and your chats sit in a row above the chat. The settings button moves to the right end of the top row. The five pages are in the **View** menu and in `⌘K`.
 
 ## The panel on the right
 
