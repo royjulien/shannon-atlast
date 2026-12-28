@@ -37,7 +37,7 @@ Each chat has one row: its circle and its name.
 
 Click a row to open the chat. Double-click it to rename it. Point at it and click the × to close it.
 
-Click a project's name to fold it. Folded, it shows one circle for all of its chats, so you still see when one works or is done.
+Click a project's name to fold it. Folded, it shows one circle for all of its chats: yellow when one needs you, else orange while any of them works, and blue once they're done and there's something to read.
 
 ## Fold the sidebar
 
@@ -47,7 +47,7 @@ Any of these folds it, and opens it again:
 - A double click on the sidebar's edge.
 - Dragging that edge far to the left.
 
-Folded, each project is a small tile with 2 letters of its name. The circle in its corner tells you when a chat works, needs you or is done. Rest the pointer on a tile for the list of its chats. Click it to go straight back to the chat you were last on in that project. The tile with a number is for chats in no project. The four pages are the icons at the bottom: rest the pointer on one to see its name.
+Folded, each project is a small tile with 2 letters of its name. The circle in its corner is one for all of its chats, like a folded project's: yellow, then orange, then blue. Rest the pointer on a tile for the list of its chats. Click it to go straight back to the chat you were last on in that project. The tile with a number is for chats in no project. The four pages are the icons at the bottom: rest the pointer on one to see its name.
 
 Each browser profile remembers its own sidebar: folded or open, and how wide.
 

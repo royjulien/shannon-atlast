@@ -39,7 +39,7 @@ final class SoundWatch: NSObject {
         guard let tab else { return }
         let playing = (webView.value(forKey: Self.playing) as? Bool) ?? false
         if tab.playingSound != playing { tab.playingSound = playing }
-        if playing { tab.media = .playing }
+        if playing { tab.media = .playing } else { GameSounds.shared.refresh(webView) }
         refresh()
     }
 
@@ -76,7 +76,7 @@ final class SoundWatch: NSObject {
     func pause() {
         asked += 1
         Task { [weak self, webView, asked] in
-            if await PlayerAnswers.tell(webView, play: false) { try? await Task.sleep(for: .milliseconds(PlayerAnswers.toldWait)) }
+            if await PlayerAnswers.tell(webView, play: false) == .told { try? await Task.sleep(for: .milliseconds(PlayerAnswers.toldWait)) }
             guard self?.asked == asked else { return }
             await webView.pauseAllMediaPlayback()
             self?.refresh()
@@ -88,7 +88,10 @@ final class SoundWatch: NSObject {
     func play() {
         asked += 1
         Task { [weak self, webView, asked] in
-            if await PlayerAnswers.tell(webView, play: true) {
+            switch await PlayerAnswers.tell(webView, play: true) {
+            case .restarted: self?.refresh(); return
+            case .noWay: break
+            case .told:
                 try? await Task.sleep(for: .milliseconds(PlayerAnswers.toldWait))
                 if await webView.requestMediaPlaybackState() == .playing { self?.refresh(); return }
             }
@@ -132,6 +135,9 @@ extension BrowserTab {
     /// The speaker shows while it plays sound, and stays crossed out while it's muted.
     var showsSound: Bool { playingSound || muted }
 
+    /// It runs, but its site turned its sound off, or it has none: nothing is heard, and not because of you.
+    var isSoundless: Bool { media == .playing && !playingSound && !muted }
+
     func toggleMuted() { soundWatch?.mute(!muted) }
     func pauseMedia() { soundWatch?.pause() }
     func playMedia() { soundWatch?.play() }
@@ -174,9 +180,10 @@ struct MediaButton: View {
     var body: some View {
         let tabs = browser.mediaTabs
         if !tabs.isEmpty {
-            let playing = tabs.contains { $0.media == .playing }
-            LookIcon(playing ? "play.square.stack.fill" : "play.square.stack", playing ? "What’s playing" : "Paused", size: 15,
-                     tint: playing ? Look.done : nil, lit: open) { open.toggle() }
+            // Green only for what you hear: a film can run without its sound.
+            let heard = tabs.contains { $0.media == .playing && $0.playingSound }, playing = heard || tabs.contains { $0.media == .playing }
+            LookIcon(playing ? "play.square.stack.fill" : "play.square.stack", heard ? "What’s playing" : playing ? "Playing without sound" : "Paused",
+                     size: 15, tint: heard ? Look.done : nil, lit: open) { open.toggle() }
                 .pops($open, width: 300, align: .trailing) { MediaList { open = false } }
         }
     }
@@ -200,11 +207,11 @@ private struct MediaRow: View {
     var body: some View {
         let playing = tab.media == .playing
         HStack(spacing: 2) {
-            LookMenuRow(tab.displayTitle, detail: playing ? tab.site : "Paused", height: 48) {
+            LookMenuRow(tab.displayTitle, detail: tab.media == .paused ? "Paused" : tab.isSoundless ? "Playing without sound" : tab.site, height: 48) {
                 Favicon(url: tab.address, title: tab.displayTitle).scaleEffect(26.0 / 16).frame(width: 26, height: 26)
             } action: { show() }
                 .help("Go to this tab")
-            LookIcon(tab.muted ? "speaker.slash" : "speaker.wave.2", tab.muted ? "Unmute" : "Mute", size: 13) { tab.toggleMuted() }
+            LookIcon(tab.muted ? "speaker.slash" : tab.isSoundless ? "speaker" : "speaker.wave.2", tab.muted ? "Unmute" : "Mute", size: 13) { tab.toggleMuted() }
             LookIcon(playing ? "pause.fill" : "play.fill", playing ? "Pause" : "Play", size: 13) { playing ? tab.pauseMedia() : tab.playMedia() }
                 .padding(.trailing, 6)
         }

@@ -55,7 +55,7 @@ struct ProjectCard: View {
         // Folded, the project still says when one of its sessions works or is done.
         let listed = (model.window(windowID)?.tabs(inProject: project.id) ?? [])
             .filter { $0.routineID.flatMap { RoutineBook.shared.routine($0) }?.hidesRuns != true }
-        let status = open ? .none : listed.map { model.status(ofTab: $0) }.max() ?? .none
+        let status = open ? .none : AppModel.PaneStatus.together(listed.map { model.status(ofTab: $0) })
         return HStack(spacing: 2) {
             HStack(spacing: 6) {
                 Text(project.name)
@@ -350,9 +350,9 @@ struct ProjectRail: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { railFrame = $0 }
     }
 
-    /// The O the sessions' rows show, for the most urgent of them.
+    /// The O the sessions' rows show, one for all of them.
     private func ring(_ tabs: [TerminalTab]) -> VoiceRing.Mode? {
-        switch tabs.map({ model.status(ofTab: $0) }).max() ?? .none {
+        switch AppModel.PaneStatus.together(tabs.map { model.status(ofTab: $0) }) {
         case .needsYou: .needsYou
         case .working: .working
         case .finished, .activity: .done
@@ -555,8 +555,8 @@ struct PopoverWithoutFade: NSViewRepresentable {
 }
 
 /// A project's routine runs (Scheduled), one line folded: each routine's latest run, and any still working,
-/// waiting for you, or done and not seen yet. Folded, its dot says the most urgent of them (blue: one is
-/// done to look at). A routine that runs in the background (a job for something else) isn't listed.
+/// waiting for you, or done and not seen yet. Folded, its dot is one for all of them (blue: one is
+/// done to look at, and none still works). A routine that runs in the background (a job for something else) isn't listed.
 struct ScheduledRuns: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
@@ -568,7 +568,7 @@ struct ScheduledRuns: View {
 
     var body: some View {
         let open = model.isScheduledOpen(project)
-        let status = runs.map { model.status(ofTab: $0) }.max() ?? .none
+        let status = AppModel.PaneStatus.together(runs.map { model.status(ofTab: $0) })
         VStack(spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.2)) { model.toggleScheduledOpen(project) } } label: {
                 HStack(spacing: 10) {

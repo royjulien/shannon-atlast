@@ -242,6 +242,19 @@ final class DebugChannel {
                 if let down = mouse(.rightMouseDown, at: point, in: window) { page.rightMouseDown(with: down) }
                 if let up = mouse(.rightMouseUp, at: point, in: window) { page.rightMouseUp(with: up) }
             }
+        case "pageClick":
+            // pageClick <x> <y>|space: a click in the page, in points from its top left, or the space bar, given to the page
+            // itself (a window behind the others gives it neither).
+            if let window = debugWindow, let page = views(WKWebView.self, in: window.contentView!).first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
+                if a1 == "space" {
+                    if let down = key(.keyDown, 49, " ", [], in: window) { page.keyDown(with: down) }
+                    if let up = key(.keyUp, 49, " ", [], in: window) { page.keyUp(with: up) }
+                } else if let x = Double(a1), let y = Double(a2) {
+                    let point = page.convert(NSPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil)
+                    if let down = mouse(.leftMouseDown, at: point, in: window) { page.mouseDown(with: down) }
+                    if let up = mouse(.leftMouseUp, at: point, in: window) { page.mouseUp(with: up) }
+                }
+            }
         case "privateTab":
             // privateTab: as ⌥⌘N, in the first window.
             if let w = keyWindowID { model.showPage(in: w); model.atlast(w).newPrivateTab() }
@@ -1161,6 +1174,13 @@ final class DebugChannel {
         case "pagePID":
             // pagePID <path>: the current page's process (kill it to try what macOS does under memory pressure).
             if let w = model.layout.windows.first?.id { write(model.atlast(w).debugPagePID(), to: a1) }
+        case "sounds?":
+            // sounds? <path> [old|js…]: every web tab's sound, as the tab, WebKit and the page have it. "old": those whose
+            // title ends in Old may sleep with their sound output running, as before 0.2.41 (start with SHANNON_PAGES_SLEEP=1).
+            if let w = model.layout.windows.first?.id {
+                let more = args.dropFirst(2).joined(separator: " ")
+                Task { write(await model.atlast(w).debugSounds(more), to: a1) }
+            }
         case "playing?":
             // playing? <path>: how the video open in Videos is doing.
             func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }

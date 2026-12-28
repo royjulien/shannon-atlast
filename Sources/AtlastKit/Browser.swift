@@ -947,7 +947,7 @@ final class Browser {
             // The Web Inspector (Elements, Console, Network, Storage), and "Inspect Element" when you right-click.
             WebInspector.enable(config.preferences)
             #if DEBUG
-            if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { Offscreen.keepAwake(config.preferences) }
+            if Offscreen.testsStayAwake { Offscreen.keepAwake(config.preferences) }
             #endif
             Atlast.addPageFixes(to: config.userContentController)
             Atlast.siteFixes(config.preferences)
@@ -955,6 +955,7 @@ final class Browser {
             LoadingAhead.install(in: config.userContentController)
             MediaResume.install(in: config.userContentController)
             PlayerAnswers.install(in: config.userContentController)
+            GameSounds.install(in: config.userContentController)
             if let ads = AdBlocking.shared.rules(inPrivate: profile.isPrivate) { config.userContentController.add(ads) }
             // Saved passwords and cards; in Claude's tabs only sign-ins, while Claude waits for you (Autofill).
             Autofill.install(in: config.userContentController)
@@ -983,7 +984,7 @@ final class Browser {
         if session != nil { Offscreen.adopt(webView) }
         #if DEBUG
         // A copy being tested behind your windows still draws its pages.
-        if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { Offscreen.setAwake(webView, true) }
+        if Offscreen.testsStayAwake { Offscreen.setAwake(webView, true) }
         #endif
         return tab
     }
