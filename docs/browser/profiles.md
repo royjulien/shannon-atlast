@@ -39,6 +39,7 @@ Two profiles can't have the same name. The picture is the first letter on your c
 | History and bookmarks | The screens you picked in [other screens](screens.md) |
 | Passwords, cards and form entries | Your chats and projects |
 | Which sites may use your camera, microphone and location | Settings, like dark mode |
+| How wide its sidebar, right panel and chat are | |
 
 ## See 2 profiles at once
 

@@ -275,6 +275,9 @@ final class AppModel {
         UserDefaults.standard.set(railByProfile, forKey: "sidebarRailByProfile")
     }
 
+    /// How wide the parts of a window are: dragging an edge in one profile's window leaves the others as they were.
+    func widths(_ windowID: UUID) -> ProfileWidths { .of(atlast(windowID).homeProfileID) }
+
     /// Types a saved command into the window's focused pane, then presses Return if it asks to.
     func run(_ command: QuickCommand, inWindow windowID: UUID, pressReturn: Bool? = nil) {
         guard let t = window(windowID)?.activeTab else { return }

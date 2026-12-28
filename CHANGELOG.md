@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.38
+
+Fixed:
+
+- Dragging the line between the chat and the page in one browser profile's window moved it in every other profile's window too. Each profile now keeps its own split, and its own widths for the sidebar and the right panel. They start as you last left them.
+
 ## 0.2.37
 
 Fixed:
