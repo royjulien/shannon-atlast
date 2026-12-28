@@ -49,7 +49,7 @@ Any of these folds it, and opens it again:
 
 Folded, each project is a small tile with 2 letters of its name. The circle in its corner tells you when a chat works, needs you or is done. Rest the pointer on a tile for the list of its chats. Click it to go straight back to the chat you were last on in that project. The tile with a number is for chats in no project. The four pages are the icons at the bottom: rest the pointer on one to see its name.
 
-Each browser profile remembers its own sidebar, folded or open.
+Each browser profile remembers its own sidebar: folded or open, and how wide.
 
 ## Make it bigger or smaller
 

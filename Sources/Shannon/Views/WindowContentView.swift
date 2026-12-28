@@ -8,10 +8,6 @@ import AtlastKit
 struct WindowContentView: View {
     let windowID: UUID
     @Bindable var model: AppModel
-    @AppStorage("tabSidebarWidth") private var sidebarWidth: Double = Self.usualSidebar
-    @AppStorage("sidebarWidth") private var panelWidth: Double = SidebarPanel.usual
-    /// The share of the width the chat has beside a page.
-    @AppStorage("chatShare") private var chatShare = StagePanes.usualShare
     /// The whole sidebar, over the rest, in a window too narrow to keep it open.
     @State private var peeking = false
     @State private var size = CGSize(width: 1360, height: 860)
@@ -21,6 +17,7 @@ struct WindowContentView: View {
     static let chromeRow: CGFloat = 46
     static let usualSidebar = 240.0
 
+    private var widths: ProfileWidths { model.widths(windowID) }
     private var narrow: Bool { size.width < WindowStage.roomForTwo }
     private var folded: Bool { model.isRail(windowID) || narrow }
     /// Stacked in cards, the tabs and the address share the top row; not in a window this small.
@@ -120,9 +117,9 @@ struct WindowContentView: View {
 
     private var room: Room {
         let stage = model.stage(windowID), under = vibe == .safariFull && stage.view == .web && stage.place == nil
-        let start = model.tabsOnLeft ? (folded ? ProjectRail.width : sidebarWidth) + gap : gap
+        let start = model.tabsOnLeft ? (folded ? ProjectRail.width : widths.sidebar) + gap : gap
         let whole = size.width - start - gap
-        let wanted = SidebarPanel.width(panelWidth)
+        let wanted = SidebarPanel.width(widths.panel)
         let least: CGFloat = switch stage.view { case .chat: 420; case .both: StagePanes.leastChat + StagePanes.seam(vibe) + StagePanes.leastPage; case .stack, .web: 480 }
         let open = model.isSidebarOpen(windowID) && stage.place == nil && !secret
         let panel: PanelPlace = !open ? .none : narrow ? .whole : whole - wanted - gap >= least ? .beside : .over
@@ -188,7 +185,7 @@ struct WindowContentView: View {
         // Beside a chat, the tabs are over their page: from its left edge to its right one.
         .overlay(alignment: .topLeading) {
             if tabsOverPage {
-                let seam = StagePanes.seam(vibe), start = room.start + StagePanes.chatWidth(in: room.width, share: chatShare, seam: seam) + seam
+                let seam = StagePanes.seam(vibe), start = room.start + StagePanes.chatWidth(in: room.width, share: widths.chat, seam: seam) + seam
                 atlast.tabs(.cards).zoomable("tabs", model, upTo: 1.15)
                     .padding(.leading, start)
                     .padding(.trailing, max(size.width - room.start - room.width, 58))
@@ -201,7 +198,7 @@ struct WindowContentView: View {
     }
 
     /// Where the views begin: over the chat and the page, past the sidebar.
-    private var topStart: CGFloat { folded ? WindowChrome.buttonsEnd + 14 + Look.target + Self.gap : max(sidebarWidth + Self.gap, 120) }
+    private var topStart: CGFloat { folded ? WindowChrome.buttonsEnd + 14 + Look.target + Self.gap : max(widths.sidebar + Self.gap, 120) }
 
     /// Chrome-like: the one bar under the tabs, with the address whatever shows.
     private func chromeRow(_ atlast: AtlastWindow, _ room: Room) -> some View {
@@ -264,7 +261,7 @@ struct WindowContentView: View {
         let panel = room.panel, beside = panel == .beside
         // Edge to edge, the page runs on under the sidebar and the panel, which float on it.
         let edge: CGFloat = room.under ? 0 : gap, taken = room.panelWidth + (room.under ? Self.gap : gap)
-        return StagePanes(windowID: windowID, model: model, share: $chatShare, vibe: vibe, tight: tight, alone: model.view(of: windowID) == .web,
+        return StagePanes(windowID: windowID, model: model, share: widths.chat, vibe: vibe, tight: tight, alone: model.view(of: windowID) == .web,
                           reach: room.under ? EdgeInsets(top: 0, leading: model.tabsOnLeft ? room.start : 0, bottom: 0, trailing: beside ? taken : 0) : .init(),
                           underPanel: panel == .over ? room.panelWidth : 0, covered: panel == .whole)
             .padding(.trailing, beside ? taken : 0)

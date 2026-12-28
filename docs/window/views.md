@@ -30,7 +30,7 @@ Shannon also switches by itself when it makes sense:
 
 ## Side by side
 
-Drag the line between the chat and the page to give one more room. Your width is kept. Double-click the line to go back to the usual split.
+Drag the line between the chat and the page to give one more room. Each browser profile keeps its own width. Double-click the line to go back to the usual split.
 
 Drag it all the way to one side, and only the other side is left. That's the same as picking **Chat** or **Web**.
 

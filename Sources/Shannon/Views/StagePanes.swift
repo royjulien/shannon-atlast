@@ -8,7 +8,8 @@ import AtlastKit
 struct StagePanes: View {
     let windowID: UUID
     let model: AppModel
-    @Binding var share: Double
+    /// The chat's, beside a page (`ProfileWidths.chat`).
+    let share: Double
     let vibe: BrowserVibe
     /// Too narrow for the tabs and the address in one row.
     let tight: Bool
@@ -108,7 +109,7 @@ struct StagePanes: View {
                         .offset(x: both)
                         .zIndex(4)
                     EdgeResizer(drag: { drag($0, from: both, total: total) }, ended: { dragStart = nil },
-                                toggle: { withAnimation(.snappy(duration: 0.2)) { share = Self.usualShare } },
+                                toggle: usual,
                                 help: "Drag to give one side more room, all the way to show only the other. Double-click for the usual split")
                         .padding(.top, 44) // the link's, over it
                         .offset(x: both + (seam - EdgeResizer.grab) / 2)
@@ -154,12 +155,18 @@ struct StagePanes: View {
         if vibe == .chrome { Rectangle().fill(.look(Look.hairline)).frame(width: 1).opacity(shown ? 1 : 0).allowsHitTesting(false) }
     }
 
+    private func usual() {
+        let widths = model.widths(windowID)
+        withAnimation(.snappy(duration: 0.2)) { widths.chat = Self.usualShare }
+        model.again { _ in widths.chat = Self.usualShare }
+    }
+
     /// Past the smallest either side can be, that side goes.
     private func drag(_ dx: CGFloat, from current: CGFloat, total: CGFloat) {
         let start = dragStart ?? current
         dragStart = start
         let wanted = start + dx, room = total - seam
-        func set() { share = Double(min(max(Self.leastChat, wanted), max(Self.leastChat, room - Self.leastPage)) / max(room, 1)) }
+        func set() { model.widths(windowID).chat = Double(min(max(Self.leastChat, wanted), max(Self.leastChat, room - Self.leastPage)) / max(room, 1)) }
         if model.review(in: windowID) != nil {
             // Dragged away, the changes close; the chat beside them stays.
             if total - wanted < Self.leastPage * 0.6 { dragStart = nil; withAnimation(.snappy(duration: 0.2)) { model.closeReview(in: windowID) }; return }

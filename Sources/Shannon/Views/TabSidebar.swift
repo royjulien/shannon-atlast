@@ -24,11 +24,11 @@ struct TabSidebar: View {
 
     static let minWidth: CGFloat = 210
     static let maxWidth: CGFloat = 420
-    @AppStorage("tabSidebarWidth") private var width: Double = WindowContentView.usualSidebar
     @AppStorage(SidebarDensity.key) private var compact = false
     @State private var dragStart: Double?
 
     var body: some View {
+        let width = model.widths(windowID).sidebar
         let shape = RoundedRectangle(cornerRadius: over == nil ? 0 : Look.large, style: .continuous)
         Group {
             if folded { ProjectRail(windowID: windowID, model: model, floats: over != nil, open: open) }
@@ -60,11 +60,11 @@ struct TabSidebar: View {
     private static let foldAt: CGFloat = 150
 
     private func resize(_ dx: CGFloat) {
-        let start = dragStart ?? (folded ? ProjectRail.width : width)
+        let widths = model.widths(windowID), start = dragStart ?? (folded ? ProjectRail.width : widths.sidebar)
         dragStart = start
         let wanted = start + dx, small = wanted < Self.foldAt
         if small != folded { if small { fold() } else { open() } }
-        if !small { width = min(Self.maxWidth, max(Self.minWidth, wanted)) }
+        if !small { widths.sidebar = min(Self.maxWidth, max(Self.minWidth, wanted)) }
     }
 
     private var expanded: some View {

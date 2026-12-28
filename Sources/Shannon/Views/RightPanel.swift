@@ -18,14 +18,13 @@ struct SidebarPanel: View {
     static let usual = 336.0
     static let minWidth: CGFloat = 290
     static let maxWidth: CGFloat = 460
-    @AppStorage("sidebarWidth") private var width: Double = Self.usual
     static func width(_ wanted: Double) -> CGFloat { min(maxWidth, max(minWidth, wanted)) }
     @State private var dragStart: Double?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ProjectPanel(windowID: windowID, model: model, back: whole ? { withAnimation(.snappy(duration: 0.25)) { model.setSidebar(windowID, open: false) } } : nil)
-            .frame(width: whole ? nil : Self.width(width))
+            .frame(width: whole ? nil : Self.width(model.widths(windowID).panel))
             .frame(maxWidth: whole ? .infinity : nil)
             .overlay { if floats { shape.strokeBorder(.look(Look.hairline)).allowsHitTesting(false) } }
             .overlay(alignment: .leading) { if radius == 0 { Rectangle().fill(.look(Look.hairline)).frame(width: 1) } }
@@ -42,11 +41,11 @@ struct SidebarPanel: View {
     }
 
     private func resize(_ dx: CGFloat) {
-        let start = dragStart ?? width
+        let widths = model.widths(windowID), start = dragStart ?? widths.panel
         dragStart = start
         let wanted = start - dx
         if wanted < 150 { dragStart = nil; model.setSidebar(windowID, open: false); return }
-        width = Self.width(wanted)
+        widths.panel = Self.width(wanted)
     }
 }
 
