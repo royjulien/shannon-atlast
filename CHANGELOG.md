@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.37
+
+Fixed:
+
+- In a routine, the time you picked was cut off at the end ("7:00 AM" lost part of its M). It now shows whole, in every language, in a box like the ones beside it.
+- In a routine, an hour typed as "1" was lost if you pressed Save right after it.
+
 ## 0.2.36
 
 Better:
