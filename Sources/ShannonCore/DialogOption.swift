@@ -11,6 +11,8 @@ public struct DialogOption: Equatable, Sendable {
     public var detail: String?
     /// It takes your own words: the last answer to a question ChatGPT asks while it works ("Other").
     public var takesWords = false
+    /// The letter that picks it, in a menu with no mark to move ("Yes, proceed      y").
+    public var key: String?
 
     public init(number: Int, label: String, selected: Bool, detail: String? = nil) {
         self.number = number
@@ -33,6 +35,7 @@ public struct DialogOption: Equatable, Sendable {
     /// beside the option, and its labels end in the key that picks it ("Yes, proceed (y)"), left out here.
     public static func parse(_ rows: [String], by ai: AIProvider = .claude) -> [DialogOption?] {
         let rows = ai == .claude ? rows : rows.map { AIScreen.plain($0, by: ai) }
+        if ai == .grok, let menu = keyed(rows) { return rows.indices.map { menu.contains($0) ? keyed(rows[$0], number: $0 - menu.lowerBound + 1)?.option : nil } }
         var found: [(option: DialogOption, column: Int, label: Int)?] = rows.map { row in
             guard let m = row.firstMatch(of: /^(\s*)(❯\s*)?(\d+)\.(\s+)(.*)$/), let number = Int(m.3) else { return nil }
             let column = m.1.count + (m.2?.count ?? 0)
@@ -74,6 +77,29 @@ public struct DialogOption: Equatable, Sendable {
             }
         }
         return out
+    }
+
+    /// A question answered by letters, as Grok asks its first one: "Do you trust the contents of this directory?", and
+    /// in the middle under it two rows or more, each an answer and, further right, its letter. Nothing is picked
+    /// there, and Return says yes. Which rows; nil without one, or with anything but the program's name under it.
+    static func keyed(_ rows: [String]) -> Range<Int>? {
+        guard let last = rows.lastIndex(where: { keyed($0, number: 0) != nil }), let end = keyed(rows[last], number: 0) else { return nil }
+        var first = last, letters = [end.option.key]
+        while first > 0, let one = keyed(rows[first - 1], number: 0), one.columns == end.columns, !letters.contains(one.option.key) {
+            first -= 1
+            letters.append(one.option.key)
+        }
+        let under = rows[(last + 1)...].filter { !$0.allSatisfy(\.isWhitespace) }
+        guard letters.count >= 2, under.count <= 1, !under.contains(where: { $0.contains("❯") }),
+              rows[max(0, first - 8)..<first].contains(where: { $0.contains("?") }) else { return nil }
+        return first..<(last + 1)
+    }
+
+    private static func keyed(_ row: String, number: Int) -> (option: DialogOption, columns: [Int])? {
+        guard let m = row.firstMatch(of: /^(\s+)(\p{L}.*?\S)(\s{3,})([a-z])$/), !m.2.contains("   ") else { return nil }
+        var option = DialogOption(number: number, label: String(m.2), selected: false)
+        option.key = String(m.4)
+        return (option, [m.1.count, m.1.count + m.2.count + m.3.count])
     }
 
     /// Codex wraps a long label under itself, where another AI puts a description: it's one label.

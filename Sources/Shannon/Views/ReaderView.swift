@@ -1085,6 +1085,7 @@ struct ReaderView: View {
             if key == .escape, let dialog, let skip = dialog.keys.first(where: { $0.leaves && $0.label == "Skip" }) { press(skip, dialog); return true }
             // Nothing to move through: the arrows would bring back an older message of yours.
             if simpleAsk?.wordsOnly == true, key != .escape { return true }
+            if simpleAsk?.isKeyed == true { return true } // a click answers it: Return alone would trust a folder
             let sent: [InputKey: String] = [.up: "\u{1B}[A", .down: "\u{1B}[B", .enter: "\r", .escape: "\u{1B}"]
             if let code = sent[key] { view.send(txt: code); return true }
         }

@@ -410,17 +410,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Whether the AI's message field is on screen. Its dialogs (pickers, panels, `/btw`'s answer) take its place.
     var showsField: Bool { AIScreen.read(screenRows(), by: agent?.ai ?? .claude).state == .field }
 
-    /// Another AI can be written to: its field is up, or, for one whose field Shannon hasn't recognised yet,
-    /// nothing it's known to ask is.
-    var takesMessage: Bool {
-        guard let ai = agent?.ai else { return true }
-        let rows = screenRows()
-        let screen = AIScreen.read(rows, by: ai)
-        return screen.state == .field || (screen.state == .other && !knowsField(ai) && ai.question(onScreen: rows) == nil)
-    }
-
-    /// How its message field looks is known: Claude's, Codex's and Gemini's are, Grok's once it has been seen.
-    private func knowsField(_ ai: AIProvider) -> Bool { ai != .grok || covered.fieldSeen }
+    /// Another AI can be written to: its field is up. Over anything else the Return would answer that: Grok's
+    /// first question, whether you trust the folder, took a message for a yes.
+    var takesMessage: Bool { agent?.ai == nil || showsField }
 
     /// What has stood where the AI's message field should be, looked at once a second.
     private var covered = CoveredField()
@@ -499,7 +491,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         case .other:
             guard !screen.rows.isEmpty else { return nil }
             if updating || (ai == .claude ? waiting : ai.question(onScreen: text) != nil) { break }
-            guard knowsField(ai), covered.shows() else { return nil }
+            guard covered.shows() else { return nil }
         }
         return OpenDialog(ai: ai, rows: screen.rows.map { lines[$0].map(Self.attributed) ?? AttributedString() },
                           text: Array(text[screen.rows]), keys: screen.keys,
@@ -537,7 +529,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         covered.note(state, rows[screen.rows])
         guard now.status == .idle else { return }
         if state == .other, ai.isUpdating(onScreen: rows) { agent?.status = .busy; return }
-        if state == .question || (state == .other && knowsField(ai) && covered.waits()) {
+        if state == .question || (state == .other && covered.waits()) {
             agent?.status = .waiting
             agent?.waitingFor = ai == .claude ? nil : ai.question(onScreen: rows)
         }

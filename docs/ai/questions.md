@@ -74,7 +74,9 @@ Their questions show in the chat, with the answers as buttons.
 
 ## Before a chat can start
 
-An AI can ask something before its first message, such as if you trust this folder. Claude may ask if it should go on from a summary of a long chat. You see it in the chat, and the chat shows as **Needs you**.
+An AI can ask something before its first message, such as if you trust this folder. Claude may ask if it should go on from a summary of a long chat. You see it in the chat, and the chat shows as **Needs you**. A message you send before you answer waits, and goes by itself after.
+
+Grok asks this the first time you use it in a folder. Click "Yes, proceed" or "No, quit". `⏎` alone doesn't answer it.
 
 ## Be asked less
 

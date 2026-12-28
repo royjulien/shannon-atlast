@@ -34,6 +34,12 @@ public struct AIScreen: Equatable, Sendable {
         guard let end = screen.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }) else { return AIScreen(.blank) }
         if ai == .claude { return claude(screen, end: end) }
         let rows = screen[...end].map { plain($0, by: ai) }
+        // Before Grok starts in a folder it doesn't know. Typed there, a message was lost and its Return said yes.
+        if ai == .grok, let menu = DialogOption.keyed(rows) {
+            // From the question's own lines: its logo is over them.
+            let asks = rows[..<menu.lowerBound].lastIndex { $0.contains("?") } ?? menu.lowerBound
+            return AIScreen(.question, rows: asks..<menu.upperBound)
+        }
         // The last mark on screen: the message field's, or the picked row of a list.
         let mark = rows.lastIndex { isMark($0) }
         let numbered = rows.lastIndex { isPicked($0) }
@@ -155,11 +161,12 @@ public struct AIScreen: Equatable, Sendable {
         return top < end ? max(top, end - most)..<end : nil
     }
 
-    /// Codex's chat hasn't had a message yet: it still offers to pick where the chat runs. A message sent to it
-    /// that isn't in its field either was lost.
+    /// Its chat hasn't had a message yet: Codex still offers to pick where the chat runs, Grok its start menu. A
+    /// message sent to it that isn't in its field either was lost.
     public static func isNewChat(_ screen: [String], by ai: AIProvider) -> Bool {
-        guard ai == .openai, read(screen, by: ai).state == .field else { return false }
+        guard ai == .openai || ai == .grok, read(screen, by: ai).state == .field else { return false }
         let rows = screen.map { plain($0, by: ai) }
+        if ai == .grok { return rows.contains { $0.contains(/New worktree\s{3,}ctrl\+w$/) } }
         return rows.lastIndex(where: isMark).flatMap { newChatRow(rows, over: $0) } != nil
     }
 

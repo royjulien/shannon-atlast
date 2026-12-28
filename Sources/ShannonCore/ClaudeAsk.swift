@@ -19,12 +19,14 @@ public struct ClaudeAsk: Equatable, Sendable {
     public let note: String?
     /// It asks to run a command, `subject`.
     public let runs: Bool
-    /// The option Claude's cursor is on, where the arrows start from.
+    /// The option Claude's cursor is on, where the arrows start from. 0: none, each has its own letter.
     public let current: Int
 
     public var isPermission: Bool { allow != nil && refuse != nil }
     /// The other ways to say yes: not asking again, another mode.
     public var alsoAllow: [DialogOption] { options.filter { $0.submits && $0.number != allow?.number && $0.number != refuse?.number } }
+    /// Only a letter answers it: the arrows find nothing to move, and Return would say yes by itself.
+    public var isKeyed: Bool { options.contains { $0.key != nil } }
     /// The one that takes your own words.
     public var ownWords: DialogOption? { options.first { !$0.submits } }
     /// Nothing to pick: only your own words answer it.
@@ -80,12 +82,12 @@ public struct ClaudeAsk: Equatable, Sendable {
         var options: [DialogOption] = []
         for option in parsed.compactMap({ $0 }) where !options.contains(where: { $0.number == option.number }) { options.append(option) }
         guard let first = parsed.firstIndex(where: { $0 != nil }) ?? (ai == .openai ? AIScreen.answerLine(rows) : nil) else { return nil }
-        guard options.isEmpty || options.contains(where: \.selected) else { return nil }
+        guard options.isEmpty || options.contains(where: { $0.selected || $0.key != nil }) else { return nil }
         current = options.first(where: \.selected)?.number ?? 0
         self.options = options
         var details: [Int: String] = [:]
         for (row, option) in zip(rows, parsed) {
-            guard let option else { continue }
+            guard let option, option.key == nil else { continue }
             if row.firstMatch(of: /^\s*(❯\s*)?\d+\.\s/) != nil { details[option.number] = option.detail; continue }
             let text = row.trimmingCharacters(in: .whitespaces)
             // The rest of a label over several lines, or of what it means: already in it.
@@ -142,7 +144,8 @@ public struct ClaudeAsk: Equatable, Sendable {
         // How far through its questions it is, and where a command runs when that's here, say nothing.
         let clutter = /^(Field \d+\/\d+.*|Question \d+\/\d+.*|Environment: local|\d+ of \d+)$/
         var blocks = paragraphs(lines.map { $0.firstMatch(of: clutter) != nil ? "" : $0 })
-        let yes = options.first { word($0.label) == "yes" }, no = options.last { word($0.label) == "no" }
+        // (By letters, "No" is "No, quit": not a place for words on what to do instead.)
+        let yes = options.first { word($0.label) == "yes" && $0.key == nil }, no = options.last { word($0.label) == "no" && $0.key == nil }
         let permission = yes != nil && no != nil
         var command: String?, reason: String?
         if let i = blocks.firstIndex(where: { $0[0].hasPrefix("$ ") }) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.42
+
+Fixed:
+
+- Grok asks if you trust a folder the first time you use it there. A new Grok chat didn't show that question: it said "Starting Grok…", your first message was lost, and sending it answered yes for you. The question is now in the chat, with its two answers to click. A message you send first waits, and goes by itself once you've answered.
+- Shannon no longer types a message into any Grok screen that isn't its message field.
+
 ## 0.2.41
 
 Fixed:
