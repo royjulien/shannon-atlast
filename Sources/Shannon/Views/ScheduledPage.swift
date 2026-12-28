@@ -203,7 +203,7 @@ struct RoutineDialog: View {
                         }
                         if draft.repeats != .hourly {
                             Text("at").font(Look.body).foregroundStyle(.look(Look.muted))
-                            DatePicker("Time", selection: time, displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
+                            TimeField(hour: $draft.hour, minute: $draft.minute)
                         }
                         Spacer(minLength: 0)
                     }
@@ -232,15 +232,6 @@ struct RoutineDialog: View {
         .onAppear { if isNew { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { naming = true } } }
     }
 
-    private var time: Binding<Date> {
-        Binding {
-            Calendar.current.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: Date()) ?? Date()
-        } set: { date in
-            draft.hour = Calendar.current.component(.hour, from: date)
-            draft.minute = Calendar.current.component(.minute, from: date)
-        }
-    }
-
     private var nextRun: String {
         let next = edited.next(after: Date())
         return "Runs next " + next.formatted(.relative(presentation: .numeric)) + ", " + next.formatted(.dateTime.weekday(.wide).hour().minute()) + ". Shannon has to be open."
@@ -250,6 +241,8 @@ struct RoutineDialog: View {
     /// open stays recorded.
     private func save() {
         guard ready else { return }
+        // A "1" typed as the hour waits for a second digit until you leave the field.
+        RoutineBook.shared.editing.flatMap { model.nsWindow($0.windowID) }?.makeFirstResponder(nil)
         let e = edited
         guard !isNew, var r = RoutineBook.shared.routine(e.id) else {
             var new = e
@@ -278,3 +271,75 @@ struct RoutineDialog: View {
     }
 }
 
+/// A time of day, typed or stepped, in a box like the pickers beside it.
+private struct TimeField: View {
+    @Binding var hour: Int
+    @Binding var minute: Int
+
+    var body: some View {
+        TimePicker(hour: $hour, minute: $minute).fixedSize().offset(y: 1)
+            .padding(.leading, 7).padding(.trailing, 5)
+            .frame(height: Look.button)
+            .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.field)))
+            .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.fieldEdge)))
+    }
+}
+
+/// macOS's own time picker. It asks for too little room for "7:00 AM" (SwiftUI's cuts the end off), so it gets
+/// what its widest time needs, and stays that wide.
+private struct TimePicker: NSViewRepresentable {
+    @Binding var hour: Int
+    @Binding var minute: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSDatePicker {
+        let picker = NSDatePicker()
+        picker.datePickerStyle = .textFieldAndStepper
+        picker.datePickerElements = .hourMinute
+        picker.isBezeled = false
+        picker.isBordered = false
+        picker.drawsBackground = false
+        picker.focusRingType = .none
+        picker.font = .systemFont(ofSize: 13)
+        picker.textColor = Look.text
+        picker.target = context.coordinator
+        picker.action = #selector(Coordinator.changed)
+        picker.setAccessibilityLabel("Time")
+        return picker
+    }
+
+    func updateNSView(_ picker: NSDatePicker, context: Context) {
+        context.coordinator.parent = self
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: picker.dateValue)
+        guard parts.hour != hour || parts.minute != minute else { return }
+        picker.dateValue = Self.date(hour, minute)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView picker: NSDatePicker, context: Context) -> CGSize? {
+        let own = picker.intrinsicContentSize
+        return CGSize(width: max(own.width, Self.widest + 34), height: own.height)
+    }
+
+    /// The widest time of the day as this Mac writes it: "12:00 AM", "23:00", "오전 12:00".
+    private static let widest: CGFloat = {
+        let font = NSFont.systemFont(ofSize: 13)
+        return (0..<24).map { (date($0, 0).formatted(date: .omitted, time: .shortened) as NSString).size(withAttributes: [.font: font]).width }.max()?.rounded(.up) ?? 60
+    }()
+
+    /// Today at that time.
+    private static func date(_ hour: Int, _ minute: Int) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var parent: TimePicker
+        init(_ parent: TimePicker) { self.parent = parent }
+
+        @objc func changed(_ picker: NSDatePicker) {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: picker.dateValue)
+            parent.hour = parts.hour ?? parent.hour
+            parent.minute = parts.minute ?? parent.minute
+        }
+    }
+}
