@@ -1520,6 +1520,13 @@ final class AppModel {
         /// `background`: the chat is free, and what it started (agents, shells, a workflow) still runs.
         case none, idle, background, activity, working, finished, needsYou
         static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+
+        /// One circle for several chats (a project's tile, a folded project, Scheduled): one that needs you, then one
+        /// at work, and done only once none is. A chat done in a project where another still runs isn't all of it done.
+        static func together(_ all: [Self]) -> Self {
+            let most = all.max() ?? .none
+            return most == .finished && all.contains(.working) ? .working : most
+        }
     }
 
     /// A Claude asking something before its chat starts (TerminalSession.claudeAsksFirst): it needs you.

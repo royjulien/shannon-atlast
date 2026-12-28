@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.41
+
+Fixed:
+
+- Chess, games and pings in a web tab could go silent for good once you had been away from the tab for a while, even after loading the page again. They now always have their sound when you come back. Pages like these also go on in the background, so a game can still call you.
+- Netflix closes its player during a long pause. Pressing play then ran the film without any sound. Play now starts it again at the same place, with its sound, from the page, the toolbar or the play key.
+- The play icon beside the address was green for a film that ran without sound. It's now green only for something you hear, and the list says **Playing without sound** when a site has turned its own sound off.
+- A project's tile in the folded sidebar turned blue as soon as one of its chats was done, even with another still at work. It now stays orange while any of them works. Folded projects and **Scheduled** do the same.
+
 ## 0.2.40
 
 New:

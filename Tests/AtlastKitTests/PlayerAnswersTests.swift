@@ -223,6 +223,43 @@ import Testing
         #expect(c.evaluateScript("pressed").toInt32() == 1)
         // The site only turned it down: no play button in sight.
         #expect(!paused(c, after: "buttons = []; video.muted = false; video.volume = 1; pass(3000); \(shut)"))
+        // Which leaves it as it was for you: it still pauses and plays.
+        #expect(paused(c, after: "video.controls = true; pass(3000); space(); pass(600)"))
+        #expect(!paused(c, after: "pass(3000); space(); pass(600)"))
+    }
+
+    /// 2026-12-28: Netflix shut its player as its tab came back, an hour into a pause. Play ran the video it had left
+    /// behind, without sound.
+    @Test func aPlayerShutWhilePausedIsStartedByItsSite() {
+        let shut = "video.muted = false; video.volume = 1; video.paused = false; fire('timeupdate', { target: video }); video.paused = true; pass(5000); video.volume = 0; video.muted = true; video.mediaKeys = {}; fire('volumechange', { target: video }); pass(3000)"
+        let button = "answers = false; var pressed = 0, loaded = 0; var play = new Element('button', 'Play'); play.getBoundingClientRect = () => ({ left: 460, top: 260, right: 540, bottom: 340, width: 80, height: 80 }); play.click = () => { pressed++; }; buttons = [play]; var location = { hostname: 'www.netflix.com', reload() { loaded++; } };"
+        for press in ["space()", "click()", "atlastTell(true)", "video.play()"] {
+            let c = start(button + PlayerAnswers.script)
+            func count(_ script: String) -> String { c.evaluateScript(script + "; pressed + ' ' + loaded").toString() }
+            #expect(paused(c, after: shut))
+            #expect(count("0") == "0 0") // paused by you: not started for you
+            #expect(paused(c, after: "\(press); pass(600); pass(1600)"), "\(press)")
+            #expect(count("0") == "1 0", "\(press)")
+            // Its button gave it its sound back.
+            #expect(!paused(c, after: "video.muted = false; video.volume = 1; fire('volumechange', { target: video }); video.play(); pass(9000)"), "\(press)")
+            #expect(count("0") == "1 0", "\(press)")
+            // Its button does nothing: the page is loaded again.
+            #expect(count("\(shut); \(press); pass(600); pass(8000)") == "2 1", "\(press)")
+        }
+    }
+
+    /// Pressed by you, the site's button isn't pressed again; and if it did nothing, the page is loaded again.
+    @Test func theButtonOfAShutPlayerIsPressedOnce() {
+        let c = start("answers = false; var pressed = 0, loaded = 0; var play = new Element('button', 'Play'); play.click = () => { pressed++; }; play.getBoundingClientRect = () => ({ left: 460, top: 260, right: 540, bottom: 340, width: 80, height: 80 }); buttons = [play]; var location = { hostname: 'www.netflix.com', reload() { loaded++; } };" + PlayerAnswers.script)
+        #expect(paused(c, after: "fire('timeupdate', { target: video }); video.pause(); pass(5000); video.mediaKeys = {}; video.volume = 0; video.muted = true; fire('volumechange', { target: video }); pass(3000); click(play); pass(600); pass(2000)"))
+        #expect(c.evaluateScript("pressed + ' ' + loaded").toString() == "0 0")
+        #expect(c.evaluateScript("pass(8000); pressed + ' ' + loaded").toString() == "0 1")
+    }
+
+    @Test func turnedDownBySomeOtherSiteItStillPlays() {
+        let c = start("answers = false;" + PlayerAnswers.script)
+        #expect(paused(c, after: "fire('timeupdate', { target: video }); video.pause(); pass(5000); video.mediaKeys = {}; video.volume = 0; video.muted = true; fire('volumechange', { target: video }); pass(3000)"))
+        #expect(!paused(c, after: "space(); pass(600)"))
     }
 }
 

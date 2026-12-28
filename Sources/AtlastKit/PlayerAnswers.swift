@@ -7,7 +7,9 @@ import WebKit
 ///
 /// The site's own player is told, where it has a way to (Netflix), rather than its video moved behind its back: one
 /// that goes on thinking it's paused shuts itself after half an hour, in the middle of the film: no sound, a play
-/// button, and the picture still going. A site that shuts it all the same is started again where it was.
+/// button, and the picture still going. A site that shuts it all the same is started again where it was. Shut while the
+/// film was paused (Netflix, after a while, or as you come back to its tab), it's started again when you press play: the
+/// video it left behind would only play without sound.
 ///
 /// Why a player stops listening: WebKit can go on believing a protected video is short of data once its keys change
 /// in the middle of the film. It plays, but from then on "playing" is never said when it starts again after a pause.
@@ -35,10 +37,14 @@ final class PlayerAnswers: NSObject, WKScriptMessageHandler {
         }
     }
 
-    /// Plays or pauses the page's main video through the site's own player; false where the site has no way to ask.
-    static func tell(_ webView: WKWebView, play: Bool) async -> Bool {
-        let told = try? await webView.callAsyncJavaScript("return globalThis.atlastTell ? atlastTell(play) : false", arguments: ["play": play], in: nil, contentWorld: world)
-        return told as? Bool ?? false
+    /// What became of it: the site has no way to be asked; its player was told; or the site had shut its player, and is
+    /// starting it again.
+    enum Told: String { case noWay, told, restarted }
+
+    /// Plays or pauses the page's main video through the site's own player.
+    static func tell(_ webView: WKWebView, play: Bool) async -> Told {
+        let told = try? await webView.callAsyncJavaScript("return globalThis.atlastTell ? atlastTell(play) : ''", arguments: ["play": play], in: nil, contentWorld: world)
+        return (told as? String).flatMap(Told.init) ?? .noWay
     }
 
     /// How long the page has to answer before the browser does: a key, then a click (which may first wait for a
@@ -102,13 +108,19 @@ final class PlayerAnswers: NSObject, WKScriptMessageHandler {
       const answer = (v, play, how) => {
         thought = '';
         clearTimeout(settling);
+        if (play && isShut(v) && restart(v, how)) return;
         const since = performance.now(), told = say(v, play), at = document.activeElement;
         const what = `${how} ${play ? 'play' : 'pause'}${thought}, shown ${Math.round((performance.now() - shown) / 1000)} s ago${document.hasFocus() ? '' : ', no keyboard'}, in ${at ? at.tagName : '-'}`;
         // Not once it moved, or you pressed again: that's the last word.
         if (told) settling = setTimeout(() => { note(`${what}: told, ${v.paused === play ? 'nothing came' : 'done'}`); if (changed < since) move(v, play); }, \(toldWait));
         else { note(`${what}: moved`); move(v, play); }
       };
-      globalThis.atlastTell = play => { const v = main(); return !!v && v.paused === play && say(v, play); };
+      globalThis.atlastTell = play => {
+        const v = main();
+        if (!v || v.paused !== play) return 'noWay';
+        if (play && isShut(v) && restart(v, 'and asked')) return 'restarted';
+        return say(v, play) ? 'told' : 'noWay';
+      };
       addEventListener('atlastkeyplay', e => answer(e.target, true, 'key'), true);
       addEventListener('atlastkeypause', e => answer(e.target, false, 'key'), true);
 
@@ -164,41 +176,56 @@ final class PlayerAnswers: NSObject, WKScriptMessageHandler {
         pressed = null;
         if (!was || !plain(e) || e.button || performance.now() - was.at > 400) return;
         const button = e.composedPath().find(pressable);
-        if (button) { if (isPlay(button) && !button.disabled) watch(was, \(clickWait), () => true, 'button'); return; }
+        if (button) { if (isPlay(button) && !button.disabled) watch(was, \(clickWait), () => !(isShut(was.v) && giveUp(was.v)), 'button'); return; } // a shut player's own button: once is enough
         if (typing(e.composedPath()[0]) || !inside(was.v.getBoundingClientRect(), e.clientX, e.clientY, 0)) return;
         if (e.detail > 1) { forget(); return; } // a double click: full screen
         // One click may only have closed a menu, so the browser steps in at the second that did nothing.
-        watch(was, \(clickWait), () => pictureAnswers && misses > 1, 'picture', () => { pictureAnswers = true; });
+        watch(was, \(clickWait), () => isShut(was.v) || (pictureAnswers && misses > 1), 'picture', () => { pictureAnswers = true; });
       }, true);
       addEventListener('dblclick', forget, true);
 
-      // The site shut its player while the film ran: it silences the video, shows a play button, and forgets about the
-      // picture. Its button starts it again where it was. Not when you did something just then: M silences it too.
-      const heard = new WeakSet();
-      let person = -1e9;
+      // The site shut its player: it silences the video, shows a play button, and forgets about the picture. The video
+      // it leaves behind can still be played, without sound, so nothing plays it: the site's own button starts the film
+      // again where it was. At once if it was running; if it was paused, when you press play. Not when you did something
+      // just then: M silences it too.
+      const heard = new WeakSet(), shut = new WeakSet();
+      let person = -1e9, restarted = -1e9;
       for (const type of ['keydown', 'pointerdown', 'click']) addEventListener(type, e => { if (e.isTrusted) person = performance.now(); }, true);
       for (const type of ['playing', 'timeupdate']) addEventListener(type, e => { const v = e.target; if (v instanceof HTMLMediaElement && !v.muted && v.volume > 0) heard.add(v); }, true);
-      const silent = v => v.muted && v.volume === 0 && !v.paused && v.isConnected;
+      const silenced = v => v.muted && v.volume === 0 && v.isConnected;
+      const isShut = v => shut.has(v) && silenced(v);
+      const again = /(^|\\.)netflix\\.com$/.test(globalThis.location?.hostname); // goes back to where you were by itself
+      const giveUp = (v, wait = 8000) => { if (again) setTimeout(() => { if (isShut(v)) { note('still shut: loaded again'); location.reload(); } }, wait); return true; };
+      // Whether there was a way to.
+      const restart = (v, how) => {
+        if (performance.now() - restarted < 3000) return true; // it's on its way
+        restarted = performance.now();
+        const r = v.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+        const size = el => { const b = el.getBoundingClientRect(); return b.width * b.height; };
+        const button = [...document.querySelectorAll('button, [role=button]')].find(b => {
+          const at = b.getBoundingClientRect();
+          return size(b) > 0 && !b.disabled && isPlay(b) && !/pause/i.test(words(b)) && inside(r, at.left + at.width / 2, at.top + at.height / 2, 0);
+        });
+        // Or whatever is drawn in the middle of the picture, if it's small enough to be a button.
+        const middle = document.elementFromPoint(x, y), drawn = middle && middle !== v && size(middle) < size(v) / 10 ? middle : null;
+        note(`shut ${how}: ${button ? 'its button' : drawn ? 'the middle' : 'no button'}, ${middle ? middle.tagName + ' ' + names(middle).trim().slice(0, 80) : '-'}`);
+        if (button) button.click();
+        else if (drawn) drawn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
+        else if (how === 'while playing' || !again) { shut.delete(v); restarted = -1e9; return false; } // it only turned it down
+        setTimeout(() => { if (isShut(v) && !v.paused) v.pause(); }, 1500);
+        return giveUp(v, button || drawn ? 8000 : 0);
+      };
       addEventListener('volumechange', e => {
         const v = e.target;
-        if (!(v instanceof HTMLMediaElement) || !heard.has(v) || !silent(v) || !(v.mediaKeys || String(v.src).startsWith('blob:')) || performance.now() - person < 1500) return;
+        if (!(v instanceof HTMLMediaElement)) return;
+        if (!silenced(v)) { shut.delete(v); return; }
+        if (!heard.has(v) || !(v.mediaKeys || String(v.src).startsWith('blob:')) || performance.now() - person < 1500) return;
         heard.delete(v);
-        setTimeout(() => {
-          if (!silent(v)) return;
-          const r = v.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
-          const size = el => { const b = el.getBoundingClientRect(); return b.width * b.height; };
-          const button = [...document.querySelectorAll('button, [role=button]')].find(b => {
-            const at = b.getBoundingClientRect();
-            return size(b) > 0 && !b.disabled && isPlay(b) && !/pause/i.test(words(b)) && inside(r, at.left + at.width / 2, at.top + at.height / 2, 0);
-          });
-          // Or whatever is drawn in the middle of the picture, if it's small enough to be a button.
-          const middle = document.elementFromPoint(x, y), drawn = middle && middle !== v && size(middle) < size(v) / 10 ? middle : null;
-          note(`shut while playing: ${button ? 'its button' : drawn ? 'the middle' : 'no button'}, ${middle ? middle.tagName + ' ' + names(middle).trim().slice(0, 80) : '-'}`);
-          if (!button && !drawn) return;
-          if (button) button.click(); else drawn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
-          setTimeout(() => { if (silent(v)) v.pause(); }, 1500);
-        }, 1000);
+        shut.add(v);
+        if (!v.paused) setTimeout(() => { if (isShut(v) && !v.paused) restart(v, 'while playing'); }, 1000);
       }, true);
+      // Played all the same: the Mac's own play key, Control Center.
+      addEventListener('play', e => { if (isShut(e.target)) restart(e.target, 'and played'); }, true);
     })();
     """
 

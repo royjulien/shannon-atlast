@@ -41,6 +41,12 @@ extension String {
 enum Offscreen {
     private static var claudeViews = Set<ObjectIdentifier>()
 
+    #if DEBUG
+    /// A copy tested behind your windows runs its pages as if on screen; with SHANNON_PAGES_SLEEP they sleep as they really do.
+    static let testsStayAwake = ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil
+        && ProcessInfo.processInfo.environment["SHANNON_PAGES_SLEEP"] == nil
+    #endif
+
     static func adopt(_ webView: WKWebView) {
         claudeViews.insert(ObjectIdentifier(webView))
         setAwake(webView, true)

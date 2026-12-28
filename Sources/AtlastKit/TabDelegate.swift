@@ -107,6 +107,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         retries = 0
         Autofill.shared.navigated(webView)
+        GameSounds.shared.left(webView)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
