@@ -38,12 +38,16 @@ The routine goes in the project of that chat, and runs in that chat's browser pr
 
 ## See what it did
 
-Each run is a normal session. You find it on the left, in its project, under **Scheduled**. That row is folded: click it to see the runs. A dot means there's something new to read.
+Each run is a normal session. You find it on the left, in its project, under **Scheduled**. That row is folded: click it to see your routines, one row each. A blue circle means there's something new to read.
+
+Click a routine's row to open its latest run. A number after the name means earlier runs are still there too: click the number to see them, each with the time it ran.
 
 You can answer a run and go on with it, like any chat.
 
 - A run that needs you moves up to **Needs you**, and you get a notification.
-- When a new run starts, Shannon closes the old ones you have read. One you haven't read stays.
+- When a new run starts, Shannon closes the old ones you have read. One you haven't read stays, and so does the one you're on.
+- Opening the latest run marks the earlier ones as read.
+- The × on a routine's row closes all of its runs. A closed run is still in [Search](../window/search.md), like any chat.
 - A run is listed in a window of its own profile, never in another profile's. If that profile has no window open, one opens behind what you're doing.
 - A run never takes you away from what you're doing.
 

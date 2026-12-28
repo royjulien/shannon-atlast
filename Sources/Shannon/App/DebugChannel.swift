@@ -1207,6 +1207,10 @@ final class DebugChannel {
         case "routineRun":
             // routineRun <n>: as its Run Now.
             if let r = RoutineBook.shared.routines[nth: Int(a1)] { RoutineBook.shared.run(r.id) }
+        case "routineClose":
+            // routineClose <n>: the × on its row, folded.
+            if let r = RoutineBook.shared.routines[nth: Int(a1)], let run = model.layout.windows.flatMap(\.tabs).first(where: { $0.routineID == r.id }),
+               let runs = model.listedRuns(with: run) { model.requestClose(runs) }
         case "routineDue":
             // routineDue <n>: as if its time came while Shannon was closed (last ran two days ago).
             if var r = RoutineBook.shared.routines[nth: Int(a1)] {

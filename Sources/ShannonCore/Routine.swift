@@ -141,6 +141,33 @@ public struct Routine: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// The runs of one routine that are still listed: one row in the sidebar, whose latest run is the one a click opens.
+public struct RoutineRuns: Identifiable, Hashable, Sendable {
+    /// The routine's.
+    public let id: UUID
+    public let latest: TerminalTab
+    /// Newest first.
+    public let earlier: [TerminalTab]
+    public var all: [TerminalTab] { [latest] + earlier }
+
+    /// `runs`, one entry per routine, in the order of `routines` (then those of routines that are gone): an entry keeps
+    /// its place when its routine runs again. In `runs` the later one is the newer, unless they say when they ran.
+    public static func grouped(_ runs: [TerminalTab], routines: [UUID]) -> [RoutineRuns] {
+        var ids: [UUID] = [], its: [UUID: [TerminalTab]] = [:]
+        for run in runs {
+            guard let id = run.routineID else { continue }
+            if its[id] == nil { ids.append(id) }
+            its[id, default: []].append(run)
+        }
+        return (routines.filter { its[$0] != nil } + ids.filter { !routines.contains($0) }).compactMap { id in
+            let newest = (its[id] ?? []).enumerated().sorted {
+                ($0.element.ranAt ?? .distantPast, $0.offset) > ($1.element.ranAt ?? .distantPast, $1.offset)
+            }.map(\.element)
+            return newest.first.map { RoutineRuns(id: id, latest: $0, earlier: Array(newest.dropFirst())) }
+        }
+    }
+}
+
 /// Reads and writes the routines, `routines.json` beside the layout.
 public struct RoutineStore: Sendable {
     public let url: URL

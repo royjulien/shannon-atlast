@@ -110,6 +110,7 @@ extension AppModel {
         }
         tab.customTitle = routine.name
         tab.routineID = routine.id
+        tab.ranAt = Date()
         retireRuns(of: routine.id)
         // Another AI, when it was given one and it's ready (Settings › AI); Claude otherwise.
         if let ai = routine.ai, ai != .claude {
@@ -160,10 +161,10 @@ extension AppModel {
 
     /// Earlier runs of a routine that are done and seen give way to the new one: one run per routine stays
     /// listed, plus any still working (its agents or a workflow too, though the chat is free), waiting for you, or
-    /// done and not looked at yet.
+    /// done and not looked at yet. Nor does one go from under you while it's the chat you're on.
     private func retireRuns(of routine: UUID) {
         for window in layout.windows {
-            for old in window.tabs where old.routineID == routine && status(ofTab: old) < .working && old.paneIDs.allSatisfy({ pane in
+            for old in window.tabs where old.routineID == routine && old.id != window.activeTabID && status(ofTab: old) < .working && old.paneIDs.allSatisfy({ pane in
                 agents[pane]?.status != .busy && (agents[pane]?.usage).map { $0.runningAgents + $0.running(.workflow) == 0 } != false
             }) {
                 closeTab(old.id)
@@ -179,14 +180,36 @@ extension AppModel {
                 updateTab(tab.id) { $0.routineID = r.id }
             }
         }
+        for r in routines { // nor did they say when they ran
+            if let last = r.lastTab, let at = r.lastRun, layout.windows.contains(where: { $0.tab(last).map { $0.ranAt == nil } == true }) { updateTab(last) { $0.ranAt = at } }
+        }
     }
 
-    /// The runs a project's Scheduled lists: not those of a routine that runs in the background.
-    func listedRuns(inProject id: UUID?, in windowID: UUID) -> [TerminalTab] {
+    /// The runs a project's Scheduled lists, one entry per routine: not those of a routine that runs in the background.
+    func listedRuns(inProject id: UUID?, in windowID: UUID) -> [RoutineRuns] {
         let asking = Set(tabsAsking(in: windowID).map(\.id)) // listed under Needs you instead
-        return (window(windowID)?.routineRuns(inProject: id) ?? []).filter { tab in
+        return RoutineRuns.grouped((window(windowID)?.routineRuns(inProject: id) ?? []).filter { tab in
             !asking.contains(tab.id) && tab.routineID.flatMap { RoutineBook.shared.routine($0) }?.hidesRuns != true
-        }
+        }, routines: RoutineBook.shared.routines.map(\.id))
+    }
+
+    /// The runs a session is listed with, when it's a routine's.
+    func listedRuns(with tab: TerminalTab) -> RoutineRuns? {
+        guard tab.routineID != nil, let home = windowID(containingTab: tab.id) else { return nil }
+        return listedRuns(inProject: tab.projectID, in: home).first { $0.all.contains { $0.id == tab.id } }
+    }
+
+    /// The sessions of a routine's entry that have a row: its latest run, and the earlier ones once unfolded.
+    func rows(of runs: RoutineRuns) -> [TerminalTab] { earlierRunsOpen.contains(runs.id) ? runs.all : [runs.latest] }
+
+    func toggleEarlierRuns(_ routine: UUID) {
+        if earlierRunsOpen.remove(routine) == nil { earlierRunsOpen.insert(routine) }
+    }
+
+    /// The × of a routine's folded row: the row goes, not only its latest run.
+    func requestClose(_ runs: RoutineRuns) {
+        guard let home = windowID(containingTab: runs.latest.id) else { return }
+        requestClose(runs.all, in: home, title: runs.earlier.isEmpty ? "Close “\(runs.latest.displayTitle)”?" : "Close \(runs.all.count) runs of “\(runs.latest.displayTitle)”?")
     }
 
     func isScheduledOpen(_ project: UUID?) -> Bool { scheduledOpen.contains(project?.uuidString ?? "") }

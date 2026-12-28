@@ -314,10 +314,10 @@ extension AppModel {
         var ids = needing
         for project in projects where !project.isCollapsed {
             ids += ProjectCard.blocks(window.stripItems(inProject: project.id).without(moved)).flatMap(\.tabs).map(\.id)
-            if isScheduledOpen(project.id) { ids += listedRuns(inProject: project.id, in: windowID).map(\.id).filter { !moved.contains($0) } }
+            if isScheduledOpen(project.id) { ids += listedRuns(inProject: project.id, in: windowID).flatMap(rows).map(\.id) }
         }
         for case .tab(let tab) in TabSidebar.itemsInNoProject(window, projects: projects).without(moved) { ids.append(tab.id) }
-        if isScheduledOpen(nil) { ids += listedRuns(inProject: nil, in: windowID).map(\.id).filter { !moved.contains($0) } }
+        if isScheduledOpen(nil) { ids += listedRuns(inProject: nil, in: windowID).flatMap(rows).map(\.id) }
         return ids
     }
 
@@ -334,7 +334,9 @@ extension AppModel {
     func selectSidebarTab(offset: Int, in windowID: UUID) {
         let ids = sidebarTabs(in: windowID)
         guard !ids.isEmpty else { return }
-        let current = ids.firstIndex { $0 == window(windowID)?.activeTabID } ?? (offset > 0 ? -1 : 0)
+        // On an earlier run of a routine that's folded: from its row.
+        let active = window(windowID)?.activeTab, row = active.flatMap { listedRuns(with: $0) }?.latest.id
+        let current = ids.firstIndex { $0 == active?.id } ?? ids.firstIndex { $0 == row } ?? (offset > 0 ? -1 : 0)
         let n = ids.count
         update(windowID) { $0.select(ids[((current + offset) % n + n) % n]) }
     }

@@ -148,6 +148,8 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     /// The routine (Scheduled) this session is a run of: listed under its project's Scheduled, not with
     /// the sessions you started.
     public var routineID: UUID?
+    /// When that run started: runs of one routine share its name, and this tells them apart.
+    public var ranAt: Date?
 
     public init(id: UUID = UUID(), customTitle: String? = nil, autoTitle: String = "Terminal",
                 cwd: String? = nil, groupID: UUID? = nil, agentSession: AgentSessionRef? = nil,

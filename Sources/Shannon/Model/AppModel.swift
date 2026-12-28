@@ -614,6 +614,8 @@ final class AppModel {
     var scheduledOpen = Set(UserDefaults.standard.stringArray(forKey: "scheduledOpen") ?? []) {
         didSet { UserDefaults.standard.set(Array(scheduledOpen), forKey: "scheduledOpen") }
     }
+    /// Routines whose earlier runs are unfolded under the latest one, there. Folded each time Shannon opens.
+    var earlierRunsOpen = Set<UUID>()
 
     // MARK: - Reader
 
@@ -874,7 +876,7 @@ final class AppModel {
     func closeTab(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return }
         tab.paneIDs.forEach(forgetPane)
-        clearIndicators(tabID, allPanes: true)
+        clearIndicators(tabID, allPanes: true, closing: true)
         update(wid) { $0.removeTab(tabID) }
         // The window stays, with its web tabs and its profile: closing a window is the window's own button.
     }
@@ -918,7 +920,7 @@ final class AppModel {
         requestClose([tab], in: wid, title: "Close “\(tab.displayTitle)”?")
     }
 
-    private func requestClose(_ tabs: [TerminalTab], in windowID: UUID, title: String) {
+    func requestClose(_ tabs: [TerminalTab], in windowID: UUID, title: String) {
         Task {
             guard await confirmUnsaved(in: tabs, window: nsWindow(windowID)),
                   await confirmClosing(tabs.flatMap(\.paneIDs), title: title, window: nsWindow(windowID)) else { return }
@@ -1497,7 +1499,7 @@ final class AppModel {
 
     /// You looked at the tab: its focused pane (every pane, if `allPanes`) is seen.
     /// The other panes of a split tab keep their color until you go to them.
-    func clearIndicators(_ tabID: UUID, allPanes: Bool = false, reason: String = "select") {
+    func clearIndicators(_ tabID: UUID, allPanes: Bool = false, closing: Bool = false, reason: String = "select") {
         // While Shannon opens, its windows come up one after the other under the opening: you've seen none of it.
         guard !launching || allPanes else { return }
         guard let tab = layout.location(ofPane: tabID)?.tab else { return }
@@ -1506,6 +1508,10 @@ final class AppModel {
         if activity.contains(tabID) { activity.remove(tabID) }
         if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }
         if !tab.paneIDs.contains(where: attentionPanes.contains) { notifier?.clear(tabID: tabID) }
+        // A routine's latest run says how it stands now: what its earlier ones said isn't news anymore.
+        if !closing, let runs = listedRuns(with: tab), runs.latest.id == tabID {
+            for run in runs.earlier where status(ofTab: run) == .finished && !markedUnread.contains(run.id) { clearIndicators(run.id, allPanes: true, reason: "a later run was read") }
+        }
     }
 
     /// Dock badge: how many panes are waiting for you.
