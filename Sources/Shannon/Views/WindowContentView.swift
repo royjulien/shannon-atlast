@@ -32,6 +32,7 @@ struct WindowContentView: View {
         layout(atlast)
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
             .overlay { ElsewhereCard(windowID: windowID, model: model) }
+            .overlay { NewsListLayer(windowID: windowID, model: model) }
             .overlay(alignment: .top) { ClaudeAccountCard(model: model).padding(.top, 100) }
             .overlay { TourCard(windowID: windowID, model: model) }
             // Under the browser's own sheets: importing from Chrome opens one over it. Away on a page it sent you to,
@@ -247,6 +248,7 @@ struct WindowContentView: View {
                 ElsewhereTile(windowID: windowID, model: model, box: Look.target)
                 StarTile(box: Look.target)
                 UpdateTile(box: Look.target)
+                NewsBell(windowID: windowID, model: model)
                 LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { SettingsPanel.shared.toggle(windowID: windowID, model: model) }
             }
         }
