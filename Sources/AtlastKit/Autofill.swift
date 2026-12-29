@@ -195,10 +195,22 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     /// date and the code across frames.
     private var cardFrames: [ObjectIdentifier: [WKFrameInfo]] = [:]
     private var verifiedAt: Date?
+    /// Web views whose page has card fields, an AI's too.
+    private var paying: Set<ObjectIdentifier> = []
+
+    /// Whether the page asks for a password, a code or a card: whoever is typing there isn't done.
+    func asksForMore(_ webView: WKWebView) async -> Bool {
+        if paying.contains(ObjectIdentifier(webView)) { return true }
+        do {
+            return try await webView.callAsyncJavaScript("return !!(window.__atlastAutofill && window.__atlastAutofill.asksForMore())",
+                                                         arguments: [:], in: nil, contentWorld: Self.world) as? Bool ?? false
+        } catch { return true } // it's going somewhere else
+    }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String,
               let webView = message.webView else { return }
+        if type == "cards-here" { paying.insert(ObjectIdentifier(webView)) }
         // A Claude tab: only while Claude is waiting for you there, and only sign-ins. But a card you typed there yourself is
         // yours to keep, whoever sends it.
         if let session = Self.session(of: webView), !(type == "card" && body["hand"] as? Bool == true), type != "sent" {
@@ -395,6 +407,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     /// The page moved on, or another tab is showing: the menu goes.
     func navigated(_ webView: WKWebView) {
         cardFrames[ObjectIdentifier(webView)] = nil
+        paying.remove(ObjectIdentifier(webView))
         CardSaver.shared.left(webView)
         if field?.webView === webView || field?.webView == nil { hide() }
     }
@@ -811,6 +824,12 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       addEventListener('pagehide', () => { for (const el of filledPasswords) setter.call(el, ''); filledPasswords.clear(); });
       window.__atlastAutofill = {
         state(isShown, index) { shown = isShown; highlighted = index; },
+        asksForMore() {
+          const seen = [...document.querySelectorAll('input')].filter(el => !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(el.type) && el.getClientRects().length > 0);
+          return seen.some(el => el.type === 'password' || /one-time-code/.test(el.autocomplete || '') || ['number', 'csc'].includes(cardKind(el))
+              || /\\botp|one.?time|totp|2fa|mfa|passcode|verif\\w*.?code|auth\\w*.?code|security.?code/.test(hint(el)))
+            || seen.filter(el => el.maxLength === 1).length >= 4;
+        },
         clearPasswords() {
           for (const el of filledPasswords) if (el.isConnected && el.value) set(el, '');
           filledPasswords.clear();

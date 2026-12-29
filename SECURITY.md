@@ -169,12 +169,13 @@ that reads saved passwords or cards, and page snapshots show a filled password f
 run JavaScript in its own tabs, so treat anything on a page open there as visible to it. Pages can contain
 text meant to mislead an AI (prompt injection): keep sensitive accounts in a profile you don't bind.
 
-- While its question sends you to a tab, and in any tab you fill in a sign-in on while it waits, it can neither read nor act there
-  until you answer. Taking a tab over, or pausing, stops what it was running there.
+- While its question sends you to a tab, and in any of its tabs you click or type in while it waits, it can neither read nor act
+  there until you answer. When the page moves on, that counts as your answer only once it no longer asks for a password, a code or a card. Taking a tab over, or pausing, stops what it was running there.
 - A saved password or card goes into a page only after a real click or key of yours there, into the page and site you picked it for,
   and never into one where the AI's own code ran since it loaded. What Shannon filled is emptied before the AI goes on. A password
   you type by hand in a page where its code already ran is not protected.
-- Files from this Mac open in its tabs without asking only from its project's folder and the Mac's temporary folders.
+- Files from this Mac open in its tabs without asking only from its project's folder and the Mac's temporary folders, and a page
+  from there can show other files only from the same folder.
 - Its programs run apart from the app, with a limit on memory, and can be stopped.
 - Camera, microphone and location are asked each time in its tabs, whatever you allowed that site in yours.
 

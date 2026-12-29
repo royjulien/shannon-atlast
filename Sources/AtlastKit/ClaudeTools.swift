@@ -153,7 +153,7 @@ enum ClaudeTools {
                 let tab = try await open(args["url"] as? String, session: session, browser: browser, max: 6), profile = tab.profile?.name ?? "?"
                 return text(args["url"] is String ? "Profile: \(profile)\n" + (try await page(tab, full: true)) : "Opened tab \(tab.claudeRef ?? "") in the \(profile) profile")
             case "tabs_list":
-                let lines = session.tabs.map { "\($0.claudeRef ?? "") · \($0.displayTitle) · \($0.url?.absoluteString ?? "blank") · profile \($0.profile?.name ?? "?")" }
+                let lines = session.tabs.map { "\($0.claudeRef ?? "") · \(session.isYours($0) ? "the user is using it" : "\($0.displayTitle) · \($0.url?.absoluteString ?? "blank")") · profile \($0.profile?.name ?? "?")" }
                 return text(lines.isEmpty ? "No tabs yet. Use tab_open." : lines.joined(separator: "\n"))
             case "tab_close":
                 let tab = try find(args, session)
@@ -207,6 +207,7 @@ enum ClaudeTools {
                 let logs = try await tab.webView.evaluateJavaScript(
                     "(() => { const l = window.__atlastConsole || []; window.__atlastConsole = []; return l.join('\\n'); })()",
                     in: nil, contentWorld: .page) as? String ?? ""
+                try gate(tab)
                 return text(logs.isEmpty ? "No console messages." : logs)
             case "run":
                 let tab = try find(args, session)
@@ -219,8 +220,9 @@ enum ClaudeTools {
             case "request_user":
                 let question = args["question"] as? String ?? "Can you help?"
                 let choices = args["choices"] as? [String] ?? []
-                let ref = (args["tab"] as? String).flatMap { ref in session.tabs.first { $0.claudeRef == ref } }
-                return text(await session.ask(question, steps: args["steps"] as? [String] ?? [], choices: choices, tab: ref?.id))
+                // One that isn't there would leave the user's page open to you while they sign in.
+                let tab = try (args["tab"] as? String).flatMap { $0.isEmpty ? nil : $0 }.map { _ in try find(args, session) }
+                return text(await session.ask(question, steps: args["steps"] as? [String] ?? [], choices: choices, tab: tab?.id))
             case "profiles_list":
                 let rules = session.rules, yours = session.profile?.id
                 let names = browser.profiles.map { profile in

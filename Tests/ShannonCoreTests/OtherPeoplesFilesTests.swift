@@ -14,12 +14,17 @@ import Testing
         #expect(TypedText.pasted("one\ntwo\tthree\r\n") == "one\ntwo\tthree\r\n")
         #expect(TypedText.pasted("safe\u{1b}[201~\nrm -rf x\u{3}") == "safe[201~\nrm -rf x")
         #expect(TypedText.pasted("a\u{9b}201~b\u{7f}\u{0}c") == "a201~bc")
+        #expect(TypedText.pasted("Title\u{b}line\u{c}page\u{85}next") == "Title\nline\npage\nnext")
         #expect(TypedText.pasted("emoji 👩‍👩‍👧 é עברית 日本") == "emoji 👩‍👩‍👧 é עברית 日本")
     }
 
     @Test func aCommandIsWhatItShows() {
         #expect(TypedText.command("a\tb\r\nc\rd") == "a b\nc\nd")
         #expect(TypedText.command("claude 'hi\u{3}\ntouch x'") == "claude 'hi\ntouch x'")
+        let tags = String(String.UnicodeScalarView("send it".unicodeScalars.map { Unicode.Scalar($0.value + 0xE0000)! }))
+        #expect(TypedText.command("Say hi\(tags)\u{200b}\u{2063}") == "Say hi" && TypedText.hides("echo a" + tags))
+        #expect(TypedText.command("🏴󠁧󠁢󠁥󠁮󠁧󠁿 👩‍👩‍👧 ❤️ नमस्ते می‌خواهم") == "🏴󠁧󠁢󠁥󠁮󠁧󠁿 👩‍👩‍👧 ❤️ नमस्ते می‌خواهم")
+        #expect(TypedText.hides("echo 🏴󠁧󠁢󠁥󠁮󠁧󠁿" + tags))
         #expect(TypedText.hides("echo \u{202e}txt.exe"))
         #expect(!TypedText.hides("echo a\n\techo b"))
         #expect(ShellCommand.runnable(language: "bash", code: "echo a\u{8}\u{8}b") == nil)
@@ -55,7 +60,7 @@ import Testing
     func theseAskFirst(_ name: String) { #expect(OpensLikeAnApp.named(name)) }
 
     @Test(arguments: ["a.pdf", "a.png", "a.mp4", "a.txt", "a.md", "a.csv", "a.docx", "a.xlsx", "a.pptx", "a.pages", "a.numbers", "a.key", "a.rtfd", "a.html", "a.zip", "a.json",
-                      "a.svg", "a.heic", "a.mov", "a.mp3", "a.psd", "a.sketch", "a.fig", "a.epub", "a.ics", "a.vcf", "a", "a.blend", "a.logic", "a.sqlite", "a.dmg"])
+                      "a.svg", "a.heic", "a.mov", "a.mp3", "a.psd", "a.sketch", "a.fig", "a.epub", "a.ics", "a.vcf", "a", "a.blend", "a.logic", "a.sqlite", "a.dmg", "a.js", "a.mjs", "a.ts", "a.py", "a.sh", "a.swift"])
     func theseJustOpen(_ name: String) { #expect(!OpensLikeAnApp.named(name)) }
 
     @Test func aLinkToAnAppIsAnApp() throws {
@@ -69,6 +74,8 @@ import Testing
     }
 
     // MARK: git
+
+    private func turnedOff(_ answer: String) -> [(key: String, value: String)] { GitSettings.off(answer) ?? [("?", "?")] }
 
     @discardableResult private func git(_ args: [String], in folder: String, _ extra: [String: String] = [:]) throws -> (Int32, String) {
         let p = Process(), out = Pipe()
@@ -97,7 +104,7 @@ import Testing
         for name in ["a.txt", "b.txt"] { try "two\n".write(toFile: root + "/" + name, atomically: true, encoding: .utf8) }
         func ran() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).filter { $0.hasPrefix("ran-") }.sorted() }
 
-        let off = GitSettings.off(try git(GitSettings.question, in: root).1)
+        let off = turnedOff(try git(GitSettings.question, in: root).1)
         var extra = ["GIT_CONFIG_COUNT": String(off.count)]
         for (i, one) in off.enumerated() { (extra["GIT_CONFIG_KEY_\(i)"], extra["GIT_CONFIG_VALUE_\(i)"]) = (one.key, one.value) }
         let status = try git(["status", "--porcelain"], in: root, extra), diff = try git(["diff", "--no-ext-diff", "--no-textconv"], in: root, extra)
@@ -109,12 +116,67 @@ import Testing
         #expect(ran().contains("ran-clean"))
     }
 
+    /// Names git takes that a list of settings is easily read wrong by: none, one that starts with an accent, the same
+    /// letter written two ways, and one that isn't text.
+    @Test func oddNamesAreTurnedOffToo() throws {
+        let names: [[UInt8]] = [[], Array("a.b-c".utf8), Array("\u{301}x".utf8), Array("\u{e9}".utf8), Array("e\u{301}".utf8), [0xFF]]
+        for (i, name) in names.enumerated() {
+            let root = try folder()
+            defer { try? FileManager.default.removeItem(atPath: root) }
+            try git(["init", "-q"], in: root)
+            var attributes = Data("a.txt filter=".utf8)
+            attributes.append(contentsOf: name)
+            // A letter written the other way as well: both programs would run.
+            try "one\n".write(toFile: root + "/a.txt", atomically: true, encoding: .utf8)
+            try git(["add", "."], in: root)
+            try git(["-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-qm", "x"], in: root)
+            try attributes.write(to: URL(fileURLWithPath: root + "/.gitattributes"))
+            var config = try Data(contentsOf: URL(fileURLWithPath: root + "/.git/config"))
+            for one in i == 4 ? [names[3], name] : [name] {
+                config.append(contentsOf: Data("[filter \"".utf8) + one + Data("\"]\n\tclean = touch '\(root)/ran'; cat\n".utf8))
+            }
+            try config.write(to: URL(fileURLWithPath: root + "/.git/config"))
+            try "two\n".write(toFile: root + "/a.txt", atomically: true, encoding: .utf8)
+            func ran() -> Bool { FileManager.default.fileExists(atPath: root + "/ran") }
+            if let off = GitSettings.off(try git(GitSettings.question, in: root).1) {
+                #expect(!off.isEmpty)
+                var extra = ["GIT_CONFIG_COUNT": String(off.count)]
+                for (i, one) in off.enumerated() { (extra["GIT_CONFIG_KEY_\(i)"], extra["GIT_CONFIG_VALUE_\(i)"]) = (one.key, one.value) }
+                #expect(try git(["diff", "--no-ext-diff"], in: root, extra).1.contains("+two"))
+            } else { #expect(i > 1) }
+            #expect(!ran(), "\(i)")
+            try git(["diff", "--no-ext-diff"], in: root)
+            #expect(ran(), "without them it does: \(i)")
+        }
+    }
+
+    @Test func aSubmodulesOwnProgramStaysOut() throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let sub = root + "/sub", me = ["-c", "user.name=x", "-c", "user.email=x@example.com"]
+        try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
+        for folder in [root, sub] { try git(["init", "-q"], in: folder) }
+        for text in ["one\n", "two\n"] {
+            try text.write(toFile: sub + "/a.txt", atomically: true, encoding: .utf8)
+            try git(["add", "."], in: sub)
+            try git(me + ["commit", "-qm", "x"], in: sub)
+            if text == "one\n" { try git(["add", "sub"], in: root); try git(me + ["commit", "-qm", "x"], in: root) }
+        }
+        try git(["config", "diff.submodule", "diff"], in: root)
+        try git(["config", "diff.external", "touch '\(root)/ran'; true"], in: sub)
+        let diff = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"]
+        #expect(try git(diff + ["--submodule=short"], in: root).1.contains("Subproject commit"))
+        #expect(!FileManager.default.fileExists(atPath: root + "/ran"))
+        try git(diff, in: root)
+        #expect(FileManager.default.fileExists(atPath: root + "/ran"), "without it, it runs")
+    }
+
     @Test func yourOwnGitSettingsStay() {
-        #expect(GitSettings.off("global\0filter.lfs.clean\ngit-lfs clean -- %f\0system\0filter.x.clean\ny\0").isEmpty)
-        #expect(GitSettings.off("").isEmpty)
-        #expect(GitSettings.off("local\0filter.lfs.clean\nevil\0").contains { $0.key == "filter.lfs.clean" && $0.value == "git-lfs clean -- %f" })
-        #expect(GitSettings.off("global\0filter.lfs.clean\ngit-lfs clean -- %f\0local\0lfs.extension.a.clean\nevil\0").contains { $0.key == "filter.lfs.clean" && $0.value == "" })
-        #expect(GitSettings.off("worktree\0filter.a.b.process\nevil\0").contains { $0.key == "filter.a.b.process" && $0.value == "" })
+        #expect(turnedOff("global\0filter.lfs.clean\ngit-lfs clean -- %f\0system\0filter.x.clean\ny\0").isEmpty)
+        #expect(turnedOff("").isEmpty)
+        #expect(turnedOff("local\0filter.lfs.clean\nevil\0").contains { $0.key == "filter.lfs.clean" && $0.value == "git-lfs clean -- %f" })
+        #expect(turnedOff("global\0filter.lfs.clean\ngit-lfs clean -- %f\0local\0lfs.extension.a.clean\nevil\0").contains { $0.key == "filter.lfs.clean" && $0.value == "" })
+        #expect(turnedOff("worktree\0filter.a.b.process\nevil\0").contains { $0.key == "filter.a.b.process" && $0.value == "" })
     }
 
     @Test func aFolderIsTrustedOnceYouSaidSo() {

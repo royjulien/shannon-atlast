@@ -4,19 +4,27 @@ import Foundation
 /// project that came as a folder, not a clone, brings those along: looking at what changed in it must not start them.
 /// The ones in your own settings (git-lfs, say) are yours, and stay.
 public enum GitSettings {
-    /// What to ask git for, once per look: `git config` and these.
-    public static let question = ["config", "--null", "--show-scope", "--get-regexp", #"^(filter|lfs\.extension)\."#]
+    /// What to ask git for, once per look: `git config` and these. All of them: asked for by a pattern, git leaves out
+    /// a name that isn't text, and still runs its program.
+    public static let question = ["config", "--null", "--show-scope", "--list"]
 
-    /// Settings that turn the project's own programs off, given git's answer to `question`.
-    public static func off(_ answer: String) -> [(key: String, value: String)] {
+    /// Settings that turn the project's own programs off, given git's answer to `question`. Nil when one of them has
+    /// a name in other letters than plain ones: on its way back to git a Mac writes é another way, which to git is
+    /// another name. Then there's no looking.
+    public static func off(_ answer: String) -> [(key: String, value: String)]? {
+        // By bytes: an accent alone after a dot is one letter with it, and no dot any more.
+        let filter = Array("filter.".utf8), dot = UInt8(ascii: ".")
         var filters: Set<String> = [], extended = false
-        let parts = answer.split(separator: "\0", omittingEmptySubsequences: false)
-        for i in stride(from: 0, to: parts.count - 1, by: 2) where parts[i] != "system" && parts[i] != "global" {
-            let key = parts[i + 1].prefix { $0 != "\n" }
-            if key.hasPrefix("lfs.extension.") { extended = true }
-            // "filter.<name>.<setting>": the name can hold dots, and capitals count in it.
-            guard key.hasPrefix("filter."), let end = key.lastIndex(of: "."), end > key.index(key.startIndex, offsetBy: 7) else { continue }
-            filters.insert(String(key[key.index(key.startIndex, offsetBy: 7)..<end]))
+        let parts = answer.utf8.split(separator: 0, omittingEmptySubsequences: false)
+        for i in stride(from: 0, to: parts.count - 1, by: 2) where !parts[i].elementsEqual("system".utf8) && !parts[i].elementsEqual("global".utf8) {
+            let key = parts[i + 1].prefix { $0 != UInt8(ascii: "\n") }
+            if key.starts(with: "lfs.extension.".utf8) { extended = true }
+            // "filter.<name>.<setting>": the name can hold dots, or nothing, and capitals count in it.
+            guard key.starts(with: filter), let end = key.lastIndex(of: dot) else { continue }
+            let start = key.index(key.startIndex, offsetBy: filter.count)
+            guard end >= start else { continue }
+            guard let name = String(key[start..<end]), name.utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
+            filters.insert(name)
         }
         // git-lfs runs the extensions a project names, whoever set git-lfs up.
         let lfs = filters.remove("lfs") != nil

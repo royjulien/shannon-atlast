@@ -409,6 +409,12 @@ extension AppModel: ProfileKeeper {
         return (nil, caller.folder.flatMap { Project.holding(folder: $0, in: projects) })
     }
 
+    /// Where its chat is, as Shannon knows it: a program it starts can be in any folder it likes.
+    func folders(of caller: ClaudeCaller) -> [String]? {
+        guard let pane = sessions.pane(ofProcess: caller.pid), let tab = layout.location(ofPane: pane)?.tab else { return nil }
+        return [project(ofTab: tab)?.folder, agents[pane]?.cwd ?? tab.pane(pane)?.cwd].compactMap { $0 }
+    }
+
     /// The project of the chat that called, if it's in one.
     func project(of caller: ClaudeCaller) -> Project? { home(of: caller).project }
 

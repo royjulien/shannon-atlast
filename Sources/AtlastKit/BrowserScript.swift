@@ -39,6 +39,13 @@ final class BrowserScript {
                 try? await Task.sleep(for: .seconds(timeout))
                 self?.end(ok: false, "Stopped after \(Int(timeout)) s. Pass a longer timeout (up to \(Int(Self.longestLimit))) if it needs more.")
             }
+            // Pausing it, or closing the chat, stops it at once, even when it asks for nothing.
+            Task { @MainActor [weak self] in
+                while let self, finish != nil {
+                    do { try ClaudeTools.gate(session) } catch { return end(ok: false, (error as? ToolError)?.message ?? "Stopped.") }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+            }
             // Held until it's over: the engine answers to it.
             engine.start(prelude: Self.prelude, code: code, step: { id, op, json in self.call(id, op, json) }, done: { ok, value in self.end(ok: ok, value) })
         }
@@ -113,8 +120,6 @@ final class BrowserScript {
 
     private func perform(_ op: String, _ args: [String: Any]) async throws -> Any? {
         if let stopped { throw ToolError(message: stopped) }
-        // Nobody's left to tell: a program that goes on after an error would go on for good.
-        if session.state == .ended { end(ok: false, "The session ended.") }
         try ClaudeTools.gate(session)
         steps += 1
         let tab = try target(args)

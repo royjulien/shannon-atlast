@@ -51,6 +51,22 @@ import Testing
         #expect(AIFiles.allows(URL(fileURLWithPath: project + "/index.html"), folder: nil, home: home))
     }
 
+    @Test func aFilesPageReachesItsProjectOnly() throws {
+        let fm = FileManager.default
+        let home = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path + "/home-" + UUID().uuidString, project = home + "/code/app"
+        for folder in [project + "/docs", home + "/reports"] { try fm.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+        defer { try? fm.removeItem(atPath: home) }
+        for file in [project + "/docs/a.html", home + "/reports/b.html", home + "/c.html"] { try "x".write(toFile: file, atomically: true, encoding: .utf8) }
+        try fm.createSymbolicLink(atPath: home + "/link", withDestinationPath: project)
+        func name(_ path: String) -> String { realpath(path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? path }
+        func folder(_ path: String) -> String { name(AIFiles.reach(URL(fileURLWithPath: path), folders: [project], home: home).folder.path) }
+        #expect(folder(project + "/docs/a.html") == name(project))
+        #expect(folder(home + "/link/docs/a.html") == name(project))
+        #expect(folder(home + "/reports/b.html") == name(home + "/reports"))
+        #expect(folder(home + "/c.html") == name(home + "/c.html"), "not all of your home folder")
+        #expect(AIFiles.reach(URL(string: "file://" + project + "/docs/a.html?x=1#y")!, folders: [project], home: home).file.absoluteString.hasSuffix("a.html?x=1#y"))
+    }
+
     // MARK: What's filled, and kept
 
     @Test func aSecureLoginStaysOnSecurePages() {

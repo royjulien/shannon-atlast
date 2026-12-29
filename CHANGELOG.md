@@ -6,9 +6,10 @@ A security update. Shannon now takes what comes from others as just that: a web 
 
 When your AI is on the web:
 
-- While you sign in on one of its tabs, it can't look at that tab or do anything in it. It goes on once you've answered its question.
+- While you sign in on one of its tabs, it can't look at that tab or do anything in it, also when the site asks for your email, password and code on pages of their own. It goes on once you're through, or press **Done**.
+- A window that opens while you sign in there, like "Sign in with Google", now shows right away. It used to open out of sight.
 - Shannon fills a saved password or card only when you click or type yourself, never because a page pretends you did. If your AI ran a program in the page, the menu says **Reload the page to fill in** first.
-- It asks you before it opens a file from your Mac that isn't in its project.
+- It asks you before it opens a file from your Mac that isn't in its project, and a page of its project can't show pictures from elsewhere on your Mac.
 - A site in its tabs asks each time for your camera, microphone or location, even if you said yes to it in your own.
 - **Pause** also stops a program it's running in a page, and **Go on** stays there for as long as it's paused, also after its answer has ended.
 - A program it writes can't freeze Shannon any more, or fill your Mac's memory.

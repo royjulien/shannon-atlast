@@ -44,8 +44,9 @@ final class ShannonTerminalView: LocalProcessTerminalView {
 
     /// What's copied can hold keys (a page's Copy button puts what it likes there): only its text goes in.
     override func paste(_ sender: Any) {
-        guard let text = NSPasteboard.general.string(forType: .string) else { return }
-        if TypedText.pasted(text) == text { super.paste(sender) } else { pasteText(text) }
+        // Without text it's still a paste: an AI then looks for a picture.
+        guard let text = NSPasteboard.general.string(forType: .string), TypedText.pasted(text) != text else { return super.paste(sender) }
+        pasteText(text)
     }
 
     /// Text as a paste, where the program asked to be told of one.

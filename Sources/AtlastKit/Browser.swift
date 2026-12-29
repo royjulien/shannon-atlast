@@ -1035,7 +1035,8 @@ final class Browser {
             tab.webView.shutDown()
             session.tabs.removeAll { $0.id == tab.id }
             app.pointers[tab.id] = nil
-            for browser in app.openBrowsers + [self] where browser.focusedClaudeTabID == tab.id { browser.focusedClaudeTabID = nil }
+            let back = session.tabs.first { $0.id == tab.returnTo }?.id
+            for browser in app.openBrowsers + [self] where browser.focusedClaudeTabID == tab.id { browser.focusedClaudeTabID = back }
             // Its last one: a tab it opens later mustn't bring them all up again over your page.
             for browser in app.openBrowsers + [self] where browser.seeing == session.id && browser.claudeTabs(of: session).isEmpty { browser.seen = nil }
             forgetIfEmpty(session)

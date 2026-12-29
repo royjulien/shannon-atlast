@@ -187,7 +187,9 @@ public final class AtlastWindow {
 
     public func watch(_ work: BrowserWork) { watch(tab: work.tab) }
     public func showPage(of question: BrowserQuestion, at index: Int = 0) {
-        if question.pages.indices.contains(index) { watch(tab: question.pages[index].id) }
+        guard question.pages.indices.contains(index) else { return }
+        question.hold(question.pages[index].id)
+        watch(tab: question.pages[index].id)
     }
     /// Whether the page on show is one it's about.
     public func isShowing(_ question: BrowserQuestion) -> Bool {

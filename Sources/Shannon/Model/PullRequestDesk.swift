@@ -327,7 +327,11 @@ final class ProjectDesk: Identifiable {
         if l.head.isEmpty { l.from = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" }
         do {
             // Its words come from no setting of yours: a prefix or an outside diff tool would change them.
-            let diff = GitTools.look(["diff", "--raw", "--no-abbrev", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", l.from], in: root, timeout: 30) ?? ""
+            func diff(_ more: String...) -> String? {
+                GitTools.look(["diff", "--raw", "--no-abbrev", "-z", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty"] + more + [l.from], in: root, timeout: 30)
+            }
+            // In a clone that left the old versions of files on the server, which files changed is known, not how much.
+            let diff = diff("--numstat", "-M") ?? diff("--no-renames") ?? ""
             let status = GitTools.look(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], in: root, timeout: 30) ?? ""
             l.files = ChangedFile.read(diff: diff, status: status)
             // An empty file is like any other empty file.
@@ -835,7 +839,7 @@ final class ProjectDesk: Identifiable {
                     text += "\nNew file \(file.path):\n\((new ?? "").prefix(6000))"
                 } else {
                     let paths: [String] = file.oldPath.map { [file.path, $0] } ?? [file.path]
-                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", local.from, "--"] + paths, in: root)
+                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", local.from, "--"] + paths, in: root)
                     text += "\n\((diff ?? "").prefix(6000))"
                 }
             }
@@ -903,7 +907,11 @@ final class PullRequestDesk {
         }
     }
     private static func spot(_ folder: String) async -> ProjectSpot {
-        await Task.detached(priority: .userInitiated) { ProjectSpot(said: GitTools.line(["rev-parse", "--show-toplevel", "--git-common-dir"], in: folder), in: folder) }.value
+        await Task.detached(priority: .userInitiated) {
+            let spot = ProjectSpot(said: GitTools.line(["rev-parse", "--show-toplevel", "--git-common-dir"], in: folder), in: folder)
+            // A project's own settings can name another folder as its top: one it isn't in, with files that aren't its.
+            return spot.root.map { FileManager.default.fileExists(atPath: $0 + "/.git") } == false ? ProjectSpot() : spot
+        }.value
     }
     func project(at folder: String) -> ProjectDesk? { if case .project(let desk) = place(of: folder) { desk } else { nil } }
 

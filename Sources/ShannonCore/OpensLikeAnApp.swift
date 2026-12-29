@@ -28,5 +28,6 @@ public enum OpensLikeAnApp {
         return kinds.contains(ext) || (!ext.isEmpty && UTType(filenameExtension: ext).map(isKind) == true)
     }
 
-    private static func isKind(_ type: UTType) -> Bool { types.contains { type.conforms(to: $0) } }
+    /// The Mac counts JavaScript as a program; opened, it's a text like any other code.
+    private static func isKind(_ type: UTType) -> Bool { !type.conforms(to: .sourceCode) && types.contains { type.conforms(to: $0) } }
 }

@@ -44,7 +44,7 @@ If the menu says **Reload the page to fill in**, your AI ran a small program in 
 
 If you type a new password, Shannon offers to save it. Your AI isn't told.
 
-Your AI can't look at the tab it sent you to, or do anything in it, until you answer its question.
+Your AI can't look at the tab it sent you to, or do anything in it, until you answer its question. The same goes for any of its tabs you click in, and for a window that opens from there, like "Sign in with Google". When a site asks for your email, your password and a code on 3 pages, the tab stays yours through all 3. Then your AI goes on by itself.
 
 ![Your AI waits while you sign in](../images/sign-in.webp)
 

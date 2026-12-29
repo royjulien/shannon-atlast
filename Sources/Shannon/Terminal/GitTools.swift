@@ -34,7 +34,7 @@ enum GitTools {
             quiet += ["-c", "core.hooksPath=/dev/null"]
             let named = git(GitSettings.question, in: folder, timeout: timeout, extra: extra)
             guard named.ok || named.status == 1 else { return nil } // 1: none
-            let off = GitSettings.off(named.out)
+            guard let off = GitSettings.off(named.out) else { return nil }
             if !off.isEmpty { extra["GIT_CONFIG_COUNT"] = String(off.count) }
             for (i, one) in off.enumerated() { (extra["GIT_CONFIG_KEY_\(i)"], extra["GIT_CONFIG_VALUE_\(i)"]) = (one.key, one.value) }
         }

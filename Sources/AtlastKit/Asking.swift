@@ -91,6 +91,8 @@ public struct BrowserQuestion: Identifiable {
         let rest = choices.filter { $0 != no }
         return rest.count == 1 && !permission && rest[0].profile == nil ? rest[0] : nil
     }
+    /// You go to that page: from here on it's yours, until you answer.
+    func hold(_ tab: UUID) { if asking, !permission { session.held.insert(tab) } }
     /// Only if it's still the one being asked: a late click never answers the next question.
     private var asking: Bool { session.question?.id == id }
     public func answer(_ choice: Choice) { if asking, answers.indices.contains(choice.id) { session.answer(answers[choice.id]) } }

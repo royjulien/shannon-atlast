@@ -51,6 +51,7 @@ final class GuestCode {
 
 extension Session {
     /// The tab is yours for now: the one a question sent you to, or one you began to sign in on while it waits.
+    /// It can be another than the one it named: you click where you need to be.
     func isYours(_ tab: BrowserTab) -> Bool { question != nil && (question?.tab == tab.id || held.contains(tab.id)) }
 }
 
@@ -89,6 +90,23 @@ extension ClaudeTools {
 /// Which files on this Mac an AI's tabs may show without asking you: its own project's, and what programs made in
 /// the Mac's folders for temporary files. A page can show any file, whatever the AI's own rules let it read.
 enum AIFiles {
+    /// The file as it's loaded, and the folder its page can show others from: the project's, or the file's own.
+    static func reach(_ url: URL, folders: [String], home: String = NSHomeDirectory()) -> (file: URL, folder: URL) {
+        guard let path = real(url.path) else { return (url, url) }
+        func opens(_ folder: String) -> (URL, URL) {
+            let folder = URL(fileURLWithPath: folder, isDirectory: true)
+            // Reached through a link, it's named as it is: its folder is what's opened.
+            guard url.path != path, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return (url, folder) }
+            parts.path = path
+            return (parts.url ?? url, folder)
+        }
+        if let folder = folders.first(where: { allows(url, folder: $0, home: home, temporary: []) }).flatMap(real) { return opens(folder) }
+        let beside = (path as NSString).deletingLastPathComponent
+        // Not everything in your home folder, or in the one all programs share.
+        if real(home).map({ holds(beside, $0) }) != false || ["/private/tmp", "/private/var/tmp"].contains(beside) { return (url, url) }
+        return opens(beside)
+    }
+
     static func allows(_ url: URL, folder: String?, home: String = NSHomeDirectory(), temporary: [String] = ["/private/tmp", "/private/var/folders"]) -> Bool {
         guard url.isFileURL, url.host() == nil || url.host() == "" || url.host() == "localhost", let path = real(url.path) else { return false }
         if temporary.contains(where: { holds($0, path) }) { return true }
@@ -107,9 +125,15 @@ enum AIFiles {
 }
 
 extension Session {
+    /// Its project's folder and the one its chat works in. What it says of itself counts only where Shannon can't tell.
+    var folders: [String] {
+        guard let caller else { return [] }
+        return AppState.shared.profileKeeper?.folders(of: caller) ?? [caller.folder].compactMap { $0 }
+    }
+
     /// Whether it may show this address: any but a file outside its project, which you're asked about.
     func mayShow(_ url: URL) -> Bool {
-        !url.isFileURL || AIFiles.allows(url, folder: caller?.folder) || allowedFiles.contains(url.standardizedFileURL.path)
+        !url.isFileURL || AIFiles.allows(url, folder: nil) || folders.contains { AIFiles.allows(url, folder: $0) } || allowedFiles.contains(url.standardizedFileURL.path)
     }
 
     func askToShow(_ url: URL) async throws {

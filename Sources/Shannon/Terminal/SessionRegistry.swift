@@ -97,10 +97,11 @@ final class SessionRegistry {
         var current = pid
         for _ in 0..<16 where current > 1 {
             if let pane = shells[current] { return pane }
-            guard let parent = ProcessInspector.parent(of: current) else { return nil }
+            guard let parent = ProcessInspector.parent(of: current) else { break }
             current = parent
         }
-        return nil
+        // Its parent ended before it did: the Mac still knows the terminal it was started in.
+        return shells[getsid(pid)]
     }
 
     func currentDirectory(of paneID: UUID) -> String? { sessions[paneID]?.currentDirectory }

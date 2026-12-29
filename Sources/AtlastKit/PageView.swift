@@ -5,7 +5,10 @@ import WebKit
 /// or the page there now did, and when you last used the page yourself.
 final class PageView: WKWebView {
     /// The load under way was asked for here, not by the page.
-    private(set) var isAsked = false
+    var isAsked: Bool { asked != nil }
+    /// That load: another one that ends, or never arrives, says nothing about it.
+    private var asked: Asked?
+    private enum Asked { case now, load(WKNavigation) }
     private(set) var usedAt = Date.distantPast
 
     /// The address to show. A page can start going to your bank's and never arrive: with that address over it, what it
@@ -15,18 +18,28 @@ final class PageView: WKWebView {
         return value(forKey: "_committedURL") as? URL
     }
 
-    /// It arrived, or won't.
-    func settled() { isAsked = false }
+    /// It arrived, or won't. Nil: whatever was under way is over.
+    func settled(_ load: WKNavigation?) {
+        if let load, case .load(let mine) = asked, mine !== load { return }
+        asked = nil
+    }
 
-    private func asking<T>(_ go: () -> T?) -> T? {
-        let before = isAsked
-        isAsked = true // the address changes while it's being asked
+    private func asking(_ go: () -> WKNavigation?) -> WKNavigation? {
+        let before = asked
+        asked = .now // the address changes while it's being asked
         let started = go()
-        if started == nil { isAsked = before }
+        asked = started.map(Asked.load) ?? before
         return started
     }
 
-    override func load(_ request: URLRequest) -> WKNavigation? { asking { super.load(request) } }
+    override func load(_ request: URLRequest) -> WKNavigation? {
+        // A file in an AI's tab can show the ones beside it or in its project, not any picture on this Mac.
+        if let url = request.url, url.isFileURL, let session = (navigationDelegate as? TabDelegate)?.session {
+            let (file, folder) = AIFiles.reach(url, folders: session.folders)
+            return loadFileURL(file, allowingReadAccessTo: folder)
+        }
+        return asking { super.load(request) }
+    }
     override func loadFileURL(_ url: URL, allowingReadAccessTo folder: URL) -> WKNavigation? { asking { super.loadFileURL(url, allowingReadAccessTo: folder) } }
     override func goBack() -> WKNavigation? { asking { super.goBack() } }
     override func goForward() -> WKNavigation? { asking { super.goForward() } }
@@ -39,12 +52,16 @@ final class PageView: WKWebView {
     // MARK: Pop-ups and messages
 
     /// You clicked or typed in it a moment ago: what it opens now, you asked for.
-    var isInUse: Bool { Date.now.timeIntervalSince(usedAt) < 10 }
+    var isInUse: Bool { isInUse(within: 10) }
+    func isInUse(within seconds: Double) -> Bool { Date.now.timeIntervalSince(usedAt) < seconds }
     /// What it opened, and said, since you last used it.
     private var opened = 0, said = 0
     private(set) var isSilenced = false
 
-    private func used() { (usedAt, opened) = (.now, 0) }
+    private func used() {
+        (usedAt, opened, said) = (.now, 0, 0)
+        (navigationDelegate as? TabDelegate)?.used()
+    }
     override func mouseDown(with event: NSEvent) { used(); super.mouseDown(with: event) }
     override func rightMouseDown(with event: NSEvent) { used(); super.rightMouseDown(with: event) }
     override func otherMouseDown(with event: NSEvent) { used(); super.otherMouseDown(with: event) }
