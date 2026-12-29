@@ -135,6 +135,20 @@ final class ShannonTerminalView: LocalProcessTerminalView {
         nativeBackgroundColor = bg
     }
 
+    /// How many times something was drawn: the same number, the same screen.
+    private(set) var writes = 0
+
+    /// Drawn by Shannon itself, not by what runs here.
+    func show(_ text: String) {
+        feed(text: text)
+        writes += 1
+    }
+
+    func clear() {
+        getTerminal().resetToInitialState()
+        writes += 1
+    }
+
     private var lastOutputSignal = Date.distantPast
     #if DEBUG
     private static let logsOutput = ProcessInfo.processInfo.environment["SHANNON_LOG_OUTPUT"] == "1"
@@ -148,6 +162,7 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     /// thousands of times a second.
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
+        writes += 1
         #if DEBUG
         if Self.logsOutput {
             let lf = slice.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
@@ -405,15 +420,19 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// was typed there: the grey suggestion Claude offers, read off the screen.
     /// How many "[Image #N]" Claude Code's input box holds: a pasted image's path becomes one
     /// once Claude has read the file. Nil when the box isn't on screen.
-    /// The screen as text, top to bottom.
+    /// The screen as text, top to bottom. Read again only once something was drawn, or it was scrolled or resized:
+    /// every chat's is looked at each second, and most are still.
     func screenRows() -> [String] {
-        let t = view.getTerminal()
-        return (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        let t = view.getTerminal(), now = [view.writes, t.cols, t.rows, t.getTopVisibleRow()]
+        if let screen, screen.of == now { return screen.rows }
+        let rows = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        screen = (now, rows)
+        return rows
     }
+    private var screen: (of: [Int], rows: [String])?
 
     func pastedImageCount() -> Int? {
-        let t = view.getTerminal()
-        let lines = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        let lines = screenRows()
         // The box: from the "❯" line under a rule, to the next rule.
         guard let start = lines.indices.reversed().first(where: { i in
             i > 0 && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯") && lines[i - 1].contains("──")

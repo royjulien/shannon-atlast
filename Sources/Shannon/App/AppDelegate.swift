@@ -581,7 +581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func clearScrollback(_ sender: Any?) {
         showSession()
         guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID) else { return }
-        s.view.getTerminal().resetToInitialState()
+        s.view.clear()
         s.view.send(txt: "\u{0C}") // ^L: let the shell redraw its prompt
     }
 

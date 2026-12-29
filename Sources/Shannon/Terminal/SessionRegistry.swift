@@ -161,7 +161,7 @@ final class SessionRegistry {
         if code == 0 || code == nil {
             model?.closePane(s.paneID)
         } else {
-            s.view.feed(text: "\r\n\u{1b}[2m[Process exited with code \(code!)]\u{1b}[0m\r\n")
+            s.view.show("\r\n\u{1b}[2m[Process exited with code \(code!)]\u{1b}[0m\r\n")
         }
     }
 }
