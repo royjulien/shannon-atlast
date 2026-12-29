@@ -42,13 +42,19 @@ final class OtherAIWatcher {
 
     static let mirrors = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches/Shannon/mirrors")
 
-    /// The snapshot for the foreground group, or nil when no other AI runs there. `screen` gives the
+    /// A program that isn't an AI (a build, a server) is looked at once, not every second.
+    var resting: pid_t? { Date().timeIntervalSince(notAI.at) < 10 ? notAI.group : nil }
+
+    /// The snapshot for the foreground group (nil: none to follow), or nil when no other AI runs there. `screen` gives the
     /// terminal's last rows, read only to see if the AI is asking you something.
-    func update(foregroundPGID: pid_t?, cwd fallbackCwd: String?, screen: () -> [String]) -> AgentSnapshot? {
-        guard let pgid = foregroundPGID else { reset(); return nil }
-        // A program that isn't an AI (a build, a server) is looked at once, not every second.
-        if pgid == notAI.group, Date().timeIntervalSince(notAI.at) < 10 { return nil }
-        guard let (found, which) = Self.process(inGroup: pgid) else { reset(); notAI = (pgid, Date()); return nil }
+    func update(_ look: ProcessLook, group: pid_t?, cwd fallbackCwd: String?, screen: () -> [String]) -> AgentSnapshot? {
+        guard let group else { reset(); return nil }
+        let found: pid_t, which: AIProvider
+        switch look.otherAI {
+        case .notLooked: return nil
+        case .none: reset(); notAI = (group, Date()); return nil
+        case .found(let pid, let ai): (found, which) = (pid, ai)
+        }
         if found != pid {
             reset()
             pid = found
@@ -173,7 +179,7 @@ final class OtherAIWatcher {
     }
 
     /// The AI's process in the group: its leader, or a child (Codex and Gemini run under node).
-    static func process(inGroup pgid: pid_t) -> (pid_t, AIProvider)? {
+    nonisolated static func process(inGroup pgid: pid_t) -> (pid_t, AIProvider)? {
         for candidate in [pgid] + ProcessInspector.children(of: pgid) {
             let args = ProcessInspector.arguments(of: candidate) ?? []
             let line = args.prefix(3).map { ($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "") }.joined(separator: " ")

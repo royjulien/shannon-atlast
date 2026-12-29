@@ -44,8 +44,8 @@ struct ProseText: NSViewRepresentable {
         let measurer = TextMeasurer()
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-            if let url = link as? URL, url.scheme == ProseText.runScheme {
-                let command = String(url.absoluteString.dropFirst(ProseText.runScheme.count + 1)).removingPercentEncoding ?? ""
+            // Only what Shannon marked itself as a command: an answer can hold any link, whatever it says it opens.
+            if let command = textView.textStorage?.attribute(.proseCommand, at: charIndex, effectiveRange: nil) as? String {
                 run?(command, false)
                 return true
             }
@@ -53,11 +53,8 @@ struct ProseText: NSViewRepresentable {
                 fileAction?(String(url.absoluteString.dropFirst(ProseText.editScheme.count + 1)).removingPercentEncoding ?? "", .edit)
                 return true
             }
-            if let url = link as? URL, WebBrowser.isWeb(url) {
-                WebBrowser.open(url)
-                return true
-            }
-            guard let url = link as? URL, url.scheme == ProseText.fileScheme else { return false }
+            guard let url = link as? URL else { return true }
+            guard url.scheme == ProseText.fileScheme else { WebBrowser.open(url); return true }
             let reference = String(url.absoluteString.dropFirst(ProseText.fileScheme.count + 1)).removingPercentEncoding ?? ""
             openFile?(reference)
             return true
@@ -65,7 +62,8 @@ struct ProseText: NSViewRepresentable {
     }
 
     static let fileScheme = "shannon-file"
-    static let runScheme = "shannon-run"
+    /// Where "▶ Run" leads: nowhere by itself (see `proseCommand`).
+    private static let runLink = URL(string: "shannon-run:")!
     static let editScheme = "shannon-edit"
 
     /// The file a link at `index` names, if it's a file link.
@@ -231,13 +229,11 @@ struct ProseText: NSViewRepresentable {
                     ]))
                 }
             }
-            if canRun, intent.contains(.code), run.link == nil, let command = ShellCommand.inlineRunnable(piece),
-               let encoded = command.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-               let url = URL(string: runScheme + ":" + encoded) {
+            if canRun, intent.contains(.code), run.link == nil, let command = ShellCommand.inlineRunnable(piece) {
                 out.append(NSAttributedString(string: " ", attributes: base))
                 out.append(NSAttributedString(string: "▶ Run", attributes: [
                     .font: NSFont.systemFont(ofSize: 12 * scale, weight: .medium),
-                    .foregroundColor: Theme.textMuted, .link: url,
+                    .foregroundColor: Theme.textMuted, .link: runLink, .proseCommand: command,
                     .toolTip: "Run it in a terminal below the chat. Claude hears how it went",
                 ]))
             }
@@ -259,6 +255,8 @@ enum ProseMark: Int { case quote, rule }
 extension NSAttributedString.Key {
     /// Marks a quote (a bar on its left) or a rule (a line across), drawn by ProseTextView.
     static let proseMark = NSAttributedString.Key("ShannonProseMark")
+    /// The command a "▶ Run" runs.
+    static let proseCommand = NSAttributedString.Key("ShannonProseCommand")
 }
 
 final class ProseTextView: CoverableTextView {

@@ -62,6 +62,7 @@ public enum ShellCommand {
     /// block, or an untagged one of a few lines that reads like a command. A leading
     /// "$ " prompt is dropped, and so is Claude Code's "! " (run it from Claude's prompt).
     public static func runnable(language: String?, code: String) -> String? {
+        guard !TypedText.hides(code) else { return nil }
         let lines = code.components(separatedBy: "\n")
             .map(dropPrompt)
             .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -89,6 +90,7 @@ public enum ShellCommand {
     /// one line, at least two words, starting with a known program or a `./script`.
     /// A leading "$ " or "! " is dropped.
     public static func inlineRunnable(_ span: String) -> String? {
+        guard !TypedText.hides(span) else { return nil }
         let command = dropPrompt(span).trimmingCharacters(in: .whitespaces)
         guard !command.contains("\n"), !command.contains("`"), command.count < 400 else { return nil }
         let words = command.split(separator: " ")

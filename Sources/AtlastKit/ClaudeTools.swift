@@ -127,7 +127,7 @@ enum ClaudeTools {
         default: break
         }
         if session.paused && name != "request_user" {
-            return error("The user has paused you in the browser. Wait, or ask them to resume with request_user.")
+            return error("The user has paused you in the browser. Do what you can without it, then tell them: they press Go on, where they see your tabs, when you may use it again.")
         }
         session.lastCall = .now
         if session.resting {
@@ -142,32 +142,28 @@ enum ClaudeTools {
             }
         }
         if session.state != .needsYou { session.state = .working }
-        defer { if session.state == .working { session.state = .idle } }
+        session.calls += 1
+        defer {
+            session.calls -= 1
+            if session.calls == 0, session.state == .working { session.state = .idle }
+        }
         do {
             switch name {
             case "tab_open":
-                let profile = try await session.settleProfile()
-                let tab = browser.makeTab(in: profile, session: session)
-                session.add(tab)
-                if let input = args["url"] as? String, let url = Atlast.url(from: input) {
-                    session.record("Opening \(url.host() ?? input)")
-                    tab.webView.load(URLRequest(url: url))
-                    await settle(tab, max: 6, navigating: true)
-                    return text("Profile: \(profile.name)\n" + (try await page(tab, full: true)))
-                }
-                session.record("Opened a new tab")
-                return text("Opened tab \(tab.claudeRef ?? "") in the \(profile.name) profile")
+                let tab = try await open(args["url"] as? String, session: session, browser: browser, max: 6), profile = tab.profile?.name ?? "?"
+                return text(args["url"] is String ? "Profile: \(profile)\n" + (try await page(tab, full: true)) : "Opened tab \(tab.claudeRef ?? "") in the \(profile) profile")
             case "tabs_list":
-                let lines = session.tabs.map { "\($0.claudeRef ?? "") · \($0.displayTitle) · \($0.url?.absoluteString ?? "blank") · profile \($0.profile?.name ?? "?")" }
+                let lines = session.tabs.map { "\($0.claudeRef ?? "") · \(session.isYours($0) ? "the user is using it" : "\($0.displayTitle) · \($0.url?.absoluteString ?? "blank")") · profile \($0.profile?.name ?? "?")" }
                 return text(lines.isEmpty ? "No tabs yet. Use tab_open." : lines.joined(separator: "\n"))
             case "tab_close":
                 let tab = try find(args, session)
+                try gate(tab)
                 browser.close(tab)
                 session.record("Closed \(tab.displayTitle)", inTab: false)
                 return text("Closed \(tab.claudeRef ?? "")")
             case "navigate":
                 let tab = try find(args, session)
-                try go(tab, to: args["url"] as? String ?? "", session: session)
+                try await go(tab, to: args["url"] as? String ?? "", session: session)
                 await settle(tab, max: 6, navigating: true)
                 return text(try await page(tab, full: true))
             case "snapshot":
@@ -207,9 +203,11 @@ enum ClaudeTools {
                 return try await screenshot(tab)
             case "console_read":
                 let tab = try find(args, session)
+                try gate(tab)
                 let logs = try await tab.webView.evaluateJavaScript(
                     "(() => { const l = window.__atlastConsole || []; window.__atlastConsole = []; return l.join('\\n'); })()",
                     in: nil, contentWorld: .page) as? String ?? ""
+                try gate(tab)
                 return text(logs.isEmpty ? "No console messages." : logs)
             case "run":
                 let tab = try find(args, session)
@@ -218,14 +216,13 @@ enum ClaudeTools {
             case "eval_js":
                 let tab = try find(args, session)
                 session.record("Running a script in \(tab.displayTitle)")
-                let result = try await tab.webView.callAsyncJavaScript(
-                    args["code"] as? String ?? "", arguments: [:], in: nil, contentWorld: .page)
-                return text(stringify(result))
+                return text(stringify(try await pageCode(tab, args["code"] as? String ?? "")))
             case "request_user":
                 let question = args["question"] as? String ?? "Can you help?"
                 let choices = args["choices"] as? [String] ?? []
-                let ref = (args["tab"] as? String).flatMap { ref in session.tabs.first { $0.claudeRef == ref } }
-                return text(await session.ask(question, steps: args["steps"] as? [String] ?? [], choices: choices, tab: ref?.id))
+                // One that isn't there would leave the user's page open to you while they sign in.
+                let tab = try (args["tab"] as? String).flatMap { $0.isEmpty ? nil : $0 }.map { _ in try find(args, session) }
+                return text(await session.ask(question, steps: args["steps"] as? [String] ?? [], choices: choices, tab: tab?.id))
             case "profiles_list":
                 let rules = session.rules, yours = session.profile?.id
                 let names = browser.profiles.map { profile in
@@ -259,6 +256,7 @@ enum ClaudeTools {
     /// Does one action and waits until the page has settled after it. Used by click, type,
     /// wait_for and scroll on their own, and by each step of act.
     static func perform(_ step: [String: Any], in tab: BrowserTab, session: Session, browser: Browser) async throws {
+        try gate(tab)
         let action = step["action"] as? String ?? ""
         let ref = step["ref"] as? String ?? ""
         let input = step["text"] as? String ?? ""
@@ -304,6 +302,7 @@ enum ClaudeTools {
             session.record(gone ? "Waiting for “\(input.prefix(40))” to go" : "Waiting for “\(input.prefix(40))”")
             let start = Date.now
             while true {
+                try gate(tab)
                 if !tab.isLoading, let shows = try? await value(tab, Automation.contains, ["text": input]) as? Bool, shows != gone {
                     break
                 }
@@ -315,7 +314,7 @@ enum ClaudeTools {
             }
             await settle(tab, max: 1)
         case "navigate":
-            try go(tab, to: step["url"] as? String ?? "", session: session)
+            try await go(tab, to: step["url"] as? String ?? "", session: session)
             await settle(tab, max: 6, navigating: true)
         default:
             throw ToolError(message: "Unknown action “\(action)”.")
@@ -329,13 +328,31 @@ enum ClaudeTools {
         return action + detail
     }
 
-    static func go(_ tab: BrowserTab, to target: String, session: Session) throws {
+    /// A new tab of the session's, at an address if one's given.
+    static func open(_ target: String?, session: Session, browser: Browser, max: Double) async throws -> BrowserTab {
+        let url = target.flatMap(Atlast.url(from:))
+        let profile = try await session.settleProfile()
+        if let url { try await session.askToShow(url) }
+        try gate(session) // you may have been asked something, and the AI gone since
+        let tab = browser.makeTab(in: profile, session: session)
+        session.add(tab)
+        session.record(url.map { "Opening \($0.host() ?? target ?? "")" } ?? "Opened a new tab")
+        guard let url else { return tab }
+        tab.webView.load(URLRequest(url: url))
+        await settle(tab, max: max, navigating: true)
+        return tab
+    }
+
+    static func go(_ tab: BrowserTab, to target: String, session: Session) async throws {
+        try gate(tab)
         switch target {
         case "back": tab.webView.goBack()
         case "forward": tab.webView.goForward()
         case "reload": tab.webView.reload()
         default:
             guard let url = Atlast.url(from: target) else { throw ToolError(message: "Not a URL: \(target)") }
+            try await session.askToShow(url)
+            try gate(tab)
             session.record("Opening \(url.host() ?? target)")
             tab.webView.load(URLRequest(url: url))
         }
@@ -349,6 +366,7 @@ enum ClaudeTools {
         try? await Task.sleep(for: .milliseconds(navigating ? 120 : 40))
         var navigated = navigating
         while Date.now.timeIntervalSince(start) < 25 {
+            guard (try? gate(tab)) != nil else { return }
             if tab.isLoading {
                 navigated = true
                 try? await Task.sleep(for: .milliseconds(40))
@@ -461,12 +479,16 @@ enum ClaudeTools {
 
     /// Runs one of Atlast's scripts in its private script world, after the shared setup.
     static func value(_ tab: BrowserTab, _ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
+        try gate(tab)
+        let answer: Any?
         do {
-            return try await tab.webView.callAsyncJavaScript(Automation.core + body, arguments: arguments, in: nil, contentWorld: .defaultClient)
+            answer = try await tab.webView.callAsyncJavaScript(Automation.core + body, arguments: arguments, in: nil, contentWorld: .defaultClient)
         } catch {
             let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
             throw ToolError(message: message.replacingOccurrences(of: "Error: ", with: ""))
         }
+        try gate(tab)
+        return answer
     }
 
     private static func run(_ tab: BrowserTab, _ body: String, _ arguments: [String: Any] = [:]) async throws {
@@ -488,9 +510,11 @@ enum ClaudeTools {
     }
 
     private static func screenshot(_ tab: BrowserTab) async throws -> [String: Any] {
+        try gate(tab)
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = NSNumber(value: min(1280, Double(tab.webView.bounds.width)))
         let image = try await tab.webView.takeSnapshot(configuration: config)
+        try gate(tab)
         guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
               let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.7]) else {
             throw ToolError(message: "Could not capture the tab.")

@@ -428,7 +428,7 @@ struct FileEditorBar: View {
                 Button("Save") { editor?.save() }.buttonStyle(.look(.plain, height: 24))
             }
             LookIcon("arrow.up.forward.app", "Open in its app", size: 13, box: 24) {
-                OtherApp.open(URL(fileURLWithPath: state.path))
+                AppModel.openInItsApp(state.path)
             }
             LookIcon("folder", "Show in Finder", size: 13, box: 24) {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.path)])

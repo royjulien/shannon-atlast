@@ -44,6 +44,8 @@ public protocol ProfileKeeper: AnyObject {
     func profileRules(for caller: ClaudeCaller) -> ProfileRules?
     func bind(profile: String, for caller: ClaudeCaller)
     func alsoAllow(profile: String, for caller: ClaudeCaller)
+    /// Its project's folder and its chat's; nil for one it doesn't know.
+    func folders(of caller: ClaudeCaller) -> [String]?
     /// Whether it's in the middle of a turn; nil for one it doesn't know.
     func isWorking(_ caller: ClaudeCaller) -> Bool?
     /// The chat it runs in; nil outside Shannon.

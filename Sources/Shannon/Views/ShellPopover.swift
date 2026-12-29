@@ -55,7 +55,7 @@ struct ShellPopover: View {
                     Text(status).font(Look.body).foregroundStyle(.look(shell.status == .failed ? Look.danger : Look.muted)).lineLimit(1)
                 }
                 Spacer(minLength: 12)
-                if let file = shell.outputFile { Button("Open all of it") { OtherApp.open(URL(fileURLWithPath: file)) }.buttonStyle(.look(.plain, height: 28)) }
+                if let file = shell.outputFile { Button("Open all of it") { AppModel.openInItsApp(file) }.buttonStyle(.look(.plain, height: 28)) }
             }
             .padding(.leading, 16)
             .padding(.trailing, 12)

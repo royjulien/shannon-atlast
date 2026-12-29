@@ -34,7 +34,7 @@ struct ClaudeWall: View {
 
     private func heading(_ count: Int, _ done: Bool) -> some View {
         let these = count == 1 ? "1 tab" : "\(count) tabs"
-        let title = done ? "Claude is done with \(count == 1 ? "this tab" : "these \(these)")" : session.paused ? "Claude has stopped in \(these)" : "Claude is using \(these)"
+        let title = session.paused ? "You paused Claude in \(these)" : done ? "Claude is done with \(count == 1 ? "this tab" : "these \(these)")" : "Claude is using \(these)"
         return VStack(alignment: .leading, spacing: 2) {
             Text(title).title().foregroundStyle(.look(Look.text)).lineLimit(1)
             Text("For “\(session.title)”. Click one to \(done ? "open" : "watch") it.").font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
@@ -42,11 +42,11 @@ struct ClaudeWall: View {
     }
 
     @ViewBuilder private func actions(_ done: Bool) -> some View {
+        // Paused stays paused, whatever it does next: the way out is always here.
+        if session.paused || !done { Button(session.paused ? "Go on" : "Pause all") { session.paused.toggle() }.buttonStyle(.look) }
         if done {
             Button("Keep them") { browser.keepTabs(of: session) }.buttonStyle(.look)
             Button("Close them") { browser.closeClaudeTabs(of: session) }.buttonStyle(.look)
-        } else {
-            Button(session.paused ? "Go on" : "Pause all") { session.paused.toggle() }.buttonStyle(.look)
         }
         Button("Back to your page") { browser.seen = nil }.buttonStyle(.look)
     }

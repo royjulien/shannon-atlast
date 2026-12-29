@@ -255,6 +255,16 @@ final class DebugChannel {
                     if let up = mouse(.leftMouseUp, at: point, in: window) { page.mouseUp(with: up) }
                 }
             }
+        case "pageType":
+            // pageType <text>|down|return: keys pressed in the page itself, as a person types (its events are trusted).
+            if let window = debugWindow, let page = views(WKWebView.self, in: window.contentView!).first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
+                window.makeFirstResponder(page)
+                let named: [String: (UInt16, String)] = ["down": (125, String(UnicodeScalar(NSDownArrowFunctionKey)!)), "return": (36, "\r")]
+                for (code, text) in named[a1].map({ [$0] }) ?? a1.map({ (UInt16(0), String($0)) }) {
+                    if let down = key(.keyDown, code, text, code == 125 ? [.function, .numericPad] : [], in: window) { page.keyDown(with: down) }
+                    if let up = key(.keyUp, code, text, [], in: window) { page.keyUp(with: up) }
+                }
+            }
         case "privateTab":
             // privateTab: as ⌥⌘N, in the first window.
             if let w = keyWindowID { model.showPage(in: w); model.atlast(w).newPrivateTab() }

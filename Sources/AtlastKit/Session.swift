@@ -34,6 +34,10 @@ final class Session: Identifiable {
     var switchedProfile: String?
     var approvedProfiles: Set<String> = []
     @ObservationIgnored var choosing: Task<Profile, Error>?
+    /// Tabs you began to sign in on while a question waits (TabHands).
+    @ObservationIgnored var held: Set<UUID> = []
+    /// Files outside its project you let it open.
+    @ObservationIgnored var allowedFiles: Set<String> = []
     var tabs: [BrowserTab] = []
     var activeTabID: BrowserTab.ID? { didSet { activeTabSince = .now } }
     /// When Claude last went to a tab of its own.
@@ -41,6 +45,8 @@ final class Session: Identifiable {
     var state: State = .idle
     /// When Claude last used the browser; and whether its tabs rest meanwhile (Offscreen.rest).
     @ObservationIgnored var lastCall = Date.now
+    /// What it's having done right now: several at once, sometimes.
+    @ObservationIgnored var calls = 0
     @ObservationIgnored var resting = false
     var status = "Connected"
     var question: Question?
@@ -93,11 +99,12 @@ final class Session: Identifiable {
     }
 
     /// A question about a page (a code to enter, a sign-in): once you've been in that page and it moves on
-    /// (the code went through, you're signed in), that's the answer; nobody has to come back and say so.
+    /// (the code went through, you're signed in), that's the answer; nobody has to come back and say so. A page that
+    /// asks for the next thing (the password after the email, then a code) isn't the end: the tab stays yours.
     private func watchPage(_ tabID: UUID, answering asked: UUID) {
         Task { @MainActor [weak self] in
             var start: URL?
-            var touched = false
+            var touched = false, calm = 0
             while let self, self.question?.id == asked {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard self.question?.id == asked else { return }
@@ -107,7 +114,11 @@ final class Session: Identifiable {
                 if start == nil { start = here; continue }
                 if let window = page.window, let responder = window.firstResponder as? NSView,
                    responder === page || responder.isDescendant(of: page) { touched = true }
-                guard touched, !page.isLoading, let here, here != start else { continue }
+                guard touched, !page.isLoading, let here, here != start else { calm = 0; continue }
+                // A sign-in page draws its fields a moment after it's loaded.
+                calm += 1
+                guard calm > 3, (page as? PageView)?.isInUse(within: 1.5) != true, await !Autofill.shared.asksForMore(page),
+                      self.question?.id == asked, !page.isLoading, Self.page(page.url) == here else { continue }
                 self.answer("Done: the user acted in the page and it moved on, to \(here.absoluteString). Check it before going on.")
                 return
             }
@@ -123,9 +134,11 @@ final class Session: Identifiable {
 
     func answer(_ reply: String) {
         guard let question else { return }
-        self.question = nil
-        if state == .needsYou { state = .working }
+        // First, while the tab is still yours: what you filled in there is taken out again.
         Autofill.shared.claudeGoesOn(self)
+        self.question = nil
+        held = []
+        if state == .needsYou { state = .working }
         record("You answered: \(question.profiles.first { $0.id == reply }?.name ?? reply)", inTab: false)
         question.continuation.resume(returning: reply)
     }

@@ -131,19 +131,25 @@ private struct CodeBlock: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .frame(height: 36)
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(colored)
-                    .font(Theme.readerCode(12))
-                    .lineSpacing(3)
-                    .fixedSize()
-                    .padding(.horizontal, 12)
-                    .padding(.top, 2)
-                    .padding(.bottom, 12)
+            // What Run would run is there to be read, all of it; other code scrolls sideways.
+            if command != nil {
+                text.fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { text.fixedSize() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
         .clipShape(RoundedRectangle(cornerRadius: Look.medium, style: .continuous))
+    }
+
+    private var text: some View {
+        Text(colored)
+            .font(Theme.readerCode(12))
+            .lineSpacing(3)
+            .padding(.horizontal, 12)
+            .padding(.top, 2)
+            .padding(.bottom, 12)
     }
 
     private var colored: AttributedString {

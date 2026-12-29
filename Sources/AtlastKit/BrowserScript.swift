@@ -1,5 +1,4 @@
 import Foundation
-import JavaScriptCore
 import WebKit
 
 /// The `run` tool: a whole job in one call. Claude writes a short async JavaScript program against a small
@@ -11,9 +10,8 @@ import WebKit
 final class BrowserScript {
     private let session: Session
     private let browser: Browser
-    private let context: JSContext
+    private let engine = ScriptEngine()
     private var tab: BrowserTab
-    private var logs: [String] = []
     private var stopped: String?
     private var finish: CheckedContinuation<(ok: Bool, value: String), Never>?
     private var steps = 0
@@ -26,7 +24,6 @@ final class BrowserScript {
         self.session = session
         self.browser = browser
         self.tab = tab
-        context = JSContext()!
     }
 
     static func run(_ code: String, timeout: Double, session: Session, browser: Browser, tab: BrowserTab) async -> [String: Any] {
@@ -36,24 +33,33 @@ final class BrowserScript {
 
     private func start(_ code: String, timeout: Double) async -> [String: Any] {
         let began = Date.now
-        install()
         let outcome = await withCheckedContinuation { (done: CheckedContinuation<(ok: Bool, value: String), Never>) in
             finish = done
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(timeout))
                 self?.end(ok: false, "Stopped after \(Int(timeout)) s. Pass a longer timeout (up to \(Int(Self.longestLimit))) if it needs more.")
             }
-            context.evaluateScript("(async () => {\n" + code + "\n})().then(r => __done(true, r === undefined ? 'null' : JSON.stringify(r)), e => __done(false, (e && e.message) ? e.message + (!e.__step && e.line > 1 ? ' (line ' + (e.line - 1) + ')' : '') : String(e)))")
+            // Pausing it, or closing the chat, stops it at once, even when it asks for nothing.
+            Task { @MainActor [weak self] in
+                while let self, finish != nil {
+                    do { try ClaudeTools.gate(session) } catch { return end(ok: false, (error as? ToolError)?.message ?? "Stopped.") }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+            }
+            // Held until it's over: the engine answers to it.
+            engine.start(prelude: Self.prelude, code: code, step: { id, op, json in self.call(id, op, json) }, done: { ok, value in self.end(ok: ok, value) })
         }
+        let logs = engine.logs
+        engine.stop(stopped ?? "Over.")
         let seconds = Date.now.timeIntervalSince(began)
         var out: [String] = []
         out.append((outcome.ok ? "Done" : "Failed") + " in \(String(format: "%.1f", seconds)) s, \(steps) step\(steps == 1 ? "" : "s").")
         if !outcome.ok { out.append("Error: " + outcome.value) }
         else if outcome.value != "null" { out.append("Result: " + String(outcome.value.prefix(20_000)) + (outcome.value.count > 20_000 ? " … (cut)" : "")) }
-        if !logs.isEmpty { out.append("Log:\n" + logs.suffix(200).joined(separator: "\n")) }
+        if !logs.isEmpty { out.append("Log:\n" + logs.joined(separator: "\n")) }
         // Where it ended up, so the next step needs no snapshot.
         if let page = try? await ClaudeTools.page(tab, full: !outcome.ok) { out.append(page) }
-        session.activeTabID = tab.id
+        if session.tabs.contains(where: { $0 === tab }) { session.activeTabID = tab.id }
         return outcome.ok ? ClaudeTools.text(out.joined(separator: "\n\n")) : ClaudeTools.error(out.joined(separator: "\n\n"))
     }
 
@@ -65,26 +71,6 @@ final class BrowserScript {
     }
 
     // MARK: The bridge
-
-    private func install() {
-        context.exceptionHandler = { [weak self] _, exception in
-            let message = exception?.toString() ?? "error"
-            MainActor.assumeIsolated { self?.end(ok: false, message) }
-        }
-        let done: @convention(block) (Bool, String) -> Void = { [weak self] ok, value in
-            MainActor.assumeIsolated { self?.end(ok: ok, value) }
-        }
-        let log: @convention(block) (String) -> Void = { [weak self] line in
-            MainActor.assumeIsolated { self?.logs.append(String(line.prefix(2000))) }
-        }
-        let call: @convention(block) (Int, String, String) -> Void = { [weak self] id, op, json in
-            MainActor.assumeIsolated { self?.call(id, op, json) }
-        }
-        context.setObject(done, forKeyedSubscript: "__done" as NSString)
-        context.setObject(log, forKeyedSubscript: "__log" as NSString)
-        context.setObject(call, forKeyedSubscript: "__swift" as NSString)
-        context.evaluateScript(Self.prelude)
-    }
 
     private func call(_ id: Int, _ op: String, _ json: String) {
         let args = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
@@ -111,7 +97,7 @@ final class BrowserScript {
         } else {
             encoded = "{\"v\":null}"
         }
-        context.objectForKeyedSubscript("__resolve")?.call(withArguments: [id, ok, ok ? encoded : (value as? String ?? "failed")])
+        engine.answer(id, ok: ok, ok ? encoded : (value as? String ?? "failed"))
     }
 
     // MARK: What a program can do
@@ -134,12 +120,13 @@ final class BrowserScript {
 
     private func perform(_ op: String, _ args: [String: Any]) async throws -> Any? {
         if let stopped { throw ToolError(message: stopped) }
-        if session.paused { throw ToolError(message: "The user paused you in the browser.") }
+        try ClaudeTools.gate(session)
         steps += 1
         let tab = try target(args)
+        if op != "open", op != "sleep" { try ClaudeTools.gate(tab) }
         switch op {
         case "goto":
-            try ClaudeTools.go(tab, to: args["url"] as? String ?? "", session: session)
+            try await ClaudeTools.go(tab, to: args["url"] as? String ?? "", session: session)
             await ClaudeTools.settle(tab, max: 8, navigating: true)
             return tab.url?.absoluteString
         case "click", "type", "select", "press", "waitFor", "scroll":
@@ -157,25 +144,11 @@ final class BrowserScript {
             return try await ClaudeTools.value(tab, Automation.table, ["selector": args["selector"] as? String ?? ""])
         case "eval":
             // The page's own world, as eval_js: its variables and frameworks are there.
-            do {
-                return try await tab.webView.callAsyncJavaScript(args["code"] as? String ?? "", arguments: ["arg": args["arg"] ?? NSNull()],
-                                                                 in: nil, contentWorld: .page)
-            } catch {
-                let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
-                throw ToolError(message: message)
-            }
+            return try await ClaudeTools.pageCode(tab, args["code"] as? String ?? "", ["arg": args["arg"] ?? NSNull()])
         case "info":
             return ["url": tab.url?.absoluteString ?? "", "title": tab.displayTitle, "tab": tab.claudeRef ?? ""]
         case "open":
-            let profile = try await session.settleProfile()
-            let made = browser.makeTab(in: profile, session: session)
-            session.add(made)
-            if let input = args["url"] as? String, let url = Atlast.url(from: input) {
-                session.record("Opening \(url.host() ?? input)")
-                made.webView.load(URLRequest(url: url))
-                await ClaudeTools.settle(made, max: 8, navigating: true)
-            }
-            return made.claudeRef
+            return try await ClaudeTools.open(args["url"] as? String, session: session, browser: browser, max: 8).claudeRef
         case "close":
             browser.close(tab)
             return nil

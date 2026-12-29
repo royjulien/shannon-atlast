@@ -79,9 +79,9 @@ final class Reviewing {
 
     /// The files' changes, read from git (off the main thread).
     nonisolated static func diffs(_ files: [ChangedFile], whole: String?, opened: Set<String>, from: String, root: String) -> [DiffPage.Entry] {
-        let plain = ["diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty"]
+        let plain = ["diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty"]
         func text(_ path: String) -> String? {
-            guard let data = FileManager.default.contents(atPath: root + "/" + path), data.count < 5_000_000, !data.prefix(8000).contains(0) else { return nil }
+            guard let data = ProjectFile.read(path, in: root), !data.prefix(8000).contains(0) else { return nil }
             return String(decoding: data, as: UTF8.self)
         }
         if let whole {
@@ -95,11 +95,12 @@ final class Reviewing {
         }
         func waits(_ f: ChangedFile) -> Bool { !opened.contains(f.path) && (f.added + f.removed > long || ChangedFile.isGenerated(f.path)) }
         let read = files.filter { !$0.untracked && !$0.binary && !waits($0) }
-        var byPath: [String: FileDiff] = [:]
+        var byPath: [String: FileDiff] = [:], unread: Set<String> = []
         // A few hundred names at a time: a command line only takes so many.
         for start in stride(from: 0, to: read.count, by: 300) {
             let names = read[start..<min(start + 300, read.count)].flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
-            for diff in FileDiff.parse(GitTools.look(plain + [from, "--"] + names, in: root, timeout: 30) ?? "") { byPath[diff.path] = diff }
+            guard let patch = GitTools.look(plain + [from, "--"] + names, in: root, timeout: 30) else { unread.formUnion(names); continue }
+            for diff in FileDiff.parse(patch) { byPath[diff.path] = diff }
         }
         return files.map { f in
             if f.binary { return .init(path: f.path, oldPath: f.oldPath, kind: f.kind, note: .notText) }
@@ -108,6 +109,7 @@ final class Reviewing {
                 guard let text = text(f.path) else { return .init(path: f.path, kind: .added, note: .notText) }
                 return .init(path: f.path, diff: .whole(text, path: f.path))
             }
+            if unread.contains(f.path) { return .init(path: f.path, oldPath: f.oldPath, kind: f.kind, note: .unread) }
             return .init(path: f.path, diff: byPath[f.path] ?? FileDiff(path: f.path, oldPath: f.oldPath, kind: f.kind))
         }
     }
@@ -127,7 +129,7 @@ final class Reviewing {
 /// The page's text and what each of its lines is, made off the main thread.
 struct DiffPage: @unchecked Sendable {
     struct Entry: Sendable {
-        enum Note: Sendable { case notText, long(Int) }
+        enum Note: Sendable { case notText, unread, long(Int) }
         var path: String
         var diff: FileDiff?
         var note: Note?
@@ -198,6 +200,7 @@ struct DiffPage: @unchecked Sendable {
                     link[.link] = showLong + (entry.path.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
                     put("Show it", link)
                     put("\n", words(13, .regular, Look.muted, note))
+                case .unread: put("What it was before isn’t on this Mac, so what changed can’t be shown.\n", says)
                 case .notText:
                     if let root, let image = picture(root + "/" + entry.path) {
                         let attachment = NSTextAttachment()

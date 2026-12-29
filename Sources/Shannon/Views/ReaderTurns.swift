@@ -450,7 +450,7 @@ private struct MessageFiles: View {
                         .clipShape(RoundedRectangle(cornerRadius: Look.small, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.hairline)))
                         .contentShape(.rect)
-                        .onTapGesture { OtherApp.open(url) }
+                        .onTapGesture { AppModel.openInItsApp(url.path) }
                         .pointerStyle(.link)
                         .help("Open " + url.lastPathComponent)
                 }
@@ -653,7 +653,7 @@ private struct FileItems: View {
     var body: some View {
         Button("Open Below") { actions.openFile?(path) }
         if AppModel.isWebPage(path) { Button("Open in Browser") { AppModel.openOutside(path) } }
-        Button("Open in Its App") { OtherApp.open(URL(fileURLWithPath: path)) }
+        Button("Open in Its App") { AppModel.openInItsApp(path) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
     }
 }

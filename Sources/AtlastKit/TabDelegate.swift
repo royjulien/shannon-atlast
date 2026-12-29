@@ -19,6 +19,9 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         self.tab = tab
     }
 
+    /// You clicked or typed in it. While its AI waits for your answer, that makes it yours.
+    func used() { if let tab, let session, session.question != nil { session.held.insert(tab.id) } }
+
     // MARK: Navigation
 
     /// When the page last came back by itself after its process ended.
@@ -28,6 +31,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// say) needed it. Left alone the tab stays blank. On screen, or one of Claude's, it reloads now; otherwise
     /// it reloads when you go back to it. Once a minute at most, so a page that keeps failing doesn't loop.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        (webView as? PageView)?.settled(nil)
         guard let tab, let url = tab.url ?? asked else { return }
         if let revived, Date().timeIntervalSince(revived) < 60 {
             tab.failure = PageFailure(url: url, reason: "This page stopped working.")
@@ -46,10 +50,19 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// Where it was last sent.
     private var asked: URL?
+    private var goesBack = false
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         if navigationAction.shouldPerformDownload { return .download }
-        if navigationAction.targetFrame?.isMainFrame == true { asked = navigationAction.request.url }
+        // A page of an AI's can lead to a file, or show one in a frame, as well as the AI can ask for it.
+        if let session, let url = navigationAction.request.url, !session.mayShow(url) {
+            if navigationAction.targetFrame?.isMainFrame == true { showIfAllowed(url, in: webView, session) }
+            return .cancel
+        }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            asked = navigationAction.request.url
+            goesBack = navigationAction.navigationType == .backForward
+        }
         if navigationAction.targetFrame?.isMainFrame == true, let host = navigationAction.request.url?.host(),
            Browser.startsWithoutServiceWorker(host) {
             await Browser.forgetServiceWorkers(ofHost: host, in: webView.configuration.websiteDataStore)
@@ -61,6 +74,15 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
             return .cancel
         }
         return .allow
+    }
+
+    /// A link to a file outside the project: you're asked, as when the AI opens one itself.
+    private func showIfAllowed(_ url: URL, in webView: WKWebView, _ session: Session) {
+        guard session.question == nil else { return }
+        Task { [weak self, weak webView] in
+            guard (try? await session.askToShow(url)) != nil, let webView, self?.session === session else { return }
+            webView.load(URLRequest(url: url))
+        }
     }
 
     static func isWheelClick(_ action: WKNavigationAction) -> Bool { action.buttonNumber == 4 } // WebKit counts them 1, 2, 4
@@ -77,8 +99,16 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { tab?.failure = nil }
 
+    private func settled(_ webView: WKWebView, _ load: WKNavigation?) {
+        (webView as? PageView)?.settled(load)
+        tab?.readAddress()
+        PopupWindow.arrived(webView)
+    }
+
     /// It never arrived (no internet, no such site): the tab keeps its address, says why, and can try again.
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let mine = (webView as? PageView)?.isAsked != false
+        settled(webView, navigation)
         let error = error as NSError
         // Stopped, or turned into a download.
         guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled), !(error.domain == "WebKitErrorDomain" && error.code == 102),
@@ -93,7 +123,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak webView] in
                 // Only if nothing was asked for since: you may have gone elsewhere.
                 guard let self, let webView, self.asked == url, !webView.isLoading else { return }
-                webView.load(URLRequest(url: url))
+                if let page = webView as? PageView, !mine { page.loadForPage(URLRequest(url: url)) } else { webView.load(URLRequest(url: url)) }
             }
             if retries == 1 { return } // the first blink doesn't show at all
         }
@@ -106,9 +136,17 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         retries = 0
+        tab?.guestCode.newPage(fromHistory: goesBack)
+        (webView as? PageView)?.newPage()
+        settled(webView, navigation)
         Autofill.shared.navigated(webView)
         GameSounds.shared.left(webView)
     }
+
+    /// Back, or to a heading (#there), inside one page: nothing new arrives, and WebKit names the load the page came with.
+    /// Not when a page only changes its own address (1 and 2).
+    @objc(_webView:navigation:didSameDocumentNavigation:)
+    func moved(_ webView: WKWebView, _ navigation: WKNavigation?, _ kind: Int) { if kind == 0 || kind == 3 { settled(webView, nil) } }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if let profile, session == nil { browser?.save(profile) }
@@ -151,7 +189,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         """
         Task {
             guard let answer = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient) else { return }
-            FaviconStore.shared.loaded(page, host: host, names: (answer as? String).flatMap { URL(string: $0) })
+            FaviconStore.shared.loaded(page, host: host, isPrivate: profile?.isPrivate == true, names: (answer as? String).flatMap { URL(string: $0) })
         }
     }
 
@@ -178,18 +216,29 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let browser, let profile else { return nil }
+        // What you didn't click for doesn't come to the front, nor take the keyboard: it waits as a tab, a few at most.
+        let page = webView as? PageView
+        let onScreen = !unseen(webView) || webView.window?.isVisible == true && !Offscreen.isParked(webView) && !webView.isHiddenOrHasHiddenAncestor
+        let asked = (page?.isInUse != false || Self.isClicked(navigationAction)) && onScreen
+        if session == nil ? !asked && page?.mayOpenAlone() == false : session!.tabs.count >= 40 { return nil }
         let newTab = browser.makeTab(in: profile, session: session, configuration: configuration)
+        if let tab { newTab.guestCode.link(to: tab.guestCode) }
         if let session {
+            // Signing in with another account, say: as much yours as the page it came from.
+            if let tab, session.isYours(tab) { session.held.insert(newTab.id) }
             session.add(newTab)
             session.record("A pop-up opened as \(newTab.claudeRef ?? "a new tab")")
-        } else if windowFeatures.width != nil || windowFeatures.height != nil {
+            // You clicked for it in the page you're looking at (its sign-in with another account): it shows, and closing it comes back here.
+            newTab.returnTo = tab?.id
+            if page?.isInUse == true, let here = AppState.shared.openBrowsers.first(where: { $0.focusedClaudeTabID != nil && $0.focusedClaudeTabID == tab?.id }) { here.focusClaudeTab(newTab) }
+        } else if asked, windowFeatures.width != nil || windowFeatures.height != nil {
             // A sized window (Google or Apple sign-in, payment popups): a small window over this one, as in
             // Chrome, so the tab you're on stays put; it closes itself when done.
             PopupWindow.open(newTab, features: windowFeatures, over: webView.window)
         } else {
             // A link opening a new tab: closing it comes back here.
             newTab.returnTo = tab?.id
-            browser.insert(newTab, in: profile, after: tab, select: true)
+            browser.insert(newTab, in: profile, after: tab, select: asked)
         }
         return newTab.webView
     }
@@ -199,8 +248,32 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         if let tab { browser?.close(tab, in: profile) }
     }
 
+    /// Whether a click is behind it, one that came without the mouse too (VoiceOver, Voice Control).
+    private static func isClicked(_ action: WKNavigationAction) -> Bool {
+        let name = Selector(("_isUserInitiated"))
+        guard action.responds(to: name) else { return false }
+        return unsafeBitCast(action.method(for: name), to: (@convention(c) (AnyObject, Selector) -> Bool).self)(action, name)
+    }
+
     /// What a page asks is one of the app's own dialogs, titled with the site that asks.
-    private func site(_ frame: WKFrameInfo) -> String { frame.request.url?.host().map { "\($0) says" } ?? "This page says" }
+    private func site(_ frame: WKFrameInfo) -> String {
+        let origin = frame.securityOrigin
+        return origin.host.isEmpty ? "This page says" : origin.host + (origin.port > 0 ? ":\(origin.port)" : "") + " says"
+    }
+
+    /// Shows a page's message. One that goes on and on can be told to stop, until its next page.
+    private func says(_ webView: WKWebView, _ frame: WKFrameInfo, _ message: String, _ choices: [String]) async -> Bool {
+        let page = webView as? PageView
+        if page?.isSilenced == true { return false }
+        guard page?.saysAgain() == true else {
+            if choices.count == 1 { await Dialogs.shared.tell(site(frame), message, quiet: unseen(webView), in: webView.window); return true }
+            return await Dialogs.shared.choose(site(frame), message, choices, quiet: unseen(webView), in: webView.window) == choices.count - 1
+        }
+        // Esc is the page's own way out, as in its other messages: stopping them is a click.
+        let picked = await Dialogs.shared.choose(site(frame), message, ["Stop Its Messages"] + choices, out: 1, quiet: unseen(webView), in: webView.window)
+        if picked == 0 { page?.silence() }
+        return picked == choices.count
+    }
 
     /// Not the page in front of you: one of Claude's tabs, or yours in the background.
     private func unseen(_ webView: WKWebView) -> Bool { !AppState.shared.openBrowsers.contains { $0.currentTab?.webView === webView && $0.window === webView.window } }
@@ -210,7 +283,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// A call, a voice note: the card on the page asks you (`SiteAccess`).
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
                  type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
-        SiteAccess.shared.request(.init(type), site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "") {
+        SiteAccess.shared.request(.init(type), site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", once: session != nil) {
             decisionHandler($0 ? .grant : .deny)
         }
     }
@@ -219,27 +292,28 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// WebKit asks its delegate with this, not the method above.
     @objc(_webView:requestSpeechRecognitionPermissionForOrigin:decisionHandler:)
     func webView(_ webView: WKWebView, requestSpeechRecognitionPermissionFor origin: WKSecurityOrigin, decisionHandler: @escaping (Bool) -> Void) {
-        SiteAccess.shared.request(.microphone, site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", decide: decisionHandler)
+        SiteAccess.shared.request(.microphone, site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", once: session != nil, decide: decisionHandler)
     }
 
     /// Where you are, for a map or a store finder: WebKit asks its delegate with this.
     @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo,
                  decisionHandler: @escaping (Bool) -> Void) {
-        SiteAccess.shared.request(.location, site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", decide: decisionHandler)
+        SiteAccess.shared.request(.location, site: SiteAccess.site(origin), on: webView, profile: profile?.home.id ?? "", once: session != nil, decide: decisionHandler)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
-        await Dialogs.shared.tell(site(frame), message, quiet: unseen(webView), in: webView.window)
+        _ = await says(webView, frame, message, ["OK"])
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
-        await Dialogs.shared.confirm(site(frame), message, action: "OK", quiet: unseen(webView), in: webView.window)
+        await says(webView, frame, message, ["Cancel", "OK"])
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo) async -> String? {
-        await Dialogs.shared.prompt(site(frame), prompt, initial: defaultText ?? "", quiet: unseen(webView), in: webView.window)
+        guard (webView as? PageView)?.isSilenced != true else { return nil }
+        return await Dialogs.shared.prompt(site(frame), prompt, initial: defaultText ?? "", quiet: unseen(webView), in: webView.window)
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
@@ -303,10 +377,19 @@ final class PopupWindow: NSObject, NSWindowDelegate {
         }
         window.delegate = self
         observation = tab.webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
-            MainActor.assumeIsolated { self?.window.title = webView.url?.host() ?? "" }
+            MainActor.assumeIsolated { self?.nameWindow(webView) }
         }
         window.makeKeyAndOrderFront(nil)
     }
+
+    /// The site it's on, port and all, from the moment its page is there.
+    private func nameWindow(_ webView: WKWebView) {
+        let url = (webView as? PageView)?.shownURL
+        window.title = url?.host().map { host in url?.port.map { "\(host):\($0)" } ?? host } ?? ""
+    }
+
+    /// Its page arrived: the address didn't change since it was asked for, so nothing else says so.
+    static func arrived(_ webView: WKWebView) { windows.first { $0.tab.webView === webView }?.nameWindow(webView) }
 
     func windowWillClose(_ notification: Notification) {
         observation = nil

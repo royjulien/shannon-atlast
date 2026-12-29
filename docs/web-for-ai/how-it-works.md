@@ -49,7 +49,7 @@ For a quick thing, like signing in or fixing a word in a form, you don't need to
 
 ## Pause it or stop it
 
-- To pause it on the web, right-click its button in the tab row and pick **Pause**. It can still think and write, but it can't touch a page until you pick **Go On**. Other chats go on as before.
+- To pause it on the web, right-click its button in the tab row and pick **Pause**. It can still think and write, but it can't touch a page until you pick **Go On**. A small program it was running in a page stops too. Other chats go on as before.
 - To stop it for good, stop its answer in the chat, as you would for anything else. See [The message field](../ai/message-field.md).
 
 ## When it's done
@@ -89,6 +89,7 @@ It must ask you:
 
 - which profile to use, the first time in a project
 - before it uses any other profile
+- before it opens a file from your Mac that isn't in its project
 - before it adds a job that runs again and again
 
 It's also told to come to you for sign-ins, codes, captchas, payments and unclear choices. Claude may ask before it uses the browser too, depending on the mode the chat is in: see [Questions](../ai/questions.md).

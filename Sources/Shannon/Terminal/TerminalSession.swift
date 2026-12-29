@@ -35,8 +35,35 @@ final class ShannonTerminalView: LocalProcessTerminalView {
             WebBrowser.open(url)
         } else if let file = Self.filePath(link), let onFileLink {
             onFileLink(file, .open)
-        } else {
-            super.requestOpenLink(source: source, link: link, params: params)
+        } else if let url = URL(string: link), url.scheme != nil {
+            WebBrowser.open(url)
+        }
+    }
+
+    // MARK: Pasting
+
+    /// What's copied can hold keys (a page's Copy button puts what it likes there): only its text goes in.
+    override func paste(_ sender: Any) {
+        // Without text it's still a paste: an AI then looks for a picture.
+        guard let text = NSPasteboard.general.string(forType: .string), TypedText.pasted(text) != text else { return super.paste(sender) }
+        pasteText(text)
+    }
+
+    /// Text as a paste, where the program asked to be told of one.
+    func pasteText(_ text: String) {
+        let bracketed = getTerminal().bracketedPasteMode
+        if bracketed { send(txt: "\u{1b}[200~") }
+        send(txt: TypedText.pasted(text))
+        if bracketed { send(txt: "\u{1b}[201~") }
+    }
+
+    /// A program can put text on the clipboard (OSC 52: a copy made in tmux, or on another Mac). It can't read it: what
+    /// you copied last may be a password, and the program at the other end of an ssh is anyone's.
+    private func keepClipboardPrivate() {
+        getTerminal().registerOscHandler(code: 52) { [weak self] data in
+            guard let self, let mark = data.firstIndex(of: UInt8(ascii: ";")),
+                  let copied = Data(base64Encoded: Data(data[data.index(after: mark)...])) else { return }
+            clipboardCopy(source: self, content: copied)
         }
     }
 
@@ -109,6 +136,20 @@ final class ShannonTerminalView: LocalProcessTerminalView {
         nativeBackgroundColor = bg
     }
 
+    /// How many times something was drawn: the same number, the same screen.
+    private(set) var writes = 0
+
+    /// Drawn by Shannon itself, not by what runs here.
+    func show(_ text: String) {
+        feed(text: text)
+        writes += 1
+    }
+
+    func clear() {
+        getTerminal().resetToInitialState()
+        writes += 1
+    }
+
     private var lastOutputSignal = Date.distantPast
     #if DEBUG
     private static let logsOutput = ProcessInfo.processInfo.environment["SHANNON_LOG_OUTPUT"] == "1"
@@ -122,6 +163,7 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     /// thousands of times a second.
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
+        writes += 1
         #if DEBUG
         if Self.logsOutput {
             let lf = slice.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
@@ -144,11 +186,13 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
+        keepClipboardPrivate()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         registerForDraggedTypes([.fileURL])
+        keepClipboardPrivate()
     }
 
     private func droppedURLs(_ info: NSDraggingInfo) -> [URL] {
@@ -165,10 +209,7 @@ final class ShannonTerminalView: LocalProcessTerminalView {
         guard !urls.isEmpty else { return false }
         let base = dropBaseDirectory?()
         let text = urls.map { Self.shellEscaped(Self.shortPath($0.path, relativeTo: base)) }.joined(separator: " ") + " "
-        let bracketed = terminal.bracketedPasteMode
-        if bracketed { send(txt: "\u{1b}[200~") }
-        send(txt: text)
-        if bracketed { send(txt: "\u{1b}[201~") }
+        pasteText(text)
         window?.makeFirstResponder(self)
         return true
     }
@@ -380,15 +421,19 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// was typed there: the grey suggestion Claude offers, read off the screen.
     /// How many "[Image #N]" Claude Code's input box holds: a pasted image's path becomes one
     /// once Claude has read the file. Nil when the box isn't on screen.
-    /// The screen as text, top to bottom.
+    /// The screen as text, top to bottom. Read again only once something was drawn, or it was scrolled or resized:
+    /// every chat's is looked at each second, and most are still.
     func screenRows() -> [String] {
-        let t = view.getTerminal()
-        return (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        let t = view.getTerminal(), now = [view.writes, t.cols, t.rows, t.getTopVisibleRow()]
+        if let screen, screen.of == now { return screen.rows }
+        let rows = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        screen = (now, rows)
+        return rows
     }
+    private var screen: (of: [Int], rows: [String])?
 
     func pastedImageCount() -> Int? {
-        let t = view.getTerminal()
-        let lines = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        let lines = screenRows()
         // The box: from the "❯" line under a rule, to the next rule.
         guard let start = lines.indices.reversed().first(where: { i in
             i > 0 && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯") && lines[i - 1].contains("──")
@@ -641,32 +686,48 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return [String(cString: name), SCDynamicStoreCopyLocalHostName(nil) as String?, SCDynamicStoreCopyComputerName(nil, nil) as String?].compactMap { $0 }
     }()
 
+    private var gate = LookGate()
+
+    /// Looks at what runs here, in the background, then takes the answer.
     private func poll() {
-        guard isRunning else { return }
-        let cwd = ProcessInspector.cwd(of: shellPid) ?? currentDirectory
-        let fg = runningCommand
-        let pgid = ProcessInspector.foregroundGroup(ptyFD: view.process.childfd).flatMap { $0 == shellPid ? nil : $0 }
+        guard isRunning, gate.ask() else { return }
+        look()
+    }
+
+    private func look() {
+        ProcessLook.take(.init(shell: shellPid, shellPath: shellPath, tmuxPane: tmux.pane?.panePID, notAI: otherAI.resting)) { [weak self] look in
+            guard let self else { return }
+            let again = gate.back()
+            // The shell it was about may be gone by now.
+            if isRunning, look.question.shell == shellPid { take(look) }
+            if again { isRunning ? self.look() : (gate = LookGate()) }
+        }
+    }
+
+    private func take(_ look: ProcessLook) {
+        // The tmux pane changed while it looked at the one before: the next look is on its way.
+        if look.question.tmuxPane != tmux.pane?.panePID, tmux.pane != nil { return }
+        let cwd = look.cwd ?? currentDirectory
         // A tmux client in front: follow the pane it shows instead (its own foreground
         // group and the title its program set), and remember the session.
-        var claudeGroup = pgid
+        var agentGroup = look.agentGroup
         var title = shellTitle
         var newTmux: TmuxSessionRef?
-        if let pgid, ProcessInspector.name(of: pgid) == "tmux",
-           let tty = ProcessInspector.ttyName(ptyMaster: view.process.childfd) {
-            tmux.refresh(clientPID: pgid, clientTTY: tty)
-            claudeGroup = nil
+        if look.inTmux, let client = look.group, let tty = ProcessInspector.ttyName(ptyMaster: view.process.childfd) {
+            tmux.refresh(clientPID: client, clientTTY: tty)
             if let pane = tmux.pane {
                 newTmux = TmuxSessionRef(session: pane.session, socketArgs: tmux.socketArgs)
-                claudeGroup = ProcessInspector.terminalForegroundGroup(of: pane.panePID) ?? pane.panePID
                 title = pane.title
+            } else {
+                agentGroup = nil
             }
         } else {
             tmux.reset()
         }
-        var newAgent = claude.update(foregroundPGID: claudeGroup, terminalTitle: title, titleNeedsRecord: claudeGroup != pgid)
+        var newAgent = claude.update(look, group: agentGroup, terminalTitle: title, titleNeedsRecord: look.inTmux)
         if newAgent != nil { lastAgentPID = claude.pid }
         if newAgent == nil {
-            newAgent = otherAI.update(foregroundPGID: claudeGroup, cwd: cwd) { screenRows() }
+            newAgent = otherAI.update(look, group: agentGroup, cwd: cwd) { screenRows() }
             if newAgent != nil {
                 lastAgentPID = otherAI.pid
                 lastAICommand = AISessionMatch.command(otherAI.arguments)
@@ -674,7 +735,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         noteField(&newAgent)
         var asksFirst = false
-        if newAgent == nil, let group = claudeGroup, ProcessInspector.commandName(of: group) == "claude" {
+        if newAgent == nil, agentGroup != nil, look.agentCommand == "claude" {
             let rows = screenRows(), screen = read(rows, by: .claude)
             covered.note(screen.state, rows[screen.rows])
             if screen.state == .question, let asking = claude.asking(cwd: cwd) {
@@ -686,19 +747,18 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         } else if newAgent == nil {
             covered = CoveredField()
         }
-        let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
-        if newCommand != commandLine {
-            commandLine = newCommand
+        if look.commandLine != commandLine {
+            commandLine = look.commandLine
             onCommand?(self)
         }
         // Always report the first poll: a tab that starts in its folder and whose shell
         // never sets a title would otherwise keep the placeholder name.
-        if !reportedOnce || cwd != currentDirectory || fg != foregroundProcess || newAgent != agent || newTmux != tmuxSession
+        if !reportedOnce || cwd != currentDirectory || look.command != foregroundProcess || newAgent != agent || newTmux != tmuxSession
             || asksFirst != claudeAsksFirst {
             reportedOnce = true
             claudeAsksFirst = asksFirst
             currentDirectory = cwd
-            foregroundProcess = fg
+            foregroundProcess = look.command
             agent = newAgent
             tmuxSession = newTmux
             onChange?(self)
@@ -741,19 +801,6 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             pollTimer?.invalidate()
             onExit?(self, exitCode)
         }
-    }
-
-    /// "newest-child ◂ leader args…" for a foreground job, "-zsh" when the shell is in front.
-    static func describeCommand(leader: pid_t?, shell: String) -> String {
-        guard let leader, let args = ProcessInspector.arguments(of: leader) else {
-            return "-" + (shell as NSString).lastPathComponent
-        }
-        var line = args.joined(separator: " ")
-        if line.count > 90 { line = String(line.prefix(89)) + "…" }
-        if let child = ProcessInspector.newestChild(ofLeader: leader), let name = ProcessInspector.commandName(of: child) {
-            return "\(name) ◂ \(line)"
-        }
-        return line
     }
 
     // MARK: - Environment

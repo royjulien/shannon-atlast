@@ -327,7 +327,11 @@ final class ProjectDesk: Identifiable {
         if l.head.isEmpty { l.from = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" }
         do {
             // Its words come from no setting of yours: a prefix or an outside diff tool would change them.
-            let diff = GitTools.look(["diff", "--raw", "--no-abbrev", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", l.from], in: root, timeout: 30) ?? ""
+            func diff(_ more: String...) -> String? {
+                GitTools.look(["diff", "--raw", "--no-abbrev", "-z", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty"] + more + [l.from], in: root, timeout: 30)
+            }
+            // In a clone that left the old versions of files on the server, which files changed is known, not how much.
+            let diff = diff("--numstat", "-M") ?? diff("--no-renames") ?? ""
             let status = GitTools.look(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], in: root, timeout: 30) ?? ""
             l.files = ChangedFile.read(diff: diff, status: status)
             // An empty file is like any other empty file.
@@ -350,7 +354,7 @@ final class ProjectDesk: Identifiable {
             l.isCopy = FileManager.default.fileExists(atPath: dir + "/commondir")
         }
         l.template = [".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "docs/pull_request_template.md"]
-            .lazy.compactMap { try? String(contentsOfFile: root + "/" + $0, encoding: .utf8) }.first
+            .lazy.compactMap { ProjectFile.text($0, in: root, most: 100_000) }.first
 
         // What git doesn't count: the lines of new files. And when each file was last written.
         var stamp = Hasher(), counted = 0
@@ -362,7 +366,7 @@ final class ProjectDesk: Identifiable {
             if let size, size > biggest { l.tooBig.insert(l.files[i].path) }
             guard l.files[i].untracked, counted < 400, let size, size < 2_000_000 else { continue }
             counted += 1
-            guard let data = FileManager.default.contents(atPath: path) else { continue }
+            guard let data = ProjectFile.read(l.files[i].path, in: root) else { continue }
             if data.prefix(8000).contains(0) { l.files[i].binary = true }
             else { l.files[i].added = data.count { $0 == 10 } + (data.isEmpty || data.last == 10 ? 0 : 1) }
         }
@@ -831,11 +835,11 @@ final class ProjectDesk: Identifiable {
                 if let old = file.movedFrom, file.added + file.removed == 0 {
                     text += "\n\(old) moved to \(file.path)"
                 } else if file.untracked {
-                    let new = try? String(contentsOfFile: "\(root)/\(file.path)", encoding: .utf8)
+                    let new = ProjectFile.text(file.path, in: root)
                     text += "\nNew file \(file.path):\n\((new ?? "").prefix(6000))"
                 } else {
                     let paths: [String] = file.oldPath.map { [file.path, $0] } ?? [file.path]
-                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", local.from, "--"] + paths, in: root)
+                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", local.from, "--"] + paths, in: root)
                     text += "\n\((diff ?? "").prefix(6000))"
                 }
             }
@@ -903,7 +907,11 @@ final class PullRequestDesk {
         }
     }
     private static func spot(_ folder: String) async -> ProjectSpot {
-        await Task.detached(priority: .userInitiated) { ProjectSpot(said: GitTools.line(["rev-parse", "--show-toplevel", "--git-common-dir"], in: folder), in: folder) }.value
+        await Task.detached(priority: .userInitiated) {
+            let spot = ProjectSpot(said: GitTools.line(["rev-parse", "--show-toplevel", "--git-common-dir"], in: folder), in: folder)
+            // A project's own settings can name another folder as its top: one it isn't in, with files that aren't its.
+            return spot.root.map { FileManager.default.fileExists(atPath: $0 + "/.git") } == false ? ProjectSpot() : spot
+        }.value
     }
     func project(at folder: String) -> ProjectDesk? { if case .project(let desk) = place(of: folder) { desk } else { nil } }
 

@@ -23,6 +23,8 @@ public final class Dialogs {
         let choices: [Choice]
         /// What Return picks.
         let safe: Int
+        /// What Esc picks, and a window that closes.
+        var out = 0
         /// A text to fill in (a page's prompt), with what's in it to begin with.
         let input: String?
         /// It came up by itself (a page you're not looking at asks): keys go on to what you're typing in, and
@@ -66,12 +68,12 @@ public final class Dialogs {
         _ = await show(title, text, choices: [Choice(id: 0, title: "OK", kind: .main)], safe: 0, input: nil, quiet: quiet, in: window)
     }
 
-    /// Several ways to go on; the first is the way out. The last is the action.
-    public func choose(_ title: String, _ text: String, _ choices: [String], danger: Bool = false, quiet: Bool = false, in window: NSWindow? = nil) async -> Int {
+    /// Several ways to go on; the first is the way out, or `out`. The last is the action.
+    public func choose(_ title: String, _ text: String, _ choices: [String], out: Int = 0, danger: Bool = false, quiet: Bool = false, in window: NSWindow? = nil) async -> Int {
         let made = choices.enumerated().map { i, name in
             Choice(id: i, title: name, kind: i == choices.count - 1 && i > 0 ? (danger ? .danger : .main) : .plain)
         }
-        return await show(title, text, choices: made, safe: danger ? 0 : made.count - 1, input: nil, quiet: quiet, in: window).0
+        return await show(title, text, choices: made, safe: danger ? 0 : made.count - 1, out: out, input: nil, quiet: quiet, in: window).0
     }
 
     /// A line to fill in; nil: cancelled.
@@ -82,13 +84,13 @@ public final class Dialogs {
         return answer.0 == 1 ? answer.1 : nil
     }
 
-    private func show(_ title: String, _ text: String, choices: [Choice], safe: Int, input: String?, quiet: Bool,
+    private func show(_ title: String, _ text: String, choices: [Choice], safe: Int, out: Int = 0, input: String?, quiet: Bool,
                       in window: NSWindow?) async -> (Int, String) {
-        guard let window = place(window) else { return Self.alert(title, text, choices: choices, input: input) }
+        guard let window = place(window) else { return Self.alert(title, text, choices: choices, safe: safe, out: out, input: input) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         watchKeys()
         return await withCheckedContinuation { continuation in
-            asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, choices: choices, safe: safe, input: input, quiet: quiet) {
+            asks.append(Ask(window: ObjectIdentifier(window), title: title, text: text, choices: choices, safe: safe, out: out, input: input, quiet: quiet) {
                 continuation.resume(returning: ($0, $1))
             })
         }
@@ -104,7 +106,7 @@ public final class Dialogs {
     /// The window went: whatever it asked is answered by its way out.
     public func closed(_ window: NSWindow) {
         hosts[ObjectIdentifier(window)] = nil
-        for ask in asks where ask.window == ObjectIdentifier(window) { answer(ask, 0) }
+        for ask in asks where ask.window == ObjectIdentifier(window) { answer(ask, ask.out) }
     }
 
     /// Typed text, for the dialog that has a field.
@@ -123,7 +125,7 @@ public final class Dialogs {
     private func takes(_ code: UInt16, command: Bool, in window: NSWindow?) -> Bool {
         guard let ask = current(in: window ?? NSApp.keyWindow), !ask.quiet else { return false }
         switch code {
-        case 53: answer(ask, 0)
+        case 53: answer(ask, ask.out)
         case 36, 76: answer(ask, ask.safe, text: typed)
         // Into its own field, and the app's own shortcuts (⌘Q, ⌘C) still work.
         default: return ask.input == nil && !command
@@ -132,13 +134,14 @@ public final class Dialogs {
     }
 
     /// No window of ours to show it in.
-    private static func alert(_ title: String, _ text: String, choices: [Choice], input: String?) -> (Int, String) {
+    private static func alert(_ title: String, _ text: String, choices: [Choice], safe: Int, out: Int, input: String?) -> (Int, String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
         for choice in choices.reversed() {
             let button = alert.addButton(withTitle: choice.title)
             button.hasDestructiveAction = choice.kind == .danger
+            button.keyEquivalent = choice.id == safe ? "\r" : choice.id == out ? "\u{1b}" : ""
         }
         var field: NSTextField?
         if let input {

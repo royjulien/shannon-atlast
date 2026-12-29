@@ -43,7 +43,7 @@ Useful context if you are assessing risk.
   scheduled with `/schedule` (name, schedule, on or off), and each session's name and folder. Other lines are
   skipped without being parsed. Nothing is sent anywhere.
 - Claude Code's `~/.claude.json`, only each project's `lastModelUsage`, to tell whether a
-  folder last used the 1M-context model. At most once a minute per Claude tab.
+  folder last used the 1M-context model, at most once a minute per Claude tab, and whether you told Claude you trust the folder.
 - Terminal.app's preferences (`com.apple.Terminal`), to copy your default profile's
   font and colors.
 - Process information for processes in its own tabs, and, during an import, in
@@ -85,7 +85,8 @@ Useful context if you are assessing risk.
   projects (name, folder, color, launcher commands).
 - The font-size preference, whether the sidebar is open, whether the left sidebar is a
   rail and whether Needs you first is on, in its own user defaults.
-- The clipboard, only when you click a clipboard history entry.
+- The clipboard, when you click a clipboard history entry or copy something, and when a program in a terminal asks to (OSC 52). A
+  program that asks to read it that way gets no answer.
 - A PNG in `$TMPDIR/Shannon Clips/`, only when you paste an image entry into a tab.
   The folder is deleted at launch.
 - When you click **Run** on a command in Chat: a small script in
@@ -100,7 +101,8 @@ Useful context if you are assessing risk.
   wants you to approve is typed into a new tab instead, where Claude Code asks you.
 - Your login shell (`$SHELL`) in each tab.
 - While the right panel is open, to show the project: `git` (`status`, `diff`, `log`, `ls-files` and
-  the like, told to take no lock) every few seconds, and GitHub's `gh pr list`, `gh pr view` and
+  the like, told to take no lock, to fetch nothing, and to leave out the programs the project's own settings name: filters,
+  external diffs, hooks and file watchers; git-lfs stays) every few seconds, and GitHub's `gh pr list`, `gh pr view` and
   `gh repo view` every minute and after each turn (`gh auth status` when those fail, `gh pr diff` for a pull request you open
   there). None of them changes anything.
 - When you press that panel's buttons, and only then, in the project's folder:
@@ -116,13 +118,17 @@ Useful context if you are assessing risk.
     the main branch holds only commits that were in the merged pull request.
   - New files whose names usually hold passwords or keys (`.env`, `*.pem`, `id_ed25519`, `credentials.json`, …) aren't committed unless
     you tick them. It goes by the name alone: a key inside another file isn't noticed.
-- A command Claude gave you, only when you click its **Run** (or **▶ run**) in Chat:
+- A command Claude gave you, only when you click its **Run** (or **▶ run**) in Chat. The button is Shannon's: a link in
+  an answer can't be one, and a command with hidden characters has none.
   `. <script>` is typed into a terminal below Claude. When it ends (or is still running
   after 20 s), Shannon types into that Claude session how it went, with the output and
   the log's path, and presses Return.
 - When you press **Install** for an AI: its maker's own installer or download. Codex and Grok come from their makers; Gemini
   needs Node.js, from nodejs.org, and comes from npm. They go in `~/Library/Application Support/Shannon/ai/` or where the
   installer puts them.
+- The app a file or link belongs to, when you click its name in a chat or a terminal. Shannon asks first for apps, for files that
+  can run a program or lead elsewhere (`.command`, `.shortcut`, `.webloc`, …), and for links to other apps, except email addresses
+  and phone numbers. What you paste or send is cleaned of the control characters a terminal would take for keys.
 - A project's launcher command, typed into a new tab's shell in the project's folder,
   only when you click that launcher.
 - `claude --resume <id> [original flags]`, typed into a tab's shell, only when you press
@@ -134,7 +140,7 @@ Useful context if you are assessing risk.
   + `tmux attach`, typed into a tab's shell, only when you press **Reattach** or
   **Resume in tmux**.
 - `claude -p --no-session-persistence --output-format json /context` in a Claude
-  session's folder, at most every 10 minutes per folder, for the left sidebar's Context
+  session's folder, only if you told Claude you trust it, at most every 10 minutes per folder, for the left sidebar's Context
   panel. `/context` is a local command: it sends no prompt and leaves no session behind,
   though Claude starts your MCP servers to count their tools.
 - `claude -p … /usage`, now and then while a Claude chat is on screen, for the line that shows how much of your plan is used.
@@ -163,6 +169,16 @@ that reads saved passwords or cards, and page snapshots show a filled password f
 run JavaScript in its own tabs, so treat anything on a page open there as visible to it. Pages can contain
 text meant to mislead an AI (prompt injection): keep sensitive accounts in a profile you don't bind.
 
+- While its question sends you to a tab, and in any of its tabs you click or type in while it waits, it can neither read nor act
+  there until you answer. When the page moves on, that counts as your answer only once it no longer asks for a password, a code or a card. Taking a tab over, or pausing, stops what it was running there.
+- A saved password or card goes into a page only after a real click or key of yours there, into the page and site you picked it for,
+  and never into one where the AI's own code ran since it loaded. What Shannon filled is emptied before the AI goes on. A password
+  you type by hand in a page where its code already ran is not protected.
+- Files from this Mac open in its tabs without asking only from its project's folder and the Mac's temporary folders, and a page
+  from there can show other files only from the same folder.
+- Its programs run apart from the app, with a limit on memory, and can be stopped.
+- Camera, microphone and location are asked each time in its tabs, whatever you allowed that site in yours.
+
 ## Things we already think about
 
 - The resume command is built from the recorded argv. Session-selecting flags and
@@ -176,6 +192,9 @@ text meant to mislead an AI (prompt injection): keep sensitive accounts in a pro
 - Release builds use the hardened runtime, with four entitlements:
   `com.apple.security.automation.apple-events`, for the Terminal.app import, and camera, microphone and
   location, for websites you allow to use them.
-- The socket your AI reaches the browser through is a Unix socket, not a network port.
+- The socket your AI reaches the browser through is a Unix socket, not a network port. Which chat is calling comes from macOS (the
+  process on the other end), not from what the caller says.
+- What must hold when several things happen at once is written down as TLA+ models in `specs/`, checked with `specs/check.sh`: among
+  them who has an AI's tab while you sign in (`Handover`).
 
 If you find a way around any of these, that is exactly the kind of report we want.

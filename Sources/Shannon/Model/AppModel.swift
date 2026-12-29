@@ -310,7 +310,7 @@ final class AppModel {
         }
         if pressReturn, !answering { note(given: text, [], to: paneID) }
         if pressReturn, agents[paneID]?.ai != nil { handedOver[paneID] = Date() }
-        paste(text, into: s)
+        s.view.pasteText(text)
         // Never into a terminal you can't see: one under a place, behind the page, or in another session.
         if focus, !isReading(paneID), let (wid, tab) = layout.location(ofPane: paneID), stage(wid).chatInUse,
            window(wid)?.activeTabID == tab.id { s.view.window?.makeFirstResponder(s.view) }
@@ -321,13 +321,6 @@ final class AppModel {
             else { view?.send(txt: "\r") }
             if !answering { self?.confirm(text, in: paneID) }
         }
-    }
-
-    private func paste(_ text: String, into session: TerminalSession) {
-        let bracketed = session.view.getTerminal().bracketedPasteMode
-        if bracketed { session.view.send(txt: "\u{1b}[200~") }
-        session.view.send(txt: text)
-        if bracketed { session.view.send(txt: "\u{1b}[201~") }
     }
 
     /// A long paste takes the program a moment to take in; Return before that is lost in it.
@@ -373,7 +366,7 @@ final class AppModel {
                 pasted = looks
                 stuck = MissedMessage.masked(session.screenRows())
                 DebugLog.write("agent \(paneID.uuidString.prefix(4)) lost its first message: sent again")
-                paste(text, into: session)
+                session.view.pasteText(text)
                 try? await Task.sleep(for: .seconds(Self.pasteTime(text)))
                 guard !Task.isCancelled else { return }
                 session.view.send(txt: "\r")
@@ -522,7 +515,7 @@ final class AppModel {
     /// Gives a command to a pane's shell, started in the pane's folder if it isn't yet.
     func enter(_ command: String, in paneID: UUID) {
         sessions.session(for: paneID, cwd: layout.location(ofPane: paneID)?.tab.pane(paneID)?.cwd)
-            .view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+            .view.send(txt: TypedText.command(command) + "\r") // the shell buffers it until its prompt is up
     }
 
     /// Esc, as Claude Code's "esc to interrupt".
@@ -1268,7 +1261,7 @@ final class AppModel {
               let command = saved?.resumeCommand ?? session.lastAICommand else { return false }
         DebugLog.write("agent \(paneID.uuidString.prefix(4)) updated itself, starting it again")
         if let why = ai.updateFailure(onScreen: rows) { session.tellNextTime(why) }
-        session.view.send(txt: command + "\r") // the shell buffers it until its prompt is up
+        session.view.send(txt: TypedText.command(command) + "\r") // the shell buffers it until its prompt is up
         return true
     }
 

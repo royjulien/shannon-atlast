@@ -15,6 +15,9 @@ struct FormEntry: Codable, Sendable, Hashable {
 
 enum FormEntries {
     static let limit = 5_000
+    /// One site can't push the others' out.
+    static let siteLimit = 500
+    private static let mostCounts = 1_000_000
 
     private static func file(_ profile: String) -> URL { Atlast.directory(for: profile).appending(path: "form-entries.json") }
     nonisolated(unsafe) private static var cache: [String: [FormEntry]] = [:]
@@ -24,12 +27,19 @@ enum FormEntries {
         lock.lock(); defer { lock.unlock() }
         if let known = cache[profile] { return known }
         let read: [FormEntry] = Atlast.read(file(profile)) ?? []
-        cache[profile] = read
-        return read
+        let kept = read.filter { !isSecret($0.field) }
+        cache[profile] = kept
+        if kept.count < read.count { Atlast.write(kept, to: file(profile)) } // passwords kept here by mistake go
+        return kept
     }
 
     private static func write(_ entries: [FormEntry], profile: String) {
-        let kept = Array(entries.sorted { $0.lastUsed > $1.lastUsed }.prefix(limit))
+        var ofSite: [String: Int] = [:]
+        let kept = Array(entries.sorted { $0.lastUsed > $1.lastUsed }.filter { entry in
+            guard let site = entry.site else { return true }
+            ofSite[site, default: 0] += 1
+            return ofSite[site]! <= siteLimit
+        }.prefix(limit))
         lock.lock(); cache[profile] = kept; lock.unlock()
         Atlast.write(kept, to: file(profile))
     }
@@ -39,7 +49,7 @@ enum FormEntries {
         let fresh = typed.compactMap { t -> (String, String)? in
             let value = t.value.trimmingCharacters(in: .whitespacesAndNewlines)
             let field = t.field.trimmingCharacters(in: .whitespacesAndNewlines)
-            return field.isEmpty || !worthKeeping(value) ? nil : (field, value)
+            return field.isEmpty || field.count > 200 || isSecret(field) || !worthKeeping(value) ? nil : (field, value)
         }
         guard !fresh.isEmpty else { return }
         write(merged(all(profile: profile), adding: fresh.map { FormEntry(site: site, field: $0.0, value: $0.1, count: 1, lastUsed: now) }),
@@ -51,7 +61,7 @@ enum FormEntries {
         var out = entries
         for entry in new {
             if let i = out.firstIndex(where: { $0.site == entry.site && $0.field.lowercased() == entry.field.lowercased() && $0.value == entry.value }) {
-                out[i].count += entry.count
+                out[i].count = min(out[i].count, mostCounts) + min(entry.count, mostCounts)
                 out[i].lastUsed = max(out[i].lastUsed, entry.lastUsed)
             } else {
                 out.append(entry)
@@ -59,6 +69,14 @@ enum FormEntries {
         }
         return out
     }
+
+    /// A field whose name says it's for a password, a code or the like, whatever kind of field it is by now
+    /// ("Show password" makes it a text field).
+    static func isSecret(_ field: String) -> Bool {
+        field.range(of: secretNames, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static let secretNames = #"passw|passwd|passcode|passphrase|pwd|^pass$|[_\-.\[]pass\]?$|^pass[_-]?\d|mot.?de.?passe|\bmdp|kennwort|contrase|senha|secret(?!ar)|^pin$|[_-]pin$|cvv|cvc|\bcsc\b|^ssn$|[_-]ssn|security.?(code|answer)|\botp|[_-]otp|one.?time.?code|2fa|totp"#
 
     /// Not a password-like secret, a card number, a one-time code, or a whole paragraph.
     static func worthKeeping(_ value: String) -> Bool {
@@ -107,12 +125,12 @@ enum FormEntries {
         guard let db = SQLiteCopy(directory.appending(path: "Web Data")) else { return [] }
         return db.rows("SELECT name, value, count, date_last_used, date_created FROM autofill") { row in
             let value = row.text(1).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !row.text(0).isEmpty, worthKeeping(value) else { return nil }
+            guard !row.text(0).isEmpty, !isSecret(row.text(0)), worthKeeping(value) else { return nil }
             let stamp = max(row.int(3), row.int(4))
             // Seconds since 1970 here (Chrome's other tables count microseconds since 1601).
             let date = stamp > 100_000_000_000 ? Date(timeIntervalSince1970: Double(stamp) / 1_000_000 - 11_644_473_600)
                 : Date(timeIntervalSince1970: Double(stamp))
-            return FormEntry(site: nil, field: row.text(0), value: value, count: max(1, Int(row.int(2))), lastUsed: date)
+            return FormEntry(site: nil, field: row.text(0), value: value, count: min(max(1, Int(row.int(2))), mostCounts), lastUsed: date)
         }
     }
 
