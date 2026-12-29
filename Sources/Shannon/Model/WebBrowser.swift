@@ -11,18 +11,24 @@ enum WebBrowser {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "")
     }
 
-    /// A web link, or a web page on disk, in Shannon's browser. What isn't a page (an email address, another
-    /// app's link) goes to the app for it.
+    /// A web link, or a web page on disk, in Shannon's browser. An email address goes to the app for it. Another
+    /// app's link can make that app do something, and its words can say anything: you see where it leads first.
     @MainActor static func open(_ url: URL) {
-        guard isWeb(url) || url.isFileURL else { OtherApp.open(url); return }
-        openHere(url)
+        if isWeb(url) || (url.isFileURL && AppModel.isWebPage(url.path)) { return openHere(url) }
+        if url.isFileURL { return NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        if ["mailto", "tel", "sms"].contains(url.scheme?.lowercased() ?? "") { return OtherApp.open(url) }
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return NSSound.beep() }
+        let name = FileManager.default.displayName(atPath: app.path)
+        Task {
+            guard await Dialogs.shared.confirm("Open this link in \(name)?", String(url.absoluteString.prefix(600)), action: "Open", quiet: true) else { return }
+            OtherApp.open(url, in: app)
+        }
     }
 
     @MainActor static func openHere(_ url: URL) { (NSApp.delegate as? AppDelegate)?.openInAtlast(url) }
 
     /// For SwiftUI links (`Text` with markdown links, `Link`): web links go to `open`.
     @MainActor static let action = OpenURLAction { url in
-        guard isWeb(url) else { return .systemAction }
         open(url)
         return .handled
     }

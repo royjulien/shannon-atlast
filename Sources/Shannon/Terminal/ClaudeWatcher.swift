@@ -214,7 +214,7 @@ final class ClaudeWatcher {
     }
 
     /// Claude Code's state file: `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`.
-    private nonisolated static var claudeJSON: URL {
+    nonisolated static var claudeJSON: URL {
         if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: dir).appendingPathComponent(".claude.json")
         }

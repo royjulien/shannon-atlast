@@ -350,7 +350,7 @@ final class ProjectDesk: Identifiable {
             l.isCopy = FileManager.default.fileExists(atPath: dir + "/commondir")
         }
         l.template = [".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "docs/pull_request_template.md"]
-            .lazy.compactMap { try? String(contentsOfFile: root + "/" + $0, encoding: .utf8) }.first
+            .lazy.compactMap { ProjectFile.text($0, in: root, most: 100_000) }.first
 
         // What git doesn't count: the lines of new files. And when each file was last written.
         var stamp = Hasher(), counted = 0
@@ -362,7 +362,7 @@ final class ProjectDesk: Identifiable {
             if let size, size > biggest { l.tooBig.insert(l.files[i].path) }
             guard l.files[i].untracked, counted < 400, let size, size < 2_000_000 else { continue }
             counted += 1
-            guard let data = FileManager.default.contents(atPath: path) else { continue }
+            guard let data = ProjectFile.read(l.files[i].path, in: root) else { continue }
             if data.prefix(8000).contains(0) { l.files[i].binary = true }
             else { l.files[i].added = data.count { $0 == 10 } + (data.isEmpty || data.last == 10 ? 0 : 1) }
         }
@@ -831,11 +831,11 @@ final class ProjectDesk: Identifiable {
                 if let old = file.movedFrom, file.added + file.removed == 0 {
                     text += "\n\(old) moved to \(file.path)"
                 } else if file.untracked {
-                    let new = try? String(contentsOfFile: "\(root)/\(file.path)", encoding: .utf8)
+                    let new = ProjectFile.text(file.path, in: root)
                     text += "\nNew file \(file.path):\n\((new ?? "").prefix(6000))"
                 } else {
                     let paths: [String] = file.oldPath.map { [file.path, $0] } ?? [file.path]
-                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", local.from, "--"] + paths, in: root)
+                    let diff = GitTools.look(["diff", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", local.from, "--"] + paths, in: root)
                     text += "\n\((diff ?? "").prefix(6000))"
                 }
             }

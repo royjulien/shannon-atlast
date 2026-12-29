@@ -667,6 +667,20 @@ public struct ClaudeUsage: Sendable, TranscriptReader {
         return window
     }
 
+    /// Whether `~/.claude.json` shows you told Claude you trust `folder`, or one it's in. Before that, Claude started
+    /// there without a question would run what the folder's own settings name.
+    public static func isTrusted(claudeJSON: Data, folder: String) -> Bool {
+        guard let root = try? JSONSerialization.jsonObject(with: claudeJSON) as? [String: Any],
+              let projects = root["projects"] as? [String: Any] else { return false }
+        var at = folder
+        while true {
+            if (projects[at] as? [String: Any])?["hasTrustDialogAccepted"] as? Bool == true { return true }
+            let up = (at as NSString).deletingLastPathComponent
+            if up == at || up.isEmpty { return false }
+            at = up
+        }
+    }
+
     /// Whether `~/.claude.json` shows `folder` last used the 1M variant of `model`.
     /// It's written when a session ends, so it describes the folder's previous session.
     public static func lastUsedWindow(claudeJSON: Data, folder: String, model: String) -> Int? {

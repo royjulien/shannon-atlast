@@ -84,7 +84,7 @@ public final class Dialogs {
 
     private func show(_ title: String, _ text: String, choices: [Choice], safe: Int, input: String?, quiet: Bool,
                       in window: NSWindow?) async -> (Int, String) {
-        guard let window = place(window) else { return Self.alert(title, text, choices: choices, input: input) }
+        guard let window = place(window) else { return Self.alert(title, text, choices: choices, safe: safe, input: input) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         watchKeys()
         return await withCheckedContinuation { continuation in
@@ -132,13 +132,14 @@ public final class Dialogs {
     }
 
     /// No window of ours to show it in.
-    private static func alert(_ title: String, _ text: String, choices: [Choice], input: String?) -> (Int, String) {
+    private static func alert(_ title: String, _ text: String, choices: [Choice], safe: Int, input: String?) -> (Int, String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
         for choice in choices.reversed() {
             let button = alert.addButton(withTitle: choice.title)
             button.hasDestructiveAction = choice.kind == .danger
+            button.keyEquivalent = choice.id == safe ? "\r" : choice.id == 0 ? "\u{1b}" : ""
         }
         var field: NSTextField?
         if let input {

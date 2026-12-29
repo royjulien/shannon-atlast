@@ -81,7 +81,7 @@ final class Reviewing {
     nonisolated static func diffs(_ files: [ChangedFile], whole: String?, opened: Set<String>, from: String, root: String) -> [DiffPage.Entry] {
         let plain = ["diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty"]
         func text(_ path: String) -> String? {
-            guard let data = FileManager.default.contents(atPath: root + "/" + path), data.count < 5_000_000, !data.prefix(8000).contains(0) else { return nil }
+            guard let data = ProjectFile.read(path, in: root), !data.prefix(8000).contains(0) else { return nil }
             return String(decoding: data, as: UTF8.self)
         }
         if let whole {

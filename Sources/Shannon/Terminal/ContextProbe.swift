@@ -13,9 +13,13 @@ import ShannonCore
 
     func refresh(_ folder: String) {
         if let last = asked[folder], Date().timeIntervalSince(last) < 600 { return }
-        asked[folder] = Date()
         guard let claude = QuickClaude.path else { return }
+        asked[folder] = Date()
         DispatchQueue.global(qos: .utility).async {
+            // Asked this way Claude takes the folder as trusted: only once you said it is. Until then, it's looked up again.
+            guard let known = try? Data(contentsOf: ClaudeWatcher.claudeJSON), ClaudeUsage.isTrusted(claudeJSON: known, folder: folder) else {
+                return DispatchQueue.main.async { self.asked[folder] = nil }
+            }
             var env = ProcessInfo.processInfo.environment
             // A GUI app's PATH misses where MCP servers' tools (npx, uvx) live.
             let home = FileManager.default.homeDirectoryForCurrentUser.path

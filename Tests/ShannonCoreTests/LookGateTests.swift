@@ -1,35 +1,32 @@
-import XCTest
+import Testing
 @testable import ShannonCore
 
-final class LookGateTests: XCTestCase {
-    func testOneLookAtATimeAndNoneForgotten() {
+@Suite struct LookGateTests {
+    @Test func oneLookAtATimeAndNoneForgotten() {
         var gate = LookGate()
-        XCTAssertTrue(gate.ask())
-        XCTAssertFalse(gate.ask(), "one is out")
-        XCTAssertFalse(gate.ask())
-        XCTAssertTrue(gate.back(), "asked for again meanwhile: one more, not two")
-        XCTAssertFalse(gate.back())
-        XCTAssertTrue(gate.ask())
+        // One is out, asked for twice more meanwhile: one more look, not two.
+        let said = [gate.ask(), gate.ask(), gate.ask(), gate.back(), gate.back(), gate.ask()]
+        #expect(said == [true, false, false, true, false, true])
     }
 
     /// Whatever the order, the last look began after the last time it was asked for.
-    func testTheLastLookIsNewerThanTheLastAsk() {
-        var random = SystemRandomNumberGenerator()
+    @Test func theLastLookIsNewerThanTheLastAsk() {
         for _ in 0..<500 {
             var gate = LookGate(), clock = 0, asked = 0, began: Int?, seen = -1
             func start() { clock += 1; began = clock }
+            func back() {
+                seen = began!; began = nil
+                if gate.back() { start() }
+            }
             for _ in 0..<40 {
                 clock += 1
-                if Bool.random(using: &random) {
+                if Bool.random() {
                     asked = clock
-                    if gate.ask() { XCTAssertNil(began); start() }
-                } else if let look = began {
-                    seen = look; began = nil
-                    if gate.back() { start() }
-                }
+                    if gate.ask() { #expect(began == nil); start() }
+                } else if began != nil { back() }
             }
-            while let look = began { seen = look; began = nil; if gate.back() { start() } }
-            XCTAssertTrue(asked == 0 || seen > asked)
+            while began != nil { back() }
+            #expect(asked == 0 || seen > asked)
         }
     }
 }

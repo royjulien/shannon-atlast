@@ -35,8 +35,34 @@ final class ShannonTerminalView: LocalProcessTerminalView {
             WebBrowser.open(url)
         } else if let file = Self.filePath(link), let onFileLink {
             onFileLink(file, .open)
-        } else {
-            super.requestOpenLink(source: source, link: link, params: params)
+        } else if let url = URL(string: link), url.scheme != nil {
+            WebBrowser.open(url)
+        }
+    }
+
+    // MARK: Pasting
+
+    /// What's copied can hold keys (a page's Copy button puts what it likes there): only its text goes in.
+    override func paste(_ sender: Any) {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        if TypedText.pasted(text) == text { super.paste(sender) } else { pasteText(text) }
+    }
+
+    /// Text as a paste, where the program asked to be told of one.
+    func pasteText(_ text: String) {
+        let bracketed = getTerminal().bracketedPasteMode
+        if bracketed { send(txt: "\u{1b}[200~") }
+        send(txt: TypedText.pasted(text))
+        if bracketed { send(txt: "\u{1b}[201~") }
+    }
+
+    /// A program can put text on the clipboard (OSC 52: a copy made in tmux, or on another Mac). It can't read it: what
+    /// you copied last may be a password, and the program at the other end of an ssh is anyone's.
+    private func keepClipboardPrivate() {
+        getTerminal().registerOscHandler(code: 52) { [weak self] data in
+            guard let self, let mark = data.firstIndex(of: UInt8(ascii: ";")),
+                  let copied = Data(base64Encoded: Data(data[data.index(after: mark)...])) else { return }
+            clipboardCopy(source: self, content: copied)
         }
     }
 
@@ -144,11 +170,13 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
+        keepClipboardPrivate()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         registerForDraggedTypes([.fileURL])
+        keepClipboardPrivate()
     }
 
     private func droppedURLs(_ info: NSDraggingInfo) -> [URL] {
@@ -165,10 +193,7 @@ final class ShannonTerminalView: LocalProcessTerminalView {
         guard !urls.isEmpty else { return false }
         let base = dropBaseDirectory?()
         let text = urls.map { Self.shellEscaped(Self.shortPath($0.path, relativeTo: base)) }.joined(separator: " ") + " "
-        let bracketed = terminal.bracketedPasteMode
-        if bracketed { send(txt: "\u{1b}[200~") }
-        send(txt: text)
-        if bracketed { send(txt: "\u{1b}[201~") }
+        pasteText(text)
         window?.makeFirstResponder(self)
         return true
     }

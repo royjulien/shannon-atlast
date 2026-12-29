@@ -246,8 +246,9 @@ extension AppModel {
     func scheduleRoutine(name: String, prompt: String, every: String, time: String?, weekday: String?, for caller: ClaudeCaller) async -> String {
         var routine = Routine(name: "", prompt: "", projectID: nil)
         if let wrong = routine.set(every: every, time: time, weekday: weekday) { return wrong }
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Without what you couldn't see in the question below: what you say yes to is what runs.
+        let clean = TypedText.command(name).trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = TypedText.command(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !words.isEmpty else { return "A routine needs a name and a prompt." }
         let project = project(of: caller)
         (routine.name, routine.prompt, routine.projectID) = (clean, words, project?.id)
@@ -264,7 +265,7 @@ extension AppModel {
         let account = AtlastHost.profileName(profile(of: routine)).map { "as “\($0)”" } ?? "as this project"
         guard await Dialogs.shared.confirm("Add a routine for Claude?",
                                            "“\(clean)”, \(routine.schedule().lowercasedFirst), \(place):\n\n\(words)\n\nEach time, a new session does this, signed in to the web \(account). You can pause or remove it under Scheduled.",
-                                           action: "Add Routine", in: window) else {
+                                           action: "Add Routine", quiet: true, in: window) else {
             return "The user didn’t want this routine, so it wasn’t added. Don’t schedule it another way."
         }
         RoutineBook.shared.add(routine)
@@ -295,15 +296,17 @@ extension AppModel {
         case "delete":
             (title, text, action) = ("Delete “\(old.name)”?", "\(old.schedule()). It won’t run again. Sessions it already started stay.", "Delete")
         case "edit":
-            if let name = change.newName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { new.name = name }
-            if let prompt = change.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty { new.prompt = prompt }
+            if let name = change.newName.map(TypedText.command)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { new.name = name }
+            if let prompt = change.prompt.map(TypedText.command)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty { new.prompt = prompt }
             if change.every != nil || change.time != nil || change.weekday != nil,
                let wrong = new.set(every: change.every ?? old.repeats.word, time: change.time ?? String(format: "%02d:%02d", old.hour, old.minute), weekday: change.weekday) { return wrong }
             guard new != old else { return "That’s how “\(old.name)” already is. Nothing was changed." }
             (title, text, action) = ("Change “\(old.name)”?", "“\(new.name)”, \(new.schedule().lowercasedFirst):\n\n\(new.prompt)", "Change It")
         default: return "do must be pause, resume, delete or edit."
         }
-        guard await Dialogs.shared.confirm(title, text, action: action, danger: action == "Delete", in: window) else {
+        let place = old.projectID.flatMap(self.project).map { "In \($0.name)" } ?? "In your home folder"
+        let account = AtlastHost.profileName(profile(of: old)).map { ", signed in to the web as “\($0)”" } ?? ""
+        guard await Dialogs.shared.confirm(title, "\(text)\n\n\(place)\(account). Claude asks for this.", action: action, danger: action == "Delete", quiet: true, in: window) else {
             return "The user didn’t want that, so “\(old.name)” stays as it is. Don’t ask again unless they bring it up."
         }
         // As it is now: it may have run, or be gone, while the question was up.

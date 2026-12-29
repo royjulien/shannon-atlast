@@ -90,9 +90,7 @@ extension AppModel {
             case .editor: break
             case .browser: WebBrowser.open(url); return
             case .download: Self.download(url); return
-            case .app:
-                if url.pathExtension.lowercased() == "app" { OtherApp.launch(url) } else { OtherApp.open(url) }
-                return
+            case .app: Self.openInItsApp(path); return
             }
         }
 
@@ -151,7 +149,23 @@ extension AppModel {
         if isWebPage(path) {
             WebBrowser.open(url)
         } else {
-            OtherApp.open(url)
+            openInItsApp(url.path)
+        }
+    }
+
+    /// As a double-click does. An app, or a file that acts like one, says what it is first: the link's words can say
+    /// anything, and a project from someone else brings its own files, which macOS doesn't check.
+    static func openInItsApp(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        func go() { if url.pathExtension.lowercased() == "app" { OtherApp.launch(url) } else { OtherApp.open(url) } }
+        guard OpensLikeAnApp.check(path) else { return go() }
+        Task {
+            switch await Dialogs.shared.choose("Open “\(url.lastPathComponent)”?", "It can run programs on your Mac. Open it only if you know who made it.\n\n\(path)",
+                                               ["Cancel", "Show in Finder", "Open"], danger: true) {
+            case 1: NSWorkspace.shared.activateFileViewerSelecting([url])
+            case 2: go()
+            default: break
+            }
         }
     }
 

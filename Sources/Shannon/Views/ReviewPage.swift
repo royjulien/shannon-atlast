@@ -117,7 +117,7 @@ struct FileActions: View {
         let full = root + "/" + path
         if FileManager.default.fileExists(atPath: full) {
             if AppModel.editable(full) { Button("Edit Beside the Chat") { act(.edit) } }
-            Button("Open in Its App") { OtherApp.open(URL(fileURLWithPath: full)) }
+            Button("Open in Its App") { AppModel.openInItsApp(full) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full)]) }
             Divider()
         }

@@ -1,4 +1,5 @@
 import Foundation
+import ShannonCore
 
 /// `git` and GitHub's `gh`, run for you in a project's folder, off the main thread. Neither ever waits for an
 /// answer in a terminal: what needs one fails, and what it said is shown.
@@ -26,8 +27,18 @@ enum GitTools {
     /// Looks, and changes nothing: takes no lock a chat's own git would trip over, and starts no program the
     /// repository's settings name.
     static func look(_ args: [String], in folder: String, input: String? = nil, timeout: TimeInterval = 15) -> String? {
-        let quiet = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]
-        let done = git(quiet + args, in: folder, input: input, timeout: timeout, extra: ["GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1"])
+        var quiet = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "log.showSignature=false"]
+        var extra = ["GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"]
+        // These two read your files the way the project's settings say.
+        if args.first == "diff" || args.first == "status" {
+            quiet += ["-c", "core.hooksPath=/dev/null"]
+            let named = git(GitSettings.question, in: folder, timeout: timeout, extra: extra)
+            guard named.ok || named.status == 1 else { return nil } // 1: none
+            let off = GitSettings.off(named.out)
+            if !off.isEmpty { extra["GIT_CONFIG_COUNT"] = String(off.count) }
+            for (i, one) in off.enumerated() { (extra["GIT_CONFIG_KEY_\(i)"], extra["GIT_CONFIG_VALUE_\(i)"]) = (one.key, one.value) }
+        }
+        let done = git(quiet + args, in: folder, input: input, timeout: timeout, extra: extra)
         return done.ok ? done.out : nil
     }
 
