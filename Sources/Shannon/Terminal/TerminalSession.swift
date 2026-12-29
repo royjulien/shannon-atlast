@@ -641,32 +641,48 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return [String(cString: name), SCDynamicStoreCopyLocalHostName(nil) as String?, SCDynamicStoreCopyComputerName(nil, nil) as String?].compactMap { $0 }
     }()
 
+    private var gate = LookGate()
+
+    /// Looks at what runs here, in the background, then takes the answer.
     private func poll() {
-        guard isRunning else { return }
-        let cwd = ProcessInspector.cwd(of: shellPid) ?? currentDirectory
-        let fg = runningCommand
-        let pgid = ProcessInspector.foregroundGroup(ptyFD: view.process.childfd).flatMap { $0 == shellPid ? nil : $0 }
+        guard isRunning, gate.ask() else { return }
+        look()
+    }
+
+    private func look() {
+        ProcessLook.take(.init(shell: shellPid, shellPath: shellPath, tmuxPane: tmux.pane?.panePID, notAI: otherAI.resting)) { [weak self] look in
+            guard let self else { return }
+            let again = gate.back()
+            // The shell it was about may be gone by now.
+            if isRunning, look.question.shell == shellPid { take(look) }
+            if again { isRunning ? self.look() : (gate = LookGate()) }
+        }
+    }
+
+    private func take(_ look: ProcessLook) {
+        // The tmux pane changed while it looked at the one before: the next look is on its way.
+        if look.question.tmuxPane != tmux.pane?.panePID, tmux.pane != nil { return }
+        let cwd = look.cwd ?? currentDirectory
         // A tmux client in front: follow the pane it shows instead (its own foreground
         // group and the title its program set), and remember the session.
-        var claudeGroup = pgid
+        var agentGroup = look.agentGroup
         var title = shellTitle
         var newTmux: TmuxSessionRef?
-        if let pgid, ProcessInspector.name(of: pgid) == "tmux",
-           let tty = ProcessInspector.ttyName(ptyMaster: view.process.childfd) {
-            tmux.refresh(clientPID: pgid, clientTTY: tty)
-            claudeGroup = nil
+        if look.inTmux, let client = look.group, let tty = ProcessInspector.ttyName(ptyMaster: view.process.childfd) {
+            tmux.refresh(clientPID: client, clientTTY: tty)
             if let pane = tmux.pane {
                 newTmux = TmuxSessionRef(session: pane.session, socketArgs: tmux.socketArgs)
-                claudeGroup = ProcessInspector.terminalForegroundGroup(of: pane.panePID) ?? pane.panePID
                 title = pane.title
+            } else {
+                agentGroup = nil
             }
         } else {
             tmux.reset()
         }
-        var newAgent = claude.update(foregroundPGID: claudeGroup, terminalTitle: title, titleNeedsRecord: claudeGroup != pgid)
+        var newAgent = claude.update(look, group: agentGroup, terminalTitle: title, titleNeedsRecord: look.inTmux)
         if newAgent != nil { lastAgentPID = claude.pid }
         if newAgent == nil {
-            newAgent = otherAI.update(foregroundPGID: claudeGroup, cwd: cwd) { screenRows() }
+            newAgent = otherAI.update(look, group: agentGroup, cwd: cwd) { screenRows() }
             if newAgent != nil {
                 lastAgentPID = otherAI.pid
                 lastAICommand = AISessionMatch.command(otherAI.arguments)
@@ -674,7 +690,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         noteField(&newAgent)
         var asksFirst = false
-        if newAgent == nil, let group = claudeGroup, ProcessInspector.commandName(of: group) == "claude" {
+        if newAgent == nil, agentGroup != nil, look.agentCommand == "claude" {
             let rows = screenRows(), screen = read(rows, by: .claude)
             covered.note(screen.state, rows[screen.rows])
             if screen.state == .question, let asking = claude.asking(cwd: cwd) {
@@ -686,19 +702,18 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         } else if newAgent == nil {
             covered = CoveredField()
         }
-        let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
-        if newCommand != commandLine {
-            commandLine = newCommand
+        if look.commandLine != commandLine {
+            commandLine = look.commandLine
             onCommand?(self)
         }
         // Always report the first poll: a tab that starts in its folder and whose shell
         // never sets a title would otherwise keep the placeholder name.
-        if !reportedOnce || cwd != currentDirectory || fg != foregroundProcess || newAgent != agent || newTmux != tmuxSession
+        if !reportedOnce || cwd != currentDirectory || look.command != foregroundProcess || newAgent != agent || newTmux != tmuxSession
             || asksFirst != claudeAsksFirst {
             reportedOnce = true
             claudeAsksFirst = asksFirst
             currentDirectory = cwd
-            foregroundProcess = fg
+            foregroundProcess = look.command
             agent = newAgent
             tmuxSession = newTmux
             onChange?(self)
@@ -741,19 +756,6 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             pollTimer?.invalidate()
             onExit?(self, exitCode)
         }
-    }
-
-    /// "newest-child ◂ leader args…" for a foreground job, "-zsh" when the shell is in front.
-    static func describeCommand(leader: pid_t?, shell: String) -> String {
-        guard let leader, let args = ProcessInspector.arguments(of: leader) else {
-            return "-" + (shell as NSString).lastPathComponent
-        }
-        var line = args.joined(separator: " ")
-        if line.count > 90 { line = String(line.prefix(89)) + "…" }
-        if let child = ProcessInspector.newestChild(ofLeader: leader), let name = ProcessInspector.commandName(of: child) {
-            return "\(name) ◂ \(line)"
-        }
-        return line
     }
 
     // MARK: - Environment

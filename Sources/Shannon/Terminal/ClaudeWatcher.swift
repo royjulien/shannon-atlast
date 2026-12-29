@@ -2,8 +2,8 @@ import Foundation
 import ShannonCore
 
 /// Follows the Claude Code session whose process group is in the foreground of
-/// a tab's pty. Polled by TerminalSession (≈1s); all reads are small:
-/// the session JSON is tiny, and the transcript is tailed from a byte offset.
+/// a tab's pty. Told by TerminalSession what runs there (≈1s, see `ProcessLook`); the transcript is
+/// tailed from a byte offset.
 @MainActor
 final class ClaudeWatcher {
     nonisolated static let claudeDir: URL = {
@@ -34,15 +34,14 @@ final class ClaudeWatcher {
     private var readingWindow = false
     private var lastLookup = Date.distantPast
 
-    /// Returns the snapshot for the foreground process group, or nil when it is not Claude.
+    /// Returns the snapshot for the foreground process group (nil: none to follow), or nil when it is not Claude.
     /// `titleNeedsRecord`: the title alone doesn't prove Claude is running (tmux keeps a
     /// pane's title after its program exits).
-    func update(foregroundPGID: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool = false) -> AgentSnapshot? {
-        guard let pgid = foregroundPGID else { reset(); return nil }
-        let claudePID = Self.claudeProcess(inGroup: pgid)
-        if claudePID != pid { reset(); pid = claudePID; arguments = ProcessInspector.arguments(of: claudePID) ?? [] }
+    func update(_ look: ProcessLook, group: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool) -> AgentSnapshot? {
+        guard group != nil else { reset(); return nil }
+        if look.claudePID != pid { reset(); pid = look.claudePID; arguments = ProcessInspector.arguments(of: pid) ?? [] }
 
-        record = Self.sessionRecord(pid: claudePID)
+        record = look.record
         let osc = titleNeedsRecord && record == nil ? nil : terminalTitle.flatMap(ClaudeTitle.parse)
         guard record != nil || osc != nil else { return nil }
 
@@ -113,21 +112,21 @@ final class ClaudeWatcher {
     /// The Claude process of a foreground group: usually its leader, but a wrapper
     /// (`zsh -c 'claude …; exec bash'`, as tmux panes often run) leads the group with
     /// Claude as its child.
-    static func claudeProcess(inGroup pgid: pid_t) -> pid_t {
-        let sessions = claudeDir.appendingPathComponent("sessions")
-        func hasRecord(_ p: pid_t) -> Bool { FileManager.default.fileExists(atPath: sessions.appendingPathComponent("\(p).json").path) }
+    nonisolated static func claudeProcess(inGroup pgid: pid_t) -> pid_t {
+        func hasRecord(_ p: pid_t) -> Bool { access(recordPath(p), F_OK) == 0 }
         if hasRecord(pgid) { return pgid }
         return ProcessInspector.children(of: pgid).first { getpgid($0) == pgid && hasRecord($0) } ?? pgid
     }
 
     /// `~/.claude/sessions/<pid>.json`, if that pid is a live Claude Code session.
-    static func sessionRecord(pid: pid_t) -> ClaudeSessionRecord? {
-        let url = Self.claudeDir.appendingPathComponent("sessions/\(pid).json")
-        guard let data = try? Data(contentsOf: url),
+    nonisolated static func sessionRecord(pid: pid_t) -> ClaudeSessionRecord? {
+        guard let data = FileManager.default.contents(atPath: recordPath(pid)),
               let rec = try? JSONDecoder().decode(ClaudeSessionRecord.self, from: data),
               rec.pid == pid else { return nil }
         return rec
     }
+
+    private nonisolated static func recordPath(_ pid: pid_t) -> String { "\(claudeDir.path)/sessions/\(pid).json" }
 
     // MARK: - Transcript
 
