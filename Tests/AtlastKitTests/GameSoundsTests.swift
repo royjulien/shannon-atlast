@@ -72,32 +72,13 @@ import Testing
         """).toBool())
     }
 
-    @Test func saysYouAreBackOnlyAfterAWhile() {
+    /// Asking a page's output for another number of speakers can cut its sound off for good (chess, 0.2.41 to 0.2.46).
+    @Test func neverTouchesAnOutput() {
         let c = start()
-        func said(_ script: String) -> String { c.evaluateScript("said = []; \(script); said.join()").toString() }
-        #expect(said("hide(true); pass(60000); hide(false)") == "") // no output
-        #expect(said("var a = new window.AudioContext(); a.become('running'); hide(true); pass(5000); hide(false)") == "on")
-        #expect(said("hide(true); pass(60000); hide(false)") == "back")
-    }
-
-    /// One left on the old output would keep it, and hand it to all the others when they come back to it.
-    @Test func allOfThemGetANewOutput() {
-        let c = start()
-        let first = c.evaluateScript("var a = new window.AudioContext(), b = new window.AudioContext(); a.become('running'); a.output").toInt32()
-        #expect(c.evaluateScript("b.output").toInt32() == first)
-        c.evaluateScript("dispatchEvent(new Event('atlastsoundsnew')); pass(300)")
-        let second = c.evaluateScript("a.output").toInt32()
-        #expect(second != first)
-        #expect(c.evaluateScript("b.output").toInt32() == second)
-        #expect(c.evaluateScript("a.destination.channelCount + b.destination.channelCount").toInt32() == 4)
-        // The page asked for something else meanwhile: it keeps that.
-        #expect(c.evaluateScript("dispatchEvent(new Event('atlastsoundsnew')); a.destination.channelCount = 6; pass(300); a.destination.channelCount").toInt32() == 6)
-    }
-
-    @Test func whenANewOneIsNeeded() {
-        #expect(!GameSounds.needsNewOutput(age: 10, wasAway: false, playing: false))
-        #expect(GameSounds.needsNewOutput(age: 10, wasAway: true, playing: false))
-        #expect(GameSounds.needsNewOutput(age: 601, wasAway: false, playing: false))
-        #expect(!GameSounds.needsNewOutput(age: 601, wasAway: true, playing: true)) // not in the middle of a sound
+        #expect(c.evaluateScript("""
+        var a = new window.AudioContext(); a.become('running'); const first = a.output;
+        hide(true); pass(3700000); hide(false); pass(3700000); a.output === first && made === 1 && a.destination.channelCount === 2
+        """).toBool())
+        #expect(!(GameSounds.script + GameSounds.pageScript).contains("channelCount"))
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.47
+
+Fixed:
+
+- A page that makes its own sounds, like a chess board or a game, could go silent after about 10 minutes, or when you came back to its tab. An earlier fix of ours, in 0.2.41, caused it.
+- With more tabs than fit in the row, the tab you're on could be cut off at the end, its close button too.
+- The **+** after your tabs is as far from the last tab as from the bar below, at every zoom.
+
 ## 0.2.46
 
 A security update. Shannon now takes what comes from others as just that: a web page, a project you downloaded, a link or a command in a chat.

@@ -39,7 +39,7 @@ final class SoundWatch: NSObject {
         guard let tab else { return }
         let playing = (webView.value(forKey: Self.playing) as? Bool) ?? false
         if tab.playingSound != playing { tab.playingSound = playing }
-        if playing { tab.media = .playing } else { GameSounds.shared.refresh(webView) }
+        if playing { tab.media = .playing }
         refresh()
     }
 
