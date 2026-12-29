@@ -173,7 +173,7 @@ final class DeviceCanvas {
         content.addUserScript(WKUserScript(source: Self.syncScript, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: true, in: .defaultClient))
         if let handler { content.add(handler, contentWorld: .defaultClient, name: "atlastSync") }
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: item.width * zoom, height: item.height * zoom),
+        let webView = PageView(frame: CGRect(x: 0, y: 0, width: item.width * zoom, height: item.height * zoom),
                                 configuration: config)
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = false

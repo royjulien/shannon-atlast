@@ -114,62 +114,36 @@ final class ClaudeServer {
 
 @MainActor
 final class Connection {
-    private let fd: Int32
     private let session: Session
     private weak var browser: Browser?
-    private let onClose: () -> Void
-    private var source: DispatchSourceRead?
-    private var buffer = Data()
+    /// Who's there: asked of the Mac when it connects, and the same until it goes.
+    private let caller: ClaudeCaller
+    private var socket: LineSocket?
 
     init(fd: Int32, session: Session, browser: Browser, onClose: @escaping () -> Void) {
-        self.fd = fd
         self.session = session
         self.browser = browser
-        self.onClose = onClose
-        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.readAvailable() }
-        }
-        source.resume()
-        self.source = source
-    }
-
-    private func readAvailable() {
-        var chunk = [UInt8](repeating: 0, count: 65536)
-        let n = read(fd, &chunk, chunk.count)
-        guard n > 0 else { disconnect(); return }
-        buffer.append(contentsOf: chunk[0..<n])
-        while let newline = buffer.firstIndex(of: 10) {
-            let line = buffer[buffer.startIndex..<newline]
-            buffer.removeSubrange(buffer.startIndex...newline)
-            if let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
-                handle(message)
-            }
-        }
-    }
-
-    private func disconnect() {
-        source?.cancel()
-        source = nil
-        close(fd)
-        session.end()
-        onClose()
+        let peer = SocketPeer(fd)
+        caller = ClaudeCaller(pid: peer?.parent ?? 0, folder: peer?.folder)
+        session.caller = caller
+        if let folder = caller.folder, folder != "/" { session.name = URL(fileURLWithPath: folder).lastPathComponent }
+        socket = LineSocket(fd, line: { [weak self] line in
+            if let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { self?.handle(message) }
+        }, closed: {
+            session.end()
+            onClose()
+        })
     }
 
     private func handle(_ message: [String: Any]) {
         let id = message["id"]
         let params = message["params"] as? [String: Any] ?? [:]
         switch message["method"] as? String {
-        case "atlast/hello":
-            if let cwd = params["cwd"] as? String, cwd != "/" {
-                session.name = URL(fileURLWithPath: cwd).lastPathComponent
-            }
-            session.caller = ClaudeCaller(pid: Int32(truncatingIfNeeded: params["pid"] as? Int ?? 0), folder: params["cwd"] as? String)
+        case "atlast/hello": break // what it says of itself: the Mac said it already
         case "atlast/open":
             // A program started in a chat opens a page (Resources/open-in-atlast). Answered at once: the
             // asker, still waiting, is how we know which chat it came from.
-            let url = (params["url"] as? String).flatMap(URL.init(string:))
-            let caller = ClaudeCaller(pid: Int32(truncatingIfNeeded: params["pid"] as? Int ?? 0), folder: params["cwd"] as? String)
+            let url = (params["url"] as? String).flatMap(URL.init(string:)).flatMap { ["http", "https", "file"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
             let opened = url.map { AppState.shared.openPage?($0, caller) ?? false } ?? false
             reply(id, ["opened": opened])
         case "initialize":
@@ -210,16 +184,8 @@ final class Connection {
     }
 
     private func send(_ object: [String: Any]) {
-        // Gone: its number may already belong to something else, a new terminal even.
-        guard source != nil, var data = try? JSONSerialization.data(withJSONObject: object) else { return }
+        guard var data = try? JSONSerialization.data(withJSONObject: object) else { return }
         data.append(10)
-        data.withUnsafeBytes { raw in
-            var offset = 0
-            while offset < raw.count {
-                let n = write(fd, raw.baseAddress! + offset, raw.count - offset)
-                if n <= 0 { return }
-                offset += n
-            }
-        }
+        socket?.send(data)
     }
 }

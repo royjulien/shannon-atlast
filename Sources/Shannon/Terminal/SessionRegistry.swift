@@ -9,7 +9,7 @@ final class SessionRegistry {
     weak var model: AppModel?
     private var sessions: [UUID: TerminalSession] = [:]
     /// Which pane a process was found in, and that pane's shell then.
-    private var panesByProcess: [pid_t: (pane: UUID, shell: pid_t)] = [:]
+    private var panesByProcess: [pid_t: (pane: UUID, shell: pid_t, started: Double?)] = [:]
 
     /// Smart, or Terminal.app's default profile when asked for (see `TerminalProfile.load`).
     let profile = TerminalProfile.load()
@@ -54,19 +54,21 @@ final class SessionRegistry {
     func pane(ofProcess pid: pid_t) -> UUID? {
         guard pid > 1 else { return nil }
         // Its parents don't change while it runs, and the browser asks on every redraw.
-        if let known = panesByProcess[pid], sessions[known.pane]?.shellPid == known.shell { return known.pane }
+        // One that ended keeps its pane, until another gets its number.
+        let started = ProcessInspector.startTime(of: pid)
+        if let known = panesByProcess[pid], sessions[known.pane]?.shellPid == known.shell, started == nil || started == known.started { return known.pane }
         // One outside Shannon (Claude desktop) stays outside: looked up again once a minute, not on every redraw.
-        if let missed = outsideProcesses[pid], Date.now.timeIntervalSince(missed) < 60 { return nil }
+        if let missed = outsideProcesses[pid], missed.started == started, Date.now.timeIntervalSince(missed.at) < 60 { return nil }
         guard let pane = findPane(ofProcess: pid), let shell = sessions[pane]?.shellPid else {
-            outsideProcesses[pid] = .now
+            outsideProcesses[pid] = (.now, started)
             return nil
         }
         outsideProcesses[pid] = nil
-        panesByProcess[pid] = (pane, shell)
+        panesByProcess[pid] = (pane, shell, started)
         return pane
     }
 
-    private var outsideProcesses: [pid_t: Date] = [:]
+    private var outsideProcesses: [pid_t: (at: Date, started: Double?)] = [:]
 
     /// The pane a process already gone most likely came from (`open`, run by a tool to show a sign-in page):
     /// the one holding the newest process started just before it. Pids go up as processes start, so the

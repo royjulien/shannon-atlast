@@ -48,6 +48,16 @@ struct SavedLogin: Codable, Sendable, Hashable {
     let username: String
     let lastUsed: Date?
     var host: String { URL(string: site)?.host() ?? site }
+
+    /// Whether it goes in a page of this kind of address: one saved on a secure page never goes in a page that isn't,
+    /// where whoever runs the Wi-Fi reads along, or wrote the page.
+    func fits(scheme: String) -> Bool {
+        switch URL(string: site)?.host() == nil ? "https" : URL(string: site)?.scheme?.lowercased() {
+        case "https": scheme == "https"
+        case "http": scheme == "https" || scheme == "http"
+        default: false // an app's, say
+        }
+    }
 }
 
 extension [SavedLogin] {
@@ -133,6 +143,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         case unlock(String)
         /// Something typed in a field of that name before: filled as it is, no Touch ID.
         case entry(FormEntry)
+        /// An AI ran code in this page, which could read what's filled in: not before it's loaded again.
+        case reload
 
         var isEntry: Bool { if case .entry = self { true } else { false } }
         var login: SavedLogin? { switch self { case .login(let login), .chrome(let login): login; default: nil } }
@@ -145,6 +157,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         let card: Bool
         let profile: String
         let host: String
+        let scheme: String
+        let port: Int
         /// The field on screen.
         let anchor: NSRect
         /// The email addresses the page shows beside a password field: whose password it asks for.
@@ -183,7 +197,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         // A Claude tab: only while Claude is waiting for you there, and only sign-ins. But a card you typed there yourself is
         // yours to keep, whoever sends it.
         if let session = Self.session(of: webView), !(type == "card" && body["hand"] as? Bool == true), type != "sent" {
-            guard session.state == .needsYou, !["cards-here", "card", "entries"].contains(type), body["kind"] as? String != "card" else { return }
+            guard session.state == .needsYou, session.question != nil, !["cards-here", "card", "entries"].contains(type), body["kind"] as? String != "card" else { return }
         }
         switch type {
         case "cards-here":
@@ -213,7 +227,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             guard let profile = Self.profile(of: webView), let fields = body["fields"] as? [[String]] else { return }
             let host = message.frameInfo.securityOrigin.host
             guard !host.isEmpty else { return }
-            let typed = fields.compactMap { $0.count == 2 ? (field: $0[0], value: $0[1]) : nil }
+            let typed = fields.prefix(40).compactMap { $0.count == 2 ? (field: $0[0], value: $0[1]) : nil }
             let site = host.site
             Task.detached { FormEntries.record(typed, site: site, profile: profile) }
         case "gone": PasswordSaver.shared.succeeded(webView)
@@ -245,21 +259,34 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             FormEntries.importChromeOnce(profile: profile, chromeID: AppState.shared.profiles.first { $0.id == profile }?.chromeID)
             entries = FormEntries.all(profile: profile)
         }
+        var reach = GuestCode.Reach.none
+        if !entryOnly, let tab = Self.tab(of: webView) {
+            // From here on the tab is yours, until you answer: the AI neither acts nor reads in it.
+            tab.delegate?.session?.held.insert(tab.id)
+            reach = tab.guestCode.reach(on: host.site)
+        }
+        let scheme = frame.securityOrigin.protocol
         if entryOnly {
             all = []
+        } else if reach != .none {
+            guard reach == .untilReload else { return hide() }
+            let any = card ? !CardVault.summaries(profile: profile).isEmpty
+                : SavedLogins.read(profile: profile).map { $0.on(host.site).contains { $0.fits(scheme: scheme) } } ?? PasswordVault.exists(profile: profile)
+            guard any else { return hide() }
+            (all, entries) = ([.reload], [])
         } else if card {
             all = CardVault.summaries(profile: profile)
                 .sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
                 .map(Option.card)
         } else if let logins = SavedLogins.read(profile: profile) {
-            all = logins.on(host.site).map(Option.login)
+            all = logins.on(host.site).filter { $0.fits(scheme: scheme) }.map(Option.login)
         } else {
             all = PasswordVault.exists(profile: profile) ? [.unlock(host)] : []
         }
-        field = Field(webView: webView, frame: frame, card: card, profile: profile, host: host, anchor: anchor,
+        field = Field(webView: webView, frame: frame, card: card, profile: profile, host: host, scheme: scheme, port: frame.securityOrigin.port, anchor: anchor,
                       named: Set((body["named"] as? [String] ?? []).map { $0.lowercased() }), password: password, key: key)
         filter(body["value"] as? String ?? "", password: password)
-        if !card && !entryOnly { addFromChrome() }
+        if !card && !entryOnly && reach == .none { addFromChrome() }
     }
 
     /// Adds the accounts only Chrome has, after Atlast's own. With none anywhere, a password field offers
@@ -271,8 +298,11 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             let saved = SavedLogins.read(profile: field.profile) ?? []
             let chrome = await ChromePasswords.shared.logins(profile: profile, site: site, except: saved)
             guard self.field?.id == field.id else { return } // another field by now
-            all += chrome.map(Option.chrome)
-            if all.isEmpty, field.password { all = [.passwordsApp(field.host)] }
+            let fit = chrome.filter { $0.fits(scheme: field.scheme) }
+            all += fit.map(Option.chrome)
+            // Kept back because this page isn't secure, it isn't "nothing saved".
+            let keptBack = fit.count < chrome.count || saved.on(site).contains { !$0.fits(scheme: field.scheme) }
+            if all.isEmpty, field.password, !keptBack { all = [.passwordsApp(field.host)] }
             guard !all.isEmpty || !entries.isEmpty else { return }
             filter(typed, password: field.password)
         }
@@ -382,7 +412,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     // MARK: Filling
 
     func choose(_ index: Int) {
-        guard let field, let webView = field.webView, options.indices.contains(index) else { return }
+        // The second click of a double-click lands on the menu the first one opened: that's not choosing.
+        guard let field, let webView = field.webView, options.indices.contains(index), menu.settled else { return }
         let option = options[index]
         hide()
         Task {
@@ -415,15 +446,18 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             case .passwordsApp:
                 MacPasswords.open()
 
+            case .reload:
+                webView.reload()
+
             case .entry(let entry):
                 let site = field.host.site
                 Task.detached { FormEntries.record([(entry.field, entry.value)], site: site, profile: profile) }
                 await run("return window.__atlastAutofill.fillEntry(value)", ["value": entry.value], in: webView, field.frame)
 
             case .card(let summary):
-                guard await verify("fill your \(summary.network) ending in \(summary.last4)") else { return }
+                guard await verify("fill your \(summary.network) ending in \(summary.last4) on \(field.host)"), Self.mayFill(field) else { return }
                 let cards = await Task.detached { CardVault.load(profile: profile) }.value
-                guard let card = cards.first(where: { $0.id == summary.id }) else { return }
+                guard let card = cards.first(where: { $0.id == summary.id }), Self.mayFill(field) else { return }
                 let values: [String: Any] = ["name": card.name, "number": card.number, "month": card.month, "year": card.year]
                 // The field's frame, and frames from the same place that hold the rest of the card form.
                 let origin = field.frame.securityOrigin
@@ -431,23 +465,36 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                 frames += (cardFrames[ObjectIdentifier(webView)] ?? []).filter {
                     $0.securityOrigin.host == origin.host && $0.securityOrigin.protocol == origin.protocol && $0.securityOrigin.port == origin.port
                 }
-                for frame in frames { await run("return window.__atlastAutofill.fillCard(card, host)", ["card": values, "host": field.host], in: webView, frame) }
+                for frame in frames { await run("return window.__atlastAutofill.fillCard(card, at)", ["card": values, "at": Self.place(field)], in: webView, frame) }
             }
         }
     }
 
     private func fill(_ username: String, _ password: String, in field: Field) async {
-        guard let webView = field.webView else { return }
+        guard let webView = field.webView, Self.mayFill(field) else { return }
         if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: field.frame)) }
-        await run("return window.__atlastAutofill.fillLogin(username, password, host)",
-                  ["username": username, "password": password, "host": field.host], in: webView, field.frame)
+        await run("return window.__atlastAutofill.fillLogin(username, password, at)",
+                  ["username": username, "password": password, "at": Self.place(field)], in: webView, field.frame)
+    }
+
+    /// Asked right before anything secret goes in: while your Mac checked it was you, the question may have been answered
+    /// and the AI gone on, or its code come into the page.
+    private static func mayFill(_ field: Field) -> Bool {
+        guard let webView = field.webView, let tab = tab(of: webView) else { return field.webView != nil }
+        guard tab.guestCode.reach(on: field.host.site) == .none else { return false }
+        return tab.delegate?.session.map { $0.state == .needsYou && $0.isYours(tab) } ?? true
+    }
+
+    /// Where the field is, for the page's script to check it still is.
+    private static func place(_ field: Field) -> [String: String] {
+        ["protocol": field.scheme + ":", "hostname": field.host, "port": field.port > 0 ? String(field.port) : ""]
     }
 
     /// After unlocking, the menu comes back under the same field.
     private func reshow(_ old: Field) {
         guard let webView = old.webView, let logins = SavedLogins.read(profile: old.profile) else { return }
-        all = logins.on(old.host.site).map(Option.login)
-        field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host,
+        all = logins.on(old.host.site).filter { $0.fits(scheme: old.scheme) }.map(Option.login)
+        field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host, scheme: old.scheme, port: old.port,
                       anchor: old.anchor, named: old.named, password: old.password)
         filter("", password: false)
         addFromChrome()
@@ -467,6 +514,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
 
     /// The Claude session a tab belongs to, if it's one of Claude's.
     private static func session(of webView: WKWebView) -> Session? { (webView.navigationDelegate as? TabDelegate)?.session }
+
+    private static func tab(of webView: WKWebView) -> BrowserTab? { (webView.navigationDelegate as? TabDelegate)?.tab }
 
     /// Passwords you filled in Claude's tabs while it waited for you.
     private struct Filled { weak var webView: WKWebView?; let frame: WKFrameInfo }
@@ -522,11 +571,16 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       };
       // What's typed in a field is kept under its name, as Chrome does: not passwords, cards, or codes.
       const entryKey = el => (el.getAttribute('name') || el.id || '').trim();
+      // Fields that were ever a password's: "Show password" makes one look like any other.
+      const secret = new WeakSet();
+      const wasSecret = el => { if (el.type === 'password') secret.add(el); return secret.has(el); };
+      new MutationObserver(list => { for (const m of list) if ((m.oldValue || '').toLowerCase() === 'password') secret.add(m.target); })
+        .observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
       const entryField = el => {
         if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly) return false;
-        if (!['text', 'email', 'tel', 'number', 'search', 'url'].includes(el.type) || cardKind(el)) return false;
+        if (!['text', 'email', 'tel', 'number', 'search', 'url'].includes(el.type) || cardKind(el) || wasSecret(el)) return false;
         const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-        if (/off|one-time-code|password|cc-/.test(ac) || /otp|one.?time|verification.?code|2fa|totp|captcha|cvv|cvc/.test(hint(el))) return false;
+        if (/off|one-time-code|password|cc-/.test(ac) || /otp|one.?time|verification.?code|2fa|totp|captcha|cvv|cvc|passw|passcode|passphrase|mot.?de.?passe|kennwort|contrase|senha/.test(hint(el))) return false;
         return entryKey(el) !== '';
       };
       const kind = el => {
@@ -562,7 +616,9 @@ final class Autofill: NSObject, WKScriptMessageHandler {
                left: r.left, bottom: r.bottom, width: r.width, height: r.height,
                dx: ev ? r.left - ev.clientX : null, dy: ev ? r.bottom - ev.clientY : null });
       };
+      // Only your own clicks and keys count: a page can make up events, and would open the menu and choose from it.
       document.addEventListener('mousedown', e => {
+        if (!e.isTrusted) return;
         clicked = Date.now();
         const el = e.target;
         if (el instanceof HTMLInputElement) setTimeout(() => { if (document.activeElement === el) report(el, e); }, 0);
@@ -581,6 +637,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         }, 200);
       }, true);
       document.addEventListener('keydown', e => {
+        if (!e.isTrusted) return;
         if (e.key === 'Tab') tabbed = Date.now();
         if (e.target !== current && !(e.key === 'ArrowDown' && kind(e.target))) return;
         if (!shown) { if (e.key === 'ArrowDown' && kind(e.target)) { e.preventDefault(); report(e.target, null); } return; }
@@ -591,7 +648,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         }
       }, true);
       document.addEventListener('input', e => {
-        if (e.target === current) post({ type: 'input', value: current.value });
+        if (e.target instanceof HTMLInputElement) wasSecret(e.target);
+        if (e.isTrusted && e.target === current) post({ type: 'input', value: current.value });
       }, true);
       addEventListener('scroll', () => { if (shown) post({ type: 'hide' }); }, true);
       addEventListener('pagehide', () => { if (shown) post({ type: 'hide' }); });
@@ -697,6 +755,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       // Sending a form: what's in its fields, to offer again next time.
       let entriesSent = '', entriesAt = 0;
       const keep = origin => {
+        // Something you sent, not a form a page filled in and sent by itself.
+        if (navigator.userActivation && !navigator.userActivation.isActive) return;
         const form = origin && origin.closest ? origin.closest('form') : null;
         const fields = [...(form || document).querySelectorAll('input')]
           .filter(el => entryField(el) && el.getClientRects().length > 0 && el.value.trim())
@@ -732,7 +792,10 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       const pick = (select, test) => { const o = [...select.options].find(test); return o ? o.value : null; };
 
       // The page can go elsewhere while your Mac checks it's you: only the site you picked on is filled in.
-      const stillAt = host => { try { return new URL(self.origin).hostname === host; } catch (e) { return false; } };
+      const stillAt = at => {
+        try { const now = new URL(self.origin); return now.protocol === at.protocol && now.hostname === at.hostname && now.port === at.port; }
+        catch (e) { return false; }
+      };
       const filledPasswords = new Set();
       window.__atlastAutofill = {
         state(isShown, index) { shown = isShown; highlighted = index; },
@@ -740,8 +803,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
           for (const el of filledPasswords) if (el.isConnected && el.value) set(el, '');
           filledPasswords.clear();
         },
-        fillLogin(username, password, host) {
-          if (!stillAt(host)) return false;
+        fillLogin(username, password, at) {
+          if (!stillAt(at)) return false;
           const anchor = last && last.isConnected ? last : null;
           const scope = (anchor && anchor.form) || document;
           const inputs = [...scope.querySelectorAll('input')].filter(usable);
@@ -766,8 +829,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
           el.focus();
           return true;
         },
-        fillCard(card, host) {
-          if (!stillAt(host)) return 0;
+        fillCard(card, at) {
+          if (!stillAt(at)) return 0;
           const mm = String(card.month).padStart(2, '0'), yyyy = String(card.year), yy = yyyy.slice(-2);
           const parts = (card.name || '').trim().split(/\\s+/);
           let filled = 0;
@@ -817,6 +880,9 @@ private final class AutofillMenu {
     private var panel: MenuPanel?
     private var anchor = NSRect.zero
     var visible: Bool { panel?.isVisible ?? false }
+    private var shownAt = Date.distantPast
+    /// It has been there long enough to be read.
+    var settled: Bool { Date.now.timeIntervalSince(shownAt) > 0.4 }
 
     /// What the menu looks like, for the debug channel.
     func picture() -> Data? {
@@ -827,6 +893,7 @@ private final class AutofillMenu {
 
     func show(_ autofill: Autofill, below anchor: NSRect, in window: NSWindow) {
         self.anchor = anchor
+        if !visible { shownAt = .now }
         let panel = self.panel ?? {
             let panel = MenuPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
@@ -888,7 +955,7 @@ private struct AutofillMenuView: View {
     static let tallest: CGFloat = 287
     private static let pad: CGFloat = 6, heading: CGFloat = 28, foot: CGFloat = 41
 
-    private static func asks(_ options: [Autofill.Option]) -> Bool { options.contains { !$0.isEntry } }
+    private static func asks(_ options: [Autofill.Option]) -> Bool { options.contains { !$0.isEntry && $0 != .reload } }
 
     static func height(_ options: [Autofill.Option], host: String) -> CGFloat {
         2 * pad + options.reduce(0) { $0 + rowHeight($1, host: host) } + (elsewhere(options, host: host) == nil ? 0 : heading) + (asks(options) ? foot : 0)
@@ -980,6 +1047,7 @@ private struct AutofillMenuView: View {
         case .card: "creditcard"
         case .unlock: "key"
         case .entry: "clock.arrow.circlepath"
+        case .reload: "arrow.clockwise"
         }
     }
 
@@ -989,6 +1057,7 @@ private struct AutofillMenuView: View {
         case .login(let login), .chrome(let login): login.username.isEmpty ? "(no username)" : login.username
         case .card(let card): "\(card.nickname.isEmpty ? card.network : card.nickname) •••• \(card.last4)"
         case .unlock: "Saved passwords"
+        case .reload: "Reload the page to fill in"
         case .entry(let entry): entry.value
         }
     }
@@ -1001,6 +1070,7 @@ private struct AutofillMenuView: View {
             [String(format: "Expires %02d/%02d", card.month, card.year % 100), card.name].filter { !$0.isEmpty }.joined(separator: ", ")
         case .unlock(let host): "Unlock to see your accounts for \(host)"
         case .entry: nil
+        case .reload: "The AI ran code here that could read it"
         }
     }
 }

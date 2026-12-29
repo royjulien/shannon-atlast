@@ -34,6 +34,10 @@ final class Session: Identifiable {
     var switchedProfile: String?
     var approvedProfiles: Set<String> = []
     @ObservationIgnored var choosing: Task<Profile, Error>?
+    /// Tabs you began to sign in on while a question waits (TabHands).
+    @ObservationIgnored var held: Set<UUID> = []
+    /// Files outside its project you let it open.
+    @ObservationIgnored var allowedFiles: Set<String> = []
     var tabs: [BrowserTab] = []
     var activeTabID: BrowserTab.ID? { didSet { activeTabSince = .now } }
     /// When Claude last went to a tab of its own.
@@ -123,9 +127,11 @@ final class Session: Identifiable {
 
     func answer(_ reply: String) {
         guard let question else { return }
-        self.question = nil
-        if state == .needsYou { state = .working }
+        // First, while the tab is still yours: what you filled in there is taken out again.
         Autofill.shared.claudeGoesOn(self)
+        self.question = nil
+        held = []
+        if state == .needsYou { state = .working }
         record("You answered: \(question.profiles.first { $0.id == reply }?.name ?? reply)", inTab: false)
         question.continuation.resume(returning: reply)
     }

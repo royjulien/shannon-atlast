@@ -45,6 +45,8 @@ final class SiteAccess {
         let label: String
         let kind: Kind
         let profile: String
+        /// In an AI's tab: a yes is for this once, and asked again next time.
+        var once = false
         let answer: (Bool) -> Void
     }
 
@@ -110,17 +112,18 @@ final class SiteAccess {
         refused = refused.filter { !$0.hasPrefix(Profile.privateID + " ") }
     }
 
-    func request(_ kind: Kind, site: String, on page: WKWebView, profile: String, decide: @escaping (Bool) -> Void) {
-        if allowed(site, kind, profile: profile) { return decide(true) }
+    func request(_ kind: Kind, site: String, on page: WKWebView, profile: String, once: Bool = false, decide: @escaping (Bool) -> Void) {
+        if !once, allowed(site, kind, profile: profile) { return decide(true) }
         if kind.parts.contains(where: { refused.contains("\(profile) \(site) \($0.rawValue)") }) { return decide(false) }
         // One question at a time on a page: an older one still open is a no.
         asks.removeValue(forKey: ObjectIdentifier(page))?.answer(false)
         let label = site == "file" || site == Self.local ? "This page on your Mac" : (page.url?.host() ?? site).withoutWWW
-        asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, answer: decide)
+        asks[ObjectIdentifier(page)] = Ask(site: site, label: label, kind: kind, profile: profile, once: once, answer: decide)
     }
 
     func answer(_ yes: Bool, on page: WKWebView) {
         guard let ask = asks.removeValue(forKey: ObjectIdentifier(page)) else { return }
+        if ask.once { return ask.answer(yes) }
         if yes { keep(ask.site, ask.kind, profile: ask.profile) }
         else { for part in ask.kind.parts { refused.insert("\(ask.profile) \(ask.site) \(part.rawValue)") } }
         ask.answer(yes)
@@ -133,7 +136,7 @@ struct SiteAccessCard: View {
 
     var body: some View {
         PageQuestion(symbol: ask.kind.symbol, title: "\(ask.label) wants to use \(ask.kind.words)",
-                     detail: ask.profile == Profile.privateID ? "Your answer is forgotten when you close the private window."
+                     detail: ask.once ? "An AI is using this page. Your answer is for this once." : ask.profile == Profile.privateID ? "Your answer is forgotten when you close the private window."
                         : ask.site == "file" || ask.site == SiteAccess.local ? "Shannon remembers your answer for pages on your Mac." : "If you allow it, Shannon remembers for this site.") {
             Button("Don’t allow") { SiteAccess.shared.answer(false, on: page) }
             Button("Allow") { SiteAccess.shared.answer(true, on: page) }.buttonStyle(.look(.main))

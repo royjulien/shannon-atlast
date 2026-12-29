@@ -298,6 +298,8 @@ final class BrowserTab: Identifiable {
     /// Its last page didn't open.
     var failure: PageFailure?
     @ObservationIgnored var delegate: TabDelegate?
+    /// Code of an AI's that may still be in its page (TabHands).
+    @ObservationIgnored let guestCode = GuestCode()
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     init(webView: WKWebView) {
@@ -311,7 +313,7 @@ final class BrowserTab: Identifiable {
                 }
             },
             webView.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.url = view.url; self?.readPageColor() }
+                MainActor.assumeIsolated { self?.readAddress(); self?.readPageColor() }
             },
             webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] view, _ in
                 MainActor.assumeIsolated {
@@ -399,6 +401,12 @@ final class BrowserTab: Identifiable {
         }
         return null;
         """
+
+    /// The page's address, once it may show (PageView.shownURL).
+    func readAddress() {
+        let now = (webView as? PageView)?.shownURL ?? (webView is PageView ? nil : webView.url)
+        if url != now { url = now }
+    }
 
     var displayTitle: String {
         if let leader = canvas?.leader, !leader.tab.title.isEmpty { return leader.tab.title }
@@ -970,7 +978,7 @@ final class Browser {
             return config
         }()
         // A page-sized frame from the start: tabs loading in the background otherwise lay out at 0×0.
-        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+        let webView = PageView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
         webView.customUserAgent = Atlast.userAgent
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true

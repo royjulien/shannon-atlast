@@ -367,9 +367,22 @@ final class FaviconStore {
         self.fetch = fetch
     }
 
+    /// Asks as nobody: no cookies, none kept, for you or for private browsing.
+    private nonisolated static let anonymous: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.httpCookieStorage = nil
+        settings.httpShouldSetCookies = false
+        settings.urlCache = nil
+        settings.timeoutIntervalForResource = 30
+        return URLSession(configuration: settings)
+    }()
+
     nonisolated static func download(_ url: URL) async -> Data? {
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        // The page names its icon, and could name a file of yours, or something without an end.
+        guard ["http", "https", "data"].contains(url.scheme?.lowercased() ?? ""), let (bytes, response) = try? await anonymous.bytes(from: url),
               (response as? HTTPURLResponse).map({ 200..<300 ~= $0.statusCode }) ?? true else { return nil }
+        var data = Data()
+        do { for try await byte in bytes { data.append(byte); if data.count > 3_000_000 { return nil } } } catch { return nil }
         return data
     }
 
@@ -394,17 +407,17 @@ final class FaviconStore {
     /// A page has loaded, and names its site's icon or doesn't. One that doesn't (an error page, a bare file) says
     /// nothing about its site: the icon stays, or is guessed if there's none. On this Mac it may be another project
     /// than last time, so there it's the server's /favicon.ico, or no icon.
-    func loaded(_ page: URL, host: String, names icon: URL?) {
-        if let icon { load(host: host, from: icon) }
-        else if Self.isLocal(host), let usual = URL(string: "/favicon.ico", relativeTo: page)?.absoluteURL { load(host: host, from: usual) }
-        else { ensure(host) }
+    func loaded(_ page: URL, host: String, isPrivate: Bool = false, names icon: URL?) {
+        if let icon { load(host: host, from: icon, isPrivate: isPrivate) }
+        else if Self.isLocal(host), let usual = URL(string: "/favicon.ico", relativeTo: page)?.absoluteURL { load(host: host, from: usual, isPrivate: isPrivate) }
+        else { ensure(host, isPrivate: isPrivate) }
     }
 
-    private func load(host: String, from icon: URL) {
+    private func load(host: String, from icon: URL, isPrivate: Bool) {
         // A local server can be another project each time it starts: its page always says which icon.
         guard !declared.contains(host) || Self.isLocal(host), !requested.contains(host) else { return }
         requested.insert(host)
-        let kept = !Browser.isPrivate(host)
+        let kept = !isPrivate && !Browser.isPrivate(host)
         Task {
             defer { requested.remove(host) }
             guard let data = await fetch(icon), let image = NSImage(data: data), image.size.width > 0 else {
@@ -428,7 +441,7 @@ final class FaviconStore {
     }
 
     /// Makes sure a site's icon is on its way: from disk, else the site's /favicon.ico.
-    func ensure(_ host: String) {
+    func ensure(_ host: String, isPrivate: Bool = false) {
         guard images[host] == nil, !guessed.contains(host) else { return }
         if let image = NSImage(contentsOf: file(host)), image.size.width > 0 {
             set(image, for: host)
@@ -437,7 +450,7 @@ final class FaviconStore {
         // A server on this Mac: its page says, once it loads.
         guard !Self.isLocal(host) else { return }
         guessed.insert(host)
-        let kept = !Browser.isPrivate(host)
+        let kept = !isPrivate && !Browser.isPrivate(host)
         Task {
             // The page may have said which one is right in the meantime.
             guard let url = URL(string: "https://\(host)/favicon.ico"), let data = await fetch(url), images[host] == nil,
