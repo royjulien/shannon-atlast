@@ -18,7 +18,7 @@ What a click does depends on the file:
 | A picture, PDF, video, song or Word file | Opens it in its own app |
 | A `.zip`, `.dmg` or other package | Copies it to your downloads folder and shows it in the Finder |
 | A folder | Opens it in the Finder |
-| An app | Starts it |
+| An app, or a file that can run a program, like `.command` | Asks you first, then opens it |
 
 `⌘`-click opens a text file in its own app instead.
 
@@ -75,6 +75,7 @@ The file opens to read, not to change. To edit it, open the dots at the top and 
 
 ## Good to know
 
+- A link in a chat that opens another app asks you first, and names the app. Email addresses and phone numbers open right away.
 - The editor opens text files up to 4 MB. It says **Can’t be changed** for a bigger one.
 - For a very long file, the colors stop. Everything else still works.
 - **All files** doesn't show what your project's `.gitignore` hides. In a folder without git, it shows the first 3,000 files, and leaves out hidden ones.

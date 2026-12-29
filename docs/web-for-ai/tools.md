@@ -225,6 +225,9 @@ These 3 only work in chats inside Shannon. See [Scheduled](../places/scheduled.m
 - A tab that isn't the chat's own. There's no way to name one of yours.
 - Another profile, until you say yes.
 - Everything but `request_user`, while you've paused the chat's tabs. Scheduled jobs can still be added and listed.
+- A tab you're signing in on, until you answer the question.
+- A file outside the project, until you say yes. Files in the Mac's folders for temporary files open without asking.
+- A program that uses too much memory. It's stopped, and your AI is told why.
 - A second question while the first one waits.
 
 There's no list of forbidden sites or buttons. If the page lets you do it, your AI can do it too.

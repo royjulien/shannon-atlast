@@ -77,6 +77,7 @@ To make it taller or shorter, drag its edge. For next time, use **Settings › C
 
 - The button shows on blocks marked as shell commands, and on short blocks that look like one. If it's missing, copy the command and paste it in a terminal: `⌥⌘T` opens one.
 - The `$` at the start of a command is left out for you.
+- A command with hidden characters in it gets no button, because it could do something else than what you read.
 - Read the command first. It runs as you, with everything you're allowed to do.
 - Shannon keeps the text of the last 50 runs on your Mac.
 - Your Mac stays awake until the command ends. See [Long tasks](long-tasks.md).

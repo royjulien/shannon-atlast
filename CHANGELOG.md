@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.2.46
+
+A security update. Shannon now takes what comes from others as just that: a web page, a project you downloaded, a link or a command in a chat.
+
+When your AI is on the web:
+
+- While you sign in on one of its tabs, it can't look at that tab or do anything in it. It goes on once you've answered its question.
+- Shannon fills a saved password or card only when you click or type yourself, never because a page pretends you did. If your AI ran a program in the page, the menu says **Reload the page to fill in** first.
+- It asks you before it opens a file from your Mac that isn't in its project.
+- A site in its tabs asks each time for your camera, microphone or location, even if you said yes to it in your own.
+- **Pause** also stops a program it's running in a page, and **Go on** stays there for as long as it's paused, also after its answer has ended.
+- A program it writes can't freeze Shannon any more, or fill your Mac's memory.
+
+On web pages:
+
+- A page can open 3 new tabs by itself at most, and they stay behind. The ones you click for open in front, as before.
+- A page that keeps showing messages can be told to stop: **Stop Its Messages**, from the third one.
+- The address shown is always the one of the page you see, not of one that's still loading.
+- A password saved on an encrypted page isn't offered on one that isn't.
+
+In chats, terminals and projects:
+
+- Opening an app, or a file that can run a program, asks you first. So does a link in a chat that opens another app.
+- A command with hidden characters in it has no **Run** button.
+- Text that arrives in a terminal, from another computer for example, can't ask for what you copied.
+- Showing what changed in a project never starts the project's own programs.
+
+Faster:
+
+- With many chats open, Shannon does much less in the background. With 24 quiet chats, it used about half the processor time, and the part that draws the windows and takes your clicks was busy a third as much.
+
+Fixed:
+
+- A chat that did several things on the web at once was shown as done when the first one ended.
+
 ## 0.2.45
 
 New:

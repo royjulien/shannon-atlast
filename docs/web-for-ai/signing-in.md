@@ -40,7 +40,11 @@ Click in the password field and pick your sign-in from the menu under it, as in 
 
 In your AI's tabs, this menu only works while it's waiting for you. If the password is still in the field when your AI goes on, Shannon empties the field.
 
+If the menu says **Reload the page to fill in**, your AI ran a small program in that page before. Click it: the page loads again without that program, and your sign-ins show.
+
 If you type a new password, Shannon offers to save it. Your AI isn't told.
+
+Your AI can't look at the tab it sent you to, or do anything in it, until you answer its question.
 
 ![Your AI waits while you sign in](../images/sign-in.webp)
 
@@ -75,11 +79,11 @@ Your AI is told to ask, but nothing locks the button of a page. If a site has yo
 | The pages once you're signed in | Yes, in its own tabs |
 | That you signed in | It's told that the page moved on, and to where |
 
-Your AI can run small programs in its own tabs, and those can read what's on the page. That's why Shannon empties a password it filled. If you want to be sure, take the tab over, sign in there, and let your AI open the site again: it's signed in too, since it's the same profile.
+Your AI can run small programs in its own tabs, and those can read what's on the page. That's why Shannon empties a password it filled, and doesn't fill one in a page where such a program ran. A password you type yourself in that page is not protected this way. If you want to be sure, take the tab over, sign in there, and let your AI open the site again: it's signed in too, since it's the same profile.
 
 ## Good to know
 
 - Passkeys don't work in Shannon yet. When a site asks for one, pick another way to sign in.
 - Other people's text on a page can't answer for you. Only you can answer its question.
-- A site that asks for your camera, microphone or location in your AI's tab still asks you.
+- A site that asks for your camera, microphone or location in your AI's tab still asks you, each time. A yes you gave that site in your own tabs doesn't count there.
 - To turn off saved passwords for a site, or look at them, see [Passwords](../browser/passwords.md).

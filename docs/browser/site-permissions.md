@@ -39,12 +39,14 @@ Most sites see that, and ask for your password instead. If you click a passkey b
 
 Some pages stop you with a question of their own. It shows in the middle of the window, with the site's name on top, like "example.com says". That way you know the site is talking, not Shannon.
 
+If a page keeps doing it, its third message has one more button: **Stop Its Messages**. The page then stays quiet until you leave it or load it again.
+
 ## Know what happens by itself
 
 | The site wants to | What Shannon does |
 | --- | --- |
 | Open a small window, to sign in or pay | It opens over yours, with the site's name on top |
-| Open a new tab | It opens next to this one |
+| Open a new tab | It opens next to this one. If you didn't click for it, it opens behind, and 3 at most |
 | Get a file from you | Your Mac's window for picking files opens. The site sees only what you pick |
 | Save a file | It goes to your [Downloads](basics.md#find-a-download) without asking |
 | Send you notifications | It can't |
@@ -63,6 +65,7 @@ This doesn't change what sites may use. A yes to the camera stays.
 
 ## Good to know
 
+- In your AI's tabs, a site asks each time, even if you said yes to it in your own.
 - There's no list of the sites you said yes to, and no way to take back one yes. To stop them all, turn off Shannon's microphone, camera or location in your Mac's System Settings, under Privacy & Security.
 - All pages on your own Mac, like `localhost:3000`, count as one site. Say yes once and it holds for every port.
 - A link for another app, like an email address or a Zoom call, isn't passed on to that app. Copy the email address, or join the call in the browser.

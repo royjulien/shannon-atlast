@@ -25,6 +25,8 @@ Changed your password on a site? The card offers to **Update** the one you have.
 
 What you saved on one part of a site is offered on all of it: `accounts.google.com` and `mail.google.com` are one site. Pages that only share an ending, like 2 people's pages at `github.io`, each have their own, and so do 2 addresses like `192.168.0.1`.
 
+A password you saved on an encrypted page, one with a lock beside its address, isn't offered on a page without the lock.
+
 The list stays under the field, and you scroll through it. Each account is in it once. On a page that asks only for the password, the account the page names is first.
 
 The list has only this [profile](profiles.md)'s accounts. If a password is in Chrome and not in Shannon yet, it's in the list too. That works in a profile you [brought over from Chrome](bring-chrome-or-safari.md).
@@ -67,7 +69,7 @@ It fills one field at a time, not a whole address at once. It never keeps passwo
 
 ## What your AI can see
 
-Your AI can't list, read or ask for a saved password or card. In its own tabs, you can fill in a sign-in yourself while it waits for you. If a password is still in the field when it goes on, Shannon empties the field first. More in [Signing in for your AI](../web-for-ai/signing-in.md).
+Your AI can't list, read or ask for a saved password or card. In its own tabs, you can fill in a sign-in yourself while it waits for you. If a password is still in the field when it goes on, Shannon empties the field first. If your AI ran a program in the page, you load the page again before Shannon fills anything in. More in [Signing in for your AI](../web-for-ai/signing-in.md).
 
 ## Good to know
 
