@@ -159,6 +159,11 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         let host: String
         let scheme: String
         let port: Int
+        /// The very page it's in: as its script names it, and as counted here.
+        let page: String
+        let pages: Int
+        /// What the AI had asked you, in one of its tabs.
+        let question: UUID?
         /// The field on screen.
         let anchor: NSRect
         /// The email addresses the page shows beside a password field: whose password it asks for.
@@ -283,7 +288,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         } else {
             all = PasswordVault.exists(profile: profile) ? [.unlock(host)] : []
         }
-        field = Field(webView: webView, frame: frame, card: card, profile: profile, host: host, scheme: scheme, port: frame.securityOrigin.port, anchor: anchor,
+        field = Field(webView: webView, frame: frame, card: card, profile: profile, host: host, scheme: scheme, port: frame.securityOrigin.port,
+                      page: body["page"] as? String ?? "", pages: Self.tab(of: webView)?.guestCode.pages ?? 0, question: Self.session(of: webView)?.question?.id, anchor: anchor,
                       named: Set((body["named"] as? [String] ?? []).map { $0.lowercased() }), password: password, key: key)
         filter(body["value"] as? String ?? "", password: password)
         if !card && !entryOnly && reach == .none { addFromChrome() }
@@ -473,21 +479,21 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private func fill(_ username: String, _ password: String, in field: Field) async {
         guard let webView = field.webView, Self.mayFill(field) else { return }
         if Self.session(of: webView) != nil { filledForClaude.append(Filled(webView: webView, frame: field.frame)) }
-        await run("return window.__atlastAutofill.fillLogin(username, password, at)",
-                  ["username": username, "password": password, "at": Self.place(field)], in: webView, field.frame)
+        await run("return window.__atlastAutofill.fillLogin(username, password, at, forAI)",
+                  ["username": username, "password": password, "at": Self.place(field), "forAI": Self.session(of: webView) != nil], in: webView, field.frame)
     }
 
     /// Asked right before anything secret goes in: while your Mac checked it was you, the question may have been answered
     /// and the AI gone on, or its code come into the page.
     private static func mayFill(_ field: Field) -> Bool {
         guard let webView = field.webView, let tab = tab(of: webView) else { return field.webView != nil }
-        guard tab.guestCode.reach(on: field.host.site) == .none else { return false }
-        return tab.delegate?.session.map { $0.state == .needsYou && $0.isYours(tab) } ?? true
+        guard tab.guestCode.reach(on: field.host.site) == .none, tab.guestCode.pages == field.pages else { return false }
+        return tab.delegate?.session.map { $0.question?.id == field.question && $0.isYours(tab) } ?? true
     }
 
     /// Where the field is, for the page's script to check it still is.
     private static func place(_ field: Field) -> [String: String] {
-        ["protocol": field.scheme + ":", "hostname": field.host, "port": field.port > 0 ? String(field.port) : ""]
+        ["page": field.page, "protocol": field.scheme + ":", "hostname": field.host, "port": field.port > 0 ? String(field.port) : ""]
     }
 
     /// After unlocking, the menu comes back under the same field.
@@ -495,6 +501,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         guard let webView = old.webView, let logins = SavedLogins.read(profile: old.profile) else { return }
         all = logins.on(old.host.site).filter { $0.fits(scheme: old.scheme) }.map(Option.login)
         field = Field(webView: webView, frame: old.frame, card: false, profile: old.profile, host: old.host, scheme: old.scheme, port: old.port,
+                      page: old.page, pages: old.pages, question: old.question,
                       anchor: old.anchor, named: old.named, password: old.password)
         filter("", password: false)
         addFromChrome()
@@ -544,6 +551,8 @@ final class Autofill: NSObject, WKScriptMessageHandler {
     private static let script = """
     (() => {
       if (window.__atlastAutofill) return;
+      // This page, and no other: one from before can come back, or another load at the same address.
+      const here = Math.random().toString(36).slice(2) + performance.timeOrigin;
       const post = m => { try { webkit.messageHandlers.atlastAutofill.postMessage(m); } catch (e) {} };
       const hint = el => [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.getAttribute('data-testid')]
         .filter(Boolean).join(' ').toLowerCase();
@@ -610,7 +619,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
         if (!k) { if (shown) post({ type: 'hide' }); return; }
         current = last = el;
         const r = el.getBoundingClientRect();
-        post({ type: 'show', kind: k, field: el.type === 'password' ? 'password' : 'username', value: el.value,
+        post({ type: 'show', page: here, kind: k, field: el.type === 'password' ? 'password' : 'username', value: el.value,
                key: el.type === 'password' ? '' : entryKey(el),
                named: el.type === 'password' ? named() : [],
                left: r.left, bottom: r.bottom, width: r.width, height: r.height,
@@ -792,18 +801,21 @@ final class Autofill: NSObject, WKScriptMessageHandler {
       const pick = (select, test) => { const o = [...select.options].find(test); return o ? o.value : null; };
 
       // The page can go elsewhere while your Mac checks it's you: only the site you picked on is filled in.
-      const stillAt = at => {
+      const stillAt = (at, frame) => {
+        if (!frame && at.page !== here) return false;
         try { const now = new URL(self.origin); return now.protocol === at.protocol && now.hostname === at.hostname && now.port === at.port; }
         catch (e) { return false; }
       };
       const filledPasswords = new Set();
+      // In an AI's tab one doesn't stay behind in the page you signed in on: going back brings that page back as it was.
+      addEventListener('pagehide', () => { for (const el of filledPasswords) setter.call(el, ''); filledPasswords.clear(); });
       window.__atlastAutofill = {
         state(isShown, index) { shown = isShown; highlighted = index; },
         clearPasswords() {
           for (const el of filledPasswords) if (el.isConnected && el.value) set(el, '');
           filledPasswords.clear();
         },
-        fillLogin(username, password, at) {
+        fillLogin(username, password, at, forAI) {
           if (!stillAt(at)) return false;
           const anchor = last && last.isConnected ? last : null;
           const scope = (anchor && anchor.form) || document;
@@ -815,7 +827,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
             user = before.filter(el => ['text', 'email', 'tel'].includes(el.type)).pop() || null;
           }
           if (user && username) set(user, username);
-          if (pass) { set(pass, password); filledPasswords.add(pass); }
+          if (pass) { set(pass, password); if (forAI) filledPasswords.add(pass); }
           const end = pass || user;
           if (end) end.focus();
           return !!end;
@@ -830,7 +842,7 @@ final class Autofill: NSObject, WKScriptMessageHandler {
           return true;
         },
         fillCard(card, at) {
-          if (!stillAt(at)) return 0;
+          if (!stillAt(at, true)) return 0;
           const mm = String(card.month).padStart(2, '0'), yyyy = String(card.year), yy = yyyy.slice(-2);
           const parts = (card.name || '').trim().split(/\\s+/);
           let filled = 0;

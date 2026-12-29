@@ -16,6 +16,8 @@ final class GuestCode {
     enum Reach { case none, untilReload, always }
 
     private(set) var family = Family()
+    /// How many pages there have been: what you picked in one isn't for the next.
+    private(set) var pages = 0
     private var running = 0
     private var inPage = false
     private var ever = false
@@ -36,7 +38,10 @@ final class GuestCode {
 
     /// Another page. What's still running may be running in it already: word of a new page takes a moment to get here.
     /// Going back can bring a page back as it was, code and all.
-    func newPage(fromHistory: Bool) { inPage = running > 0 || fromHistory && ever }
+    func newPage(fromHistory: Bool) {
+        inPage = running > 0 || fromHistory && ever
+        pages += 1
+    }
 
     func reach(on site: String) -> Reach {
         if family.isLinked, family.sites.contains(site) { return .always }
