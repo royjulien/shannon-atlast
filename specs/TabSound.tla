@@ -11,6 +11,10 @@
 (*    good, though the page plays on. A page asleep is late all the time.    *)
 (*    (WebKit: RemoteAudioDestination.render, RemoteAudioDestinationProxy,   *)
 (*    CARingBuffer.fetchIfHasEnoughData, in 7624.5.1.)                       *)
+(*    Making the output again isn't a way out: it can leave the page `cut`   *)
+(*    off from it, playing notes that never sound nor end. (Seen on chess on *)
+(*    2026-12-29; on a test page whose notes go through two volumes, almost  *)
+(*    every time.)                                                           *)
 (* 2. A film. Its site can shut its player at any time: the video stays, can *)
 (*    still be played, and has no sound.                                     *)
 (*                                                                           *)
@@ -21,18 +25,17 @@ CONSTANTS
     Tabs, Process,      \* each tab, and the process its page runs in
     Notes, Films,       \* the tabs whose pages make notes, and those that have a film
     Hold,               \* how far behind an output can be and still sound
-    Old,                \* the age at which an output is made again
     StaysAwake,         \* a page whose output runs isn't put to sleep
-    NewOutput,          \* an output is made again when you're back, and when it's old
-    AllOfThem,          \* for every tab that shares it, not only the one you're on
+    NewOutput,          \* an output is made again now and then, by asking for another number of speakers
     AsksTheSite,        \* a film whose player is shut is started by its site's button, not played as it is
     LooksForSound       \* the toolbar's green is for what is heard, not for what runs
 
 VARIABLES
     shown,              \* the tab on screen
     running,            \* its page has a sound output running
-    asleep, away,       \* its page sleeps; you've been away from it a while
-    behind, age,        \* of each process's output
+    asleep,             \* its page sleeps
+    behind,             \* of each process's output
+    cut,                \* the page's notes no longer reach its output
     film,               \* "none", "plays", "paused"
     shut,               \* the site shut the film's player
     muted,              \* by you
@@ -43,7 +46,7 @@ VARIABLES
 \* For the checks: the first two tabs share a process.
 Shares == <<1, 1, 2>>
 
-vars == <<shown, running, asleep, away, behind, age, film, shut, muted, coming, wanted, lost>>
+vars == <<shown, running, asleep, behind, cut, film, shut, muted, coming, wanted, lost>>
 Processes == {Process[t] : t \in Tabs}
 Sharing(t) == {u \in Tabs : Process[u] = Process[t]}
 Awake(p) == \E t \in Tabs : Process[t] = p /\ ~asleep[t]
@@ -53,9 +56,8 @@ Init ==
     /\ shown \in Tabs
     /\ running = [t \in Tabs |-> FALSE]
     /\ asleep = [t \in Tabs |-> FALSE]
-    /\ away = [t \in Tabs |-> FALSE]
+    /\ cut = [t \in Tabs |-> FALSE]
     /\ behind = [p \in Processes |-> 0]
-    /\ age = [p \in Processes |-> 0]
     /\ film = [t \in Tabs |-> "none"]
     /\ shut = [t \in Tabs |-> FALSE]
     /\ muted = [t \in Tabs |-> FALSE]
@@ -64,62 +66,46 @@ Init ==
     /\ lost = FALSE
 
 films == <<film, shut, coming, wanted>>
-output == <<behind, age>>
+output == <<behind, cut>>
 
 -----------------------------------------------------------------------------
 \* The output.
 
-\* Made again: as you're back, or once it's old. With only this tab's part, another tab's holds the old one.
-Due(p) == NewOutput /\ Runs(p) /\ Awake(p) /\ (age[p] >= Old \/ \E t \in Tabs : Process[t] = p /\ running[t] /\ away[t] /\ t = shown)
-Holds(t) == running[t]
+\* Made again: no longer behind, but any page on it may be cut off.
 Fresh(p) ==
-    /\ Due(p)
-    /\ age' = [age EXCEPT ![p] = 0]
-    /\ behind' = [behind EXCEPT ![p] = IF AllOfThem \/ Cardinality({t \in Tabs : Process[t] = p /\ Holds(t)}) = 1 THEN 0 ELSE @]
-    /\ away' = [t \in Tabs |-> IF Process[t] = p THEN FALSE ELSE away[t]]
+    /\ NewOutput /\ Runs(p) /\ Awake(p)
+    /\ behind' = [behind EXCEPT ![p] = 0]
+    /\ \E some \in SUBSET {t \in Tabs : Process[t] = p /\ running[t]} : cut' = [t \in Tabs |-> cut[t] \/ t \in some]
     /\ UNCHANGED <<shown, running, asleep, films, muted, lost>>
 
-\* A while goes by. An output whose page sleeps falls behind; one whose page is awake may, on a busy Mac, by less than
-\* it can hold in the time an output is let live. Nothing else is late enough for the clock (Fresh) to miss its turn.
+\* A while goes by. An output whose page sleeps falls behind. One whose page is awake may too, by moments on a busy Mac:
+\* taken here for never enough to be heard.
 Time ==
-    /\ \A p \in Processes : ~Due(p)
-    /\ \E late \in SUBSET Processes :
-        /\ behind' = [p \in Processes |->
-             IF Runs(p) /\ (p \in late \/ ~Awake(p)) /\ behind[p] <= Hold THEN behind[p] + 1 ELSE behind[p]]
-        /\ age' = [p \in Processes |-> IF Runs(p) /\ age[p] < Old THEN age[p] + 1 ELSE age[p]]
-    /\ away' = [t \in Tabs |-> t # shown /\ running[t]]
-    /\ UNCHANGED <<shown, running, asleep, films, muted, lost>>
+    /\ behind' = [p \in Processes |-> IF Runs(p) /\ ~Awake(p) /\ behind[p] <= Hold THEN behind[p] + 1 ELSE behind[p]]
+    /\ UNCHANGED <<shown, running, asleep, cut, films, muted, lost>>
 
 \* A first output is a new one.
 Starts(t) ==
     /\ t \in Notes /\ ~asleep[t] /\ ~running[t]
     /\ running' = [running EXCEPT ![t] = TRUE]
-    /\ IF Runs(Process[t]) THEN UNCHANGED output
-       ELSE behind' = [behind EXCEPT ![Process[t]] = 0] /\ age' = [age EXCEPT ![Process[t]] = 0]
-    /\ UNCHANGED <<shown, asleep, away, films, muted, lost>>
+    /\ behind' = IF Runs(Process[t]) THEN behind ELSE [behind EXCEPT ![Process[t]] = 0]
+    /\ UNCHANGED <<shown, asleep, cut, films, muted, lost>>
 Stops(t) ==
     /\ ~asleep[t] /\ running[t]
     /\ running' = [running EXCEPT ![t] = FALSE]
-    /\ UNCHANGED <<shown, asleep, away, output, films, muted, lost>>
+    /\ UNCHANGED <<shown, asleep, output, films, muted, lost>>
 
 \* A whole process sleeps, with no tab of it on screen.
 Sleep(t) ==
     /\ \A u \in Sharing(t) : u # shown /\ ~asleep[u] /\ (StaysAwake => ~running[u])
     /\ asleep' = [u \in Tabs |-> IF u \in Sharing(t) THEN TRUE ELSE asleep[u]]
-    /\ UNCHANGED <<shown, running, away, output, films, muted, lost>>
+    /\ UNCHANGED <<shown, running, output, films, muted, lost>>
 
-\* One note, in the tab on screen. The app has had its say as the tab came back (Due) before you make a move in it: but
-\* an output only gets its turn, and without NewOutput it never does.
+\* One note, in the tab on screen, as it comes back or later.
 Note ==
-    /\ running[shown] /\ ~asleep[shown] /\ ~Due(Process[shown])
-    /\ lost' = (lost \/ (behind[Process[shown]] > Hold /\ ~muted[shown]))
-    /\ UNCHANGED <<shown, running, asleep, away, output, films, muted>>
-
-\* One a page plays as it comes back, before anything could be made again.
-NoteAtOnce ==
-    /\ running[shown] /\ ~asleep[shown] /\ Due(Process[shown])
-    /\ lost' = (lost \/ (behind[Process[shown]] > Hold /\ ~muted[shown]))
-    /\ UNCHANGED <<shown, running, asleep, away, output, films, muted>>
+    /\ running[shown] /\ ~asleep[shown]
+    /\ lost' = (lost \/ ((behind[Process[shown]] > Hold \/ cut[shown]) /\ ~muted[shown]))
+    /\ UNCHANGED <<shown, running, asleep, output, films, muted>>
 
 -----------------------------------------------------------------------------
 \* You, and films.
@@ -128,12 +114,12 @@ Show(t) ==
     /\ t # shown
     /\ shown' = t
     /\ asleep' = [u \in Tabs |-> IF u \in Sharing(t) THEN FALSE ELSE asleep[u]]
-    /\ UNCHANGED <<running, away, output, films, muted, lost>>
+    /\ UNCHANGED <<running, output, films, muted, lost>>
 Mute(t) ==
     /\ muted' = [muted EXCEPT ![t] = ~@]
-    /\ UNCHANGED <<shown, running, asleep, away, output, films, lost>>
+    /\ UNCHANGED <<shown, running, asleep, output, films, lost>>
 
-Rest == <<shown, running, asleep, away, output, muted, lost>>
+Rest == <<shown, running, asleep, output, muted, lost>>
 Play(t) ==  \* in the page, in the toolbar, with the Mac's own key: from any tab
     /\ t \in Films /\ film[t] # "plays" /\ ~coming[t]
     /\ wanted' = [wanted EXCEPT ![t] = TRUE]
@@ -160,7 +146,7 @@ Back(t) ==
     /\ UNCHANGED <<wanted, Rest>>
 
 Next ==
-    \/ Time \/ Note \/ NoteAtOnce
+    \/ Time \/ Note
     \/ \E p \in Processes : Fresh(p)
     \/ \E t \in Tabs : Starts(t) \/ Stops(t) \/ Sleep(t) \/ Show(t) \/ Mute(t) \/ Play(t) \/ Pause(t) \/ SiteShuts(t) \/ Back(t)
 Spec == Init /\ [][Next]_vars /\ \A t \in Tabs : WF_vars(Back(t))
@@ -168,7 +154,7 @@ Spec == Init /\ [][Next]_vars /\ \A t \in Tabs : WF_vars(Back(t))
 -----------------------------------------------------------------------------
 TypeOK ==
     /\ shown \in Tabs
-    /\ behind \in [Processes -> 0..Hold+1] /\ age \in [Processes -> 0..Old]
+    /\ behind \in [Processes -> 0..Hold+1] /\ cut \in [Tabs -> BOOLEAN]
     /\ film \in [Tabs -> {"none", "plays", "paused"}]
 
 \* A note played in the tab you're on is heard, unless you muted that tab.

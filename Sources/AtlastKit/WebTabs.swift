@@ -44,6 +44,8 @@ struct TabStrip: View {
             let row = TabRowLayout(ids: ids, wants: items.map(want), visitor: visitor, gap: look.gap,
                                    shift: browser.shift(in: .tabs, ids), in: max(room, 0))
             let fits = row.width <= room + 0.5
+            // Where the tab you're on ends.
+            let end = ids.firstIndex { id in profile.selectedTabID.map { id == "t-\($0)" } ?? false }.map { row.widths.prefix($0 + 1).reduce(0, +) } ?? 0
             // What's beside the tabs is as high as they are, so it's level with them at every zoom.
             HStack(alignment: look == .chrome ? .bottom : .center, spacing: 0) {
                 if !profile.isPrivate { ProfileBadge().landmark(.profile).padding(.trailing, 4).frame(height: look.height) }
@@ -76,8 +78,8 @@ struct TabStrip: View {
                             }
                         }
                         .tabRow(.tabs, row, slide: slide)
-                        .padding(.horizontal, look == .chrome ? 10 : 0) // the feet of the tab you're on
                     }
+                    .contentMargins(.horizontal, look == .chrome ? 10 : 0, for: .scrollContent) // the feet of the tab you're on, scrolled to or not
                     .scrollIndicators(.never)
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(height: look.height)
@@ -87,14 +89,15 @@ struct TabStrip: View {
                     .onChange(of: profile.selectedTabID, initial: true) { _, id in
                         if let id, !fits { withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo("t-\(id)") } }
                     }
-                    // Also when the row gets narrower, or what's beside it bigger: once it's laid out.
-                    .onChange(of: [geo.size.width, scale]) { _, _ in
-                        guard let id = profile.selectedTabID, !fits else { return }
+                    // Also when the row gets narrower, or it or a tab before it wider: once it's laid out.
+                    .onChange(of: [geo.size.width, scale, end]) { _, _ in
+                        guard let id = profile.selectedTabID, !fits, row.shift == TabShift() else { return }
                         DispatchQueue.main.async { scroller.scrollTo("t-\(id)") }
                     }
                 }
                 LookIcon("plus", "New tab", keys: "⌘T") { browser.newTab() }
-                    .padding(.leading, look == .chrome ? 6 : 4).frame(height: look.height)
+                    .padding(.leading, look == .chrome ? max((look.height - Look.target * scale) / 2 - 2, 1) : 4) // as far from the last tab as from the bar below
+                    .frame(height: look.height)
                 Spacer(minLength: 0)
                 if hasClaude { Color.clear.frame(width: claudeRoom + 8, height: 1) }
             }
