@@ -203,7 +203,7 @@ struct ClaudeTabsMenu: View {
     var body: some View {
         if session.chat != nil { Button("Go to “\(session.title)”") { session.showChat() } }
         Button("See All Its Tabs at Once") { browser.see(session) }
-        if !session.isDone { Button(session.paused ? "Go On" : "Pause") { session.paused.toggle() } }
+        if session.paused || !session.isDone { Button(session.paused ? "Go On" : "Pause") { session.paused.toggle() } }
         Divider()
         Button("Keep Tabs") { browser.keepTabs(of: session) }
         Button(session.isDone ? "Close Tabs" : "Close Tabs, Even While Claude Works") { browser.closeClaudeTabs(of: session) }

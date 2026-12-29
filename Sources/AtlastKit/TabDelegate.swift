@@ -223,7 +223,10 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// What a page asks is one of the app's own dialogs, titled with the site that asks.
-    private func site(_ frame: WKFrameInfo) -> String { frame.securityOrigin.host.isEmpty ? "This page says" : "\(frame.securityOrigin.host) says" }
+    private func site(_ frame: WKFrameInfo) -> String {
+        let origin = frame.securityOrigin
+        return origin.host.isEmpty ? "This page says" : origin.host + (origin.port > 0 ? ":\(origin.port)" : "") + " says"
+    }
 
     /// Shows a page's message. One that goes on and on can be told to stop, until its next page.
     private func says(_ webView: WKWebView, _ frame: WKFrameInfo, _ message: String, _ choices: [String]) async -> Bool {

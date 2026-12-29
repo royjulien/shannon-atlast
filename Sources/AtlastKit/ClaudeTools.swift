@@ -127,7 +127,7 @@ enum ClaudeTools {
         default: break
         }
         if session.paused && name != "request_user" {
-            return error("The user has paused you in the browser. Wait, or ask them to resume with request_user.")
+            return error("The user has paused you in the browser. Do what you can without it, then tell them: they press Go on, where they see your tabs, when you may use it again.")
         }
         session.lastCall = .now
         if session.resting {
@@ -142,7 +142,11 @@ enum ClaudeTools {
             }
         }
         if session.state != .needsYou { session.state = .working }
-        defer { if session.state == .working { session.state = .idle } }
+        session.calls += 1
+        defer {
+            session.calls -= 1
+            if session.calls == 0, session.state == .working { session.state = .idle }
+        }
         do {
             switch name {
             case "tab_open":

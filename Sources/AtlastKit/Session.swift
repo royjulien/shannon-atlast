@@ -45,6 +45,8 @@ final class Session: Identifiable {
     var state: State = .idle
     /// When Claude last used the browser; and whether its tabs rest meanwhile (Offscreen.rest).
     @ObservationIgnored var lastCall = Date.now
+    /// What it's having done right now: several at once, sometimes.
+    @ObservationIgnored var calls = 0
     @ObservationIgnored var resting = false
     var status = "Connected"
     var question: Question?
