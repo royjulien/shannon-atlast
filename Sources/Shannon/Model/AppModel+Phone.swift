@@ -1,0 +1,105 @@
+import AppKit
+import AtlastKit
+import PhoneLink
+import ShannonCore
+
+/// What the phone sees of the chats, and what it asks for, in Shannon's own terms.
+extension AppModel {
+    /// The chats as the sidebar has them: each profile's projects, and only the latest run of a schedule.
+    func chatsForPhone() -> ChatList {
+        var list = ChatList()
+        list.mac = PhoneDesk.macName
+        var profiles: [String: String] = [:], order: [String] = []
+        for window in layout.windows {
+            let browser = atlast(window.id)
+            guard !browser.isPrivate else { continue }
+            let profile = browser.homeProfileID
+            if profiles[profile] == nil { profiles[profile] = browser.homeProfileName; order.append(profile) }
+            let latest = Set(RoutineRuns.grouped(window.tabs.filter { $0.routineID != nil }, routines: []).map(\.latest.id))
+            for tab in window.tabs {
+                for pane in tab.paneIDs {
+                    guard let ai = ai(ofPane: pane) else { continue }
+                    let state = phoneState(ofPane: pane, in: tab)
+                    if tab.routineID != nil, state != .needsYou, !latest.contains(tab.id) { continue }
+                    list.chats.append(.init(id: pane, title: title(ofPane: pane, in: tab), ai: ai.rawValue, profile: profile, project: tab.projectID, state: state,
+                                            asks: state == .needsYou ? question(ofPane: pane) ?? "\(ai.name) needs you" : nil, scheduled: tab.routineID != nil))
+                }
+            }
+            for project in projects(in: window.id) {
+                if let i = list.projects.firstIndex(where: { $0.id == project.id }) {
+                    if !list.projects[i].profiles.contains(profile) { list.projects[i].profiles.append(profile) }
+                    continue
+                }
+                let color = color(of: project).nsColor
+                list.projects.append(.init(id: project.id, name: project.name, dark: color.hex(dark: true), light: color.hex(dark: false), profiles: [profile]))
+            }
+        }
+        // In the sidebar's order, whichever window lists it first.
+        let places = Dictionary(projects.enumerated().map { ($1.id, $0) }) { a, _ in a }
+        list.projects.sort { places[$0.id] ?? 0 < places[$1.id] ?? 0 }
+        list.profiles = order.map { .init(id: $0, name: profiles[$0] ?? "") }
+        let usual = AIAccounts.shared.defaultAI
+        list.ais = readyAIs.sorted { ($0 == usual ? 0 : 1) < ($1 == usual ? 0 : 1) }.map { .init(id: $0.rawValue, name: $0.name) }
+        return list
+    }
+
+    func phoneState(ofPane pane: UUID, in tab: TerminalTab) -> ChatState {
+        switch status(ofPane: pane, in: tab) {
+        case .none, .idle, .activity: .quiet
+        case .background: .background
+        case .working: .working
+        case .finished: .done
+        case .needsYou: .needsYou
+        }
+    }
+
+    /// A new chat, without taking you from what's open on the Mac: the phone's, started as a schedule's are.
+    func startFromPhone(_ text: String, files: [URL], ai wanted: AIProvider?, project projectID: UUID?, profile: String?) -> Result<UUID, RoutineProblem> {
+        let project = projectID.flatMap(project)
+        if projectID != nil, project == nil { return .failure(RoutineProblem(message: "That project isn’t on your Mac anymore.")) }
+        if let project, folderIfPresent(project) == nil { return .failure(RoutineProblem(message: "The folder of \(project.name) isn’t there anymore.")) }
+        let ai = wanted ?? project?.ai.flatMap(AIProvider.init(rawValue:)) ?? AIAccounts.shared.defaultAI
+        guard ai == .claude || AIAccounts.shared.status(ai).ready else { return .failure(RoutineProblem(message: "\(ai.name) isn’t signed in on your Mac.")) }
+
+        var tab = TerminalTab(cwd: project?.folder ?? TerminalSession.homeDirectory)
+        tab.projectID = projectID
+        var command = AIAccounts.shared.command(ai)
+        if ai == .claude { command = project.flatMap(freshClaudeLauncher) ?? command } else { tab.updatePane(tab.focusedPaneID) { $0.ai = ai } }
+        // Gemini takes a first message with -i (alone, it would answer it and quit).
+        if ai == .google { command += " -i" }
+        let made = tab
+        let windowID = Routine.window(profile: profile ?? project?.browserProfile, project: projectID, in: layout.windows, preferred: []) {
+            atlastWindows[$0.id]?.homeProfileID ?? $0.browserProfile
+        } ?? newWindow(profile: profile)
+        if windows?.isOpen(windowID) == false { windows?.openBehind(windowID) }
+        update(windowID) { window in
+            if let projectID { window.insert(made, at: .intoProject(projectID), select: false) } else { _ = window.addTab(made, nextToActive: false, select: false) }
+        }
+        let pane = made.focusedPaneID
+        askedAtStart.insert(pane)
+        let list = files.isEmpty ? "" : (text.isEmpty ? "" : "\n\n") + "Attached files:\n" + files.map { "- " + $0.path }.joined(separator: "\n")
+        enter(Self.start(command, with: text + list), in: pane)
+        return .success(pane)
+    }
+
+    /// Its AI is there, started again first when it was still to come back.
+    func readyForPhone(_ pane: UUID) async -> Bool {
+        if agents[pane] == nil, recovery(pane) != nil { resumeAgent(pane) }
+        for _ in 0..<120 where agents[pane] == nil {
+            guard layout.location(ofPane: pane) != nil else { return false }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return agents[pane] != nil
+    }
+}
+
+private extension NSColor {
+    func hex(dark: Bool) -> UInt32 {
+        var value: UInt32 = 0
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            guard let c = usingColorSpace(.sRGB) else { return }
+            value = UInt32((c.redComponent * 255).rounded()) << 16 | UInt32((c.greenComponent * 255).rounded()) << 8 | UInt32((c.blueComponent * 255).rounded())
+        }
+        return value
+    }
+}

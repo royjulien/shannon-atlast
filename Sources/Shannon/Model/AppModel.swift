@@ -1287,6 +1287,8 @@ final class AppModel {
             finished = false
         }
         if finished, let began { StarAsking.shared.finished(after: Date().timeIntervalSince(began), transcript: agent.transcriptPath) }
+        // Left open in front of an empty chair: the phone still hears it.
+        if finished, isVisibleToUser(pane: paneID) { PhoneDesk.shared.finishedInFront(paneID) }
         guard !isVisibleToUser(pane: paneID) else { return }
         if agent.status == .waiting { return tellNeedsYou(paneID, agent) }
         // Some schedules run every minute: a run that's done turns blue under Scheduled, and that's all.

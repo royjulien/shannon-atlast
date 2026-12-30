@@ -146,7 +146,7 @@ extension AppModel {
     }
 
     /// A window for a routine's run, not shown yet, when its profile has none.
-    private func newWindow(profile: String?) -> UUID {
+    func newWindow(profile: String?) -> UUID {
         var made = WindowLayout()
         made.browserProfile = profile
         mutate { $0.windows.append(made) }

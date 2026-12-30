@@ -12,3 +12,6 @@ demo/home/.zsh_history
 
 # Provisioning profiles (scripts/bundle.sh): your own, from your Apple developer account
 signing/
+
+# Xcode's own, for the iPhone app
+xcuserdata/

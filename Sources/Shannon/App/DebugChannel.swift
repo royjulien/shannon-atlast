@@ -1349,6 +1349,17 @@ final class DebugChannel {
             model.layout.windows[nth: Int(a1) ?? 0]?.tabs.map(\.id).forEach(model.closeTab)
         case "quit":
             RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } // off the main queue, as ⌘Q is
+        case "phoneCode":
+            // phoneCode <path>: shows a code for an iPhone, and writes the link in it.
+            PhoneDesk.shared.showCode()
+            write(PhoneDesk.shared.reception?.invite.link ?? "", to: a1)
+        case "phones?":
+            // phones? <path>: the phones connected, how each is reached, and iCloud's trouble.
+            let desk = PhoneDesk.shared
+            write(desk.phones.map { "\($0.name) \($0.id) near \(desk.near.contains($0.id)) heard \(desk.heard[$0.id]?.formatted(.iso8601) ?? "-")" }
+                + ["cloud \(PhoneDesk.hasCloud) problem \(desk.awayProblem ?? "-")"], to: a1)
+        case "phoneRemove":
+            PhoneDesk.shared.phones.forEach { PhoneDesk.shared.remove($0.id) }
         case "quitNow":
             // As ⌘Q, without asking about running commands or unsaved files.
             app?.quitWithoutAsking = true

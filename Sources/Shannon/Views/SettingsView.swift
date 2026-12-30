@@ -147,7 +147,7 @@ struct SettingsView: View {
             Page(id: "commands", title: "Commands", symbol: "bolt"),
             Page(id: "ai", title: "AI", symbol: "sparkle"),
             Page(id: "permissions", title: "Permissions", symbol: "checkmark.shield"),
-        ]),
+        ] + (PhoneDesk.isOffered ? [Page(id: "phone", title: "iPhone", symbol: "iphone")] : [])),
         ("Filled in for you", [
             Page(id: "browser.passwords", title: "Passwords", symbol: "key"),
             Page(id: "browser.cards", title: "Cards", symbol: "creditcard"),
@@ -202,6 +202,7 @@ struct SettingsView: View {
         case "setup": SettingsPage("Get started") { SetupGuide(windowID: windowID, model: model) }
         case "features": SettingsPage("What Shannon can do") { FeaturesGuide() }
         case "permissions": SettingsPage("Permissions") { PermissionGroups() }
+        case "phone": SettingsPage("iPhone") { PhoneSettings() }
         case let id where id.hasPrefix("browser."): AtlastHost.settingsView(String(id.dropFirst(8)), in: model.atlast(windowID))
         default: SettingsList(windowID: windowID, model: model, commands: model.commands, page: current)
         }

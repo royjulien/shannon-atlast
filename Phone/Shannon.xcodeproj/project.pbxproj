@@ -1,0 +1,38 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		F1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MarkdownBlocks.swift"; path = "../Sources/ShannonCore/MarkdownBlocks.swift"; sourceTree = SOURCE_ROOT; };
+		BF1 = {isa = PBXBuildFile; fileRef = F1; };
+		F2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReplyHelpers.swift"; path = "../Sources/ShannonCore/ReplyHelpers.swift"; sourceTree = SOURCE_ROOT; };
+		BF2 = {isa = PBXBuildFile; fileRef = F2; };
+		F3 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TypedText.swift"; path = "../Sources/ShannonCore/TypedText.swift"; sourceTree = SOURCE_ROOT; };
+		BF3 = {isa = PBXBuildFile; fileRef = F3; };
+		F4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "VoiceRingDrawing.swift"; path = "../Sources/AtlastKit/VoiceRingDrawing.swift"; sourceTree = SOURCE_ROOT; };
+		BF4 = {isa = PBXBuildFile; fileRef = F4; };
+		F5 = {isa = PBXFileReference; lastKnownFileType = file; name = "Jost.ttf"; path = "../Resources/Fonts/Jost.ttf"; sourceTree = SOURCE_ROOT; };
+		BF5 = {isa = PBXBuildFile; fileRef = F5; };
+		P1 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Shannon.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		P2 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		P3 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Shannon.entitlements; sourceTree = "<group>"; };
+		S1 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		S2 = {isa = PBXFileSystemSynchronizedRootGroup; name = PhoneLink; path = ../Sources/PhoneLink; sourceTree = SOURCE_ROOT; };
+		G1 = {isa = PBXGroup; children = (S1, S2, G3, P2, P3, G2, ); sourceTree = "<group>"; };
+		G2 = {isa = PBXGroup; children = (P1, ); name = Products; sourceTree = "<group>"; };
+		G3 = {isa = PBXGroup; children = (F1, F2, F3, F4, F5, ); name = "Shared with the Mac app"; sourceTree = "<group>"; };
+		X1 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BF1, BF2, BF3, BF4, ); runOnlyForDeploymentPostprocessing = 0; };
+		X2 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (BF5, ); runOnlyForDeploymentPostprocessing = 0; };
+		X3 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		T1 = {isa = PBXNativeTarget; buildConfigurationList = L2; buildPhases = (X1, X3, X2, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (S1, S2, ); name = Shannon; productName = Shannon; productReference = P1; productType = "com.apple.product-type.application"; };
+		R1 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {T1 = {ProvisioningStyle = Automatic; }; }; }; buildConfigurationList = L1; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = G1; productRefGroup = G2; projectDirPath = ""; projectRoot = ""; targets = (T1, ); };
+		L1 = {isa = XCConfigurationList; buildConfigurations = (C1, C2, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		L2 = {isa = XCConfigurationList; buildConfigurations = (C3, C4, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C1 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 26.0; SWIFT_VERSION = 6.0; ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; LOCALIZATION_PREFERS_STRING_CATALOGS = YES; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ONLY_ACTIVE_ARCH = YES; GCC_OPTIMIZATION_LEVEL = 0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
+		C2 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 26.0; SWIFT_VERSION = 6.0; ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; LOCALIZATION_PREFERS_STRING_CATALOGS = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; name = Release; };
+		C3 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_ENTITLEMENTS = Shannon.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = 5Q2N6QNE57; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", ); MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = com.julienroy.shannon.phone; PRODUCT_NAME = Shannon; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		C4 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_ENTITLEMENTS = Shannon.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = 5Q2N6QNE57; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", ); MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = com.julienroy.shannon.phone; PRODUCT_NAME = Shannon; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+	};
+	rootObject = R1;
+}

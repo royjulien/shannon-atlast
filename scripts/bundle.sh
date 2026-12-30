@@ -85,7 +85,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSSpeechRecognitionUsageDescription</key><string>Websites you open in Shannon can ask to turn what you say into text.</string>
     <key>NSLocationUsageDescription</key><string>Websites you open in Shannon can ask where you are, for maps and store finders. Each site asks you first.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>Websites you open in Shannon can ask where you are, for maps and store finders. Each site asks you first.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>Shannon opens pages and servers on your network, like a site you're building on another computer.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Shannon opens pages and servers on your network, like a site you're building on another computer, and your iPhone reaches your chats over it.</string>
+    <key>NSBonjourServices</key><array><string>_shannon-phone._tcp</string></array>
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
     <key>CFBundleURLTypes</key>
@@ -133,10 +134,12 @@ PLIST
 # across rebuilds; an ad-hoc signature changes every build and re-prompts.
 IDENTITY="${SHANNON_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
 ENTITLEMENTS=""
-# Passkeys in Atlast need Apple's permission for web browsers, which comes in a provisioning profile:
-# signing/Shannon.provisionprofile (or SHANNON_PROFILE). With one that grants it for this app, the profile
-# goes in the app, the permission into its signature, and the app is signed with the profile's certificate.
-PROFILE="${SHANNON_PROFILE:-signing/Shannon.provisionprofile}"
+# Passkeys in Atlast need Apple's permission for web browsers, and the chats on your iPhone need iCloud and its
+# notifications. Both come in a provisioning profile: signing/<bundle id>.provisionprofile, else
+# signing/Shannon.provisionprofile (or SHANNON_PROFILE). What it grants this app goes into the app's signature, the
+# profile into the app, and the app is signed with the profile's certificate.
+PROFILE="${SHANNON_PROFILE:-signing/${SHANNON_BUNDLE_ID:-com.julienroy.shannon}.provisionprofile}"
+[[ -f "$PROFILE" || -n "${SHANNON_PROFILE:-}" ]] || PROFILE="signing/Shannon.provisionprofile"
 if [[ -f "$PROFILE" ]]; then
     PROFILE_PLIST="$(mktemp -t shannon-profile).plist"
     security cms -D -i "$PROFILE" > "$PROFILE_PLIST" 2>/dev/null
@@ -144,14 +147,27 @@ if [[ -f "$PROFILE" ]]; then
     BUNDLE_ID="$($PB -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
     TEAM="$($PB -c 'Print :TeamIdentifier:0' "$PROFILE_PLIST" 2>/dev/null)"
     APP_ID="$($PB -c 'Print :Entitlements:com.apple.application-identifier' "$PROFILE_PLIST" 2>/dev/null)"
-    if [[ "$($PB -c 'Print :Entitlements:com.apple.developer.web-browser.public-key-credential' "$PROFILE_PLIST" 2>/dev/null)" == true \
-          && "$APP_ID" == "$TEAM.$BUNDLE_ID" ]]; then
+    GRANTS=""
+    granted() { $PB -c "Print :Entitlements:$1" "$PROFILE_PLIST" 2>/dev/null; }
+    [[ "$(granted com.apple.developer.web-browser.public-key-credential)" == true ]] && GRANTS="passkeys"
+    CLOUD="iCloud.com.julienroy.shannon"   # CloudRoad.container
+    granted com.apple.developer.icloud-container-identifiers | grep -q "$CLOUD" && GRANTS="$GRANTS iCloud"
+    if [[ -n "$GRANTS" && "$APP_ID" == "$TEAM.$BUNDLE_ID" ]]; then
         cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
         ENTITLEMENTS="$(mktemp -t shannon-entitlements).plist"
         cp Shannon.entitlements "$ENTITLEMENTS"
-        $PB -c "Add :com.apple.developer.web-browser.public-key-credential bool true" \
-            -c "Add :com.apple.application-identifier string $APP_ID" \
+        $PB -c "Add :com.apple.application-identifier string $APP_ID" \
             -c "Add :com.apple.developer.team-identifier string $TEAM" "$ENTITLEMENTS" >/dev/null
+        [[ "$GRANTS" == *passkeys* ]] && $PB -c "Add :com.apple.developer.web-browser.public-key-credential bool true" "$ENTITLEMENTS" >/dev/null
+        if [[ "$GRANTS" == *iCloud* ]]; then
+            PUSH="$(granted com.apple.developer.aps-environment)"
+            # Apple's test side of iCloud and of its notifications go together, and so do the real ones.
+            [[ "$PUSH" == production ]] && SIDE=Production || SIDE=Development
+            $PB -c "Add :com.apple.developer.icloud-services array" -c "Add :com.apple.developer.icloud-services:0 string CloudKit" \
+                -c "Add :com.apple.developer.icloud-container-identifiers array" -c "Add :com.apple.developer.icloud-container-identifiers:0 string $CLOUD" \
+                -c "Add :com.apple.developer.icloud-container-environment string $SIDE" "$ENTITLEMENTS" >/dev/null
+            [[ -n "$PUSH" ]] && $PB -c "Add :com.apple.developer.aps-environment string $PUSH" "$ENTITLEMENTS" >/dev/null
+        fi
         # A Developer ID profile (for everyone) is signed with Developer ID; a development one with Apple Development.
         if [[ "$($PB -c 'Print :ProvisionsAllDevices' "$PROFILE_PLIST" 2>/dev/null)" == true ]]; then
             KIND="Developer ID Application"
@@ -159,9 +175,9 @@ if [[ -f "$PROFILE" ]]; then
             KIND="Apple Development"
         fi
         [[ -z "${SHANNON_SIGN_IDENTITY:-}" ]] && IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' -v k="$KIND" 'index($0, k) {print $2; exit}')"
-        echo "==> passkeys on: $PROFILE ($KIND)"
+        echo "==> signed for$( [[ $GRANTS == passkeys* ]] && echo ' ')$GRANTS: $PROFILE ($KIND)"
     else
-        echo "==> $PROFILE isn't for $BUNDLE_ID with passkeys: signed without them"
+        echo "==> $PROFILE isn't for $BUNDLE_ID, or grants neither passkeys nor iCloud: signed without them"
     fi
 fi
 SIGN_FLAGS=(--force --sign "$IDENTITY")

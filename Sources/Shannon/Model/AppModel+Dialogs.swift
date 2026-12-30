@@ -44,8 +44,9 @@ extension AppModel {
         Task { await pick(option, from: current, seen: seen, in: paneID) }
     }
 
+    /// Whether it was still there to pick.
     @discardableResult
-    private func pick(_ option: DialogOption, from current: Int, seen: ClaudeAsk?, in paneID: UUID) async -> Bool {
+    func pick(_ option: DialogOption, from current: Int, seen: ClaudeAsk?, in paneID: UUID) async -> Bool {
         guard let session = sessions.existing(paneID), lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return false }
         func options() -> [DialogOption] {
             guard let open = session.openDialog(waiting: true) else { return [] }
