@@ -7,12 +7,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5B9FE6" alt="License: MIT"></a>
 </p>
 
-<h2 align="center">Every AI and every Chrome profile, in one window.</h2>
+<h2 align="center">Give Claude Code a browser that’s signed in to the right account.<br>Keep your terminal.</h2>
 
 <p align="center">
-  <b>Your AI CLIs and your browser, fused into one Mac app.</b><br>
-  Run Claude Code, Codex, Grok and Gemini side by side, in a chat you can read.<br>
-  Each project’s AI works on the web, signed in to the right account.
+  Work account in one project. Personal in another. Both at the same time.<br>
+  You pick the account once for each project, and Claude stays in it.
 </p>
 
 <p align="center">
@@ -23,11 +22,38 @@
   <a href="https://royjulien.github.io/shannon-atlast/"><b>See it work</b></a> &nbsp;·&nbsp; <a href="https://royjulien.github.io/shannon-atlast/docs/"><b>Docs</b></a> &nbsp;·&nbsp; <a href="CHANGELOG.md"><b>What’s new</b></a>
 </p>
 
-<p align="center"><sub>Free and open source. For Apple silicon and Intel.</sub></p>
+<p align="center"><sub>Free and open source. Needs macOS 26 or newer. It’s a browser of its own, on Safari’s engine: no Chrome add-ons.</sub></p>
 
+<!-- VIDEO GOES HERE: the 30-second film of two Claudes working in two accounts at once.
+     When it's ready, put it in place of the picture below. -->
 <p align="center">
   <img src="docs/images/window.webp" width="960" alt="Shannon Atlast on a Mac: projects and chats on the left, a chat with Claude in the middle, and the shop page Claude is building on the right.">
 </p>
+
+## Try it from your own terminal
+
+```sh
+brew install --cask royjulien/tap/shannon-atlast
+```
+
+1. **Open Shannon once.** It adds its browser to Claude Code by itself. If you use Chrome, bring your profiles over: most sites still know you.
+2. **Start a new `claude` in your project,** in the terminal you like. Ask for something on the web: “Open my store and list yesterday’s orders.”
+3. **Say which account.** Shannon asks the first time, and remembers it for that folder.
+
+That’s all. There’s no add-on to connect, and no “Browser 1 or Browser 2?” to answer. Codex and Claude’s own app
+[can use it too](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/other-apps/).
+
+Would you rather stay in Chrome? Here is [every fix we found](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/wrong-chrome-profile/), also the ones other people made.
+
+## How it became one app
+
+First I built **Shannon**, because I wanted Claude Code to be nicer to use: a chat you can read, with the real thing
+running underneath. Then I added Codex, Grok and Gemini.
+
+Then I built **Atlast**, my fix for Chrome: a browser where each project keeps its own accounts.
+
+Each one solved half of the problem, so I fused them. Use only the browser, from your terminal. Or move in, and have
+**every AI and every Chrome profile in one window.**
 
 ## Today, you're the go-between
 
@@ -213,7 +239,7 @@ Safari’s own Web Inspector, docked beside the page. See how it’s made, and c
 - **[Search everything](https://royjulien.github.io/shannon-atlast/docs/window/search/)**: `⌘K` finds any chat, tab, site or command.
 - **[The browser for your other apps](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/other-apps/)**: Claude's own app, or Claude Code in another terminal, can use it too.
 
-The [docs](https://royjulien.github.io/shannon-atlast/docs/) have the rest: 55 short pages.
+The [docs](https://royjulien.github.io/shannon-atlast/docs/) have the rest: 58 short pages.
 
 ## Works with the AIs you have
 

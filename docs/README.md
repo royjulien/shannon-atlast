@@ -60,6 +60,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 - [Signing in, codes and payments](web-for-ai/signing-in.md): When a page needs you, your AI asks. You sign in, type the code or pay, and it goes on from there. What it sees and what it doesn’t.
 - [The browser tools](web-for-ai/tools.md): Every tool your AI has in Shannon’s browser, with its options, its limits and an example. For people who write prompts, skills and jobs.
 - [Let other apps use the browser](web-for-ai/other-apps.md): Claude’s own app, Claude Code in another terminal, Codex and others can work in Shannon’s browser too, signed in as you are there.
+- [Claude Code uses the wrong Chrome profile: every fix we found](web-for-ai/wrong-chrome-profile.md): Claude calls your Chrome profiles “Browser 1” and “Browser 2” and picks the wrong one. Why, and 6 ways to fix it, 4 of them in the Chrome you have.
 
 ## Your code
 
