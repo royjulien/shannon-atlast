@@ -4,8 +4,15 @@ import SwiftUI
 struct ChatView: View {
     @Bindable var link: MacLink
     let chat: UUID
-    @State private var atEnd = true
-    @State private var position = ScrollPosition(edge: .bottom)
+    /// The latest is in sight and stays there as more comes, until you scroll away from it.
+    @State private var follows = true
+    /// By your finger.
+    @State private var isScrolling = false
+    /// To the end, by the arrow or because you sent something.
+    @State private var isGoing = false
+    @State private var ups = 0
+    @State private var wantsEarlier = false
+    @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
 
     private var entry: ChatList.Chat? { link.list?.chats.first { $0.id == chat } }
     private var talk: Talk? { link.talks[chat] }
@@ -15,11 +22,12 @@ struct ChatView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
+            // Not a lazy one: that guesses how tall the parts out of sight are, and "the end" was somewhere in the middle.
+            VStack(alignment: .leading, spacing: 18) {
                 if link.reach == .silent { ReachLine(link: link).padding(14).background(RoundedRectangle(cornerRadius: 16).fill(Ink.card)) }
                 if let talk {
                     if talk.hasEarlier {
-                        Button("Show earlier messages") { link.askForEarlier() }.font(.subheadline).foregroundStyle(Ink.muted)
+                        Button("Show earlier messages") { wantsEarlier = true; link.askForEarlier() }.font(.subheadline).foregroundStyle(Ink.muted)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     ForEach(talk.parts) { PartView(part: $0, runs: talk.runs) { link.give(.run(chat: chat, command: $0)) } }
@@ -33,19 +41,44 @@ struct ChatView: View {
                 if let talk, talk.state == .working || talk.doing != nil, talk.question == nil { DoingView(words: talk.doing ?? "Thinking", since: talk.since) }
                 if let problem = link.problems[chat] { ProblemLine(text: problem) { link.dismissProblem(chat) }.padding(14).background(RoundedRectangle(cornerRadius: 16).fill(Ink.card)) }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, 18).padding(.vertical, 12)
             .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.bottom)
-        .defaultScrollAnchor(atEnd ? .bottom : .top, for: .sizeChanges)
+        .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
         .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
         // What you just sent is in sight, wherever you were reading.
-        .onChange(of: mine.map(\.id)) { old, new in if new.count > old.count { withAnimation { position.scrollTo(edge: .bottom) } } }
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top + $0.containerSize.height >= $0.contentSize.height - 60 } action: { _, end in atEnd = end }
+        .onChange(of: mine.map(\.id)) { old, new in if new.count > old.count { goToEnd() } }
+        // Earlier ones come in above what you were reading, which stays in sight.
+        .onChange(of: talk?.parts.first?.id) { old, _ in
+            guard wantsEarlier, let old else { return }
+            (wantsEarlier, follows) = (false, false)
+            position.scrollTo(id: old, anchor: .top)
+        }
+        // Only you leave the end: more words, the keyboard or a question never do.
+        .onScrollPhaseChange { _, phase, context in
+            let was = isScrolling
+            isScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+            if phase != .animating { isGoing = false }
+            if was || isScrolling { follows = Self.isAtEnd(context.geometry) }
+        }
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { was, now in
+            let isAtEnd = Self.isAtEnd(now)
+            // A tap on the clock goes to the top, and iOS doesn't call that scrolling: it's up, step after step, with
+            // nothing else changed. One step up can be the keyboard settling.
+            let isUp = !isGoing && now.contentOffset.y < was.contentOffset.y && now.contentSize == was.contentSize
+                && now.containerSize == was.containerSize && now.contentInsets == was.contentInsets
+            if ups != 0 || isUp { ups = isUp && !isAtEnd ? ups + 1 : 0 }
+            if isScrolling || isAtEnd || ups > 2 { if follows != isAtEnd { follows = isAtEnd } } else if follows, ups == 0 { position.scrollTo(edge: .bottom) }
+        }
         .overlay {
             if talk?.parts.isEmpty != false, mine.isEmpty { empty }
         }
+        // Over the chat, not over the bar: what sticks out of the bar can't be tapped.
+        .overlay(alignment: .bottom) { if !follows { down.padding(.bottom, 10).transition(.opacity) } }
+        .animation(.snappy(duration: 0.2), value: follows)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if let question { QuestionView(question: question, ai: ai) { option in
@@ -54,14 +87,12 @@ struct ChatView: View {
                 if entry == nil, link.list != nil {
                     Text("This chat isn’t on your Mac any more.").font(.subheadline).foregroundStyle(Ink.muted).padding(.vertical, 16)
                 } else {
-                    Composer(link: link, chat: chat, question: question, isWorking: talk?.state == .working || entry?.state == .working, ai: ai) { position.scrollTo(edge: .bottom) }
+                    Composer(link: link, chat: chat, question: question, isWorking: talk?.state == .working || entry?.state == .working, ai: ai, sent: goToEnd)
                 }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
             .frame(maxWidth: 720)
             .animation(.snappy(duration: 0.25), value: question?.id)
-            .overlay(alignment: .top) { if !atEnd { down.offset(y: -54).transition(.opacity) } }
-            .animation(.snappy(duration: 0.2), value: atEnd)
         }
         .background(Ink.page.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -82,10 +113,19 @@ struct ChatView: View {
 
     private var mine: [MacLink.Sent] { link.sent.filter { $0.chat == chat } }
 
+    private func goToEnd() {
+        (follows, isScrolling, isGoing) = (true, false, true)
+        withAnimation { position.scrollTo(edge: .bottom) }
+    }
+
+    private static func isAtEnd(_ g: ScrollGeometry) -> Bool {
+        // The container is what's between the bars.
+        g.contentSize.height - g.contentOffset.y - g.contentInsets.top - g.containerSize.height < 60
+    }
+
     private var down: some View {
-        Button("Latest", systemImage: "arrow.down") { withAnimation { position.scrollTo(edge: .bottom) } }
-            .labelStyle(.iconOnly).font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-            .buttonStyle(.plain)
+        Button("Latest", systemImage: "arrow.down", action: goToEnd)
+            .labelStyle(.iconOnly).font(.system(size: 17, weight: .semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
     }
 
     @ViewBuilder private var empty: some View {

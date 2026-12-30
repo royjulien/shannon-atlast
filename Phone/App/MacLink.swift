@@ -69,7 +69,7 @@ final class MacLink {
 
     private init() {
         #if DEBUG
-        if let demo = Demo.wanted { (pair, list, talks) = demo; reach = .near; return }
+        if let demo = Demo.wanted { (pair, list, talks) = demo; reach = .near; grow(); return }
         #endif
         // The keychain outlives an app that's deleted: put back, it starts anew.
         if !UserDefaults.standard.bool(forKey: "isInstalled") { Self.shelf.save([]); UserDefaults.standard.set(true, forKey: "isInstalled") }
@@ -80,6 +80,29 @@ final class MacLink {
         queue = store.read("orders") ?? OrderQueue()
         sent = store.read("sent") ?? []
     }
+
+    #if DEBUG
+    private func grow() {
+        guard let chat = Demo.growing else { return }
+        // It comes a moment after you open the chat, as from the Mac.
+        let all = talks[chat]
+        talks[chat] = nil
+        Task { try? await Task.sleep(for: .seconds(1.5)); talks[chat] = all }
+        Task {
+            var had = 0
+            while true {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard earlier > had, var talk = talks[chat] else { continue }
+                had = earlier
+                var old = Talk(chat: chat)
+                for n in 0..<20 { Demo.grow(&old, -1000 * had + n) }
+                talk.parts.insert(contentsOf: old.parts, at: 0)
+                talks[chat] = talk
+            }
+        }
+        Task { for n in 120..<100_000 { try? await Task.sleep(for: .seconds(4)); if let talk = talks[chat] { var talk = talk; Demo.grow(&talk, n); talks[chat] = talk } } }
+    }
+    #endif
 
     // MARK: Connecting
 

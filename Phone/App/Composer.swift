@@ -11,7 +11,8 @@ struct Composer: View {
     let sent: () -> Void
     @State private var photos = Photos()
     @SceneStorage private var draft: String
-    @FocusState private var isWriting: Bool
+    /// Each message has a field of its own.
+    @State private var turn = 0
 
     init(link: MacLink, chat: UUID, question: Talk.Question?, isWorking: Bool, ai: String, sent: @escaping () -> Void) {
         self.link = link; self.chat = chat; self.question = question; self.isWorking = isWorking; self.ai = ai; self.sent = sent
@@ -26,7 +27,10 @@ struct Composer: View {
             PhotoStrip(photos: photos)
             HStack(alignment: .bottom, spacing: 4) {
                 if question == nil { PhotoButton(photos: photos) }
-                TextField(prompt, text: $draft, axis: .vertical).lineLimit(1...7).focused($isWriting)
+                WordsField(text: $draft, turn: turn, name: prompt)
+                    .overlay(alignment: .topLeading) {
+                        if draft.isEmpty { Text(prompt).foregroundStyle(Color(.placeholderText)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                    }
                     .padding(.vertical, 11).padding(.leading, question == nil ? 0 : 14)
                 if isWorking, isEmpty, question == nil {
                     round("Stop", "stop.fill") { link.give(.stop(chat: chat)) }
@@ -51,7 +55,64 @@ struct Composer: View {
     private func send() {
         if let question { link.give(.answer(chat: chat, question: question.id, words)) } else { link.give(.say(chat: chat, words, photos: photos.take())) }
         draft = ""
+        turn += 1
         sent()
+    }
+}
+
+/// Where the words go. Dictation gives its words once more after they went: they were back in the field, and in the next
+/// message. So each message gets a new field, which takes over the keyboard, and what comes late for the old one is lost.
+struct WordsField: UIViewRepresentable {
+    @Binding var text: String
+    let turn: Int
+    let name: String
+    private static let mostLines: CGFloat = 7
+
+    func makeUIView(context: Context) -> Box { let box = Box(); box.renew(context.coordinator); return box }
+    func makeCoordinator() -> Writer { Writer(self) }
+
+    func updateUIView(_ box: Box, context: Context) {
+        let writer = context.coordinator
+        writer.field = self
+        if writer.turn != turn { writer.turn = turn; box.renew(writer) }
+        if box.words.text != text { box.words.text = text }
+        box.words.accessibilityLabel = name
+    }
+
+    func sizeThatFits(_ size: ProposedViewSize, uiView box: Box, context: Context) -> CGSize? {
+        guard let width = size.width, width.isFinite, width > 0 else { return nil }
+        let line = box.words.font?.lineHeight ?? 20, all = box.words.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: width, height: ceil(min(max(all, line), line * Self.mostLines)))
+    }
+
+    final class Box: UIView {
+        private(set) var words = UITextView()
+
+        func renew(_ writer: Writer) {
+            let old = words, new = UITextView()
+            new.font = .preferredFont(forTextStyle: .body)
+            new.adjustsFontForContentSizeCategory = true
+            new.textColor = UIColor(Ink.text)
+            new.backgroundColor = .clear
+            new.textContainerInset = .zero
+            new.textContainer.lineFragmentPadding = 0
+            new.delegate = writer
+            new.frame = bounds
+            new.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(new)
+            words = new
+            old.delegate = nil
+            // Before the old one goes, so the keyboard stays up.
+            if old.isFirstResponder { new.becomeFirstResponder() }
+            old.removeFromSuperview()
+        }
+    }
+
+    final class Writer: NSObject, UITextViewDelegate {
+        var field: WordsField
+        var turn: Int
+        init(_ field: WordsField) { self.field = field; turn = field.turn }
+        func textViewDidChange(_ view: UITextView) { field.text = view.text }
     }
 }
 

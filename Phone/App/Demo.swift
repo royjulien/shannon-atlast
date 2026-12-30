@@ -15,7 +15,7 @@ enum Demo {
     static func shows(_ screen: String) -> Bool { ProcessInfo.processInfo.environment["SHANNON_DEMO"] == screen }
     private static func id(_ n: Int) -> UUID { UUID(uuidString: "00000000-0000-0000-0000-00000000000\(n)")! }
     static var opens: UUID? {
-        ["working": id(1), "asks": id(2), "choice": id(3), "done": id(4)][ProcessInfo.processInfo.environment["SHANNON_DEMO"] ?? ""]
+        ["working": id(1), "asks": id(2), "choice": id(3), "done": id(4), "long": id(6)][ProcessInfo.processInfo.environment["SHANNON_DEMO"] ?? ""]
     }
 
     static var wanted: (Pair, ChatList, [UUID: Talk])? {
@@ -60,7 +60,24 @@ enum Demo {
                             .init(id: "3", .work("Read 3 files, ran the tests", steps: [.init("Read gallery.ts"), .init("Ran the tests")])), .init(id: "4", .end("Took 2 min 10 s"))]
             },
         ]
-        return (pair, list, Dictionary(uniqueKeysWithValues: talks.map { ($0.chat, $0) }))
+        var all = Dictionary(uniqueKeysWithValues: talks.map { ($0.chat, $0) })
+        if shows("long") { var long = Talk(chat: id(6)); long.hasEarlier = true; for n in 0..<120 { grow(&long, n) }; all[id(6)] = long }
+        return (pair, list, all)
     }
+
+    /// A long chat, and one more part of it at a time, as an AI that works adds them.
+    static func grow(_ talk: inout Talk, _ n: Int) {
+        let words = String(repeating: "The camera is lighter than the old one, and the pictures at night are clearer. ", count: 1 + abs(n) * 7 % 11)
+        let kind: Talk.Kind = switch abs(n) % 6 {
+        case 0: .you("Question \(n). " + words.prefix(160), pictures: n % 4 == 0 ? 1 : 0, at: nil)
+        case 1, 4: .work("Ran \(n) commands", steps: [.init("Read notes.md"), .init("Ran the tests")])
+        case 5: .end("Took \(n) s")
+        default: .said("**Answer \(n).** " + words + "\n\n1. " + words + "\n2. Second\n3. Third\n\n" + (n % 4 == 0 ? "```\nnpm run dev\n```\n\n| Page | Photos |\n|---|---|\n| Kyoto | 12 |\n| Lisbon | 7 |" : words), commands: [])
+        }
+        talk.parts.append(.init(id: "\(n)", kind))
+        (talk.state, talk.doing) = (.working, "Running a command")
+        if talk.since == nil { talk.since = Date() }
+    }
+    static var growing: UUID? { shows("long") ? opens : nil }
     #endif
 }
