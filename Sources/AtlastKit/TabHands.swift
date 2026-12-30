@@ -69,21 +69,63 @@ extension ClaudeTools {
     static func gate(_ session: Session) throws {
         if session.state == .ended { throw ToolError(message: "The session ended.") }
         if session.paused { throw ToolError(message: "The user paused you in the browser.") }
+        if Task.isCancelled { throw ToolError(message: "Stopped.") }
     }
 
     /// The AI's own code, in the page.
-    static func pageCode(_ tab: BrowserTab, _ code: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
+    static func pageCode(_ tab: BrowserTab, _ code: String, _ arguments: [String: Any] = [:], upTo limit: Double) async throws -> Any? {
         try gate(tab)
         tab.guestCode.starts(on: tab.webView.url?.host()?.site ?? "")
-        defer { tab.guestCode.ends() }
         let value: Any?
         do {
-            value = try await tab.webView.callAsyncJavaScript(code, arguments: arguments, in: nil, contentWorld: .page)
+            value = try await PageAnswer.wait(upTo: limit) {
+                // Over when the page says so: stopped waiting for, it's still running there.
+                defer { tab.guestCode.ends() }
+                return try await tab.webView.callAsyncJavaScript(code, arguments: arguments, in: nil, contentWorld: .page)
+            }
+        } catch let failure as ToolError {
+            throw failure
         } catch {
             throw ToolError(message: (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription)
         }
         try gate(tab)
         return value
+    }
+}
+
+/// A page's answer to a script. A page that's stuck, or a promise that never settles, gives none, and the AI would
+/// wait for it for good: past the time limit, or once what asked is stopped, that's the answer.
+@MainActor
+final class PageAnswer {
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var result: Result<Any?, any Error>?
+
+    static func wait(upTo limit: Double, _ ask: @escaping @MainActor () async throws -> Any?) async throws -> Any? {
+        let answer = PageAnswer()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting in
+                answer.waiting = waiting
+                Task { @MainActor in
+                    do { answer.give(.success(try await ask())) } catch { answer.give(.failure(error)) }
+                }
+                Task { @MainActor [weak answer] in
+                    try? await Task.sleep(for: .seconds(limit))
+                    answer?.give(.failure(ToolError(message: "The page didn't answer in \(Int(limit)) s. It may be stuck: reload it, or open it again.")))
+                }
+                // Stopped before it began.
+                if Task.isCancelled { answer.give(.failure(ToolError(message: "Stopped."))) }
+            }
+        } onCancel: {
+            Task { @MainActor in answer.give(.failure(ToolError(message: "Stopped."))) }
+        }
+        return try answer.result?.get()
+    }
+
+    private func give(_ result: Result<Any?, any Error>) {
+        guard let waiting else { return }
+        self.waiting = nil
+        self.result = result
+        waiting.resume()
     }
 }
 

@@ -7,7 +7,7 @@ final class Session: Identifiable {
     enum State { case idle, working, needsYou, ended }
 
     struct Question: Identifiable {
-        let id = UUID()
+        let id: UUID
         let text: String
         /// A line under the question.
         var detail: String?
@@ -81,22 +81,30 @@ final class Session: Identifiable {
     /// One question at a time: the next waits for the answer to this one.
     func ask(_ text: String, detail: String? = nil, steps: [String] = [], choices: [String], profiles: [Profile] = [], permission: Bool = false,
              tab: UUID? = nil) async -> String {
-        while question != nil { try? await Task.sleep(for: .milliseconds(100)) }
+        while question != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard state != .ended else { return "The session ended." }
-        NSApp.requestUserAttention(.informationalRequest)
+        guard !Task.isCancelled else { return Self.withdrawn }
+        NSApp?.requestUserAttention(.informationalRequest) // none in a test
         state = .needsYou
         record("Needs you: \(text)", inTab: false)
-        return await withCheckedContinuation { continuation in
-            question = Question(text: text, detail: detail, steps: steps, choices: choices, profiles: profiles, permission: permission, tab: tab,
-                                continuation: continuation)
-            let asked = question?.id
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(600))
-                if self?.question?.id == asked { self?.answer("The user did not answer within 10 minutes.") }
+        let asked = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                question = Question(id: asked, text: text, detail: detail, steps: steps, choices: choices, profiles: profiles, permission: permission, tab: tab,
+                                    continuation: continuation)
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(600))
+                    if self?.question?.id == asked { self?.answer("The user did not answer within 10 minutes.") }
+                }
+                if let tab, !permission { watchPage(tab, answering: asked) }
             }
-            if let tab, !permission, let asked { watchPage(tab, answering: asked) }
+        } onCancel: {
+            Task { @MainActor [weak self] in if self?.question?.id == asked { self?.answer(Self.withdrawn) } }
         }
     }
+
+    /// What asked was stopped (Esc in the chat, or its program is over): nobody waits for the answer.
+    private static let withdrawn = "The question was withdrawn."
 
     /// A question about a page (a code to enter, a sign-in): once you've been in that page and it moves on
     /// (the code went through, you're signed in), that's the answer; nobody has to come back and say so. A page that
@@ -138,8 +146,9 @@ final class Session: Identifiable {
         Autofill.shared.claudeGoesOn(self)
         self.question = nil
         held = []
-        if state == .needsYou { state = .working }
-        record("You answered: \(question.profiles.first { $0.id == reply }?.name ?? reply)", inTab: false)
+        // What asked can be over by now (a program whose time was up): then it works on nothing.
+        if state == .needsYou { state = calls > 0 ? .working : .idle }
+        record(reply == Self.withdrawn ? reply : "You answered: \(question.profiles.first { $0.id == reply }?.name ?? reply)", inTab: false)
         question.continuation.resume(returning: reply)
     }
 

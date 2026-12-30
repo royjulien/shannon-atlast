@@ -15,6 +15,8 @@ final class BrowserScript {
     private var stopped: String?
     private var finish: CheckedContinuation<(ok: Bool, value: String), Never>?
     private var steps = 0
+    /// Its steps under way: stopped with it, and so is a question one of them asked you.
+    private var going: [Int: Task<Void, Never>] = [:]
 
     /// How long a program may run, by default and at most.
     static let usualLimit: Double = 120
@@ -33,24 +35,30 @@ final class BrowserScript {
 
     private func start(_ code: String, timeout: Double) async -> [String: Any] {
         let began = Date.now
-        let outcome = await withCheckedContinuation { (done: CheckedContinuation<(ok: Bool, value: String), Never>) in
+        let outcome = await withTaskCancellationHandler { await withCheckedContinuation { (done: CheckedContinuation<(ok: Bool, value: String), Never>) in
             finish = done
+            // Pausing it, or closing the chat, stops it at once, even when it asks for nothing. So does its time limit,
+            // which doesn't run while it waits for you.
             Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(timeout))
-                self?.end(ok: false, "Stopped after \(Int(timeout)) s. Pass a longer timeout (up to \(Int(Self.longestLimit))) if it needs more.")
-            }
-            // Pausing it, or closing the chat, stops it at once, even when it asks for nothing.
-            Task { @MainActor [weak self] in
+                var left = timeout, last = Date.now
                 while let self, finish != nil {
                     do { try ClaudeTools.gate(session) } catch { return end(ok: false, (error as? ToolError)?.message ?? "Stopped.") }
-                    try? await Task.sleep(for: .milliseconds(300))
+                    if session.question == nil { left -= Date.now.timeIntervalSince(last) }
+                    last = .now
+                    guard left > 0 else {
+                        return end(ok: false, "Stopped after \(Int(timeout)) s. Pass a longer timeout (up to \(Int(Self.longestLimit))) if it needs more.")
+                    }
+                    try? await Task.sleep(for: .seconds(min(left, 0.3)))
                 }
             }
             // Held until it's over: the engine answers to it.
             engine.start(prelude: Self.prelude, code: code, step: { id, op, json in self.call(id, op, json) }, done: { ok, value in self.end(ok: ok, value) })
+        } } onCancel: {
+            Task { @MainActor in self.end(ok: false, "Stopped.") }
         }
         let logs = engine.logs
         engine.stop(stopped ?? "Over.")
+        going = [:]
         let seconds = Date.now.timeIntervalSince(began)
         var out: [String] = []
         out.append((outcome.ok ? "Done" : "Failed") + " in \(String(format: "%.1f", seconds)) s, \(steps) step\(steps == 1 ? "" : "s").")
@@ -66,7 +74,11 @@ final class BrowserScript {
     private func end(ok: Bool, _ value: String) {
         guard let done = finish else { return }
         finish = nil
-        if !ok { stopped = value }
+        // Over by itself, what it started without waiting for goes on (a last click).
+        if !ok {
+            stopped = value
+            going.values.forEach { $0.cancel() }
+        }
         done.resume(returning: (ok, value))
     }
 
@@ -74,7 +86,8 @@ final class BrowserScript {
 
     private func call(_ id: Int, _ op: String, _ json: String) {
         let args = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
-        Task { @MainActor in
+        going[id] = Task { @MainActor in
+            defer { going[id] = nil }
             do {
                 let value = try await self.perform(op, args)
                 self.reply(id, ok: true, value)
@@ -144,7 +157,7 @@ final class BrowserScript {
             return try await ClaudeTools.value(tab, Automation.table, ["selector": args["selector"] as? String ?? ""])
         case "eval":
             // The page's own world, as eval_js: its variables and frameworks are there.
-            return try await ClaudeTools.pageCode(tab, args["code"] as? String ?? "", ["arg": args["arg"] ?? NSNull()])
+            return try await ClaudeTools.pageCode(tab, args["code"] as? String ?? "", ["arg": args["arg"] ?? NSNull()], upTo: Self.longestLimit)
         case "info":
             return ["url": tab.url?.absoluteString ?? "", "title": tab.displayTitle, "tab": tab.claudeRef ?? ""]
         case "open":
