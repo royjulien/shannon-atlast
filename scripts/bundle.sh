@@ -161,8 +161,9 @@ if [[ -f "$PROFILE" ]]; then
         [[ "$GRANTS" == *passkeys* ]] && $PB -c "Add :com.apple.developer.web-browser.public-key-credential bool true" "$ENTITLEMENTS" >/dev/null
         if [[ "$GRANTS" == *iCloud* ]]; then
             PUSH="$(granted com.apple.developer.aps-environment)"
-            # Apple's test side of iCloud and of its notifications go together, and so do the real ones.
-            [[ "$PUSH" == production ]] && SIDE=Production || SIDE=Development
+            # Apple's test side of iCloud and of its notifications go together, and so do the real ones. A copy signed for
+            # this Mac alone uses the real iCloud with SHANNON_ICLOUD=Production, as the iPhone app from the store does.
+            [[ "$PUSH" == production ]] && SIDE=Production || SIDE="${SHANNON_ICLOUD:-Development}"
             $PB -c "Add :com.apple.developer.icloud-services array" -c "Add :com.apple.developer.icloud-services:0 string CloudKit" \
                 -c "Add :com.apple.developer.icloud-container-identifiers array" -c "Add :com.apple.developer.icloud-container-identifiers:0 string $CLOUD" \
                 -c "Add :com.apple.developer.icloud-container-environment string $SIDE" "$ENTITLEMENTS" >/dev/null

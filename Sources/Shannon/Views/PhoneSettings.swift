@@ -42,7 +42,7 @@ struct PhoneSettings: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Scan this with your iPhone").title(Look.dialog).foregroundStyle(.look(Look.text))
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(["Open Shannon on your iPhone.", "Press Scan the Code.", "Point it at this square."].enumerated()), id: \.offset) { i, step in
+                    ForEach(Array(["Get Shannon Atlast in your iPhone’s App Store, and open it.", "Press Scan the Code.", "Point it at this square."].enumerated()), id: \.offset) { i, step in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("\(i + 1).").foregroundStyle(.look(Look.faint)).monospacedDigit()
                             Text(step).foregroundStyle(.look(Look.muted))

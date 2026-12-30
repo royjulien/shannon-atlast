@@ -56,7 +56,7 @@ final class PictureShelf {
 /// The video you opened, on its way from the Mac, and the last few, kept.
 @MainActor @Observable
 final class FilmReel {
-    enum State: Equatable { case none, coming(Double), here(URL), trouble(String) }
+    enum State: Equatable { case none, coming(Double), here(URL), trouble(String, canRetry: Bool) }
     private(set) var state = State.none
     @ObservationIgnored private var reel: Reel?
     /// One piece after the other, opened out of the way of what you do.
@@ -89,7 +89,7 @@ final class FilmReel {
             await before?.value
             let film = await Task.detached(priority: .userInitiated) { open() }.value
             guard let film, let video = reel?.video, film.video == video else { return }
-            if let problem = film.problem { (reel, state) = (nil, .trouble(problem)); return }
+            if let problem = film.problem { (reel, state) = (nil, .trouble(problem, canRetry: false)); return }
             guard let whole = reel?.take(film) else { state = .coming(reel?.share ?? 0); return }
             keep(whole, video)
         }
@@ -104,7 +104,7 @@ final class FilmReel {
         old.forEach { try? files.removeItem(at: $0) }
         reel = nil
         do { try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]); state = .here(file) }
-        catch { state = .trouble("There’s no room for this video on your iPhone.") }
+        catch { state = .trouble("There’s no room for this video on your iPhone.", canRetry: true) }
     }
 
     private static func changed(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }

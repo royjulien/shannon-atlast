@@ -43,13 +43,29 @@ final class PhoneDesk {
         return (value as? [String])?.contains(CloudRoad.container) == true
     }()
 
-    /// A Mac that isn't signed for iCloud can't keep a phone's key, or be reached from outside.
-    static var isOffered: Bool {
+    /// Whether Settings has a page for it. A Mac that isn't signed for iCloud can't keep a phone's key, or be reached from
+    /// outside; and before the app is in Apple's store, there's nothing to connect (`phoneEarly` is for who tries it first).
+    var isOffered: Bool {
         #if DEBUG
         true
         #else
-        hasCloud
+        Self.hasCloud && (isInStore || !phones.isEmpty || UserDefaults.standard.bool(forKey: "phoneEarly"))
         #endif
+    }
+    private(set) var isInStore = UserDefaults.standard.bool(forKey: "phoneInStore")
+    @ObservationIgnored private var askedStore = Date.distantPast
+
+    /// Asks Apple's store whether the iPhone app is there, when Settings opens, until it is.
+    func lookInStore() async {
+        guard Self.hasCloud, !isInStore, Date().timeIntervalSince(askedStore) > 3600 else { return }
+        askedStore = Date()
+        struct Answer: Decodable { let resultCount: Int }
+        let country = Locale.current.region?.identifier ?? "US"
+        guard let url = URL(string: "https://itunes.apple.com/lookup?id=6854376573&country=\(country)"),
+              let (data, _) = try? await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)),
+              let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.resultCount > 0 else { return }
+        isInStore = true
+        UserDefaults.standard.set(true, forKey: "phoneInStore")
     }
 
     @ObservationIgnored private weak var model: AppModel?

@@ -26,7 +26,7 @@ struct AccountView: View {
                     }
                     Box {
                         HStack(spacing: 14) {
-                            Image(systemName: "laptopcomputer").frame(width: 24)
+                            Image(systemName: "laptopcomputer").font(.system(size: 17)).frame(width: 24)
                             VStack(alignment: .leading, spacing: 1) { Text(link.pair?.name ?? "Your Mac"); Text(link.trouble ?? now).font(.subheadline).foregroundStyle(Ink.muted) }
                         }
                         .boxRow(64).accessibilityElement(children: .combine)
@@ -71,7 +71,7 @@ struct AccountView: View {
 
     private func line(_ name: String, _ symbol: String) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).frame(width: 24)
+            Image(systemName: symbol).font(.system(size: 17)).frame(width: 24)
             Text(name).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Ink.faint)
         }

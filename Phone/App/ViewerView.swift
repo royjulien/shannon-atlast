@@ -29,7 +29,11 @@ struct ViewerView: View {
             Spacer(minLength: 0)
             VStack(spacing: 10) {
                 if case .thing(let thing) = shown { Button("Open on claude.ai") { openURL(thing.url) }.buttonStyle(WideButton(isMain: true)) }
-                if case .video = shown, case .here = link.film.state { FilmControls(player: player).padding(.bottom, 4) }
+                // Its room is there from the start, so the picture stays where it is when the film comes.
+                if case .video = shown {
+                    let isHere = if case .here = link.film.state { true } else { false }
+                    FilmControls(player: player).padding(.bottom, 4).opacity(isHere ? 1 : 0).disabled(!isHere).accessibilityHidden(!isHere)
+                }
                 from
             }
             .padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 520)
@@ -56,10 +60,10 @@ struct ViewerView: View {
                         VoiceRing(mode: .working).frame(width: 44, height: 44).environment(\.colorScheme, .dark)
                         Text(link.reach == .silent ? "Your Mac isn’t answering" : share > 0 ? "Coming from your Mac, \(Int(share * 100))%" : "Your Mac is getting it ready").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.white)
                     }
-                case .trouble(let words):
+                case .trouble(let words, let canRetry):
                     VStack(spacing: 14) {
                         Text(words).foregroundStyle(.white).multilineTextAlignment(.center)
-                        Button("Try Again") { ask(video) }.fontWeight(.semibold).foregroundStyle(.black).padding(.horizontal, 20).frame(minHeight: 44).background(Capsule().fill(.white)).buttonStyle(.plain)
+                        if canRetry { Button("Try Again") { ask(video) }.fontWeight(.semibold).foregroundStyle(.black).padding(.horizontal, 20).frame(minHeight: 44).background(Capsule().fill(.white)).buttonStyle(.plain) }
                     }
                     .padding(24)
                 default: EmptyView()

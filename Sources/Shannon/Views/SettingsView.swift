@@ -138,7 +138,7 @@ struct SettingsView: View {
     struct Page: Identifiable { let id, title, symbol: String }
     /// By what you came to change, not by which part of Shannon does it: Shannon is the browser, so its
     /// settings sit with the rest (the default browser in Get started, how pages look in Appearance).
-    private static let pages: [(title: String?, pages: [Page])] = [
+    private static var pages: [(title: String?, pages: [Page])] { [
         (nil, [
             Page(id: "setup", title: "Get started", symbol: "checklist"),
             Page(id: "general", title: "General", symbol: "gearshape"),
@@ -147,14 +147,14 @@ struct SettingsView: View {
             Page(id: "commands", title: "Commands", symbol: "bolt"),
             Page(id: "ai", title: "AI", symbol: "sparkle"),
             Page(id: "permissions", title: "Permissions", symbol: "checkmark.shield"),
-        ] + (PhoneDesk.isOffered ? [Page(id: "phone", title: "iPhone", symbol: "iphone")] : [])),
+        ] + (PhoneDesk.shared.isOffered ? [Page(id: "phone", title: "iPhone", symbol: "iphone")] : [])),
         ("Filled in for you", [
             Page(id: "browser.passwords", title: "Passwords", symbol: "key"),
             Page(id: "browser.cards", title: "Cards", symbol: "creditcard"),
             Page(id: "browser.entries", title: "Form entries", symbol: "text.cursor"),
             Page(id: "browser.privacy", title: "Privacy", symbol: "hand.raised"),
         ]),
-    ]
+    ] }
 
     static var allPages: [Page] { pages.flatMap(\.pages) }
 
@@ -195,6 +195,7 @@ struct SettingsView: View {
         .focusEffectDisabled()
         .environment(\.settingsMargin, narrow ? 18 : 28)
         .overlay { DialogLayer() }
+        .task { await PhoneDesk.shared.lookInStore() }
     }
 
     @ViewBuilder private var page: some View {
