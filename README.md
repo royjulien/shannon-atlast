@@ -281,5 +281,5 @@ last.
 ---
 
 Made by Julien Roy. An independent project, not made or endorsed by Anthropic, OpenAI, xAI or Google. Claude is
-a trademark of Anthropic, and Chrome and Gemini of Google. ChatGPT and Codex belong to OpenAI, and Grok to xAI. [MIT license](LICENSE). Terminal emulation by
+a trademark of Anthropic, and Chrome and Gemini of Google. ChatGPT and Codex belong to OpenAI, and Grok to xAI. The app is free under the [MIT license](LICENSE): use it, change it, share it. The [website](site/LICENSE.txt), the [documentation](docs/LICENSE.txt), the [name and logos](brand/LICENSE.txt) and the [pictures](assets/LICENSE.txt) aren’t part of that: all rights reserved. Terminal emulation by
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
