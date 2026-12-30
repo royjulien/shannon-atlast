@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.48
+
+Changed:
+
+- The shield is in the address bar of every site now, also where Shannon leaves ads alone, like Microsoft, Google or YouTube. A line through it means ads aren't blocked. Click it to change that for this site and no other, even with **Block ads and trackers** off.
+- The ad blocker no longer stops the companies that banks, shops and sign-in pages use to tell you from a thief. Without them, a site could take you for one.
+- TikTok is left alone unless you click its shield.
+
+Fixed:
+
+- Sites could tell that a page was shown inside an app. Some don't let you sign in there.
+
 ## 0.2.47
 
 Fixed:

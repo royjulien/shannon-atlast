@@ -31,10 +31,8 @@ enum Atlast {
         return (value as? Bool) == true
     }()
 
-    /// What every page gets: real window sizes, and the passkey fallback.
+    /// What every page gets: the passkey fallback, and claude.ai's designs that scroll.
     @MainActor static func addPageFixes(to content: WKUserContentController) {
-        content.addUserScript(WKUserScript(source: windowSizeScript, injectionTime: .atDocumentStart,
-                                           forMainFrameOnly: false, in: .page))
         addPasskeyFallback(to: content)
         content.addUserScript(WKUserScript(source: claudeDesignScript, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: false, in: .page))
@@ -89,25 +87,16 @@ enum Atlast {
     })();
     """
 
-    /// A web view reports window.outerWidth/outerHeight as 0 unless the app supplies a window frame. Google's
-    /// apps divide by them to tell the zoom level and draw Sheets' grid blurry. Pages get the sizes Safari
-    /// would give with no sidebar: as wide as the page, and a toolbar's height taller.
-    private static let windowSizeScript = """
-    (() => {
-      try {
-        const top = () => { try { return window.top.innerWidth ? window.top : window; } catch (e) { return window; } };
-        Object.defineProperty(window, 'outerWidth', { get: () => top().innerWidth, configurable: true });
-        Object.defineProperty(window, 'outerHeight', { get: () => top().innerHeight + 88, configurable: true });
-      } catch (e) {}
-    })();
-    """
-
     /// Added to every page when passkeys can't work.
     @MainActor static func addPasskeyFallback(to content: WKUserContentController) {
         guard !passkeys else { return }
         content.addUserScript(WKUserScript(source: noPasskeysScript, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: false, in: .page))
-        content.add(PasskeyNotice.shared, contentWorld: .page, name: "atlastPasskey")
+        // Not told from the page itself: a page that can tell its app anything has `window.webkit`, the usual sign of a page
+        // shown inside some app rather than a browser, where some sites won't let you sign in.
+        content.addUserScript(WKUserScript(source: "addEventListener('atlastpasskey', () => webkit.messageHandlers.atlastPasskey.postMessage(1));",
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: false, in: PasskeyNotice.world))
+        content.add(PasskeyNotice.shared, contentWorld: PasskeyNotice.world, name: "atlastPasskey")
     }
 
     // Pages see passkeys as there but with no way to use them on this Mac, so they offer a password first. It used
@@ -130,7 +119,7 @@ enum Atlast {
           if (options && options.publicKey) {
             // A site that asks anyway (its button says "Use passkey"): Shannon says why nothing happens.
             if (options.mediation !== "conditional") {
-              try { window.webkit.messageHandlers.atlastPasskey.postMessage(1); } catch (e) {}
+              dispatchEvent(new Event('atlastpasskey'));
             }
             return Promise.reject(new DOMException("Passkeys aren't available in this browser.", "NotSupportedError"));
           }

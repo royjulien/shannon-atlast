@@ -7,6 +7,7 @@ import WebKit
 @MainActor @Observable
 final class PasskeyNotice: NSObject, WKScriptMessageHandler {
     static let shared = PasskeyNotice()
+    static let world = WKContentWorld.world(name: "atlast-passkey")
 
     /// The pages that asked, with the site they asked on: the card goes once the page is on another site.
     private var askedOn: [ObjectIdentifier: String] = [:]
