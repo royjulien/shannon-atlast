@@ -22,7 +22,7 @@ struct ChatsPlace: View {
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised)).contentShape(.rect)
             }
             .buttonStyle(.plain).padding(.top, 10)
-            if link.isDemo { ExampleCard(link: link).padding(.top, 20) }
+            if link.isDemo, !isPictured { ExampleCard(link: link).padding(.top, 20) }
             ReachCard(link: link).padding(.top, link.reach == .silent ? 20 : 0)
             ForEach(homeless, id: \.self) { chat in ProblemCard(text: link.problems[chat] ?? "") { link.dismissProblem(chat) }.padding(.top, 12) }
             ForEach(link.sent.filter { $0.chat == nil || ($0.again != nil && isGone($0.chat)) }) { StartingRow(link: link, new: $0).padding(.top, 14) }
@@ -222,6 +222,15 @@ struct ReachCard: View {
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.card))
         }
     }
+}
+
+/// For the pictures in the App Store: the example as it is with your own Mac.
+private var isPictured: Bool {
+    #if DEBUG
+    ProcessInfo.processInfo.environment["SHANNON_PICTURED"] != nil
+    #else
+    false
+    #endif
 }
 
 private struct ExampleCard: View {
