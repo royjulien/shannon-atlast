@@ -243,6 +243,18 @@ final class DebugChannel {
                 if let down = mouse(.rightMouseDown, at: point, in: window) { page.rightMouseDown(with: down) }
                 if let up = mouse(.rightMouseUp, at: point, in: window) { page.rightMouseUp(with: up) }
             }
+        case "menuAt":
+            // menuAt <x> <y> <path> [item]: what a right click there in the first window offers, and that item picked. It never shows.
+            if let window = debugWindow, let x = Double(a1), let y = Double(a2) {
+                let point = NSPoint(x: x, y: window.frame.height - y)
+                guard let event = mouse(.rightMouseDown, at: point, in: window), let content = window.contentView else { return }
+                var view = content.superview?.hitTest(point) ?? content.hitTest(point), menu: NSMenu?
+                while let now = view, menu == nil { menu = now.menu(for: event); view = now.superview }
+                if let menu { menu.delegate?.menuNeedsUpdate?(menu); menu.update() }
+                write(menu?.items.map { $0.isSeparatorItem ? "-" : $0.title } ?? ["none"], to: args[nth: 3] ?? "")
+                let wanted = args.dropFirst(4).joined(separator: " ")
+                if !wanted.isEmpty, let menu, let i = menu.items.firstIndex(where: { $0.title == wanted }) { menu.performActionForItem(at: i) }
+            }
         case "pageClick":
             // pageClick <x> <y>|space: a click in the page, in points from its top left, or the space bar, given to the page
             // itself (a window behind the others gives it neither).

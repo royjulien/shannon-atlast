@@ -5,7 +5,7 @@ import ShannonCore
 
 /// What the phone sees of the chats, and what it asks for, in Shannon's own terms.
 extension AppModel {
-    /// The chats as the sidebar has them: each profile's projects, and only the latest run of a schedule.
+    /// The chats as the sidebar has them: each profile's projects, and only the latest run of a schedule, and none of one you hid.
     func chatsForPhone() -> ChatList {
         var list = ChatList()
         list.mac = PhoneDesk.macName
@@ -20,7 +20,7 @@ extension AppModel {
                 for pane in tab.paneIDs {
                     guard let ai = ai(ofPane: pane) else { continue }
                     let state = phoneState(ofPane: pane, in: tab)
-                    if tab.routineID != nil, state != .needsYou, !latest.contains(tab.id) { continue }
+                    if tab.routineID != nil, state != .needsYou, isHidden(tab) || !latest.contains(tab.id) { continue }
                     list.chats.append(.init(id: pane, title: title(ofPane: pane, in: tab), ai: ai.rawValue, profile: profile, project: tab.projectID, state: state,
                                             asks: state == .needsYou ? question(ofPane: pane) ?? "\(ai.name) needs you" : nil, scheduled: tab.routineID != nil))
                 }

@@ -20,7 +20,7 @@ Some jobs come back every day: look at the new orders, read the news, check that
 | **Project** | Where it works. **None** means your home folder |
 | **Profile** | Which browser profile it runs in. This only shows if you have more than one |
 | **Repeat** | **Every hour**, **Every day**, **Weekdays** or **Every week**, and the time |
-| **Show its runs with my sessions** | On: you see each run on the left. Off: you only hear from it when it needs you |
+| **Show it in the sidebar** | On: it's on the left, in its project. Off: it's only on the **Scheduled** page, and comes up when it needs you |
 
 Under **Repeat**, a line tells you when the first run is.
 
@@ -55,6 +55,14 @@ You can answer the latest run and go on with it.
 - A run is listed in a window of its own profile, never in another profile's. If that profile has no window open, one opens behind what you're doing.
 - A run never takes you away from what you're doing.
 
+## Hide one from the sidebar
+
+Right-click a routine in the sidebar and pick **Hide from the Sidebar**. To hide all of a project's routines, right-click the **Scheduled** line in that project.
+
+A hidden routine still runs on time. It's no longer listed in its project, and never turns the project blue. If a run needs you, it still comes up under **Needs you**.
+
+You find it on the **Scheduled** page, with its last run. Right-click it there and pick **Show in the Sidebar** to bring it back.
+
 ## Run, pause, change or remove one
 
 Open **Scheduled**. Right-click a routine, or press the `⋯` button on its row.
@@ -64,6 +72,7 @@ Open **Scheduled**. Right-click a routine, or press the `⋯` button on its row.
 | **Run Now** | It runs right away. Its usual time stays |
 | **Go to Its Last Run** | Opens its session, at the last run |
 | **Pause** | It stops running until you pick **Turn Back On** |
+| **Hide from the Sidebar** | It keeps running, but only shows here. **Show in the Sidebar** brings it back |
 | **Change…** | Opens the form again. A click on the row does the same |
 | **Delete…** | It's gone. Its session stays |
 

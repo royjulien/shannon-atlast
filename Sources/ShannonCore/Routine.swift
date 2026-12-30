@@ -33,8 +33,8 @@ public struct Routine: Codable, Hashable, Sendable, Identifiable {
     public var problem: String?
     /// The AI it runs with; nil is Claude.
     public var ai: AIProvider?
-    /// Runs in the background only (a job for something else): its runs aren't listed in the sidebar,
-    /// only under Scheduled, unless one needs you.
+    /// Hidden from the sidebar: its runs aren't listed there and color nothing there. They're under Scheduled,
+    /// unless one needs you.
     public var hidesRuns: Bool?
     /// The browser profile it was made in, and runs in; nil: its project's.
     public var profile: String?

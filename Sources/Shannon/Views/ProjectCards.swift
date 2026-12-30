@@ -53,9 +53,7 @@ struct ProjectCard: View {
 
     private func header(open: Bool) -> some View {
         // Folded, the project still says when one of its sessions works or is done.
-        let listed = (model.window(windowID)?.tabs(inProject: project.id) ?? [])
-            .filter { $0.routineID.flatMap { RoutineBook.shared.routine($0) }?.hidesRuns != true }
-        let status = open ? .none : AppModel.PaneStatus.together(listed.map { model.status(ofTab: $0) })
+        let status = open ? .none : AppModel.PaneStatus.together(model.shownTabs(inProject: project.id, in: windowID).map { model.status(ofTab: $0) })
         return HStack(spacing: 2) {
             HStack(spacing: 6) {
                 Text(project.name)
@@ -378,7 +376,7 @@ struct ProjectRail: View {
 
     private func tile(_ project: Project, active: Bool) -> some View {
         let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(project.id))
-        let tabs = model.window(windowID)?.tabs(inProject: project.id) ?? []
+        let tabs = model.shownTabs(inProject: project.id, in: windowID)
         let words = "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")"
         // Not a Button: a button keeps the mouse to itself while it's down, so the tile could never be
         // dragged to a new place. A tap does what the button did.
@@ -557,7 +555,7 @@ struct PopoverWithoutFade: NSViewRepresentable {
 
 /// A project's routine runs (Scheduled), one line folded; open, one row per routine, for its latest run, with the
 /// earlier ones that are still there under it (still working, or done and not seen yet). Folded, its dot is one for all of them (blue: one is
-/// done to look at, and none still works). A routine that runs in the background (a job for something else) isn't listed.
+/// done to look at, and none still works). A routine you hid isn't listed.
 struct ScheduledRuns: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
@@ -596,6 +594,8 @@ struct ScheduledRuns: View {
             .onHover { hovering = $0 }
             .help(open ? "Fold the runs of this project’s routines" : "The runs of this project’s routines")
             .contextMenu {
+                Button(runs.count == 1 ? "Hide from the Sidebar" : "Hide All \(runs.count) from the Sidebar") { RoutineBook.shared.setHidden(runs.map(\.id), true) }
+                Divider()
                 Button("Manage Routines…") { model.go(to: .scheduled, in: windowID) }
             }
             .accessibilityLabel("Scheduled, \(runs.count) \(runs.count == 1 ? "routine" : "routines")")
