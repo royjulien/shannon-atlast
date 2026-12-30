@@ -59,7 +59,10 @@ final class MacLink {
     /// The first word the Mac hasn't answered since it last did.
     @ObservationIgnored private var askedAt: Date?
     @ObservationIgnored private var headed: (id: UUID, near: Date?, cloud: Date?)?
-    @ObservationIgnored private var joining: (data: Data, number: Int64)?
+    /// The code just scanned, until the Mac's first page. `hellos`: how often it was said on the Wi-Fi.
+    @ObservationIgnored private var joining: (pair: Pair, data: Data, number: Int64, hellos: Int)?
+    /// Half seconds left to wait for that page.
+    @ObservationIgnored private var patience = 0
 
     private static let shelf = KeyShelf(service: "Shannon Mac")
     private let store = Store()
@@ -88,18 +91,26 @@ final class MacLink {
         forget()
         connectTrouble = nil
         isConnecting = true
-        joining = (join, numbers.next())
+        let number = numbers.next()
+        joining = (new, join, number, 0)
         pair = nil
         begin(new)
+        patience = Self.patience
         Task {
-            // Its first page is the proof that the Mac took this phone.
-            for _ in 0..<60 where isConnecting { try? await Task.sleep(for: .milliseconds(500)) }
-            guard isConnecting else { return }
-            isConnecting = false
-            end()
-            connectTrouble = "Your Mac didn’t answer. Check that both are on the same Wi-Fi, or signed in with the same Apple Account, then show a new code."
+            // Its first page is the proof that the Mac took this phone. Time spent on iOS's own questions doesn't count.
+            while joining?.number == number, patience > 0 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if isActive { patience -= 1 }
+            }
+            guard joining?.number == number else { return }
+            let isRefused = finder?.isRefused == true
+            forget()
+            connectTrouble = isRefused
+                ? "Shannon isn’t allowed to find your Mac on the Wi-Fi. In your iPhone’s Settings, open Shannon and turn on Local Network, then scan the code again."
+                : "Your Mac didn’t answer. Check that both are on the same Wi-Fi, or signed in with the same Apple Account, then scan the code again."
         }
     }
+    private static let patience = 80
 
     private func connected(_ new: Pair) {
         isConnecting = false
@@ -108,6 +119,7 @@ final class MacLink {
         Self.shelf.save([new])
         UIApplication.shared.registerForRemoteNotifications()
         sayHere()
+        if let cloud { Task { try? await cloud.listen(as: .phone); await notify() } }
     }
 
     /// Takes the Mac off this phone, and tells it.
@@ -128,6 +140,7 @@ final class MacLink {
 
     private func forget() {
         end()
+        (isConnecting, joining) = (false, nil)
         Self.shelf.save([])
         store.clear()
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
@@ -138,13 +151,17 @@ final class MacLink {
     // MARK: Being there
 
     private func wake() {
-        guard let pair, !Demo.isOn else { return }
+        guard !Demo.isOn else { return }
+        // Back from iOS's question about the Wi-Fi, most often: what was tried before the answer came to nothing.
+        if let joining { patience = Self.patience; return begin(joining.pair) }
+        guard let pair else { return }
         begin(pair)
         sayHere()
     }
 
     private func rest() {
-        guard !Demo.isOn else { return }
+        // Not while it connects: iOS asks about the Wi-Fi then, and the app counts as left until you answer.
+        guard !Demo.isOn, joining == nil else { return }
         sayHere()
         flush()
         // What's still to send goes before iOS stops the app.
@@ -219,7 +236,12 @@ final class MacLink {
     // MARK: What the phone says of itself
 
     private func hello(_ pair: Pair) -> Parcel? {
-        if let joining { return Parcel(pair: pair.id, kind: .join, name: "join", number: joining.number, body: joining.data) }
+        // The Mac takes a code once. If its answer was lost it knows this phone by now, so every other time it's greeted as one it knows.
+        if let joining, joining.hellos % 2 == 0 {
+            self.joining?.hellos += 1
+            return Parcel(pair: pair.id, kind: .join, name: "join", number: joining.number, body: joining.data)
+        }
+        joining?.hellos += 1
         return here(pair)
     }
 

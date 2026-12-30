@@ -1,3 +1,4 @@
+import dnssd
 import Foundation
 import Network
 
@@ -162,6 +163,8 @@ public final class NearFinder {
     public var onUp: ((NearLine) -> Void)?
     public var onDown: (() -> Void)?
     public private(set) var line: NearLine?
+    /// iOS doesn't let it look: you said no, or haven't answered yet.
+    public private(set) var isRefused = false
 
     /// The first thing said on a new line: who it is. Whoever answers with something sealed for this pair is its Mac.
     private let hello: () -> Parcel?
@@ -181,6 +184,11 @@ public final class NearFinder {
     public func start() {
         stop()
         if let fixed { found = [fixed]; return tryAll() }
+        look()
+    }
+
+    private func look() {
+        browser?.cancel()
         let browser = NWBrowser(for: .bonjour(type: NearRoad.service, domain: nil), using: NWParameters())
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             MainActor.assumeIsolated {
@@ -189,8 +197,26 @@ public final class NearFinder {
                 if self.line == nil { self.tryAll() }
             }
         }
-        browser.start(queue: .main)
+        // One that iOS stopped, or that lost its network, doesn't always go on by itself.
+        browser.stateUpdateHandler = { [weak self, weak browser] state in
+            MainActor.assumeIsolated {
+                guard let self, let browser, browser === self.browser else { return }
+                switch state {
+                case .ready: self.isRefused = false
+                case .waiting(let error), .failed(let error):
+                    if case .dns(let code) = error { self.isRefused = code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) } else { self.isRefused = false }
+                    Task { [weak self, weak browser] in
+                        try? await Task.sleep(for: .seconds(2))
+                        guard let self, let browser, browser === self.browser else { return }
+                        if case .ready = browser.state { return }
+                        self.look()
+                    }
+                default: break
+                }
+            }
+        }
         self.browser = browser
+        browser.start(queue: .main)
     }
 
     public func stop() {
