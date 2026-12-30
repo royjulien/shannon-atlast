@@ -24,10 +24,8 @@
 
 <p align="center"><sub>Free and open source. Needs macOS 26 or newer. It’s a browser of its own, on Safari’s engine: no Chrome add-ons.</sub></p>
 
-<!-- VIDEO GOES HERE: the 30-second film of two Claudes working in two accounts at once.
-     When it's ready, put it in place of the picture below. -->
 <p align="center">
-  <img src="docs/images/window.webp" width="960" alt="Shannon Atlast on a Mac: projects and chats on the left, a chat with Claude in the middle, and the shop page Claude is building on the right.">
+  <img src="assets/readme/two-accounts.gif" width="960" alt="Two chats answer mail on the same site at the same time, one from the Work account and one from Personal. It’s the real app, with scripted demo chats.">
 </p>
 
 ## Try it from your own terminal
