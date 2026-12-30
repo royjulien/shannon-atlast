@@ -12,9 +12,18 @@ public struct Order: Codable, Equatable, Sendable, Identifiable {
         case start(project: UUID?, profile: String?, ai: String?, String, photos: [Data])
         case run(chat: UUID, command: String)
         case sendAgain(chat: UUID, String)
+        /// A new chat with Claude, to draw something.
+        case design(project: UUID?, profile: String?, String, photos: [Data])
+        case schedule(UUID, Change)
+        case plugin(String, isOn: Bool)
         /// You disconnected the Mac on the phone.
         case leave
+
+        public var isNewChat: Bool { switch self { case .start, .design: true; default: false } }
     }
+
+    /// What can be done with a schedule.
+    public enum Change: Codable, Equatable, Sendable { case run, pause, resume, hide, show, delete, move(Places.When) }
 
     public var id: UUID
     /// Goes up with each one the phone gives.
@@ -27,9 +36,10 @@ public struct Order: Codable, Equatable, Sendable, Identifiable {
     /// How long it still means what it did. A message waits for a Mac that's asleep; "stop" is for what runs now.
     public var lasts: TimeInterval {
         switch what {
-        case .say, .start, .sendAgain, .leave: 24 * 3600
+        case .say, .start, .design, .sendAgain, .plugin, .leave: 24 * 3600
         case .pick, .answer: 12 * 3600
-        case .run: 3600
+        case .run, .schedule(_, .run): 3600
+        case .schedule: 24 * 3600
         case .stop: 60
         }
     }
@@ -37,9 +47,12 @@ public struct Order: Codable, Equatable, Sendable, Identifiable {
     public var chat: UUID? {
         switch what {
         case .say(let chat, _, _), .pick(let chat, _, _, _), .answer(let chat, _, _), .stop(let chat), .run(let chat, _), .sendAgain(let chat, _): chat
-        case .start, .leave: nil
+        case .start, .design, .schedule, .plugin, .leave: nil
         }
     }
+
+    /// Where what went wrong with it is said: its chat, its schedule, or nowhere of its own.
+    public var about: UUID? { if case .schedule(let id, _) = what { id } else { chat } }
 }
 
 /// The Mac's side: which orders were done, kept over a restart. An order is written down before it's done, so one
@@ -58,6 +71,13 @@ public struct OrderBook: Codable, Equatable, Sendable {
     public mutating func take(_ order: Order, _ outcome: Outcome) {
         last = max(last ?? 0, order.number)
         note(outcome)
+    }
+
+    /// One this Shannon doesn't know, from a newer phone: it's over too, or the ones after it would wait for ever.
+    public mutating func refuse(_ id: UUID, number: Int, _ why: String) {
+        guard !outcomes.contains(where: { $0.id == id }), number > last ?? 0 else { return }
+        last = number
+        note(Outcome(id: id, problem: why))
     }
 
     public func verdict(_ order: Order, now: Date = Date()) -> Verdict {

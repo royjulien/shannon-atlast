@@ -197,13 +197,14 @@ final class PhoneDesk {
         let list = model.chatsForPhone()
         note(list)
         for link in links.values { link.show(list) }
+        if !links.values.contains(where: \.wantsFilm) { PhonePlaces.shared.forgetFilms() }
         tell()
     }
 
     // MARK: Telling the phone, once you're away
 
     private func note(_ list: ChatList) {
-        let now = Dictionary(list.chats.map { ($0.id, $0.state) }) { a, _ in a }
+        let now = Dictionary(list.chats.filter { $0.isUnlisted != true }.map { ($0.id, $0.state) }) { a, _ in a }
         defer { states = now }
         guard let before = states else { return }
         for (chat, state) in now where before[chat] != state {

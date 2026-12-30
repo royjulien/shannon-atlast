@@ -15,7 +15,9 @@ public struct Parcel: Codable, Equatable, Sendable {
     }
 
     /// The pages there are.
-    public static let list = "list", talk = "talk", here = "here"
+    public static let list = "list", talk = "talk", here = "here", places = "places", pictures = "pictures", film = "film"
+    /// The Mac's own: iCloud shows it these again.
+    public static let fromMac: Set<String> = [list, talk, places, pictures, film]
 }
 
 public extension Pair {
@@ -35,7 +37,9 @@ public extension Pair {
 
     func order(_ parcel: Parcel) throws -> Order {
         guard parcel.pair == id, parcel.kind == .order else { throw Trouble.unreadable }
-        let order = try open(Order.self, parcel.body, from: .phone, page: "order " + parcel.name, number: parcel.number)
+        let order: Order
+        do { order = try open(Order.self, parcel.body, from: .phone, page: "order " + parcel.name, number: parcel.number) }
+        catch is DecodingError { throw Trouble.tooNew } // its seal is right: it's the phone's
         guard order.id.uuidString == parcel.name else { throw Trouble.unreadable }
         return order
     }

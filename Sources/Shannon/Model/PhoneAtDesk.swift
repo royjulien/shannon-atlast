@@ -31,10 +31,15 @@ final class PhoneAtDesk {
     private var hurry = false
 
     /// What each road was last given.
-    private struct Shown { var list: ChatList?, talk: Talk?, at = Date.distantPast }
+    private struct Shown { var list: ChatList?, talk: Talk?, places: Places?, at = Date.distantPast }
     private var nearShown = Shown(), cloudShown = Shown()
     private var sendingToCloud = false
     private var cloudWaits = Date.distantPast
+
+    /// The pictures it was given, and when: it asks again for one it didn't get.
+    private var pictured: [String: Date] = [:]
+    private var picturing = false
+    private var filming: Filming?
 
     private var feed: (chat: UUID, path: String, feed: ConversationFeed, earlier: Int)?
     private var feeding = false
@@ -53,6 +58,7 @@ final class PhoneAtDesk {
 
     func end() {
         reading?.cancel()
+        filming?.work?.cancel()
         (changed, left) = (nil, nil)
         line?.end()
         line = nil
@@ -67,6 +73,8 @@ final class PhoneAtDesk {
         let old = line
         line = new
         nearShown = Shown()
+        filming?.sent = nil // it says how much it has
+        pictured = [:]
         new.onParcel = { [weak self] in self?.got($0) }
         new.onEnd = { [weak self, weak new] in
             guard let self, line === new else { return }
@@ -107,7 +115,7 @@ final class PhoneAtDesk {
                 hurry = false
                 last = Date()
                 do {
-                    let parcels = try await cloud.look(mine: [Parcel.list, Parcel.talk])
+                    let parcels = try await cloud.look(mine: Parcel.fromMac)
                     if Task.isCancelled { return }
                     set(problem: nil)
                     // In the order you gave them, whatever order iCloud has them in.
@@ -152,11 +160,20 @@ final class PhoneAtDesk {
             here = isFresh ? said : nil
             hereNumber = parcel.number
             if isFresh { heardAt = Date() }
+            if said.film != filming?.id { filming?.work?.cancel(); filming = nil }
+            if filming?.sent == nil { filming?.sent = said.filmHas ?? 0 }
             changed?()
         case .order:
-            guard let order = try? pair.order(parcel) else { return }
-            heardAt = Date()
-            take(order)
+            do {
+                let order = try pair.order(parcel)
+                heardAt = Date()
+                take(order)
+            } catch Pair.Trouble.tooNew {
+                guard let id = UUID(uuidString: parcel.name) else { return }
+                book.refuse(id, number: Int(parcel.number), "Shannon on your Mac is too old for this. Update it, then try again.")
+                keepBook()
+                (nearShown.list, cloudShown.list) = (nil, nil)
+            } catch {}
         case .join: break
         }
     }
@@ -235,6 +252,13 @@ final class PhoneAtDesk {
             case .success(let chat): return Outcome(id: order.id, chat: chat)
             case .failure(let why): return problem(why.message)
             }
+        case .design(let project, let profile, let text, let photos):
+            switch model.startFromPhone(DesignPage.asked(text), files: keep(photos), ai: .claude, project: project, profile: profile) {
+            case .success(let chat): return Outcome(id: order.id, chat: chat)
+            case .failure(let why): return problem(why.message)
+            }
+        case .schedule(let id, let change): if case .failure(let why) = PhonePlaces.shared.change(id, change) { return problem(why.message) }
+        case .plugin(let id, let isOn): if let why = await PhonePlaces.shared.turn(id, on: isOn) { return problem(why) }
         case .leave: left?()
         }
         return nil
@@ -264,30 +288,49 @@ final class PhoneAtDesk {
         var list = chats
         list.read = hereNumber
         list.outcomes = book.latest
+        for i in list.chats.indices where list.chats[i].state == .needsYou { list.chats[i].question = question(of: list.chats[i].id).flatMap(Self.short) }
         let talk = isWatched ? here?.chat.flatMap { talk(of: $0, in: list) } : nil
         if let chat = here?.chat, isWatched, list.chats.first(where: { $0.id == chat })?.state == .done { model.markSeen(pane: chat) }
+
+        var places: Places?
+        if isWatched, here?.version != nil {
+            if let place = here?.place.flatMap(Place.init) { PhonePlaces.shared.look(at: place, model) }
+            places = PhonePlaces.shared.places(model)
+            givePictures()
+        }
+        film()
 
         if let line, !line.isBehind {
             if list != nearShown.list, let page = page(Parcel.list, list) { line.send(page); nearShown.list = list }
             if let talk, talk != nearShown.talk, let page = page(Parcel.talk, talk) { line.send(page); nearShown.talk = talk }
+            if let places, places != nearShown.places, let page = page(Parcel.places, places) { line.send(page); nearShown.places = places }
         }
-        toCloud(list, talk)
+        toCloud(list, talk, places)
+    }
+
+    /// A question the list has room for: all of it, or none.
+    private static func short(_ question: Talk.Question) -> Talk.Question? {
+        guard !question.onMac, !question.options.isEmpty, (question.code?.count ?? 0) + (question.more?.count ?? 0) <= 600 else { return nil }
+        return question
     }
 
     private func page(_ name: String, _ value: some Encodable) -> Parcel? { try? pair.page(name, value, from: .mac, number: numbers.next()) }
 
     /// iCloud gets a page every two seconds at most while you look from afar. While you don't, the list alone, for
     /// when you open the app: when a chat needs you or is done, else now and then.
-    private func toCloud(_ list: ChatList, _ talk: Talk?) {
+    private func toCloud(_ list: ChatList, _ talk: Talk?, _ places: Places?) {
         guard let cloud, !sendingToCloud, Date() > cloudWaits else { return }
         let since = Date().timeIntervalSince(cloudShown.at)
         let watched = isWatched && !isNear
-        func news(_ list: ChatList?) -> [UUID: ChatState]? { list.map { l in Dictionary(l.chats.filter { $0.state == .needsYou || $0.state == .done }.map { ($0.id, $0.state) }) { a, _ in a } } }
+        func news(_ list: ChatList?) -> [UUID: ChatState]? { list.map { l in Dictionary(l.chats.filter { $0.isUnlisted != true && ($0.state == .needsYou || $0.state == .done) }.map { ($0.id, $0.state) }) { a, _ in a } } }
         let every: TimeInterval = watched || cloudShown.list == nil ? 1.5 : news(list) != news(cloudShown.list) ? 20 : 600
         guard since >= every else { return }
         var pages: [Parcel] = []
         if list != cloudShown.list, let page = page(Parcel.list, list) { pages.append(page) }
         if watched, let talk, talk != cloudShown.talk, let page = page(Parcel.talk, talk) { pages.append(page) }
+        // The first one, for Search; after that only where you see it.
+        let wantsPlaces = watched && (cloudShown.places == nil || here?.place.map { $0 != Place.chats.rawValue } == true)
+        if wantsPlaces, let places, places != cloudShown.places, let page = page(Parcel.places, places) { pages.append(page) }
         guard !pages.isEmpty else { return }
         sendingToCloud = true
         Task { [weak self] in
@@ -299,6 +342,84 @@ final class PhoneAtDesk {
             if let error { return trouble(error) }
             cloudShown.list = list
             if watched, let talk { cloudShown.talk = talk }
+            if wantsPlaces, let places { cloudShown.places = places }
+        }
+    }
+
+    // MARK: Pictures and videos
+
+    /// Sealed apart from what you do on the Mac: a big one takes a moment.
+    private func seal(_ name: String, _ value: some Encodable & Sendable) async -> Parcel? {
+        let pair = pair, number = numbers.next()
+        return await Task.detached(priority: .userInitiated) { try? pair.page(name, value, from: .mac, number: number) }.value
+    }
+
+    private func givePictures() {
+        guard !picturing, let asked = here?.pictures, !asked.isEmpty, line?.isBehind != true else { return }
+        let now = Date(), wanted = Array(asked.filter { now.timeIntervalSince(pictured[$0] ?? .distantPast) > 15 }.prefix(Pictures.most))
+        guard !wanted.isEmpty, line != nil || now > cloudWaits else { return }
+        picturing = true
+        Task { [weak self, model] in
+            let pictures = await PhonePlaces.shared.pictures(wanted, model)
+            guard let parcel = await self?.seal(Parcel.pictures, pictures), let self else { self?.picturing = false; return }
+            for key in wanted { pictured[key] = Date() }
+            if let line { line.send(parcel) } else {
+                do { try await cloud?.send(parcel) } catch { wanted.forEach { self.pictured[$0] = nil }; trouble(error) }
+                // The next ones are written over these.
+                try? await Task.sleep(for: .seconds(3))
+            }
+            picturing = false
+        }
+    }
+
+    private struct Filming {
+        let id: String
+        var work: Task<Void, Never>?
+        /// Pieces gone over the Wi-Fi; nil until a new line has said how many it has.
+        var sent: Int?
+    }
+    var wantsFilm: Bool { isWatched && here?.film != nil }
+    private var filmInCloud = false
+
+    /// The video you opened on the phone, piece after piece between the pages, or whole through iCloud.
+    private func film() {
+        guard wantsFilm, let id = here?.film else {
+            if filming != nil { filming?.work?.cancel(); filming = nil }
+            // It takes room in your iCloud.
+            if filmInCloud, !sendingToCloud, let cloud, let empty = page(Parcel.film, Film(video: "")) {
+                filmInCloud = false
+                Task { try? await cloud.send(empty) }
+            }
+            return
+        }
+        guard filming == nil else { return }
+        filming = Filming(id: id, sent: here?.filmHas ?? 0)
+        filming?.work = Task { [weak self] in
+            let ready: Film?, data: Data
+            do { data = try await PhonePlaces.shared.film(id).value; ready = nil } catch {
+                if Task.isCancelled { return }
+                PhonePlaces.shared.forgetFilms() // asked again, it's tried again
+                (data, ready) = (Data(), Film(video: id, problem: (error as? PhonePlaces.FilmTrouble ?? .unreadable).words))
+            }
+            let pieces = ready.map { [$0] } ?? Film.pieces(of: data, id: id)
+            var gaveCloud = false
+            while !Task.isCancelled, let self, filming?.id == id {
+                if let line {
+                    if let sent = filming?.sent, sent < pieces.count, !line.isBusy, let parcel = await seal(Parcel.film, pieces[sent]) {
+                        guard !Task.isCancelled, filming?.sent == sent, self.line === line else { continue }
+                        line.send(parcel)
+                        filming?.sent = sent + 1
+                    }
+                    // One at a time, so what the chats say goes between two.
+                    try? await Task.sleep(for: .milliseconds(30))
+                    continue
+                } else if let cloud, !gaveCloud, Date() > cloudWaits, let parcel = await seal(Parcel.film, ready ?? Film(video: id, piece: 0, pieces: 1, data: data)) {
+                    if Task.isCancelled { return }
+                    filmInCloud = true
+                    do { try await cloud.send(parcel); gaveCloud = true } catch { if !Task.isCancelled { trouble(error) } }
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
         }
     }
 
@@ -333,6 +454,11 @@ final class PhoneAtDesk {
         if works {
             talk.doing = last?.doingNow ?? "Thinking"
             talk.since = last?.startedAt
+        } else {
+            PhonePlaces.shared.look(at: .library, model)
+            let made = PhonePlaces.shared.made(by: chat, model)
+            if !made.things.isEmpty { talk.things = made.things }
+            if !made.videos.isEmpty { talk.videos = made.videos }
         }
         return talk
     }

@@ -1,74 +1,84 @@
 import SwiftUI
 
-/// A new chat on the Mac: in which project, with which AI, and what you want.
+/// A new chat on the Mac: what you want, in which project, and who does it.
 struct NewChatView: View {
     let link: MacLink
-    let profile: String?
+    let project: UUID?
     @Environment(\.dismiss) private var dismiss
     @State private var photos = Photos()
     @State private var text = ""
-    @AppStorage("newChatProject") private var project = ""
+    @AppStorage("newChatProject") private var chosen = ""
+    @AppStorage("profile") private var profile = ""
     @State private var ai = ""
     @FocusState private var isWriting: Bool
 
-    private var projects: [ChatList.Project] { (link.list?.projects ?? []).filter { p in profile.map(p.profiles.contains) ?? true } }
+    private var projects: [ChatList.Project] { link.list?.projects(in: profile) ?? [] }
     private var ais: [ChatList.AI] { link.list?.ais ?? [] }
-    private var picked: ChatList.Project? { projects.first { $0.id.uuidString == project } }
+    private var picked: ChatList.Project? { projects.picked(chosen) }
+    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isReady: Bool { (!words.isEmpty || !photos.chosen.isEmpty) && !photos.isLoading && link.list != nil }
 
     var body: some View {
-        NavigationStack {
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(spacing: 0) {
-                    line("Project") {
-                        Picker("Project", selection: $project) {
-                            ForEach(projects) { Text($0.name).tag($0.id.uuidString) }
-                            Text("None").tag("")
-                        }
-                    }
-                    if ais.count > 1 {
-                        Rectangle().fill(Ink.line).frame(height: 1).padding(.leading, 16)
-                        line("AI") {
-                            Picker("AI", selection: $ai) {
-                                ForEach(ais) { Text($0.name).tag($0.id) }
-                            }
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField("What do you want done?", text: $text, prompt: Text("What do you want done?").foregroundStyle(Ink.faint), axis: .vertical).lineLimit(5...12).focused($isWriting)
+                    PhotoStrip(photos: photos).padding(.horizontal, -8)
+                    PhotoButton(photos: photos, isWide: true)
                 }
+                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.card))
-                .padding(.horizontal, 16)
-                TextField("What do you want done?", text: $text, axis: .vertical).font(.title3).focused($isWriting)
-                    .padding(20)
-                Spacer(minLength: 0)
-                PhotoStrip(photos: photos).padding(.horizontal, 12)
-                PhotoButton(photos: photos).glassEffect(.regular.interactive(), in: .circle).padding(16)
-            }
-            .background(Ink.page.ignoresSafeArea())
-            .navigationTitle("New Chat").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") { start() }.disabled((words.isEmpty && photos.chosen.isEmpty) || photos.isLoading)
+                .onTapGesture { isWriting = true }
+                Heading("Project").padding(.top, 24).padding(.bottom, 10)
+                Box {
+                    ForEach(projects) { one in pick(one.name, Ink.pair(one.dark, one.light), one.id.uuidString) }
+                    pick("No project", nil, "none")
+                }
+                if ais.count > 1 {
+                    Heading("Who does it").padding(.top, 24).padding(.bottom, 10)
+                    Segments(name: "Who does it", all: ais.map { ($0.id, $0.name) }, chosen: $ai)
                 }
             }
-            .onAppear {
-                if picked == nil { project = projects.first?.id.uuidString ?? "" }
-                // The first is the one the Mac uses by default.
-                if ai.isEmpty { ai = ais.first?.id ?? "" }
-                isWriting = true
-            }
+            .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 24)
         }
-        .foregroundStyle(Ink.text)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Ink.sheet.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ZStack {
+                Text("New Chat").fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+                HStack {
+                    CircleButton("Close", "xmark") { dismiss() }
+                    Spacer()
+                    Button("Start", action: start).fontWeight(.semibold).foregroundStyle(isReady ? Ink.mainInk : Ink.faint).padding(.horizontal, 20).frame(minHeight: 44)
+                        .background(Capsule().fill(isReady ? Ink.main : Ink.raised)).buttonStyle(.plain).disabled(!isReady)
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10).background(Ink.sheet)
+        }
+        .onAppear {
+            if let project { chosen = project.uuidString }
+            // The first is the one the Mac uses by default.
+            if ai.isEmpty { ai = ais.first?.id ?? "" }
+            isWriting = true
+        }
     }
 
-    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func line(_ title: String, @ViewBuilder _ picker: () -> some View) -> some View {
-        HStack { Text(title); Spacer(); picker().tint(Ink.muted).labelsHidden() }.padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 52)
+    private func pick(_ name: String, _ color: Color?, _ id: String) -> some View {
+        Button { chosen = id } label: {
+            HStack(spacing: 12) {
+                if let color { RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 10, height: 10) }
+                Text(name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if (picked?.id.uuidString ?? "none") == id { Image(systemName: "checkmark").fontWeight(.semibold) }
+            }
+            .boxRow()
+        }
+        .buttonStyle(.plain).accessibilityAddTraits((picked?.id.uuidString ?? "none") == id ? .isSelected : [])
     }
 
     private func start() {
         // Its own profile when it has one; else the one you're looking at.
-        let home = picked?.profiles.first { $0 == profile } ?? picked?.profiles.first ?? profile
+        let shown = profile.isEmpty ? nil : profile
+        let home = picked?.profiles.first { $0 == shown } ?? picked?.profiles.first ?? shown
         link.give(.start(project: picked?.id, profile: home, ai: ai.isEmpty ? nil : ai, words, photos: photos.take()))
         dismiss()
     }

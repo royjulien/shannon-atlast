@@ -7,23 +7,27 @@ struct ConnectView: View {
     @State private var scans = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 24)
-            VoiceRing(mode: link.isConnecting ? .working : .loading).frame(width: 168, height: 168).accessibilityHidden(true)
-            Text(link.isConnecting ? "Connecting to your Mac" : "Your chats, wherever you are").font(Ink.title(32, .largeTitle)).tracking(-0.5).lineSpacing(-8)
-                .multilineTextAlignment(.center).padding(.top, 40)
-            Text(link.isConnecting ? "This takes a few seconds." : "Shannon on your iPhone shows the chats on your Mac. Read them, answer, and start new ones. The work happens on your Mac.")
-                .font(.body).foregroundStyle(Ink.muted).multilineTextAlignment(.center).padding(.top, 12)
-            Spacer(minLength: 24)
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 12)
+            VoiceRing(mode: link.isConnecting ? .working : .loading).frame(maxWidth: 210, maxHeight: 210).aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity).accessibilityHidden(true)
+            Spacer(minLength: 12)
+            Text(link.isConnecting ? "Connecting to your Mac" : "Your chats, wherever you are").font(Ink.title(38, .largeTitle)).tracking(-0.4).lineSpacing(-10).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(link.isConnecting ? "This takes a few seconds." : "Read them, answer, and start new ones. The work happens on your Mac.").foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
             if let trouble = link.connectTrouble {
-                Text(trouble).font(.callout).foregroundStyle(Ink.danger).multilineTextAlignment(.center).padding(.bottom, 16)
+                Text(trouble).font(.callout).foregroundStyle(Ink.danger).fixedSize(horizontal: false, vertical: true).padding(.top, 20)
             }
             if !link.isConnecting {
-                Text("On your Mac, open Shannon’s Settings and press iPhone.").font(.callout).foregroundStyle(Ink.muted).multilineTextAlignment(.center).padding(.bottom, 16)
-                Button("Scan the Code") { scans = true }.buttonStyle(WideButton(isMain: true))
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: "laptopcomputer").accessibilityHidden(true)
+                    Text("On your Mac, open Shannon’s Settings and press **iPhone**. A code comes up.").font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 28)
+                Button { scans = true } label: { Label("Scan the Code", systemImage: "qrcode.viewfinder") }.buttonStyle(WideButton(isMain: true, height: 54)).padding(.top, 24)
+                Button("See an Example First") { link.showExample() }.fontWeight(.semibold).foregroundStyle(Ink.muted).frame(maxWidth: .infinity, minHeight: 48).buttonStyle(.plain).padding(.top, 4)
             }
         }
-        .padding(.horizontal, 28).padding(.bottom, 16)
+        .padding(.horizontal, 28).padding(.bottom, 8)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Ink.page.ignoresSafeArea())

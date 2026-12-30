@@ -1,68 +1,140 @@
-import Foundation
+import SwiftUI
 
-/// Made-up chats, to look at every screen without a Mac: `SHANNON_DEMO=1` (debug builds only).
+/// Made-up chats: the example on the first screen, and every screen at hand for tests and pictures of the app
+/// (`SHANNON_DEMO=asks`, debug builds only).
 @MainActor
 enum Demo {
-    static let isOn: Bool = {
-        #if DEBUG
-        ProcessInfo.processInfo.environment["SHANNON_DEMO"] != nil
-        #else
-        false
-        #endif
-    }()
+    /// What everyone in the example answers.
+    static let answer = "This is an example, so nothing runs. With your own Mac connected, the work happens there and the answer shows here."
 
-    #if DEBUG
-    static func shows(_ screen: String) -> Bool { ProcessInfo.processInfo.environment["SHANNON_DEMO"] == screen }
-    private static func id(_ n: Int) -> UUID { UUID(uuidString: "00000000-0000-0000-0000-00000000000\(n)")! }
-    static var opens: UUID? {
-        ["working": id(1), "asks": id(2), "choice": id(3), "done": id(4), "long": id(6)][ProcessInfo.processInfo.environment["SHANNON_DEMO"] ?? ""]
+    static let ids: [String: UUID] = ["asks": id(1), "done": id(2), "working": id(3), "orders": id(4), "receipts": id(5), "tables": id(6), "flights": id(7), "letter": id(8), "choice": id(9), "long": id(10), "run": id(11)]
+    private static func id(_ n: Int) -> UUID { UUID(uuidString: "00000000-0000-0000-0000-0000000000" + String(format: "%02d", n))! }
+    private static let shop = id(21), cafe = id(22), home = id(23)
+    private static let pictures: [String: String] = ["example-gift": "gift", "example-sale": "sale", "example-sheet": "sheet", "example-menu": "menu", "example-doc": "doc", "example-trip": "trip",
+                                                     "video-example-snow": "snow", "video-example-cup": "cup", "video-example-tote": "tote"]
+
+    static func picture(_ key: String) -> UIImage? {
+        pictures[key].flatMap { Bundle.main.url(forResource: "example-" + $0, withExtension: "jpg") }.flatMap { UIImage(contentsOfFile: $0.path) }
     }
 
-    static var wanted: (Pair, ChatList, [UUID: Talk])? {
-        guard isOn, let pair = try? Reception(mac: "Studio Mac").invite.accept(phone: "iPhone").pair else { return nil }
+    static func film(_ video: String) -> URL? { video.hasPrefix("example-") ? Bundle.main.url(forResource: video, withExtension: "mp4") : nil }
+
+    static func made() -> (pair: Pair, list: ChatList, talks: [UUID: Talk], places: Places) {
+        let pair = try! Reception(mac: "Ana’s MacBook Air").invite.accept(phone: "iPhone").pair
         var list = ChatList()
-        list.mac = "Studio Mac"
-        list.profiles = [.init(id: "home", name: "Home"), .init(id: "shop", name: "Shop")]
-        list.projects = [.init(id: id(7), name: "Storefront", dark: 0xFCAD70, light: 0xFA903E, profiles: ["shop"]), .init(id: id(8), name: "Travel blog", dark: 0x81C995, light: 0x1E8E3E, profiles: ["home"])]
-        list.ais = [.init(id: "claude", name: "Claude"), .init(id: "openai", name: "ChatGPT")]
+        list.mac = pair.name
+        list.profiles = [.init(id: "work", name: "Work"), .init(id: "personal", name: "Personal")]
+        list.projects = [.init(id: shop, name: "Shop", dark: 0xD9743F, light: 0xD9743F, profiles: ["work"]), .init(id: cafe, name: "Harbor Café", dark: 0x3F86C9, light: 0x3F86C9, profiles: ["work"]),
+                         .init(id: home, name: "Home", dark: 0x5E9C62, light: 0x5E9C62, profiles: ["personal"])]
+        list.ais = [.init(id: "claude", name: "Claude"), .init(id: "openai", name: "ChatGPT"), .init(id: "xai", name: "Grok"), .init(id: "google", name: "Gemini")]
+        let live = Talk.Question(id: UUID(), title: "Put the winter sale live now?", code: "npm run publish", options: [.init(id: 1, label: "Yes", isMain: true), .init(id: 2, label: "No")], takesWords: true)
+        func chat(_ n: String, _ title: String, _ project: UUID?, _ state: ChatState, ai: String = "claude", asks: String? = nil, scheduled: Bool = false) -> ChatList.Chat {
+            .init(id: ids[n]!, title: title, ai: ai, profile: project == home ? "personal" : "work", project: project, state: state, asks: asks, scheduled: scheduled)
+        }
         list.chats = [
-            .init(id: id(1), title: "Faster checkout page", ai: "claude", profile: "shop", project: id(7), state: .working),
-            .init(id: id(2), title: "Winter sale banner", ai: "claude", profile: "shop", project: id(7), state: .needsYou, asks: "Put the winter sale live?"),
-            .init(id: id(3), title: "Pick a map for the Lisbon post", ai: "openai", profile: "home", project: id(8), state: .needsYou, asks: "Which map style do you prefer?"),
-            .init(id: id(4), title: "Fix the photo order on the Kyoto page", ai: "claude", profile: "home", project: id(8), state: .done),
-            .init(id: id(5), title: "Weekly numbers", ai: "claude", profile: "shop", project: id(7), state: .quiet, scheduled: true),
-            .init(id: id(6), title: "Notes on the new camera", ai: "openai", profile: "home", project: nil, state: .background),
+            chat("asks", "Publish the winter sale", shop, .needsYou, asks: live.title),
+            chat("done", "A page for gift cards", shop, .done), chat("working", "Compare three suppliers", shop, .working), chat("orders", "Save the shop’s orders", shop, .quiet),
+            chat("receipts", "November receipts", cafe, .background, ai: "openai"), chat("tables", "Saturday’s tables", cafe, .quiet),
+            chat("flights", "Flights to Lisbon", home, .quiet, ai: "google"), chat("letter", "Letter to the landlord", home, .quiet),
         ]
-        func talk(_ n: Int, _ change: (inout Talk) -> Void) -> Talk { var talk = Talk(chat: id(n)); change(&talk); return talk }
-        let talks = [
-            talk(1) {
-                $0.state = .working; $0.doing = "Running the tests"; $0.since = Date().addingTimeInterval(-74); $0.hasEarlier = true
-                $0.parts = [.init(id: "1", .you("The checkout page takes four seconds to load. Can you find out why and fix it?", pictures: 1, at: nil)),
-                            .init(id: "2", .work("Read 6 files, changed 2 files", steps: [.init("Read checkout.tsx"), .init("Ran the build", failed: true), .init("Changed cart.ts")])),
-                            .init(id: "3", .files([.init(name: "checkout.tsx", added: 24, removed: 61), .init(name: "cart.ts", added: 8, removed: 3)]))]
-            },
-            talk(2) {
-                $0.state = .needsYou
-                $0.parts = [.init(id: "1", .you("Make a banner for the winter sale and put it live", pictures: 0, at: nil)), .init(id: "2", .said("The banner is ready. It shows from January 2 to January 15 on every page, and says **20% off everything warm**.", commands: []))]
-                $0.question = .init(id: UUID(), title: "Put the winter sale live?", code: "npm run deploy -- --theme winter-sale", options: [.init(id: 1, label: "Yes", isMain: true), .init(id: 2, label: "Yes, and don’t ask again for npm run deploy"), .init(id: 3, label: "No")], takesWords: true)
-            },
-            talk(3) {
-                $0.state = .needsYou
-                $0.parts = [.init(id: "1", .you("Add a map to the Lisbon post", pictures: 0, at: nil))]
+        list.chats[0].question = live
+        var run = chat("run", "Morning orders", shop, .done, scheduled: true)
+        run.isUnlisted = true
+        list.chats.append(run)
+
+        var places = Places()
+        places.person = "Ana"
+        places.account = "Claude account"
+        let calendar = Calendar.current, now = Date()
+        func at(_ hour: Int, _ days: Int = 0) -> Date { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: calendar.date(byAdding: .day, value: days, to: now)!)! }
+        places.limits = [.init(ai: "Claude", title: "Weekly limit", percent: 38, resetsAt: at(9, 3))]
+        func thing(_ key: String, _ kind: Places.Thing.Kind, _ title: String, _ chat: String, _ open: String) -> Places.Thing {
+            .init(id: key, kind: kind, title: title, url: URL(string: "https://claude.ai")!, chat: chat, open: ids[open], from: "Shop, today", picture: "example-" + key)
+        }
+        places.things = [thing("gift", .page, "Gift cards page", "A page for gift cards", "done"), thing("sale", .design, "Winter sale poster", "Publish the winter sale", "asks"),
+                         thing("sheet", .page, "Suppliers side by side", "Compare three suppliers", "working"), thing("menu", .design, "January menu", "Saturday’s tables", "tables"),
+                         thing("doc", .doc, "Letter", "Letter to the landlord", "letter"), thing("trip", .page, "Lisbon, four days", "Flights to Lisbon", "flights")]
+        places.videos = [.init(id: "example-snow", name: "Winter sale, for Instagram", chat: "Publish the winter sale", open: ids["asks"], from: "Shop, today", seconds: 8),
+                         .init(id: "example-cup", name: "Saturdays at Harbor Café", chat: "Saturday’s tables", open: ids["tables"], from: "Harbor Café, yesterday", seconds: 6),
+                         .init(id: "example-tote", name: "The new tote bag", chat: "Compare three suppliers", open: ids["working"], from: "Shop, yesterday", seconds: 7)]
+        func schedule(_ n: Int, _ name: String, _ prompt: String, _ when: Places.When, _ project: UUID, next: Date?, state: ChatState = .quiet, paused: Bool = false, hidden: Bool = false, runs: [Places.Schedule.Run] = []) -> Places.Schedule {
+            .init(id: id(n), name: name, prompt: prompt, words: when.words, when: when, project: project, ai: "claude", next: next, lastRun: runs.first?.at, isPaused: paused, isHidden: hidden, state: state, runs: runs)
+        }
+        places.schedules = [
+            schedule(31, "Morning orders", "Read the orders from yesterday and tell me what sold, what ran out, and who’s still waiting.", .init(.daily, hour: 8, minute: 0, weekday: 2), shop, next: at(8, 1), state: .done,
+                     runs: [.init(id: "a", at: min(at(8), now), open: ids["run"], state: .done), .init(id: "b", at: at(8, -1), open: nil, state: .quiet), .init(id: "c", at: at(8, -2), open: nil, state: .quiet)]),
+            schedule(32, "Prices of other shops", "Look at the prices of the three shops nearby and tell me what changed.", .init(.daily, hour: 12, minute: 0, weekday: 2), shop, next: at(12, 1), state: .working),
+            schedule(33, "Receipts to the accountant", "Put last week’s receipts in one file and send it to the accountant.", .init(.weekly, hour: 9, minute: 0, weekday: 2), cafe,
+                     next: calendar.nextDate(after: now, matching: DateComponents(hour: 9, minute: 0, weekday: 2), matchingPolicy: .nextTime)),
+            schedule(34, "Photo backup", "Copy this week’s photos to the backup drive.", .init(.weekly, hour: 18, minute: 0, weekday: 1), home, next: nil, paused: true),
+            schedule(35, "Stock check", "Tell me when something is about to run out.", .init(.hourly, hour: 0, minute: 0, weekday: 2), shop, next: calendar.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime), hidden: true),
+        ]
+        places.plugins = [.init(id: "shop", name: "Shop tools", what: "Reads orders and changes prices", isOn: true), .init(id: "slides", name: "Slides", what: "Makes presentations", isOn: true),
+                          .init(id: "receipts", name: "Receipts", what: "Finds the totals in photos of receipts", isOn: false)]
+
+        func talk(_ n: String, _ state: ChatState, _ parts: [Talk.Kind], _ change: (inout Talk) -> Void = { _ in }) -> Talk {
+            var talk = Talk(chat: ids[n]!)
+            (talk.state, talk.parts) = (state, parts.enumerated().map { .init(id: "\($0.offset)", $0.element) })
+            change(&talk)
+            return talk
+        }
+        func you(_ text: String) -> Talk.Kind { .you(text, pictures: 0, at: nil) }
+        func said(_ text: String) -> Talk.Kind { .said(text, commands: []) }
+        let command = Talk.Command(code: "npm run dev", command: "npm run dev", asks: false)
+        let all = [
+            talk("asks", .needsYou, [you("Which things sold least in December?"), said("Wool socks, the blue scarf and the two candle sets. Together they made up **3% of your orders**."),
+                                     you("Get the winter sale ready, and ask me before it goes live."),
+                                     .work("Changed 3 files, ran 2 commands", steps: [.init("Read the price list"), .init("Changed 12 prices"), .init("Made the banner for the home page")]),
+                                     said("It’s ready: 12 products at 20% off until January 15. The new prices are saved but hidden until you say so.")]) { $0.question = live },
+            talk("working", .working, [you("What did we pay for the last tote bags?"), said("$4.10 each for 300, in March, from Northfield. Delivery was another $85."),
+                                       you("Were there any problems with them?"), said("One. 12 bags came with a torn seam, and Northfield sent new ones a week later."),
+                                       you("Compare these three suppliers for tote bags. I need 500 by February."),
+                                       .work("Opened 4 pages, read 2 files", steps: [.init("Read last year’s order"), .init("Opened Northfield’s price list"), .init("Opened Benton Mills’ delivery page")]),
+                                       said("Two of them can deliver by January 28. The third takes six weeks, so I’m checking if they have a faster way. Then I’ll put price, delivery and returns side by side.")]) { ($0.doing, $0.since) = ("Reading a delivery page", now.addingTimeInterval(-74)) },
+            talk("done", .done, [you("Make a page for gift cards, in the style of the shop."), .work("Worked for 4 minutes", steps: [.init("Looked at the shop’s pages"), .init("Made the page"), .init("Tried it at phone size")]),
+                                 .said("The page is ready. People pick an amount, write a note and choose the day it’s sent.\n\nTo see it on your Mac:\n\n```bash\nnpm run dev\n```", commands: [command]),
+                                 .files([.init(name: "gift-cards.tsx", added: 121, removed: 0), .init(name: "menu.tsx", added: 19, removed: 8), .init(name: "prices.ts", added: 8, removed: 4)]), .end("Took 4 min 10 s")]) { $0.things = [places.things[0]] },
+            talk("orders", .quiet, [you("Save every order in a file at the end of the day."), said("Done. Each evening at 8 the day’s orders go into **Orders**, one file a month.")]),
+            talk("receipts", .background, [you("Add up the receipts of November."), said("They come to **$2,318.40**, over 41 receipts. I’m still reading three photos that came out dark.")]),
+            talk("tables", .quiet, [you("Who’s coming on Saturday?"), said("Nine tables, 31 people. The window table is for the Ortega family at 7:30.")]),
+            talk("flights", .quiet, [you("Find flights to Lisbon in March, four days, not too early."), said("The best is **Thursday, March 11 at 10:40**, back on Monday at 6:15 in the evening, for $212.")]),
+            talk("letter", .quiet, [you("Write to the landlord about the heating."), said("Here’s a short and friendly one. It asks for a visit this week and mentions the two cold days.")]) { $0.things = [places.things[4]] },
+            talk("run", .done, [you("Read the orders from yesterday and tell me what sold, what ran out, and who’s still waiting."), said("**17 orders**, $1,204 in all. The blue scarf ran out. Two people are still waiting for their candles.")]),
+        ]
+        var talks = Dictionary(uniqueKeysWithValues: all.map { ($0.chat, $0) })
+        #if DEBUG
+        if screen == "choice" {
+            list.chats.append(chat("choice", "Pick a map for the Lisbon page", home, .needsYou, ai: "openai", asks: "Which map style do you prefer?"))
+            talks[ids["choice"]!] = talk("choice", .needsYou, [you("Add a map to the Lisbon page")]) {
                 $0.question = .init(id: UUID(), title: "Which map style do you prefer?", options: [.init(id: 1, label: "Drawn", detail: "Soft colors, only the streets you name"), .init(id: 2, label: "Satellite", detail: "Real photos from above"), .init(id: 3, label: "Plain", detail: "Gray, so your photos stand out")], takesWords: true)
-            },
-            talk(4) {
-                $0.state = .done
-                $0.runs = ["npm run dev": .worked]
-                let command = Talk.Command(code: "npm run dev", command: "npm run dev", asks: false), other = Talk.Command(code: "npm run publish-site", command: "npm run publish-site", asks: false)
-                $0.parts = [.init(id: "1", .you("The photos on the Kyoto page are in the wrong order", pictures: 0, at: nil)),
-                            .init(id: "2", .said("Fixed. They were sorted by file name, so **photo 10** came before **photo 2**. Now they follow the date in each picture.\n\n- `gallery.ts` reads the date\n- Photos without one go last\n\n| Page | Photos | Moved |\n| --- | --- | --- |\n| Kyoto | 24 | 11 |\n| Osaka | 18 | 0 |\n\nSee it on your Mac:\n\n```bash\nnpm run dev\n```\n\nThen put it online:\n\n```bash\nnpm run publish-site\n```", commands: [command, other])),
-                            .init(id: "3", .work("Read 3 files, ran the tests", steps: [.init("Read gallery.ts"), .init("Ran the tests")])), .init(id: "4", .end("Took 2 min 10 s"))]
-            },
-        ]
-        var all = Dictionary(uniqueKeysWithValues: talks.map { ($0.chat, $0) })
-        if shows("long") { var long = Talk(chat: id(6)); long.hasEarlier = true; for n in 0..<120 { grow(&long, n) }; all[id(6)] = long }
-        return (pair, list, all)
+            }
+        }
+        if screen == "long" {
+            list.chats.append(chat("long", "Notes on the new camera", home, .working, ai: "openai"))
+            var long = Talk(chat: ids["long"]!); long.hasEarlier = true; for n in 0..<120 { grow(&long, n) }; talks[long.chat] = long
+        }
+        #endif
+        return (pair, list, talks, places)
+    }
+
+    #if DEBUG
+    private static let screen = ProcessInfo.processInfo.environment["SHANNON_DEMO"]
+    static var isWanted: Bool { screen != nil }
+
+    /// To the screen named: a place, a chat, or what opens over them.
+    static func go(_ way: Way, _ link: MacLink) {
+        guard link.isDemo, let screen else { return }
+        if let place = Place(rawValue: screen), Place.bar.contains(place) { way.place = place }
+        if let chat = ids[screen] { way.path = [chat] }
+        switch screen {
+        case "new": way.sheet = .new(project: nil)
+        case "account": way.sheet = .account
+        case "routine": way.sheet = (link.places?.schedules.first?.id).map { .schedule($0) }
+        case "search": way.searches = true
+        case "viewer": way.shown = (link.places?.things.first).map { .thing($0) }
+        case "film": way.shown = (link.places?.videos.first).map { .video($0) }
+        default: break
+        }
     }
 
     /// A long chat, and one more part of it at a time, as an AI that works adds them.
@@ -78,6 +150,6 @@ enum Demo {
         (talk.state, talk.doing) = (.working, "Running a command")
         if talk.since == nil { talk.since = Date() }
     }
-    static var growing: UUID? { shows("long") ? opens : nil }
+    static var growing: UUID? { screen == "long" ? ids["long"] : nil }
     #endif
 }

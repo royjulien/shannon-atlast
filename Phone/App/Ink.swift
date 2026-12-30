@@ -5,11 +5,13 @@ enum Ink {
     /// The page, what sits on it, and what sits on that.
     static let page = pair(0x000000, 0xF6F3F0), card = pair(0x151311, 0xFFFFFF), raised = pair(0x211E1B, 0xEBE6E1)
     static let line = pair(0x2C2926, 0xDDD7D1), edge = pair(0x45403B, 0xC4BDB6)
+    /// The bar of the places, the one you're in, and a sheet over the page.
+    static let bar = pair(0x1C1A18, 0xFFFFFF), chosen = pair(0x37322E, 0xEBE6E1), sheet = pair(0x0E0D0C, 0xF6F3F0)
     static let text = pair(0xF3F1EF, 0x1A1715), muted = pair(0xADA69F, 0x5C554E), faint = pair(0x968F88, 0x6B645D)
     /// The button that matters, and its words.
     static let main = text, mainInk = pair(0x0B0A09, 0xFFFFFF)
     static let needsYou = pair(0xF2C14E, 0x8A5A00), needsBox = pair(0x231C0B, 0xFFF6DF), needsEdge = pair(0x4A3B14, 0xE8D5A3)
-    static let done = pair(0x5B9FE6, 0x0A5FC0), running = pair(0x4FD1A5, 0x0F7D62), danger = pair(0xFF8F86, 0xB3261E)
+    static let done = pair(0x5B9FE6, 0x0A5FC0), running = pair(0x4FD1A5, 0x0F7D62), danger = pair(0xFF8F86, 0xB3261E), work = pair(0xF08A5D, 0xB5502E)
 
     static func pair(_ dark: UInt32, _ light: UInt32) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
@@ -28,6 +30,7 @@ extension UIColor {
 /// The button that matters in a place, or another beside it. As tall as a thumb needs.
 struct WideButton: ButtonStyle {
     var isMain = false
+    var height: CGFloat = 50
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -35,9 +38,10 @@ struct WideButton: ButtonStyle {
             .font(.body.weight(isMain ? .semibold : .medium))
             .multilineTextAlignment(.center)
             .foregroundStyle(isMain ? Ink.mainInk : Ink.text)
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(isMain ? Ink.main : Ink.raised))
+            .padding(.horizontal, 14).padding(.vertical, min(12, (height - 20) / 2))
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(isMain ? Ink.main : .clear))
+            .overlay { if !isMain { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.edge) } }
             .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
             .contentShape(.rect)
     }

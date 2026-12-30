@@ -137,6 +137,65 @@ struct OrderTests {
     }
 }
 
+/// The two ends are updated apart: a page or an order from another version mustn't stop the rest.
+struct VersionTests {
+    private func pair() throws -> (mac: Pair, phone: Pair) {
+        let host = Reception(mac: "M"), (join, phone) = try host.invite.accept(phone: "P")
+        return (try #require(host.welcome(join)), phone)
+    }
+
+    @Test func anOrderFromANewerPhoneIsRefusedAndTheNextOneGoes() throws {
+        struct Newer: Codable { var id: UUID, number: Int, at: Date, what: [String: [String: String]] }
+        let (mac, phone) = try pair(), id = UUID()
+        let sealed = try phone.page("order " + id.uuidString, Newer(id: id, number: 7, at: Date(), what: ["dance": ["_0": "tango"]]), from: .phone, number: 7)
+        let parcel = Parcel(pair: phone.id, kind: .order, name: id.uuidString, number: 7, body: sealed.body)
+        #expect(throws: Pair.Trouble.tooNew) { try mac.order(parcel) }
+        var book = OrderBook()
+        book.refuse(id, number: 7, "Too old")
+        book.refuse(id, number: 7, "Again")
+        #expect(book.outcomes == [Outcome(id: id, problem: "Too old")])
+        #expect(book.verdict(Order(number: 8, .leave)) == .new && book.verdict(Order(number: 6, .leave)) == .known)
+        // Someone without the key gets nothing of the sort.
+        var forged = parcel
+        forged.body[20] ^= 1
+        #expect(throws: (any Error).self) { try mac.order(forged) }
+        #expect((try? mac.order(forged)) == nil)
+    }
+
+    @Test func aPageWithoutWhatCameLaterIsRead() throws {
+        let old = #"{"mac":"M","profiles":[],"projects":[],"ais":[],"read":0,"outcomes":[],"chats":[{"id":"\(UUID().uuidString)","title":"T","ai":"claude","profile":"p","state":"quiet","scheduled":false}]}"#
+        let list = try JSONDecoder().decode(ChatList.self, from: Data(old.replacingOccurrences(of: #"\(UUID().uuidString)"#, with: UUID().uuidString).utf8))
+        #expect(list.version == nil && list.chats.first?.isUnlisted == nil)
+        let here = try JSONDecoder().decode(Here.self, from: Data(#"{"isOpen":true,"earlier":0,"phone":"P","at":0,"place":"moon","version":9}"#.utf8))
+        #expect(here.place.flatMap(Place.init) == nil && here.isOpen)
+    }
+}
+
+struct FilmTests {
+    @Test func aVideoComesInPieces() throws {
+        let data = Data((0..<2_500_001).map { UInt8(truncatingIfNeeded: $0 * 7) }), pieces = Film.pieces(of: data, id: "a")
+        #expect(pieces.count == 3 && pieces.allSatisfy { $0.pieces == 3 })
+        var reel = Reel("a")
+        #expect(reel.take(Film(video: "b", piece: 0, pieces: 1, data: Data([1]))) == nil) // another video's
+        #expect(reel.take(pieces[1]) == nil && reel.has == 0) // from before it was opened again
+        #expect(reel.take(pieces[0]) == nil && reel.take(pieces[0]) == nil && reel.has == 1)
+        #expect(reel.take(pieces[1]) == nil && reel.share > 0.6)
+        #expect(reel.take(pieces[2]) == data)
+    }
+
+    @Test func throughICloudItComesWhole() {
+        var reel = Reel("a")
+        _ = reel.take(Film(video: "a", piece: 0, pieces: 4, data: Data([9])))
+        #expect(reel.take(Film(video: "a", piece: 0, pieces: 1, data: Data([1, 2]))) == Data([1, 2]))
+        #expect(Film.pieces(of: Data(), id: "a").count == 1)
+    }
+
+    @Test func aTimeFromThePhoneIsLookedAt() {
+        #expect(Places.When(.daily, hour: 8, minute: 0, weekday: 2).isSane)
+        #expect(!Places.When(.daily, hour: 24, minute: 0, weekday: 2).isSane && !Places.When(.weekly, hour: 8, minute: 0, weekday: 0).isSane)
+    }
+}
+
 /// Over a real connection, on this Mac only.
 @MainActor
 struct NearRoadTests {

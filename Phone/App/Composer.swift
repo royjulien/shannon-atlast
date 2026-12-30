@@ -29,7 +29,7 @@ struct Composer: View {
                 if question == nil { PhotoButton(photos: photos) }
                 WordsField(text: $draft, turn: turn, name: prompt)
                     .overlay(alignment: .topLeading) {
-                        if draft.isEmpty { Text(prompt).foregroundStyle(Color(.placeholderText)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                        if draft.isEmpty { Text(prompt).foregroundStyle(Ink.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
                     }
                     .padding(.vertical, 11).padding(.leading, question == nil ? 0 : 14)
                 if isWorking, isEmpty, question == nil {
@@ -40,7 +40,8 @@ struct Composer: View {
             }
         }
         .padding(4)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+        // In the question's own card, it has no edge of its own.
+        .glassEffect(question == nil ? .regular.interactive() : .identity, in: .rect(cornerRadius: 26))
     }
 
     private var prompt: String {
@@ -165,9 +166,15 @@ final class Photos {
 
 struct PhotoButton: View {
     @Bindable var photos: Photos
+    /// With its name beside it.
+    var isWide = false
     var body: some View {
         PhotosPicker(selection: $photos.picked, maxSelectionCount: Photos.most, matching: .images) {
-            Label("Add Photos", systemImage: "plus").labelStyle(.iconOnly).font(.system(size: 18, weight: .semibold)).foregroundStyle(Ink.muted).frame(width: 44, height: 44).contentShape(.rect)
+            if isWide {
+                Label("Add Photos", systemImage: "photo").font(.subheadline.weight(.semibold)).foregroundStyle(Ink.muted).frame(minHeight: 44).contentShape(.rect)
+            } else {
+                Label("Add Photos", systemImage: "photo").labelStyle(.iconOnly).font(.system(size: 19)).foregroundStyle(Ink.muted).frame(width: 44, height: 44).contentShape(.rect)
+            }
         }
         .buttonStyle(.plain)
     }

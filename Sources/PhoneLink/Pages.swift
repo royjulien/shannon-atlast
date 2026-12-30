@@ -31,6 +31,10 @@ public struct ChatList: Codable, Equatable, Sendable {
         public var asks: String?
         /// Started by a schedule.
         public var scheduled: Bool
+        /// The question itself, when it's short enough to answer from the list.
+        public var question: Talk.Question?
+        /// An earlier run of a schedule, or one of a schedule you hid: there to open, but not listed.
+        public var isUnlisted: Bool?
         public init(id: UUID, title: String, ai: String, profile: String, project: UUID?, state: ChatState, asks: String? = nil, scheduled: Bool = false) {
             self.id = id; self.title = title; self.ai = ai; self.profile = profile; self.project = project
             self.state = state; self.asks = asks; self.scheduled = scheduled
@@ -53,6 +57,9 @@ public struct ChatList: Codable, Equatable, Sendable {
     public var read: Int64 = 0
     /// What came of the phone's latest orders.
     public var outcomes: [Outcome] = []
+    /// What this Shannon can do (`phoneLinkVersion`). The two ends are updated apart: whatever is added to a page
+    /// after the first one out is optional, and a new order asks for its version.
+    public var version: Int? = phoneLinkVersion
 
     public init() {}
 }
@@ -87,6 +94,8 @@ public struct Talk: Codable, Equatable, Sendable {
     public var runs: [String: Run] = [:]
     /// Its conversation is still being read.
     public var isLoading = false
+    /// The pages and videos it made, the latest first.
+    public var things: [Places.Thing]?, videos: [Places.Video]?
 
     public init(chat: UUID) { self.chat = chat }
 
@@ -180,7 +189,18 @@ public struct Here: Codable, Equatable, Sendable {
     public var earlier: Int
     public var phone: String
     public var at: Date
+    /// The place you're in (`Place`), as text: the Mac may not know a newer one.
+    public var place: String?
+    /// The pictures it would like, and the video, of which it has so many pieces.
+    public var pictures: [String]?, film: String?, filmHas: Int?
+    public var version: Int? = phoneLinkVersion
     public init(isOpen: Bool, chat: UUID? = nil, earlier: Int = 0, phone: String, at: Date = Date()) {
         self.isOpen = isOpen; self.chat = chat; self.earlier = earlier; self.phone = phone; self.at = at
     }
 }
+
+/// Where you are on the phone, beside the chats.
+public enum Place: String, CaseIterable, Sendable { case chats, library, videos, design, scheduled, account, plugins }
+
+/// Goes up when an end learns something the other should know about.
+public let phoneLinkVersion = 1

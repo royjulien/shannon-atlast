@@ -11,6 +11,10 @@ final class MacLink {
     private(set) var pair: Pair?
     private(set) var list: ChatList?
     private(set) var talks: [UUID: Talk] = [:]
+    /// What the places beside the chats show, as the Mac last said, with what you've changed since.
+    private(set) var places: Places?
+    /// Made-up chats, for who has no Mac at hand.
+    private(set) var isDemo = false
 
     /// Whether the Mac answers.
     enum Reach: Equatable { case looking, near, far, silent }
@@ -44,6 +48,14 @@ final class MacLink {
     /// The chat on screen.
     var chat: UUID? { didSet { if chat != oldValue { earlier = 0; sayHere() } } }
     private var earlier = 0
+    /// Where you are beside it: the Mac reads again what's in that place.
+    var place = Place.chats { didSet { if place != oldValue { sayHere() } } }
+    /// Schedules and plugins you changed, shown so until the Mac's page says so.
+    private struct Wish { let id: UUID, what: Order.What; var isHeard = false }
+    @ObservationIgnored private var wishes: [Wish] = []
+    @ObservationIgnored private var said: Places?
+    let pictures = PictureShelf()
+    let film = FilmReel()
 
     @ObservationIgnored private var queue = OrderQueue()
     /// Done or on their way, to say what came of them.
@@ -69,16 +81,77 @@ final class MacLink {
 
     private init() {
         #if DEBUG
-        if let demo = Demo.wanted { (pair, list, talks) = demo; reach = .near; grow(); return }
+        if Demo.isWanted { showExample(); grow(); return }
         #endif
         // The keychain outlives an app that's deleted: put back, it starts anew.
         if !UserDefaults.standard.bool(forKey: "isInstalled") { Self.shelf.save([]); UserDefaults.standard.set(true, forKey: "isInstalled") }
         pair = Self.shelf.load()?.first
         guard pair != nil else { return }
         list = store.read("list")
+        said = store.read("places")
+        places = said
         talks = store.read("talks") ?? [:]
         queue = store.read("orders") ?? OrderQueue()
         sent = store.read("sent") ?? []
+    }
+
+    // MARK: The example
+
+    /// What the Mac would do, played here.
+    private func act(_ order: Order) {
+        func change(_ chat: UUID, _ state: ChatState, _ change: (inout Talk) -> Void) {
+            guard let i = list?.chats.firstIndex(where: { $0.id == chat }) else { return }
+            list?.chats[i].state = state
+            if state != .needsYou { list?.chats[i].question = nil; list?.chats[i].asks = nil }
+            var talk = talks[chat] ?? Talk(chat: chat)
+            talk.state = state
+            (talk.doing, talk.since) = state == .working ? ("Thinking", Date()) : (nil, nil)
+            change(&talk)
+            talks[chat] = talk
+        }
+        func part(_ kind: Talk.Kind) -> Talk.Part { .init(id: UUID().uuidString, kind) }
+        func finish(_ chat: UUID, _ words: String) {
+            Task {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard isDemo, talks[chat]?.state == .working else { return }
+                change(chat, .done) { $0.parts.append(part(.said(words, commands: []))) }
+            }
+        }
+        func begin(_ project: UUID?, _ ai: String, _ text: String, _ photos: Int) {
+            let chat = UUID()
+            list?.chats.append(.init(id: chat, title: String((text.isEmpty ? "New chat" : text).prefix(40)), ai: ai, profile: list?.projects.first { $0.id == project }?.profiles.first ?? "work", project: project, state: .working))
+            change(chat, .working) { $0.parts.append(part(.you(text, pictures: photos, at: nil))) }
+            finish(chat, Demo.answer)
+            started = chat
+        }
+        sent.removeAll { $0.id == order.id }
+        switch order.what {
+        case .say(let chat, let text, let photos):
+            change(chat, .working) { $0.question = nil; $0.parts.append(part(.you(text, pictures: photos.count, at: nil))) }
+            finish(chat, Demo.answer)
+        case .pick(let chat, _, _, let label), .answer(let chat, _, let label):
+            let title = talks[chat]?.question?.title ?? ""
+            change(chat, .working) { $0.question = nil; $0.parts.append(part(.asked([.init(question: title, answer: label)]))) }
+            finish(chat, label.hasPrefix("No") ? "OK, I’ll leave it as it is." : "Done.")
+        case .stop(let chat): change(chat, .quiet) { $0.parts.append(part(.end("You stopped it here."))) }
+        case .run(let chat, let command):
+            talks[chat]?.runs[command] = .running
+            Task { try? await Task.sleep(for: .seconds(2)); talks[chat]?.runs[command] = .worked }
+        case .start(let project, _, let ai, let text, let photos): begin(project, ai ?? "claude", text, photos.count)
+        case .design(let project, _, let text, let photos): begin(project, "claude", text, photos.count)
+        case .schedule(let id, let change):
+            // Nothing says so later: what's shown is what is.
+            said = places
+            wishes = []
+            if case .run = change {
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    if let i = said?.schedules.firstIndex(where: { $0.id == id }) { said?.schedules[i].state = .done; said?.schedules[i].lastRun = Date(); showPlaces() }
+                }
+            }
+        case .plugin: said = places; wishes = []
+        case .sendAgain, .leave: break
+        }
     }
 
     #if DEBUG
@@ -105,6 +178,12 @@ final class MacLink {
     #endif
 
     // MARK: Connecting
+
+    /// The example, from the first screen: nothing in it is real, and nothing of it is kept.
+    func showExample() {
+        let demo = Demo.made()
+        (isDemo, pair, list, talks, said, places, reach) = (true, demo.pair, demo.list, demo.talks, demo.places, demo.places, .near)
+    }
 
     var phoneName: String { UIDevice.current.name }
 
@@ -147,6 +226,7 @@ final class MacLink {
 
     /// Takes the Mac off this phone, and tells it.
     func disconnect() {
+        if isDemo { return forget() }
         if !isGone, let pair {
             let goodbye = queue.add(.leave), line = finder?.line, cloud = cloud
             if let parcel = try? pair.order(goodbye) {
@@ -164,8 +244,10 @@ final class MacLink {
     private func forget() {
         end()
         (isConnecting, joining) = (false, nil)
-        Self.shelf.save([])
-        store.clear()
+        if !isDemo { Self.shelf.save([]); store.clear() }
+        pictures.clear()
+        film.stop()
+        (isDemo, places, said, wishes, place) = (false, nil, nil, [], .chats)
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
         (queue, recent, told, newest) = (OrderQueue(), [:], [], Newest())
         (isGone, trouble, started, chat, hereSent, askedAt, headed) = (false, nil, nil, nil, nil, nil, nil)
@@ -174,7 +256,7 @@ final class MacLink {
     // MARK: Being there
 
     private func wake() {
-        guard !Demo.isOn else { return }
+        guard !isDemo else { return }
         // Back from iOS's question about the Wi-Fi, most often: what was tried before the answer came to nothing.
         if let joining { patience = Self.patience; return begin(joining.pair) }
         guard let pair else { return }
@@ -184,7 +266,7 @@ final class MacLink {
 
     private func rest() {
         // Not while it connects: iOS asks about the Wi-Fi then, and the app counts as left until you answer.
-        guard !Demo.isOn, joining == nil else { return }
+        guard !isDemo, joining == nil else { return }
         sayHere()
         flush()
         // What's still to send goes before iOS stops the app.
@@ -272,16 +354,36 @@ final class MacLink {
         let number = numbers.next()
         hereSent = (number, Date())
         if askedAt == nil { askedAt = Date() }
-        return try? pair.page(Parcel.here, Here(isOpen: isActive, chat: chat, earlier: earlier, phone: phoneName), from: .phone, number: number)
+        var here = Here(isOpen: isActive, chat: chat, earlier: earlier, phone: phoneName)
+        here.place = place.rawValue
+        here.pictures = pictures.wanted
+        if let wanted = film.wanted { (here.film, here.filmHas) = (wanted.video, wanted.has) }
+        return try? pair.page(Parcel.here, here, from: .phone, number: number)
     }
 
     private func sayHere() {
-        guard let pair, !Demo.isOn, let parcel = here(pair) else { return }
+        guard let pair, !isDemo, let parcel = here(pair) else { return }
         if let line = finder?.line { line.send(parcel) } else if let cloud { keepAwake { try? await cloud.send(parcel) } }
     }
 
     private func sayHereIfDue() {
         guard pair != nil, isActive, Date().timeIntervalSince(hereSent?.at ?? .distantPast) > (finder?.line == nil ? 20 : 10) else { return }
+        sayHere()
+    }
+
+    /// For what has just come into sight, all of it at once.
+    func sayHereSoon() {
+        guard saying == nil, !isDemo else { return }
+        saying = Task { try? await Task.sleep(for: .milliseconds(finder?.line == nil ? 900 : 150)); saying = nil; sayHere() }
+    }
+    @ObservationIgnored private var saying: Task<Void, Never>?
+
+    /// You'd rather not wait for the next try.
+    func tryAgain() {
+        guard let pair, !isDemo else { return }
+        reach = .looking
+        (waitsUntil, headed) = (.distantPast, nil)
+        begin(pair)
         sayHere()
     }
 
@@ -312,11 +414,20 @@ final class MacLink {
             if finder?.line != nil { reach = .near; askedAt = nil }
             else if let hereSent, new.read >= hereSent.number || (new.read > 0 && Date().timeIntervalSince1970 * 1000 - Double(new.read) < 45_000) { reach = .far; askedAt = nil }
             heard(new.outcomes)
+        case Parcel.places:
+            guard newest.takes(parcel.name, parcel.number), let new = try? pair.open(Places.self, parcel, from: .mac) else { return }
+            wishes.removeAll(where: \.isHeard)
+            said = new
+            showPlaces()
+        case Parcel.pictures:
+            guard let new = try? pair.open(Pictures.self, parcel, from: .mac) else { return }
+            if pictures.take(new) { sayHereSoon() }
+        case Parcel.film:
+            film.take { try? pair.open(Film.self, parcel, from: .mac) }
         case Parcel.talk:
             guard newest.takes(parcel.name, parcel.number), let new = try? pair.open(Talk.self, parcel, from: .mac) else { return }
             talks[new.chat] = new
             settle(new)
-            if let open = new.question?.id { answered = answered.filter { $0 == open } } else { answered = [] }
         default: break
         }
         flushSoon()
@@ -326,7 +437,8 @@ final class MacLink {
         for (order, outcome) in queue.heard(outcomes) {
             recent[order.id] = order // given before the app was last closed
             if let i = sent.firstIndex(where: { $0.id == order.id }) { sent[i].isHeard = true }
-            if case .start = order.what { sent.removeAll { $0.id == order.id }; if let chat = outcome.chat { started = chat } }
+            if let i = wishes.firstIndex(where: { $0.id == order.id }) { wishes[i].isHeard = true }
+            if order.what.isNewChat { sent.removeAll { $0.id == order.id }; if let chat = outcome.chat { started = chat } }
         }
         // Some only turn out later not to have worked.
         for outcome in outcomes {
@@ -338,10 +450,11 @@ final class MacLink {
 
     /// It says so, and your words stay, to send again.
     private func failed(_ order: Order, _ problem: String) {
-        problems[order.chat] = problem
+        problems[order.about] = problem
         switch order.what {
         case .say(let chat, let text, let photos): lost(order, chat, text, photos.count)
-        case .start(_, _, _, let text, let photos): lost(order, nil, text, photos.count)
+        case .start(_, _, _, let text, let photos), .design(_, _, let text, let photos): lost(order, nil, text, photos.count)
+        case .schedule, .plugin: wishes.removeAll { $0.id == order.id }; showPlaces()
         case .pick(_, let question, _, _), .answer(_, let question, _): answered.remove(question)
         case .stop, .run, .sendAgain, .leave: break
         }
@@ -369,7 +482,8 @@ final class MacLink {
         guard !old.isEmpty else { return }
         for order in old {
             let what = switch order.what {
-            case .say, .start, .sendAgain: "your message wasn’t sent"
+            case .say, .start, .design, .sendAgain: "your message wasn’t sent"
+            case .schedule, .plugin: "nothing was changed"
             case .pick, .answer: "your answer wasn’t given"
             case .stop: "it wasn’t stopped"
             case .run: "the command didn’t run"
@@ -394,6 +508,12 @@ final class MacLink {
         }
     }
 
+    private func showPlaces() {
+        var new = said
+        for wish in wishes { new?.change(as: wish.what) }
+        if places != new { places = new }
+    }
+
     // MARK: Orders
 
     func give(_ what: Order.What) {
@@ -403,13 +523,18 @@ final class MacLink {
         case .say(let chat, let text, let photos):
             problems[chat] = nil
             sent.append(Sent(id: order.id, chat: chat, text: text, photos: photos.count, at: order.at))
-        case .start(_, _, _, let text, let photos):
+        case .start(_, _, _, let text, let photos), .design(_, _, let text, let photos):
             problems[nil] = nil
             sent.append(Sent(id: order.id, chat: nil, text: text, photos: photos.count, at: order.at))
         case .pick(let chat, let question, _, _), .answer(let chat, let question, _): problems[chat] = nil; answered.insert(question)
         case .run(let chat, _), .stop(let chat), .sendAgain(let chat, _): problems[chat] = nil
+        case .schedule, .plugin:
+            problems[order.about] = nil
+            wishes.append(Wish(id: order.id, what: what))
+            showPlaces()
         case .leave: break
         }
+        if isDemo { return act(order) }
         save(orders: true)
         if let line = finder?.line, queue.first?.id == order.id, let pair, let parcel = try? pair.order(order) { headed = (order.id, Date(), nil); line.send(parcel) }
     }
@@ -471,8 +596,9 @@ final class MacLink {
     }
 
     private func flush() {
-        guard pair != nil else { return }
+        guard pair != nil, !isDemo else { return }
         store.write("list", list)
+        store.write("places", said)
         // The chats you'd look at first, not all there ever were.
         let known = Set(list?.chats.map(\.id) ?? [])
         store.write("talks", talks.filter { known.contains($0.key) })
@@ -480,7 +606,7 @@ final class MacLink {
     }
 
     private func save(orders: Bool) {
-        guard !Demo.isOn else { return }
+        guard !isDemo else { return }
         store.write("orders", queue)
         store.write("sent", sent)
     }
@@ -509,6 +635,40 @@ final class MacLink {
         #else
         nil
         #endif
+    }
+}
+
+private extension Places {
+    /// As it will be once the Mac has done it.
+    mutating func change(as what: Order.What) {
+        switch what {
+        case .plugin(let id, let isOn): if let i = plugins?.firstIndex(where: { $0.id == id }) { plugins?[i].isOn = isOn }
+        case .schedule(let id, let change):
+            guard let i = schedules.firstIndex(where: { $0.id == id }) else { return }
+            switch change {
+            case .run: schedules[i].state = .working
+            case .pause: (schedules[i].isPaused, schedules[i].next) = (true, nil)
+            case .resume: schedules[i].isPaused = false
+            case .hide: schedules[i].isHidden = true
+            case .show: schedules[i].isHidden = false
+            case .delete: schedules.remove(at: i)
+            case .move(let when): (schedules[i].when, schedules[i].words, schedules[i].next) = (when, when.words, nil)
+            }
+        default: break
+        }
+    }
+}
+
+extension Places.When {
+    /// "Weekdays at 8:00 AM", until the Mac says it itself.
+    var words: String {
+        let time = Calendar.current.date(from: DateComponents(hour: hour, minute: minute))?.formatted(date: .omitted, time: .shortened) ?? ""
+        return switch every {
+        case .hourly: minute == 0 ? "Every hour" : "Every hour at :" + String(format: "%02d", minute)
+        case .daily: "Every day at \(time)"
+        case .weekdays: "Weekdays at \(time)"
+        case .weekly: "Every \(Calendar.current.standaloneWeekdaySymbols[weekday - 1]) at \(time)"
+        }
     }
 }
 

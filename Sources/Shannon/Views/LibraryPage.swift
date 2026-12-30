@@ -290,11 +290,13 @@ struct DesignPage: View {
         return "Starts a new session" + (project.map { " in \($0.name)" } ?? "")
     }
 
+    static func asked(_ words: String) -> String { "Design this as a visual design I can look at, without changing this project’s files: " + words }
+
     private func start() {
         let words = idea.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         idea = ""
         // A design to look at, not changes to the project the session starts in.
-        model.newSession(in: windowID, message: "Design this as a visual design I can look at, without changing this project’s files: " + words, anyAI: false)
+        model.newSession(in: windowID, message: Self.asked(words), anyAI: false)
     }
 }

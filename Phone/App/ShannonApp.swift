@@ -9,14 +9,16 @@ struct ShannonApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var link = MacLink.shared
     @State private var lock = Lock.shared
+    @AppStorage("look") private var look = Look.automatic
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if link.pair == nil { ConnectView(link: link) } else { ChatsView(link: link) }
+                if link.pair == nil { ConnectView(link: link) } else { HomeView(link: link) }
             }
             .foregroundStyle(Ink.text)
             .tint(Ink.text)
+            .preferredColorScheme(look.scheme)
             .overlay { if lock.covers(phase) { LockView(lock: lock) } }
             // The code, seen with the Camera app. A link in a web page can't take you from your own Mac to another.
             .onOpenURL { if link.pair == nil || link.isGone { link.connect(to: $0.absoluteString) } }

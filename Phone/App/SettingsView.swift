@@ -4,59 +4,71 @@ import UserNotifications
 
 struct SettingsView: View {
     @Bindable var link: MacLink
-    @Environment(\.dismiss) private var dismiss
     @State private var needsYou = MacLink.shared.tellsNeedsYou
     @State private var done = MacLink.shared.tellsDone
     @State private var allowed: UNAuthorizationStatus?
     @State private var asks = false
     @Bindable private var lock = Lock.shared
 
+    @AppStorage("look") private var look = Look.automatic
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Group {
-                Section {
-                    LabeledContent("Mac", value: link.pair?.name ?? "")
-                    LabeledContent("Now", value: now)
-                } footer: { if let trouble = link.trouble { Text(trouble) } }
-                Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Heading("Look").padding(.bottom, 10)
+                Segments(name: "Look", all: Look.allCases.map { ($0, $0.name) }, chosen: $look)
+                Heading("Notifications").padding(.top, 28).padding(.bottom, 10)
+                Box {
                     if allowed == .authorized {
-                        Toggle("When a chat needs you", isOn: $needsYou)
-                        Toggle("When a chat is done", isOn: $done)
+                        Toggle("When a chat needs you", isOn: $needsYou).boxRow()
+                        Toggle("When a chat is done", isOn: $done).boxRow()
                     } else if allowed == .denied {
-                        Button("Allow Notifications in Settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) } }
+                        Button("Allow Notifications in Settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) } }.fontWeight(.semibold).boxRow()
                     } else {
-                        Button("Turn On Notifications") { Task { _ = await link.askToNotify(); await look() } }
+                        Button("Turn On Notifications") { Task { _ = await link.askToNotify(); await check() } }.fontWeight(.semibold).boxRow().disabled(link.isDemo)
                     }
-                } header: { Text("Notifications") } footer: { Text("They come once you’ve been away from your Mac for a minute, and never say what a chat is about.") }
-                if lock.kind != nil {
-                    Section { Toggle("Ask for \(lock.kind ?? "")", isOn: $lock.isOn) } footer: { Text("Each time you open Shannon on this iPhone.") }
                 }
-                Section { Button("Disconnect This iPhone", role: .destructive) { asks = true }.foregroundStyle(Ink.danger) }
+                .buttonStyle(.plain)
+                note("They come once you’ve been away from your Mac for a minute, and never say what a chat is about.")
+                if let kind = lock.kind {
+                    Box { Toggle("Ask for \(kind)", isOn: $lock.isOn).boxRow() }.padding(.top, 28)
+                    note("Each time you open Shannon on this iPhone.")
                 }
-                .listRowBackground(Ink.card)
+                Button { asks = true } label: {
+                    Text(link.isDemo ? "Leave the Example" : "Disconnect This iPhone").fontWeight(.semibold).foregroundStyle(Ink.danger).frame(maxWidth: .infinity, minHeight: 52)
+                        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.card)).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.top, 28)
+                HStack(spacing: 20) {
+                    Link("Help", destination: URL(string: "https://royjulien.github.io/shannon-atlast/docs/")!)
+                    Link("Privacy", destination: URL(string: "https://royjulien.github.io/shannon-atlast/docs/reference/privacy/")!)
+                }
+                .font(.subheadline).foregroundStyle(Ink.muted).frame(maxWidth: .infinity, minHeight: 44).padding(.top, 14)
             }
-            .scrollContentBackground(.hidden)
-            .background(Ink.page.ignoresSafeArea())
-            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { dismiss() } } }
-            .confirmationDialog("Disconnect this iPhone?", isPresented: $asks, titleVisibility: .visible) {
-                Button("Disconnect", role: .destructive) { dismiss(); link.disconnect() }
-            } message: { Text("Your chats stay on your Mac. To see them here again, scan a new code.") }
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
         }
-        .foregroundStyle(Ink.text)
+        .background(Ink.sheet.ignoresSafeArea())
         .tint(Ink.running)
-        .task { await look() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await look() } }
+        .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(link.isDemo ? "Leave the example?" : "Disconnect this iPhone?", isPresented: $asks, titleVisibility: .visible) {
+            Button(link.isDemo ? "Leave" : "Disconnect", role: .destructive) { link.disconnect() }
+        } message: { if !link.isDemo { Text("Your chats stay on your Mac. To see them here again, scan a new code.") } }
+        .task { await check() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await check() } }
         .onChange(of: needsYou) { link.tellsNeedsYou = needsYou; Task { await link.notify() } }
         .onChange(of: done) { link.tellsDone = done; Task { await link.notify() } }
     }
 
-    private func look() async { allowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+    private func note(_ words: String) -> some View { Text(words).font(.subheadline).foregroundStyle(Ink.muted).padding(.horizontal, 16).padding(.top, 10) }
 
-    private var now: String {
-        switch link.reach { case .near: "On the same Wi-Fi"; case .far: "Through iCloud"; case .looking: "Looking for it"; case .silent: "Not answering" }
-    }
+    private func check() async { allowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+}
+
+/// Light, dark, or as the iPhone is.
+enum Look: String, CaseIterable {
+    case automatic, light, dark
+    var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    var scheme: ColorScheme? { switch self { case .automatic: nil; case .light: .light; case .dark: .dark } }
 }
 
 /// Face ID before the chats show, if you want it, and nothing of them in the list of open apps.

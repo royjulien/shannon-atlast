@@ -102,7 +102,7 @@ private struct WorkView: View {
     }
 }
 
-private struct FilesView: View {
+struct FilesView: View {
     let files: [Talk.Changed]
     @State private var showsAll = false
 
@@ -198,15 +198,15 @@ struct MarkdownView: View {
 
 struct CodeText: View {
     let code: String
-    let wraps: Bool
-    init(_ code: String, wraps: Bool) { self.code = code; self.wraps = wraps }
+    let wraps: Bool, on: Color
+    init(_ code: String, wraps: Bool, on: Color = Ink.raised) { self.code = code; self.wraps = wraps; self.on = on }
 
     var body: some View {
         Group {
             if wraps { words.fixedSize(horizontal: false, vertical: true) } else { ScrollView(.horizontal) { words.fixedSize() } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on))
         .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = code } }
     }
 

@@ -13,7 +13,11 @@ public struct Pair: Codable, Equatable, Sendable, Identifiable {
     init(id: UUID, name: String, added: Date = Date(), secret: Data) { self.id = id; self.name = name; self.added = added; self.secret = secret }
 
     public enum End: String, Sendable { case mac, phone }
-    public enum Trouble: Error { case unreadable }
+    public enum Trouble: Error {
+        case unreadable
+        /// The phone's, but this version doesn't know what it asks.
+        case tooNew
+    }
 
     /// A key for each direction: what the Mac wrote can't be handed back to it as the phone's.
     private func key(from end: End) -> SymmetricKey {
