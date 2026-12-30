@@ -62,8 +62,8 @@ private struct BrowserGroup: View {
     private var ads: AdBlocking { .shared }
 
     var body: some View {
-        SettingsGroup("Browser", footer: "Ad servers are from Peter Lowe’s list (pgl.yoyo.org). Sites you pay or sign in with are never touched.") {
-            SettingsLine("Block ads and trackers", "Pages load faster. The shield in the address bar turns it off for a site") {
+        SettingsGroup("Browser", footer: "Ad servers are from Peter Lowe’s list (pgl.yoyo.org). Big sites you pay or sign in with are left alone, unless you click their shield.") {
+            SettingsLine("Block ads and trackers", "Pages load faster. The shield in the address bar changes it for one site") {
                 Toggle("Block ads and trackers", isOn: Binding(get: { ads.enabled }, set: { ads.enabled = $0 })).settingsSwitch()
             }
             SettingsLine("Load pages ahead", "A site you use often starts loading as you type its name") {

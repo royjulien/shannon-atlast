@@ -108,6 +108,14 @@ Check your internet and the address, then press **Try again**. If other sites wo
 2. Click the shield in the address bar. It lets this site show its ads. Some sites don't work without them.
 3. Still broken? Open it in Safari. If it's broken there too, it's the site. If not, [tell us](https://github.com/royjulien/shannon-atlast/issues).
 
+### A site says you tried to sign in too many times
+
+It can say so on your first try. Someone else may have been guessing your password, or many people share your internet address, as on Starlink and most phones.
+
+1. Stop trying the password. Each try can start the wait again.
+2. Pick another way to sign in on that page, like a code by email.
+3. Or try from another connection, like your phone's.
+
 ### A site asks for a passkey
 
 You see **Passkeys don’t work in Shannon yet**. Apple has to allow each browser to use them, and Shannon is waiting for that.

@@ -212,6 +212,14 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: Windows, dialogs and uploads
 
+    /// What pages read as the window's size and place (outerWidth, screenY), 0 without this: Google's apps divide by it to
+    /// tell the zoom, and drew Sheets' grid blurry. As Safari's with no sidebar: as wide as the page, a toolbar taller.
+    @objc(_webView:getWindowFrameWithCompletionHandler:)
+    func windowFrame(_ webView: WKWebView, completionHandler: @escaping (CGRect) -> Void) {
+        let zoom = max(webView.pageZoom, 0.1), size = webView.bounds.size, place = webView.window?.frame.origin ?? .zero
+        completionHandler(CGRect(x: place.x, y: place.y, width: (size.width / zoom).rounded(), height: (size.height / zoom).rounded() + 88))
+    }
+
     /// Pop-ups (OAuth sign-in windows, target=_blank) open as a new tab that keeps its link to the opener.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
