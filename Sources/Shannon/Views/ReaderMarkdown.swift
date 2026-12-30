@@ -131,8 +131,8 @@ private struct CodeBlock: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .frame(height: 36)
-            // What Run would run is there to be read, all of it; other code scrolls sideways.
-            if command != nil {
+            // What Run would run is there to be read, all of it, and so are words; code scrolls sideways.
+            if command != nil || isProse {
                 text.fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) { text.fixedSize() }
@@ -152,8 +152,10 @@ private struct CodeBlock: View {
             .padding(.bottom, 12)
     }
 
+    private var isProse: Bool { ShellCommand.isProse(language: language, code: code) }
+
     private var colored: AttributedString {
-        var s = SyntaxColors.highlight(code, language: language)
+        var s = isProse ? AttributedString(code) : SyntaxColors.highlight(code, language: language)
         s.linkAddresses(inFull: true)
         return s
     }

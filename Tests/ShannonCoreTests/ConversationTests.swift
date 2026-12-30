@@ -280,12 +280,38 @@ struct ConversationTests {
         #expect(ShellCommand.inlineRunnable("./deploy.sh --live") == "./deploy.sh --live")
         #expect(ShellCommand.inlineRunnable("scripts/db-roles.sh") == nil)
         #expect(ShellCommand.inlineRunnable("npm") == nil)
-        #expect(ShellCommand.inlineRunnable("make it so") == "make it so") // a known program, so it's offered
+        #expect(ShellCommand.inlineRunnable("make it so") == nil)
         #expect(ShellCommand.inlineRunnable("line_count(text)") == nil)
         #expect(!ShellCommand.expectsYou(cmd))
         #expect(ShellCommand.looksFailed("zsh: command not found: npx"))
         #expect(ShellCommand.looksFailed("Error: Cannot find module 'x'"))
         #expect(!ShellCommand.looksFailed("Found 0 errors. Watching for file changes.\nReady on http://localhost:5173"))
+    }
+
+    /// What you copy somewhere else comes in the same block as what you run.
+    @Test(arguments: [
+        "I built a browser to fix what annoyed me in Chrome, then fused it with my AI app: Shannon Atlast (free, open source, Mac)",
+        "make sure it works, then tell me", "open the door", "find what annoys you", "Hello", "hello world", "MadeNewBrowser", "/compact", "API_KEY=abc123",
+        "/Users/me/Documents/plan.pdf", "https://example.com/submit", "julien-roy-photo.png", "func welcome() {}", "let x = 1", "{ \"a\": 1 }", "SELECT 1", "src/app.ts",
+        "Hi Sam,\n\nThanks for writing. It's private.", "added 12 packages in 3s", "well-known - but new", "# Title\nSome words here",
+    ])
+    func wordsArentACommand(_ text: String) { #expect(ShellCommand.runnable(language: nil, code: text) == nil) }
+
+    @Test(arguments: [
+        "npm install", "cp .env.example .env   # then add your key", "git commit -m \"Fix what the sale broke\"", "make", "open -a Safari", "./deploy.sh", "scripts/dev.sh --live", "~/bin/tool", "/usr/bin/log show",
+        "mytool --force", "mytool login && other", "PORT=3000 npm run dev", "NAME=\"a b\" ./go", "for f in *.png; do echo $f; done", "$ mytool login", "# first\nnpm ci\nnpm test",
+        "cd ~/site\nnpm run dev", "/opt/homebrew/bin/python3 x.py", "docker run -it \\\n  ubuntu",
+    ])
+    func commandsAreOffered(_ text: String) { #expect(ShellCommand.runnable(language: nil, code: text) != nil) }
+
+    @Test func proseIsReadNotColored() {
+        let post = "I'm the developer. I had made an app called Shannon that runs Claude Code, Codex, Grok and Gemini.\n\nIt runs on WebKit, Safari's engine.\n\nSite: https://example.com/a/\nCode (MIT): https://example.com/b"
+        #expect(ShellCommand.isProse(language: nil, code: post) && ShellCommand.isProse(language: "text", code: post))
+        #expect(ShellCommand.isProse(language: nil, code: "I built a browser to fix what annoyed me in Chrome, then fused it with my AI app: Shannon Atlast (free, open source, Mac)"))
+        #expect(!ShellCommand.isProse(language: "swift", code: post))
+        for code in ["const total = items.reduce((a, b) => a + b, 0)", "npm run dev", "name   price   how many are left today", "| a | b | c | d | e |", "a ──▶ b then c then d", "src/\n  app.ts is the first file you read", "if (a and b and c and d) {"] {
+            #expect(!ShellCommand.isProse(language: nil, code: code), "\(code)")
+        }
     }
 
     @Test func completesCommandsAndFiles() {
