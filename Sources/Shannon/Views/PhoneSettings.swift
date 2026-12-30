@@ -29,7 +29,7 @@ struct PhoneSettings: View {
     private var connect: some View {
         SettingsGroup(footer: desk.phones.isEmpty ? "Your chats go from this Mac to your phone over your Wi-Fi, or through your own iCloud when you’re out. They’re locked with a key only the two have, so nobody else can read them." : nil) {
             SettingsLine(desk.phones.isEmpty ? "Your chats, on your iPhone" : "Connect another iPhone",
-                         "Read them, answer and start new ones, wherever you are. Everything still runs on this Mac.") {
+                         desk.phones.isEmpty ? "Read them, answer and start new ones, wherever you are. Everything still runs on this Mac." : "Each one shows all your chats.") {
                 Button("Connect an iPhone") { desk.showCode() }.buttonStyle(.look(desk.phones.isEmpty ? .main : .plain))
             }
         }

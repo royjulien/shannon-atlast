@@ -29,7 +29,6 @@ struct NewChatView: View {
                         Rectangle().fill(Ink.line).frame(height: 1).padding(.leading, 16)
                         line("AI") {
                             Picker("AI", selection: $ai) {
-                                Text("The usual one").tag("")
                                 ForEach(ais) { Text($0.name).tag($0.id) }
                             }
                         }
@@ -53,6 +52,8 @@ struct NewChatView: View {
             }
             .onAppear {
                 if picked == nil { project = projects.first?.id.uuidString ?? "" }
+                // The first is the one the Mac uses by default.
+                if ai.isEmpty { ai = ais.first?.id ?? "" }
                 isWriting = true
             }
         }

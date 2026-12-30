@@ -25,6 +25,8 @@ final class PhoneAtDesk {
     private var numbers = Numbering()
     private var hereNumber: Int64 = 0
     private var book: OrderBook
+    /// The last message given to each chat.
+    private var saying: [UUID: Task<Void, Never>] = [:]
     private var reading: Task<Void, Never>?
     private var hurry = false
 
@@ -82,6 +84,17 @@ final class PhoneAtDesk {
 
     func lookSoon() { hurry = true }
 
+    /// Often while you look at it from afar, and a while after. Else iCloud says when something came, and this is for
+    /// when it doesn't.
+    private var pause: TimeInterval {
+        if hurry { return 0 }
+        if isNear { return 60 }
+        if isWatched { return 2 }
+        let quiet = Date().timeIntervalSince(heardAt ?? madeAt)
+        return quiet < 180 ? 3 : quiet < 24 * 3600 ? 10 : 60
+    }
+    private let madeAt = Date()
+
     private func read() {
         guard let cloud else { return }
         reading = Task { [weak self] in
@@ -89,8 +102,7 @@ final class PhoneAtDesk {
             var listens = false, last = Date.distantPast
             while !Task.isCancelled {
                 guard let self else { return }
-                // Often while you look at it from afar; else iCloud says when something came, and this is for when it doesn't.
-                let every: TimeInterval = hurry ? 0 : isNear ? 60 : isWatched ? 2 : 20
+                let every = pause
                 guard Date().timeIntervalSince(last) >= every, Date() > cloudWaits else { try? await Task.sleep(for: .milliseconds(400)); continue }
                 hurry = false
                 last = Date()
@@ -152,15 +164,19 @@ final class PhoneAtDesk {
     private func take(_ order: Order) {
         switch book.verdict(order) {
         case .known: break
-        case .tooOld: note(Outcome(id: order.id, chat: order.chat, problem: "Your Mac was away for too long, so this wasn’t done."))
+        case .tooOld: take(order, Outcome(id: order.id, chat: order.chat, problem: "Your Mac got this too late, so it wasn’t done."))
         case .new:
             // Written down first: if Shannon stops halfway, it isn't done twice.
-            note(Outcome(id: order.id, chat: order.chat))
+            take(order, Outcome(id: order.id, chat: order.chat))
             DebugLog.write("phone order \(order.number) \(Self.name(order.what))")
-            Task { [weak self] in
+            // A chat's messages go in the order you sent them, also when its AI is still starting.
+            let before: Task<Void, Never>? = if case .say(let chat, _, _) = order.what { saying[chat] } else { nil }
+            let task = Task { [weak self] in
+                await before?.value
                 guard let self, let outcome = await self.carryOut(order) else { return }
                 self.note(outcome)
             }
+            if case .say(let chat, _, _) = order.what { saying[chat] = task }
         }
         // Said again when it asks again: it hadn't heard.
         nearShown.list = nil
@@ -169,8 +185,10 @@ final class PhoneAtDesk {
 
     private static func name(_ what: Order.What) -> String { String(describing: what).prefix { $0 != "(" }.description }
 
-    private func note(_ outcome: Outcome) {
-        book.note(outcome)
+    private func take(_ order: Order, _ outcome: Outcome) { book.take(order, outcome); keepBook() }
+    private func note(_ outcome: Outcome) { book.note(outcome); keepBook() }
+
+    private func keepBook() {
         UserDefaults.standard.set(try? JSONEncoder().encode(book), forKey: Self.key(pair.id))
     }
 
@@ -181,10 +199,7 @@ final class PhoneAtDesk {
         switch order.what {
         case .say(let chat, let text, let photos):
             let files = keep(photos)
-            guard await model.readyForPhone(chat) else {
-                model.giveBack(text, files, to: chat)
-                return problem("This chat’s AI isn’t running. Your message is in its field on your Mac.")
-            }
+            guard await model.readyForPhone(chat) else { return problem("This chat’s AI isn’t running on your Mac.") }
             model.send(text, attaching: files, toPane: chat, focus: false)
         case .pick(let chat, let id, let option, let label):
             guard let asked = questions[chat], asked.id == id, !asked.isAnswered else { return problem(Self.gone) }
@@ -230,7 +245,7 @@ final class PhoneAtDesk {
     /// Photos from the phone, where the AI can read them.
     private func keep(_ photos: [Data]) -> [URL] {
         guard !photos.isEmpty else { return [] }
-        let folder = model.supportFolder.appending(path: "From iPhone", directoryHint: .isDirectory), files = FileManager.default
+        let folder = model.supportFolder.appending(path: PhoneTalk.photosFolder, directoryHint: .isDirectory), files = FileManager.default
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         // They were for a message sent long ago.
         for old in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? [] {

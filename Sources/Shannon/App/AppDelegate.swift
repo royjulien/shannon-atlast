@@ -141,6 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// iCloud, without a word to you: your iPhone asked for something (PhoneDesk).
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) { PhoneDesk.shared.woke() }
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { DebugLog.write("phone: iCloud can wake this Mac") }
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { DebugLog.write("phone: iCloud can't wake this Mac: \(error.localizedDescription)") }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

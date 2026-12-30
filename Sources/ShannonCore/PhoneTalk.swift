@@ -22,7 +22,7 @@ public enum PhoneTalk {
         func add(_ name: String, _ kind: Talk.Kind) { parts.append(Talk.Part(id: "\(turn.id)-\(name)", kind)) }
 
         switch turn.kind {
-        case .prompt(let text): add("you", .you(plain(text), pictures: max(turn.images, turn.imagePaths.count), at: turn.startedAt))
+        case .prompt(let text): add("you", yours(text, pictures: max(turn.images, turn.imagePaths.count), at: turn.startedAt))
         case .notice: if !row.news.isEmpty { add("news", .news(QuietChat.oneLine(row.news), isTrouble: row.news.contains(where: QuietChat.isTrouble))) }
         case .compacted: if !turn.byItself { add("summed", .summedUp) }
         }
@@ -37,7 +37,7 @@ public enum PhoneTalk {
             for (i, text) in asked.text.enumerated() { add("asked-\(asked.id)-\(i)", said(text)) }
             if !asked.answers.isEmpty { add("answered-\(asked.id)", .asked(asked.answers.map { .init(question: $0.question, answer: $0.answer) })) }
         }
-        for (i, message) in turn.messagesWithImages.enumerated() { add("then-\(i)", .you(plain(message.text), pictures: message.images.count, at: nil)) }
+        for (i, message) in turn.messagesWithImages.enumerated() { add("then-\(i)", yours(message.text, pictures: message.images.count, at: nil)) }
         if asks { for (i, text) in turn.saidLast.enumerated() { add("before-\(i)", said(text)) } }
         for (i, text) in turn.answer.enumerated() { add("said-\(i)", said(text)) }
         for (i, note) in turn.notes.enumerated() { add("note-\(i)", .note(note.text, isError: note.isError)) }
@@ -77,6 +77,30 @@ public enum PhoneTalk {
     }
 
     /// Without "[Image #1]": the phone says how many there are.
+    /// Your message; a command's result, which Shannon wrote for you, in a line. Files go by their names: their folders
+    /// are the Mac's. Photos from the phone are photos.
+    private static func yours(_ text: String, pictures: Int, at: Date?) -> Talk.Kind {
+        if let report = RunReport(text) {
+            let command = "“" + short(report.command) + "” "
+            return switch report.outcome {
+            case .worked: .news(command + "worked", isTrouble: false)
+            case .failed: .news(command + "failed", isTrouble: true)
+            case .stillRunning: .news(command + "still runs", isTrouble: false)
+            case .stopped: .news(command + "stopped before it finished", isTrouble: true)
+            }
+        }
+        let text = plain(text), title = "Attached files:\n"
+        guard let start = text.range(of: title, options: .backwards), start.lowerBound == text.startIndex || text[..<start.lowerBound].hasSuffix("\n\n") else { return .you(text, pictures: pictures, at: at) }
+        let paths = text[start.upperBound...].components(separatedBy: "\n")
+        guard paths.allSatisfy({ $0.hasPrefix("- /") }) else { return .you(text, pictures: pictures, at: at) }
+        let others = paths.filter { !$0.contains("/" + photosFolder + "/") }.map { "- " + ($0 as NSString).lastPathComponent }
+        let words = text[..<start.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return .you(([words] + (others.isEmpty ? [] : [title + others.joined(separator: "\n")])).filter { !$0.isEmpty }.joined(separator: "\n\n"), pictures: pictures + paths.count - others.count, at: at)
+    }
+
+    /// Where photos from the phone are kept.
+    public static let photosFolder = "From iPhone"
+
     private static func plain(_ text: String) -> String {
         text.replacingOccurrences(of: #"\[Image #\d+\]\s?"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }

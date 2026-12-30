@@ -27,6 +27,8 @@ final class MacLink {
     struct Sent: Codable, Equatable, Identifiable {
         let id: UUID, chat: UUID?, text: String, photos: Int, at: Date
         var isHeard = false
+        /// It wasn't sent after all: what to give the Mac again.
+        var again: Order.What?
     }
     private(set) var sent: [Sent] = []
     /// What went wrong with something you asked, by its chat; under nil for a new one.
@@ -66,6 +68,8 @@ final class MacLink {
         #if DEBUG
         if let demo = Demo.wanted { (pair, list, talks) = demo; reach = .near; return }
         #endif
+        // The keychain outlives an app that's deleted: put back, it starts anew.
+        if !UserDefaults.standard.bool(forKey: "isInstalled") { Self.shelf.save([]); UserDefaults.standard.set(true, forKey: "isInstalled") }
         pair = Self.shelf.load()?.first
         guard pair != nil else { return }
         list = store.read("list")
@@ -164,7 +168,7 @@ final class MacLink {
         if Self.hasCloud { cloud = CloudRoad(pair: pair.id) }
         let finder = NearFinder(at: Self.fixed, hello: { [weak self] in self?.hello(pair) }, accepts: { (try? pair.open(ChatList.self, $0, from: .mac)) != nil })
         finder.onUp = { [weak self] _ in self?.reach = .near; self?.sayHere() }
-        finder.onDown = { [weak self] in if self?.reach == .near { self?.reach = .looking }; self?.headed?.near = nil }
+        finder.onDown = { [weak self] in if self?.reach == .near { self?.reach = .looking }; self?.headed?.near = nil; self?.askedAt = Date() }
         finder.onParcel = { [weak self] in self?.got($0, pair) }
         finder.start()
         self.finder = finder
@@ -178,7 +182,7 @@ final class MacLink {
                 // Near, nothing comes by iCloud that isn't here already.
                 if finder.line == nil, Date().timeIntervalSince(looked) > 1.8, Date() > waitsUntil { looked = Date(); await look(pair) }
                 watchForSilence()
-                if !queue.expire().isEmpty { save(orders: true) }
+                expire()
                 try? await Task.sleep(for: .milliseconds(300))
             }
         }
@@ -239,8 +243,13 @@ final class MacLink {
     func askForEarlier() { earlier += 1; sayHere() }
 
     private func watchForSilence() {
-        guard pair != nil, finder?.line == nil else { return }
-        if let askedAt, Date().timeIntervalSince(askedAt) > 14 { reach = .silent }
+        guard pair != nil else { return }
+        // The line can outlive the Mac's attention: it fell asleep, or went out of reach. A photo on its way takes longer.
+        if let line = finder?.line {
+            if let askedAt, Date().timeIntervalSince(askedAt) > (line.isBusy ? 40 : 9) { line.end() }
+            return
+        }
+        if let askedAt, Date().timeIntervalSince(askedAt) > (cloud == nil ? 14 : 24) { reach = .silent }
     }
 
     // MARK: What the Mac says
@@ -270,16 +279,59 @@ final class MacLink {
 
     private func heard(_ outcomes: [Outcome]) {
         for (order, outcome) in queue.heard(outcomes) {
+            recent[order.id] = order // given before the app was last closed
             if let i = sent.firstIndex(where: { $0.id == order.id }) { sent[i].isHeard = true }
             if case .start = order.what { sent.removeAll { $0.id == order.id }; if let chat = outcome.chat { started = chat } }
         }
         // Some only turn out later not to have worked.
         for outcome in outcomes {
             guard let problem = outcome.problem, let order = recent[outcome.id], told.insert(outcome.id).inserted else { continue }
-            problems[order.chat] = problem
-            sent.removeAll { $0.id == order.id }
-            if case .pick(_, let question, _, _) = order.what { answered.remove(question) }
-            if case .answer(_, let question, _) = order.what { answered.remove(question) }
+            failed(order, problem)
+        }
+        save(orders: true)
+    }
+
+    /// It says so, and your words stay, to send again.
+    private func failed(_ order: Order, _ problem: String) {
+        problems[order.chat] = problem
+        switch order.what {
+        case .say(let chat, let text, let photos): lost(order, chat, text, photos.count)
+        case .start(_, _, _, let text, let photos): lost(order, nil, text, photos.count)
+        case .pick(_, let question, _, _), .answer(_, let question, _): answered.remove(question)
+        case .stop, .run, .sendAgain, .leave: break
+        }
+    }
+
+    private func lost(_ order: Order, _ chat: UUID?, _ text: String, _ photos: Int) {
+        sent.removeAll { $0.id == order.id }
+        sent.append(Sent(id: order.id, chat: chat, text: text, photos: photos, at: order.at, isHeard: true, again: order.what))
+    }
+
+    func remove(_ message: Sent) {
+        sent.removeAll { $0.id == message.id }
+        save(orders: true)
+    }
+
+    func sendAgain(_ message: Sent) {
+        guard let what = message.again else { return }
+        sent.removeAll { $0.id == message.id }
+        give(what)
+    }
+
+    /// The Mac was away too long for these.
+    private func expire() {
+        let old = queue.expire()
+        guard !old.isEmpty else { return }
+        for order in old {
+            let what = switch order.what {
+            case .say, .start, .sendAgain: "your message wasn’t sent"
+            case .pick, .answer: "your answer wasn’t given"
+            case .stop: "it wasn’t stopped"
+            case .run: "the command didn’t run"
+            case .leave: ""
+            }
+            if case .leave = order.what { continue }
+            failed(order, "Your Mac didn’t answer, so \(what).")
         }
         save(orders: true)
     }
@@ -288,7 +340,7 @@ final class MacLink {
     private func settle(_ talk: Talk) {
         let shown = talk.parts.suffix(40).compactMap { part -> (String, Date?)? in if case .you(let text, _, let at) = part.kind { (text, at) } else { nil } }
         sent.removeAll { message in
-            guard message.chat == talk.chat, message.isHeard else { return false }
+            guard message.chat == talk.chat, message.isHeard, message.again == nil else { return false }
             if talk.unsent.contains(where: { $0.hasPrefix(message.text) }) || talk.waiting.contains(where: { $0.hasPrefix(message.text) }) { return true }
             let key = String(message.text.prefix(200))
             // Both clocks are Apple's, a moment apart at most.

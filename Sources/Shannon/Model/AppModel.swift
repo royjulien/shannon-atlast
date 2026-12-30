@@ -129,6 +129,8 @@ final class AppModel {
     @ObservationIgnored var takenBack: Set<UUID> = []
     /// Panes whose next message has images before it.
     @ObservationIgnored private var imagesGiven: Set<UUID> = []
+    /// Messages with images still going in, by chat: the next one waits, or both went as one.
+    @ObservationIgnored private var givingImages: [UUID: (number: Int, task: Task<Void, Never>)] = [:]
     /// When each pane's Claude last went busy.
     @ObservationIgnored private var busySince: [UUID: Date] = [:]
     /// Tabs you marked unread yourself (their panes are in `attentionPanes` too).
@@ -488,12 +490,16 @@ final class AppModel {
         if !others.isEmpty {
             message += (message.isEmpty ? "" : "\n\n") + "Attached files:\n" + others.map { "- " + $0.path }.joined(separator: "\n")
         }
-        guard !images.isEmpty else { send(message, toPane: paneID, pressReturn: true, focus: focus); return }
-        imagesGiven.insert(paneID)
+        let before = givingImages[paneID]
+        guard !images.isEmpty || before != nil else { send(message, toPane: paneID, pressReturn: true, focus: focus); return }
         // Claude reads each pasted path's file before it shows "[Image #N]". Return before
         // that sent the text alone, and the image turned up with your next message: so each
         // image waits for its marker (up to a few seconds) before the next, then the text.
-        Task { @MainActor [weak self] in
+        let number = (before?.number ?? 0) + 1
+        givingImages[paneID] = (number, Task { @MainActor [weak self] in
+            await before?.task.value
+            if !images.isEmpty { self?.imagesGiven.insert(paneID) }
+            defer { if self?.givingImages[paneID]?.number == number { self?.givingImages[paneID] = nil } }
             for image in images {
                 guard let self, let session = self.sessions.existing(paneID) else { return }
                 let before = session.pastedImageCount()
@@ -509,7 +515,9 @@ final class AppModel {
             }
             try? await Task.sleep(for: .milliseconds(100))
             self?.send(message, toPane: paneID, pressReturn: true, focus: focus)
-        }
+            // Until its Return is in.
+            try? await Task.sleep(for: .seconds(Self.pasteTime(message) + 0.1))
+        })
     }
 
     /// Gives a command to a pane's shell, started in the pane's folder if it isn't yet.

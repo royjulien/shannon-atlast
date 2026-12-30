@@ -45,4 +45,17 @@ struct PhoneTalkTests {
         // One that's too long alone still shows.
         #expect(PhoneTalk.fitting([Talk.Part(id: "a", .said(String(repeating: "x", count: 900_000), commands: []))]).parts.count == 1)
     }
+
+    /// What Shannon writes for you reads as what it is.
+    @Test func reportsAndFilesAreShort() throws {
+        func one(_ text: String) throws -> Talk.Kind? {
+            let line = try JSONSerialization.data(withJSONObject: ["type": "user", "timestamp": "2026-12-30T10:00:00.000Z", "message": ["role": "user", "content": text]])
+            return parts(conversation([String(decoding: line, as: UTF8.self)])).first?.kind
+        }
+        #expect(try one("I ran this in a terminal and it worked (exit code 0, 5 s):\n\n```\nnpm test\n```\n\nIt printed nothing.") == .news("“npm test” worked", isTrouble: false))
+        let from = "/Users/me/Library/Application Support/Shannon/From iPhone/Photo 1.jpg"
+        guard case .you("Look\n\nAttached files:\n- plan.pdf", pictures: 1, _)? = try one("Look\n\nAttached files:\n- \(from)\n- /Users/me/plan.pdf") else { Issue.record("files"); return }
+        guard case .you("", pictures: 1, _)? = try one("Attached files:\n- \(from)") else { Issue.record("photo alone"); return }
+        guard case .you("Attached files:\nnone", pictures: 0, _)? = try one("Attached files:\nnone") else { Issue.record("words"); return }
+    }
 }

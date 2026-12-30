@@ -11,7 +11,7 @@ struct ChatView: View {
     private var talk: Talk? { link.talks[chat] }
     private var question: Talk.Question? { talk?.question.flatMap { link.answered.contains($0.id) ? nil : $0 } }
     private var project: String? { link.list?.projects.first { $0.id == entry?.project }?.name }
-    private var ai: String { entry.map { AIName.of($0.ai) } ?? "The AI" }
+    private var ai: String { entry.map { AIName.of($0.ai) } ?? "the AI" }
 
     var body: some View {
         ScrollView {
@@ -24,9 +24,12 @@ struct ChatView: View {
                     }
                     ForEach(talk.parts) { PartView(part: $0, runs: talk.runs) { link.give(.run(chat: chat, command: $0)) } }
                     ForEach(talk.waiting, id: \.self) { YouView(text: $0, pictures: 0, note: "Waiting until \(ai) is ready") }
-                    ForEach(talk.unsent, id: \.self) { text in unsent(text) }
+                    ForEach(talk.unsent, id: \.self) { text in UnsentView(text: text) { link.give(.sendAgain(chat: chat, text)) } }
                 }
-                ForEach(mine) { YouView(text: $0.text, pictures: $0.photos, note: $0.isHeard ? nil : link.reach == .silent ? "Waiting for your Mac" : "Sending").opacity(0.65) }
+                ForEach(mine) { message in
+                    if message.again != nil { UnsentView(text: message.text, pictures: message.photos, again: { link.sendAgain(message) }, remove: { link.remove(message) }) }
+                    else { YouView(text: message.text, pictures: message.photos, note: message.isHeard ? nil : link.reach == .silent ? "Waiting for your Mac" : "Sending").opacity(0.65) }
+                }
                 if let talk, talk.state == .working || talk.doing != nil, talk.question == nil { DoingView(words: talk.doing ?? "Thinking", since: talk.since) }
                 if let problem = link.problems[chat] { ProblemLine(text: problem) { link.dismissProblem(chat) }.padding(14).background(RoundedRectangle(cornerRadius: 16).fill(Ink.card)) }
             }
@@ -37,6 +40,8 @@ struct ChatView: View {
         .defaultScrollAnchor(atEnd ? .bottom : .top, for: .sizeChanges)
         .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
+        // What you just sent is in sight, wherever you were reading.
+        .onChange(of: mine.map(\.id)) { old, new in if new.count > old.count { withAnimation { position.scrollTo(edge: .bottom) } } }
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top + $0.containerSize.height >= $0.contentSize.height - 60 } action: { _, end in atEnd = end }
         .overlay {
             if talk?.parts.isEmpty != false, mine.isEmpty { empty }
@@ -46,7 +51,11 @@ struct ChatView: View {
                 if let question { QuestionView(question: question, ai: ai) { option in
                     link.give(.pick(chat: chat, question: question.id, option: option.id, label: option.label))
                 } }
-                Composer(link: link, chat: chat, question: question, isWorking: talk?.state == .working || entry?.state == .working, ai: ai) { position.scrollTo(edge: .bottom) }
+                if entry == nil, link.list != nil {
+                    Text("This chat isn’t on your Mac any more.").font(.subheadline).foregroundStyle(Ink.muted).padding(.vertical, 16)
+                } else {
+                    Composer(link: link, chat: chat, question: question, isWorking: talk?.state == .working || entry?.state == .working, ai: ai) { position.scrollTo(edge: .bottom) }
+                }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
             .frame(maxWidth: 720)
@@ -79,26 +88,38 @@ struct ChatView: View {
             .buttonStyle(.plain)
     }
 
-    private func unsent(_ text: String) -> some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            YouView(text: text, pictures: 0, note: nil)
-            HStack(spacing: 14) {
-                Label("Not sent", systemImage: "exclamationmark.circle").foregroundStyle(Ink.danger)
-                Button("Send again") { link.give(.sendAgain(chat: chat, text)) }.fontWeight(.semibold).frame(minHeight: 44)
-            }
-            .font(.subheadline)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
     @ViewBuilder private var empty: some View {
         if entry == nil, link.list != nil {
-            Text("This chat was closed on your Mac.").foregroundStyle(Ink.muted).padding(32)
+            EmptyView()
         } else if talk == nil || talk?.isLoading == true {
             if link.reach != .silent { VoiceRing(mode: .working).frame(width: 40, height: 40).accessibilityLabel("Reading the chat") }
         } else if talk?.question == nil {
             Text("Nothing said yet. Write the first message.").foregroundStyle(Ink.muted).multilineTextAlignment(.center).padding(32)
         }
+    }
+}
+
+/// A message that didn't make it, and the way to try again.
+struct UnsentView: View {
+    let text: String
+    var pictures = 0
+    let again: () -> Void
+    var remove: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            YouView(text: text, pictures: pictures, note: nil)
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                    if let remove { Button("Remove", systemImage: "trash", role: .destructive, action: remove) }
+                }
+            HStack(spacing: 14) {
+                Label("Not sent", systemImage: "exclamationmark.circle").foregroundStyle(Ink.danger)
+                Button("Send again", action: again).fontWeight(.semibold).frame(minHeight: 44)
+            }
+            .font(.subheadline)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 

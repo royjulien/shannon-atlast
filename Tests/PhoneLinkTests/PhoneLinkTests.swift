@@ -94,6 +94,17 @@ struct OrderTests {
         #expect(book.outcomes == [Outcome(id: order.id, problem: "x")])
     }
 
+    /// iCloud shows one again that the phone let go of, after a later one was done.
+    @Test func oneFromBeforeIsLeft() {
+        var book = OrderBook(), queue = OrderQueue()
+        let a = queue.add(.run(chat: chat, command: "a")), b = queue.add(.run(chat: chat, command: "b"))
+        book.take(b, Outcome(id: b.id))
+        #expect(book.verdict(a) == .known && book.outcomes.count == 1)
+        // A phone that lost its count still goes up.
+        var fresh = OrderQueue()
+        #expect(book.verdict(fresh.add(.stop(chat: chat), at: Date().addingTimeInterval(1))) == .new)
+    }
+
     @Test func aLateStopStopsNothing() {
         let now = Date(), book = OrderBook()
         #expect(book.verdict(Order(number: 1, at: now.addingTimeInterval(-90), .stop(chat: chat)), now: now) == .tooOld)

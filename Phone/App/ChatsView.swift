@@ -72,7 +72,10 @@ struct ChatsView: View {
             VStack(spacing: 18) {
                 VoiceRing(mode: .working).frame(width: 56, height: 56)
                 Text(link.reach == .silent ? "Your Mac isn’t answering" : "Looking for your Mac").font(Ink.title(22))
-                if link.reach == .silent { Text(link.trouble ?? "It may be asleep, or Shannon isn’t open on it.").font(.callout).foregroundStyle(Ink.muted).multilineTextAlignment(.center) }
+                if link.reach == .silent {
+                    Text(link.trouble ?? "It may be asleep, or Shannon isn’t open on it.").font(.callout).foregroundStyle(Ink.muted).multilineTextAlignment(.center)
+                    Button("Connect Again") { link.disconnect() }.buttonStyle(WideButton()).frame(maxWidth: 240).padding(.top, 8)
+                }
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -84,6 +87,10 @@ struct ChatsView: View {
             }
         } else { rows }
     }
+
+    /// What went wrong with a new chat, or one that isn't on the Mac any more: there's no other place to say it.
+    private var homeless: [UUID?] { link.problems.keys.filter(isGone).sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") } }
+    private func isGone(_ chat: UUID?) -> Bool { chat == nil || !list.chats.contains { $0.id == chat } }
 
     private struct Group: Identifiable { let id: String, title: String, color: Color?, chats: [ChatList.Chat] }
 
@@ -105,15 +112,23 @@ struct ChatsView: View {
     private var rows: some View {
         List {
             ReachLine(link: link)
-            if let problem = link.problems[nil] { ProblemLine(text: problem) { link.dismissProblem(nil) } }
-            ForEach(link.sent.filter { $0.chat == nil }) { new in
+            ForEach(homeless, id: \.self) { chat in ProblemLine(text: link.problems[chat] ?? "") { link.dismissProblem(chat) } }
+            ForEach(link.sent.filter { $0.chat == nil || ($0.again != nil && isGone($0.chat)) }) { new in
                 HStack(spacing: 14) {
-                    VoiceRing(mode: .working).frame(width: 20, height: 20)
+                    VoiceRing(mode: new.again == nil ? .working : .quiet).frame(width: 20, height: 20)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(new.text.isEmpty ? "Photo" : new.text).lineLimit(1)
-                        Text("Starting on your Mac").font(.subheadline).foregroundStyle(Ink.muted)
+                        Text(new.again != nil ? "Not sent" : link.reach == .silent ? "Waiting for your Mac" : "Starting on your Mac").font(.subheadline).foregroundStyle(new.again == nil ? Ink.muted : Ink.danger)
+                    }
+                    if new.again != nil {
+                        Spacer(minLength: 0)
+                        Button(new.chat == nil ? "Send again" : "Copy") {
+                            if new.chat == nil { link.sendAgain(new) } else { UIPasteboard.general.string = new.text }
+                        }
+                        .font(.subheadline.weight(.semibold)).buttonStyle(.plain).frame(minHeight: 44)
                     }
                 }
+                .swipeActions { if new.again != nil { Button("Remove", role: .destructive) { link.remove(new) } } }
                 .row()
             }
             ForEach(groups) { group in

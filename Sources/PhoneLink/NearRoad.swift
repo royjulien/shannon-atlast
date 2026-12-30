@@ -60,6 +60,9 @@ public final class NearLine {
 
     public var isBehind: Bool { leaving > 3_000_000 }
 
+    /// Something big is still on its way.
+    public var isBusy: Bool { leaving > 100_000 }
+
     public func send(_ parcel: Parcel) {
         guard isUp, !isOver, let data = try? Unpacker.pack(parcel) else { return }
         leaving += data.count
@@ -224,16 +227,17 @@ public final class NearFinder {
             }
             new.start()
         }
+        // One that takes the line and says nothing isn't its Mac, or the Mac is asleep.
+        tryAgain(after: 10)
     }
 
-    private func tryAgain() {
+    private func tryAgain(after wait: TimeInterval = 3) {
         guard line == nil, browser != nil || fixed != nil else { return }
         again?.cancel()
         again = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self else { return }
-            // One that took the line and says nothing isn't its Mac.
-            if self.line == nil { self.trying.forEach { $0.end() }; self.trying = []; self.tryAll() }
+            if self.line == nil { let old = self.trying; self.trying = []; old.forEach { $0.onEnd = nil; $0.end() }; self.tryAll() }
         }
     }
 }

@@ -85,11 +85,18 @@ extension AppModel {
     /// Its AI is there, started again first when it was still to come back.
     func readyForPhone(_ pane: UUID) async -> Bool {
         if agents[pane] == nil, recovery(pane) != nil { resumeAgent(pane) }
-        for _ in 0..<120 where agents[pane] == nil {
+        for _ in 0..<120 where !runs(pane) {
             guard layout.location(ofPane: pane) != nil else { return false }
             try? await Task.sleep(for: .milliseconds(500))
         }
-        return agents[pane] != nil
+        return runs(pane)
+    }
+
+    /// Asked of the Mac itself: just awake, Shannon can still think it's there, and your words would go to the shell.
+    private func runs(_ pane: UUID) -> Bool {
+        guard agents[pane] != nil else { return false }
+        guard let process = sessions.existing(pane)?.view.process else { return true }
+        return ProcessInspector.foregroundGroup(ptyFD: process.childfd) != process.shellPid
     }
 }
 

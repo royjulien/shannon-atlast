@@ -18,7 +18,8 @@ struct ShannonApp: App {
             .foregroundStyle(Ink.text)
             .tint(Ink.text)
             .overlay { if lock.covers(phase) { LockView(lock: lock) } }
-            .onOpenURL { link.connect(to: $0.absoluteString) }
+            // The code, seen with the Camera app. A link in a web page can't take you from your own Mac to another.
+            .onOpenURL { if link.pair == nil || link.isGone { link.connect(to: $0.absoluteString) } }
             .onChange(of: phase, initial: true) { _, phase in
                 lock.phase(phase)
                 link.isActive = phase == .active

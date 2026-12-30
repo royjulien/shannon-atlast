@@ -5,6 +5,7 @@ import SwiftUI
 import UserNotifications
 import WebKit
 import SwiftTerm
+import PhoneLink
 import ShannonCore
 import AtlastKit
 
@@ -1358,6 +1359,9 @@ final class DebugChannel {
             let desk = PhoneDesk.shared
             write(desk.phones.map { "\($0.name) \($0.id) near \(desk.near.contains($0.id)) heard \(desk.heard[$0.id]?.formatted(.iso8601) ?? "-")" }
                 + ["cloud \(PhoneDesk.hasCloud) problem \(desk.awayProblem ?? "-")"], to: a1)
+        case "phoneCloud":
+            // phoneCloud <path>: plays a phone that's out, through iCloud alone, and writes how long each thing took.
+            Task { await self.phoneCloud(a1) }
         case "phoneRemove":
             PhoneDesk.shared.phones.forEach { PhoneDesk.shared.remove($0.id) }
         case "quitNow":
@@ -1489,6 +1493,56 @@ final class DebugChannel {
             savePNG(rep, to: path)
         }
     }
+
+    private func phoneCloud(_ path: String) async {
+        var lines: [String] = []
+        func did(_ what: String) { lines.append(what); write(lines.joined(separator: "\n") + "\n", to: path) }
+        func took(_ since: Date) -> String { Date().timeIntervalSince(since).formatted(.number.precision(.fractionLength(1))) + " s" }
+        PhoneDesk.shared.showCode()
+        guard let (join, pair) = try? PhoneDesk.shared.reception?.invite.accept(phone: "iCloud test") else { return did("no code") }
+        let cloud = CloudRoad(pair: pair.id)
+        var numbers = Numbering(), list: ChatList?, talk: Talk?
+        func look() async throws {
+            for parcel in try await cloud.look(mine: [Parcel.here]).sorted(by: { $0.number < $1.number }) where parcel.kind == .page {
+                if parcel.name == Parcel.list, let new = try? pair.open(ChatList.self, parcel, from: .mac) { list = new }
+                if parcel.name == Parcel.talk, let new = try? pair.open(Talk.self, parcel, from: .mac) { talk = new }
+            }
+        }
+        func until(_ what: String, _ done: () -> Bool) async -> Bool {
+            let start = Date()
+            while Date().timeIntervalSince(start) < 60 {
+                do { try await look() } catch { did("\(what): \(error)"); if what == "gone" { return true } }
+                if done() { did("\(what) after \(took(start))"); return true }
+                try? await Task.sleep(for: .seconds(1.8))
+            }
+            did("\(what): never")
+            return false
+        }
+        do {
+            let start = Date()
+            try await cloud.join(join, number: numbers.next())
+            did("joined in \(took(start))")
+            guard await until("list", { list != nil }), let chat = list?.chats.first(where: { $0.state != .needsYou }) else { return }
+            func here() async throws { try await cloud.send(pair.page(Parcel.here, Here(isOpen: true, chat: chat.id, earlier: 0, phone: "iCloud test"), from: .phone, number: numbers.next())) }
+            try await here()
+            guard await until("talk", { talk?.isLoading == false }) else { return }
+            var queue = OrderQueue()
+            for n in 1...3 {
+                let order = queue.add(.say(chat: chat.id, "message \(n) by iCloud", photos: []))
+                try await here()
+                try await cloud.send(pair.order(order))
+                _ = await until("message \(n) heard") { list?.outcomes.contains { $0.id == order.id } == true }
+                _ = await until("message \(n) answered") { talk?.parts.contains { if case .said(let text, _) = $0.kind { text.contains("message \(n) by") } else { false } } == true }
+            }
+            do { try await cloud.subscribe([.needsYou: "A chat needs you", .done: "A chat is done"]); did("subscribed") } catch { did("subscribe: \(error)") }
+            do { try await cloud.listen(as: .phone); did("listens") } catch { did("listen: \(error)") }
+            do { try await cloud.tell(.done); did("told") } catch { did("tell: \(error)") }
+            PhoneDesk.shared.remove(pair.id)
+            _ = await until("gone") { false }
+        } catch { did("\(error)") }
+        did("over")
+    }
+
 }
 
 #endif

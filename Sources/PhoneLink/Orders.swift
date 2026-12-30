@@ -17,7 +17,7 @@ public struct Order: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var id: UUID
-    /// Counts up from the phone's first.
+    /// Goes up with each one the phone gives.
     public var number: Int
     public var at: Date
     public var what: What
@@ -46,14 +46,23 @@ public struct Order: Codable, Equatable, Sendable, Identifiable {
 /// is never done twice, whatever road it comes by and however often.
 public struct OrderBook: Codable, Equatable, Sendable {
     public private(set) var outcomes: [Outcome] = []
+    /// The number of the last one taken. One from before it lay in iCloud too long: the phone has gone on without it.
+    private var last: Int?
     static let most = 200
 
     public init() {}
 
     public enum Verdict: Equatable, Sendable { case new, known, tooOld }
 
+    /// Before the order is done: it's taken, and never again.
+    public mutating func take(_ order: Order, _ outcome: Outcome) {
+        last = max(last ?? 0, order.number)
+        note(outcome)
+    }
+
     public func verdict(_ order: Order, now: Date = Date()) -> Verdict {
-        if outcomes.contains(where: { $0.id == order.id }) { return .known }
+        // One from before the last isn't noted either: enough of them would push out what the phone waits to hear.
+        if outcomes.contains(where: { $0.id == order.id }) || order.number <= last ?? 0 { return .known }
         return now.timeIntervalSince(order.at) > order.lasts ? .tooOld : .new
     }
 
@@ -71,7 +80,7 @@ public struct OrderBook: Codable, Equatable, Sendable {
 /// you gave them though the roads are not equally fast.
 public struct OrderQueue: Codable, Equatable, Sendable {
     public private(set) var waiting: [Order] = []
-    public private(set) var next = 1
+    private var next = 0
 
     public init() {}
 
@@ -80,8 +89,9 @@ public struct OrderQueue: Codable, Equatable, Sendable {
 
     @discardableResult
     public mutating func add(_ what: Order.What, at: Date = Date()) -> Order {
+        // The time, so they go up even when the phone has lost its count.
+        next = max(next + 1, Int(at.timeIntervalSince1970 * 1000))
         let order = Order(number: next, at: at, what)
-        next += 1
         waiting.append(order)
         return order
     }
