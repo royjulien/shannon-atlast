@@ -288,13 +288,16 @@ final class PhoneAtDesk {
         var list = chats
         list.read = hereNumber
         list.outcomes = book.latest
-        for i in list.chats.indices where list.chats[i].state == .needsYou { list.chats[i].question = question(of: list.chats[i].id).flatMap(Self.short) }
-        let talk = isWatched ? here?.chat.flatMap { talk(of: $0, in: list) } : nil
+        for i in list.chats.indices where list.chats[i].state == .needsYou {
+            if let asked = question(of: list.chats[i].id) { list.chats[i].question = Self.short(asked) }
+        }
+        var talk: Talk?
+        if isWatched, let chat = here?.chat { talk = self.talk(of: chat, in: list) }
         if let chat = here?.chat, isWatched, list.chats.first(where: { $0.id == chat })?.state == .done { model.markSeen(pane: chat) }
 
         var places: Places?
         if isWatched, here?.version != nil {
-            if let place = here?.place.flatMap(Place.init) { PhonePlaces.shared.look(at: place, model) }
+            if let name = here?.place, let place = Place(rawValue: name) { PhonePlaces.shared.look(at: place, model) }
             places = PhonePlaces.shared.places(model)
             givePictures()
         }
