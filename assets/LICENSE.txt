@@ -1,0 +1,5 @@
+Copyright (c) 2026 Julien Roy. All rights reserved.
+
+This folder holds the pictures of Shannon this repository shows. The MIT license of the app, in the LICENSE file at the top of this repository, doesn't cover it.
+
+You may read it, and change it to propose a change to this repository. You may not use it, or a copy or a changed version of it, for anything else, such as a website, an app or a product of your own, without written permission.

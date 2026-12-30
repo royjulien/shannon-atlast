@@ -387,6 +387,10 @@ struct SidebarTabRow: View {
         }
         .contextMenu {
             TabContextMenu(tab: tab, windowID: windowID, model: model)
+            if runs != nil || ran != nil, let routine = tab.routineID.flatMap({ RoutineBook.shared.routine($0) }) {
+                Divider()
+                Button("Hide from the Sidebar") { RoutineBook.shared.setHidden([routine.id], true) }
+            }
             if let runs, !runs.earlier.isEmpty { Button("Close All \(runs.all.count) Runs") { model.requestClose(runs) } }
         }
         .help(([subtitle, runs == nil ? nil : tab.ranAt.map { "Ran " + Self.when($0) }] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])

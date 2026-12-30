@@ -69,6 +69,15 @@ final class RoutineBook {
         update(r)
     }
 
+    /// Hidden, its runs aren't in the sidebar and color nothing there: they're under Scheduled, unless one needs you.
+    func setHidden(_ ids: [UUID], _ hidden: Bool) {
+        for id in ids {
+            guard var r = routine(id) else { continue }
+            r.hidesRuns = hidden ? true : nil
+            update(r)
+        }
+    }
+
     func runWhatsDue(now: Date = Date()) {
         for r in routines where r.isDue(now: now) { run(r.id) }
     }
@@ -146,7 +155,7 @@ extension AppModel {
     }
 
     /// A window for a routine's run, not shown yet, when its profile has none.
-    private func newWindow(profile: String?) -> UUID {
+    func newWindow(profile: String?) -> UUID {
         var made = WindowLayout()
         made.browserProfile = profile
         mutate { $0.windows.append(made) }
@@ -208,18 +217,28 @@ extension AppModel {
         }
     }
 
-    /// The runs a project's Scheduled lists, one entry per routine: not those of a routine that runs in the background.
-    func listedRuns(inProject id: UUID?, in windowID: UUID) -> [RoutineRuns] {
+    /// The runs a project's Scheduled lists, one entry per routine: not those of a routine you hid.
+    func listedRuns(inProject id: UUID?, in windowID: UUID, hiddenToo: Bool = false) -> [RoutineRuns] {
         let asking = Set(tabsAsking(in: windowID).map(\.id)) // listed under Needs you instead
         return RoutineRuns.grouped((window(windowID)?.routineRuns(inProject: id) ?? []).filter { tab in
-            !asking.contains(tab.id) && tab.routineID.flatMap { RoutineBook.shared.routine($0) }?.hidesRuns != true
+            !asking.contains(tab.id) && (hiddenToo || !isHidden(tab))
         }, routines: RoutineBook.shared.routines.map(\.id))
     }
 
-    /// The runs a session is listed with, when it's a routine's.
+    /// The runs a session goes with, when it's a routine's, hidden or not.
     func listedRuns(with tab: TerminalTab) -> RoutineRuns? {
         guard tab.routineID != nil, let home = windowID(containingTab: tab.id) else { return nil }
-        return listedRuns(inProject: tab.projectID, in: home).first { $0.all.contains { $0.id == tab.id } }
+        return listedRuns(inProject: tab.projectID, in: home, hiddenToo: true).first { $0.all.contains { $0.id == tab.id } }
+    }
+
+    /// A run of a routine you hid from the sidebar. One you put in a group is there because you want it there.
+    func isHidden(_ tab: TerminalTab) -> Bool {
+        tab.groupID == nil && tab.routineID.flatMap { RoutineBook.shared.routine($0) }?.hidesRuns == true
+    }
+
+    /// The sessions a project's circle speaks for: all but the hidden runs, which count only when one needs you.
+    func shownTabs(inProject id: UUID?, in windowID: UUID) -> [TerminalTab] {
+        (window(windowID)?.tabs(inProject: id) ?? []).filter { !isHidden($0) || status(ofTab: $0) == .needsYou }
     }
 
     /// The sessions of a routine's entry that have a row: its latest run, and the earlier ones once unfolded.

@@ -48,6 +48,20 @@ final class MadePictures {
         return image
     }
 
+    /// Changes with the picture; nil without one. For the phone, which keeps those it has.
+    func stamp(of thing: MadeThing) -> Int? {
+        let times = taken[thing.id] ?? 0
+        if let known = stamps[thing.id], known.times == times { return known.stamp }
+        let made = file(thing.id).flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        let stamp = made.map { Int($0.timeIntervalSince1970) }
+        stamps[thing.id] = (times, stamp)
+        return stamp
+    }
+    @ObservationIgnored private var stamps: [String: (times: Int, stamp: Int?)] = [:]
+
+    /// The picture as it's kept, a JPEG.
+    func data(of thing: MadeThing) -> Data? { file(thing.id).flatMap { try? Data(contentsOf: $0) } }
+
     func forget(_ id: String) {
         kept.removeObject(forKey: id as NSString)
         if let file = file(id) { try? FileManager.default.removeItem(at: file) }

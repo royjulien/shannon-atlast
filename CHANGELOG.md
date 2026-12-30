@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.49
+
+New:
+
+- **Shannon on your iPhone.** Read your chats, answer them and start new ones from anywhere, while the work goes on on your Mac. Also your library, videos, designs and schedules. It talks to your Mac over your Wi-Fi, or through your own iCloud, locked with a key only the two have. No account and no server of ours. The app is with Apple for its check: once it's in the App Store, Settings on your Mac get an **iPhone** page by themselves.
+- Hide a schedule from the sidebar: right-click it there or under **Scheduled**. It still runs, no longer turns its project blue, and comes up when it needs you.
+
+Changed:
+
+- **Run in terminal** is only on what is a command. A title or a post to copy is shown as words, and long lines wrap.
+- `Esc` in a chat also stops what its AI is doing in the browser.
+
+Fixed:
+
+- An AI's tabs could stay orange after it was done, and its chat at work on nothing.
+- Two messages with pictures sent one after the other could end up as one.
+
 ## 0.2.48
 
 Changed:

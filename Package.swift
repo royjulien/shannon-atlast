@@ -13,10 +13,14 @@ let package = Package(
     ],
     targets: [
         // Pure tab/group model + persistence. No UI, fully unit-tested.
-        .target(name: "ShannonCore", dependencies: [.product(name: "libzstd", package: "zstd")]),
+        .target(name: "ShannonCore", dependencies: ["PhoneLink", .product(name: "libzstd", package: "zstd")]),
 
         // Atlast, the browser: tabs, profiles, Claude's browser tools. A library Shannon hosts.
         .target(name: "AtlastKit"),
+
+        // The chats on an iPhone: what the Mac and the phone say to each other, sealed, and the two roads it goes by
+        // (the same Wi-Fi, your iCloud). The iPhone app (Phone/) is built from the same files.
+        .target(name: "PhoneLink"),
 
         // The stdio shim Claude desktop can use to reach Atlast's tools (opt-in).
         .executableTarget(name: "atlast-mcp"),
@@ -24,7 +28,7 @@ let package = Package(
         // AppKit/SwiftUI app.
         .executableTarget(
             name: "Shannon",
-            dependencies: ["ShannonCore", "SwiftTerm", "AtlastKit", .product(name: "Sparkle", package: "Sparkle")]
+            dependencies: ["ShannonCore", "SwiftTerm", "AtlastKit", "PhoneLink", .product(name: "Sparkle", package: "Sparkle")]
         ),
 
         .testTarget(
@@ -34,6 +38,10 @@ let package = Package(
         .testTarget(
             name: "AtlastKitTests",
             dependencies: ["AtlastKit"]
+        ),
+        .testTarget(
+            name: "PhoneLinkTests",
+            dependencies: ["PhoneLink"]
         ),
     ]
 )

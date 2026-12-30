@@ -10,7 +10,8 @@ Shannon Atlast is new, and some things are missing. Better to read it here than 
 
 | What you can't do | Instead |
 | --- | --- |
-| Run it on Windows, Linux, iPhone or iPad | Nothing yet. It's an app for the Mac |
+| Run it on Windows or Linux | Nothing yet. It's an app for the Mac |
+| Do the work on an iPhone or iPad | An app shows [your Mac's chats on your iPhone](../start/iphone.md) *(next version)*. The work stays on the Mac |
 | Run it on macOS 15 or older | Update to macOS 26. It's free, if your Mac can have it |
 | Sync between 2 Macs | Set up each Mac on its own. [Bring Chrome or Safari over](../browser/bring-chrome-or-safari.md) on both |
 

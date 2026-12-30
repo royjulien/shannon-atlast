@@ -5,6 +5,7 @@ import SwiftUI
 import UserNotifications
 import WebKit
 import SwiftTerm
+import PhoneLink
 import ShannonCore
 import AtlastKit
 
@@ -241,6 +242,18 @@ final class DebugChannel {
                 let point = page.convert(NSPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil)
                 if let down = mouse(.rightMouseDown, at: point, in: window) { page.rightMouseDown(with: down) }
                 if let up = mouse(.rightMouseUp, at: point, in: window) { page.rightMouseUp(with: up) }
+            }
+        case "menuAt":
+            // menuAt <x> <y> <path> [item]: what a right click there in the first window offers, and that item picked. It never shows.
+            if let window = debugWindow, let x = Double(a1), let y = Double(a2) {
+                let point = NSPoint(x: x, y: window.frame.height - y)
+                guard let event = mouse(.rightMouseDown, at: point, in: window), let content = window.contentView else { return }
+                var view = content.superview?.hitTest(point) ?? content.hitTest(point), menu: NSMenu?
+                while let now = view, menu == nil { menu = now.menu(for: event); view = now.superview }
+                if let menu { menu.delegate?.menuNeedsUpdate?(menu); menu.update() }
+                write(menu?.items.map { $0.isSeparatorItem ? "-" : $0.title } ?? ["none"], to: args[nth: 3] ?? "")
+                let wanted = args.dropFirst(4).joined(separator: " ")
+                if !wanted.isEmpty, let menu, let i = menu.items.firstIndex(where: { $0.title == wanted }) { menu.performActionForItem(at: i) }
             }
         case "pageClick":
             // pageClick <x> <y>|space: a click in the page, in points from its top left, or the space bar, given to the page
@@ -1349,6 +1362,20 @@ final class DebugChannel {
             model.layout.windows[nth: Int(a1) ?? 0]?.tabs.map(\.id).forEach(model.closeTab)
         case "quit":
             RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } // off the main queue, as ⌘Q is
+        case "phoneCode":
+            // phoneCode <path>: shows a code for an iPhone, and writes the link in it.
+            PhoneDesk.shared.showCode()
+            write(PhoneDesk.shared.reception?.invite.link ?? "", to: a1)
+        case "phones?":
+            // phones? <path>: the phones connected, how each is reached, and iCloud's trouble.
+            let desk = PhoneDesk.shared
+            write(desk.phones.map { "\($0.name) \($0.id) near \(desk.near.contains($0.id)) heard \(desk.heard[$0.id]?.formatted(.iso8601) ?? "-")" }
+                + ["cloud \(PhoneDesk.hasCloud) problem \(desk.awayProblem ?? "-")"], to: a1)
+        case "phoneCloud":
+            // phoneCloud <path>: plays a phone that's out, through iCloud alone, and writes how long each thing took.
+            Task { await self.phoneCloud(a1) }
+        case "phoneRemove":
+            PhoneDesk.shared.phones.forEach { PhoneDesk.shared.remove($0.id) }
         case "quitNow":
             // As ⌘Q, without asking about running commands or unsaved files.
             app?.quitWithoutAsking = true
@@ -1478,6 +1505,76 @@ final class DebugChannel {
             savePNG(rep, to: path)
         }
     }
+
+    private func phoneCloud(_ path: String) async {
+        var lines: [String] = []
+        func did(_ what: String) { lines.append(what); write(lines.joined(separator: "\n") + "\n", to: path) }
+        func took(_ since: Date) -> String { Date().timeIntervalSince(since).formatted(.number.precision(.fractionLength(1))) + " s" }
+        PhoneDesk.shared.showCode()
+        guard let (join, pair) = try? PhoneDesk.shared.reception?.invite.accept(phone: "iCloud test") else { return did("no code") }
+        let cloud = CloudRoad(pair: pair.id)
+        var numbers = Numbering(), list: ChatList?, talk: Talk?, places: Places?, pictures: Pictures?, film: Film?
+        func look() async throws {
+            for parcel in try await cloud.look(mine: [Parcel.here]).sorted(by: { $0.number < $1.number }) where parcel.kind == .page {
+                if parcel.name == Parcel.list, let new = try? pair.open(ChatList.self, parcel, from: .mac) { list = new }
+                if parcel.name == Parcel.talk, let new = try? pair.open(Talk.self, parcel, from: .mac) { talk = new }
+                if parcel.name == Parcel.places, let new = try? pair.open(Places.self, parcel, from: .mac) { places = new }
+                if parcel.name == Parcel.pictures, let new = try? pair.open(Pictures.self, parcel, from: .mac) { pictures = new }
+                if parcel.name == Parcel.film, let new = try? pair.open(Film.self, parcel, from: .mac) { film = new }
+            }
+        }
+        func until(_ what: String, _ done: () -> Bool) async -> Bool {
+            let start = Date()
+            while Date().timeIntervalSince(start) < 60 {
+                do { try await look() } catch { did("\(what): \(error)"); if what == "gone" { return true } }
+                if done() { did("\(what) after \(took(start))"); return true }
+                try? await Task.sleep(for: .seconds(1.8))
+            }
+            did("\(what): never")
+            return false
+        }
+        do {
+            let start = Date()
+            try await cloud.join(join, number: numbers.next())
+            did("joined in \(took(start))")
+            guard await until("list", { list != nil }), let chat = list?.chats.first(where: { $0.state != .needsYou }) else { return }
+            func here() async throws { try await cloud.send(pair.page(Parcel.here, Here(isOpen: true, chat: chat.id, earlier: 0, phone: "iCloud test"), from: .phone, number: numbers.next())) }
+            try await here()
+            guard await until("talk", { talk?.isLoading == false }) else { return }
+            var queue = OrderQueue()
+            for n in 1...3 {
+                let order = queue.add(.say(chat: chat.id, "message \(n) by iCloud", photos: []))
+                try await here()
+                try await cloud.send(pair.order(order))
+                _ = await until("message \(n) heard") { list?.outcomes.contains { $0.id == order.id } == true }
+                _ = await until("message \(n) answered") { talk?.parts.contains { if case .said(let text, _) = $0.kind { text.contains("message \(n) by") } else { false } } == true }
+            }
+            var there = Here(isOpen: true, phone: "iCloud test")
+            there.place = Place.videos.rawValue
+            func at() async throws { there.at = Date(); try await cloud.send(pair.page(Parcel.here, there, from: .phone, number: numbers.next())) }
+            try await at()
+            if await until("places", { places?.videos.isEmpty == false }), let videos = places?.videos {
+                there.pictures = videos.compactMap(\.picture)
+                try await at()
+                _ = await until("pictures") { pictures?.all.isEmpty == false }
+                did("pictures \(pictures?.all.values.map(\.count) ?? [])")
+                if let first = videos.first(where: { $0.name.contains("tour") }) ?? videos.first {
+                    there.film = first.id
+                    there.filmHas = 0
+                    try await at()
+                    _ = await until("film") { film?.video == first.id }
+                    did("film \(film?.data.count ?? 0) bytes, \(film?.problem ?? "whole")")
+                }
+            }
+            do { try await cloud.subscribe([.needsYou: "A chat needs you", .done: "A chat is done"]); did("subscribed") } catch { did("subscribe: \(error)") }
+            do { try await cloud.listen(as: .phone); did("listens") } catch { did("listen: \(error)") }
+            do { try await cloud.tell(.done); did("told") } catch { did("tell: \(error)") }
+            PhoneDesk.shared.remove(pair.id)
+            _ = await until("gone") { false }
+        } catch { did("\(error)") }
+        did("over")
+    }
+
 }
 
 #endif

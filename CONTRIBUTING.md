@@ -56,6 +56,8 @@ Sources/Shannon/
 Sources/AtlastKit/       the browser: profiles, tabs, passwords, cards, ad blocker, Chrome import,
                          and what an AI can do in a page
 Sources/atlast-mcp/      the small program an AI's app starts to reach the browser, over a Unix socket
+Sources/PhoneLink/       the Mac and the iPhone app: what they say to each other, sealed, over the Wi-Fi and iCloud
+Phone/                   the iPhone app (open Phone/Shannon.xcodeproj)
 Tests/ShannonCoreTests/
 Tests/AtlastKitTests/
 docs/                    the docs, in Markdown; docs/WRITING.md says how they're written

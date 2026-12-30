@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         RoutineBook.shared.start(model)
         KeepAwake.shared.start(model)
+        PhoneDesk.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
         VideoShelf.shared.start(folder: model.supportFolder)
         #if DEBUG
@@ -137,6 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationDidBecomeActive(_ notification: Notification) {
         if let id = keyWindowID { model.seen(windowID: id, reason: "app activated") }
     }
+
+    /// iCloud, without a word to you: your iPhone asked for something (PhoneDesk).
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) { PhoneDesk.shared.woke() }
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { DebugLog.write("phone: iCloud can wake this Mac") }
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { DebugLog.write("phone: iCloud can't wake this Mac: \(error.localizedDescription)") }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

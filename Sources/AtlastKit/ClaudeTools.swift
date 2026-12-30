@@ -204,9 +204,11 @@ enum ClaudeTools {
             case "console_read":
                 let tab = try find(args, session)
                 try gate(tab)
-                let logs = try await tab.webView.evaluateJavaScript(
-                    "(() => { const l = window.__atlastConsole || []; window.__atlastConsole = []; return l.join('\\n'); })()",
-                    in: nil, contentWorld: .page) as? String ?? ""
+                let logs = try await PageAnswer.wait(upTo: pageLimit) {
+                    try await tab.webView.evaluateJavaScript(
+                        "(() => { const l = window.__atlastConsole || []; window.__atlastConsole = []; return l.join('\\n'); })()",
+                        in: nil, contentWorld: .page)
+                } as? String ?? ""
                 try gate(tab)
                 return text(logs.isEmpty ? "No console messages." : logs)
             case "run":
@@ -216,7 +218,7 @@ enum ClaudeTools {
             case "eval_js":
                 let tab = try find(args, session)
                 session.record("Running a script in \(tab.displayTitle)")
-                return text(stringify(try await pageCode(tab, args["code"] as? String ?? "")))
+                return text(stringify(try await pageCode(tab, args["code"] as? String ?? "", upTo: BrowserScript.longestLimit)))
             case "request_user":
                 let question = args["question"] as? String ?? "Can you help?"
                 let choices = args["choices"] as? [String] ?? []
@@ -477,12 +479,19 @@ enum ClaudeTools {
 
     // MARK: Scripts
 
+    /// How long a page may take to answer one of Atlast's own scripts, in seconds: they take a moment, 8 s at most.
+    static let pageLimit: Double = 60
+
     /// Runs one of Atlast's scripts in its private script world, after the shared setup.
     static func value(_ tab: BrowserTab, _ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
         try gate(tab)
         let answer: Any?
         do {
-            answer = try await tab.webView.callAsyncJavaScript(Automation.core + body, arguments: arguments, in: nil, contentWorld: .defaultClient)
+            answer = try await PageAnswer.wait(upTo: pageLimit) {
+                try await tab.webView.callAsyncJavaScript(Automation.core + body, arguments: arguments, in: nil, contentWorld: .defaultClient)
+            }
+        } catch let failure as ToolError {
+            throw failure
         } catch {
             let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
             throw ToolError(message: message.replacingOccurrences(of: "Error: ", with: ""))
@@ -513,7 +522,9 @@ enum ClaudeTools {
         try gate(tab)
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = NSNumber(value: min(1280, Double(tab.webView.bounds.width)))
-        let image = try await tab.webView.takeSnapshot(configuration: config)
+        guard let image = try await PageAnswer.wait(upTo: pageLimit, { try await tab.webView.takeSnapshot(configuration: config) }) as? NSImage else {
+            throw ToolError(message: "Could not capture the tab.")
+        }
         try gate(tab)
         guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
               let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.7]) else {

@@ -119,6 +119,8 @@ final class Connection {
     /// Who's there: asked of the Mac when it connects, and the same until it goes.
     private let caller: ClaudeCaller
     private var socket: LineSocket?
+    /// The calls it waits for, by their number.
+    private var calls: [String: Task<Void, Never>] = [:]
 
     init(fd: Int32, session: Session, browser: Browser, onClose: @escaping () -> Void) {
         self.session = session
@@ -129,8 +131,9 @@ final class Connection {
         if let folder = caller.folder, folder != "/" { session.name = URL(fileURLWithPath: folder).lastPathComponent }
         socket = LineSocket(fd, line: { [weak self] line in
             if let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { self?.handle(message) }
-        }, closed: {
+        }, closed: { [weak self] in
             session.end()
+            self?.calls.values.forEach { $0.cancel() }
             onClose()
         })
     }
@@ -166,17 +169,24 @@ final class Connection {
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let arguments = params["arguments"] as? [String: Any] ?? [:]
-            Task { [weak self] in
+            let key = Self.key(id)
+            calls[key] = Task { [weak self] in
                 guard let self, let browser = self.browser else { return }
                 let result = await ClaudeTools.call(name, arguments, session: self.session, browser: browser)
-                self.reply(id, result)
+                self.calls[key] = nil
+                if !Task.isCancelled { self.reply(id, result) }
             }
+        case "notifications/cancelled":
+            // Esc in the chat, or it stopped waiting: what it asked for stops too.
+            calls.removeValue(forKey: Self.key(params["requestId"]))?.cancel()
         default:
             if id != nil {
                 send(["jsonrpc": "2.0", "id": id!, "error": ["code": -32601, "message": "Method not found"]])
             }
         }
     }
+
+    private static func key(_ id: Any?) -> String { id.map { "\($0)" } ?? "" }
 
     private func reply(_ id: Any?, _ result: [String: Any]) {
         guard let id else { return }

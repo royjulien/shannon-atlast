@@ -75,6 +75,7 @@ private struct RoutineRow: View {
         if let project = routine.projectID.flatMap(model.project) { words += ", in \(project.name)" }
         if AIAccounts.shared.added.count > 1 { words += ", with \((routine.ai ?? .claude).name)" }
         if AtlastHost.profiles.count > 1, let profile = AtlastHost.profileName(model.profile(of: routine)) { words += ", as \(profile)" }
+        if routine.hidesRuns == true { words += ". Hidden from the sidebar" }
         return words
     }
 
@@ -111,6 +112,7 @@ private struct RoutineRow: View {
         Button("Run Now") { RoutineBook.shared.run(routine.id, in: windowID) }
         if let run { Button("Go to Its Last Run") { model.goTo(chat: run.id) } }
         Button(routine.paused ? "Turn Back On" : "Pause") { RoutineBook.shared.setPaused(routine.id, !routine.paused) }
+        Button(routine.hidesRuns == true ? "Show in the Sidebar" : "Hide from the Sidebar") { RoutineBook.shared.setHidden([routine.id], routine.hidesRuns != true) }
         Button("Change…", action: edit)
     }
 
@@ -210,8 +212,8 @@ struct RoutineDialog: View {
                     Text(nextRun).font(Look.label).foregroundStyle(.look(Look.muted))
                     Toggle(isOn: Binding(get: { draft.hidesRuns != true }, set: { draft.hidesRuns = $0 ? nil : true })) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Show its runs with my sessions").font(Look.body).foregroundStyle(.look(Look.text))
-                            Text("In its project, on the left. Off, you hear from it only when it needs you.")
+                            Text("Show it in the sidebar").font(Look.body).foregroundStyle(.look(Look.text))
+                            Text("With its project’s sessions. Off, it’s only under Scheduled, and comes up when it needs you.")
                                 .font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
                         }
                     }
