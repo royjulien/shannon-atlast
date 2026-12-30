@@ -246,7 +246,7 @@ final class MacLink {
         (isConnecting, joining) = (false, nil)
         if !isDemo { Self.shelf.save([]); store.clear() }
         pictures.clear()
-        film.stop()
+        film.clear()
         (isDemo, places, said, wishes, place) = (false, nil, nil, [], .chats)
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
         (queue, recent, told, newest) = (OrderQueue(), [:], [], Newest())

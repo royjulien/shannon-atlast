@@ -82,6 +82,12 @@ final class FilmReel {
 
     func stop() { (reel, state) = (nil, .none) }
 
+    /// The phone was disconnected: what it watched goes too.
+    func clear() {
+        stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     func take(_ open: @escaping @Sendable () -> Film?) {
         guard reel != nil else { return }
         let before = work

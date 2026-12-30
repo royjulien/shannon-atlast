@@ -18,6 +18,9 @@ Shannon Atlast has no account, no ads and no tracking. There's no Shannon server
 | Once a day | GitHub | A check for a new version of Shannon |
 | The right panel is open on a project that's on GitHub | GitHub | Questions about its pull requests, signed in as you |
 | Shannon is about to ask you for a star, and `gh` is on your Mac | GitHub | Whether you've given one already, signed in as you. Press **Star**, and the star is added. Stars are public |
+| Your iPhone is connected and you're away from its Wi-Fi *(next version)* | Apple, in your own iCloud | Your chats, locked with a key that only your iPhone and your Mac have |
+| A chat needs you or is done, and your iPhone wants to know *(next version)* | Apple | That one needs you or is done, and nothing more |
+| You open Settings, until the iPhone app is in the App Store *(next version)* | Apple | A question if it's there yet in your country |
 | You press **Install** for an AI | The maker of that AI. For Gemini, also nodejs.org and npm | A download |
 
 The first line is the big one. What you tell an AI goes to its maker, as it does in the AI's own app. Your plan and your settings there decide what they do with it.
@@ -50,9 +53,21 @@ On your Mac, your AI's own app decides what it may read and do. In a terminal it
 
 A web page can hold words meant to trick an AI. Keep accounts with a lot to lose, like your bank, in a profile that no project uses. See [The right account](../web-for-ai/right-account.md).
 
+## On your iPhone
+
+*(next version)*
+
+[Shannon on your iPhone](../start/iphone.md) collects nothing, like the one on your Mac. No ads, no tracking, no reports.
+
+- What it shows comes from your Mac: straight over your Wi-Fi, or through your own iCloud. Both ways it's locked with a key only the two have.
+- That key is in your iPhone's keychain and your Mac's. Disconnect the phone, and the key and everything in iCloud for it are gone.
+- The camera is used once, to scan the code on your Mac. The photos you pick go to your Mac, and from there to your AI, like anything you send it.
+- Face ID is your iPhone's own. The app only hears yes or no.
+- What it last showed, its pictures and the last 5 videos you watched stay on the phone, to open faster. They go when you disconnect it.
+
 ## Where things are kept
 
-Everything stays on your Mac.
+Everything stays on your Mac, and what your iPhone shows is a copy.
 
 | What | Where |
 | --- | --- |

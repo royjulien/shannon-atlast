@@ -63,4 +63,4 @@ seals (tested in `PhoneLinkTests`).
    test copy is a Mac that sleeps. A simulator never asks about the Wi-Fi: leaving the app and coming back while it
    says "Connecting to your Mac" does the same to it.
 
-**Last confirmed in sync with the code:** 2026-12-30, with the commit that added this file.
+**Last confirmed in sync with the code:** 2026-12-30, with version 0.2.49 (orders for designs, schedules and plugins, and `refuse` for one from a newer phone).

@@ -20,7 +20,7 @@ struct ConnectView: View {
             if !link.isConnecting {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Image(systemName: "laptopcomputer").accessibilityHidden(true)
-                    Text("On your Mac, open Shannon’s Settings and press **iPhone**. A code comes up.").font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text("On your Mac, open Shannon’s Settings and press **iPhone**. A code comes up.\nNo Shannon there yet? It’s free at [royjulien.github.io/shannon-atlast](https://royjulien.github.io/shannon-atlast/).").font(.subheadline).lineSpacing(3).tint(Ink.text).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 28)
                 Button { scans = true } label: { Label("Scan the Code", systemImage: "qrcode.viewfinder") }.buttonStyle(WideButton(isMain: true, height: 54)).padding(.top, 24)

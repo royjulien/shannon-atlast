@@ -14,6 +14,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 - [Install Shannon](start/install.md): Download the app, go through the 5 first steps, say yes to what you want, and keep it up to date by itself.
 - [Your first day](start/first-day.md): From opening the app to two AIs working at the same time, each signed in to its own account. No terminal needed.
 - [Bring over your things](start/bring-your-things.md): Move your browser, your open Terminal tabs and your Claude chats into Shannon. The old places keep their copy.
+- [Shannon on your iPhone](start/iphone.md): Read your chats, answer them and start new ones from your iPhone. The work goes on on your Mac.
 
 ## The window
 

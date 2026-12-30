@@ -1513,11 +1513,14 @@ final class DebugChannel {
         PhoneDesk.shared.showCode()
         guard let (join, pair) = try? PhoneDesk.shared.reception?.invite.accept(phone: "iCloud test") else { return did("no code") }
         let cloud = CloudRoad(pair: pair.id)
-        var numbers = Numbering(), list: ChatList?, talk: Talk?
+        var numbers = Numbering(), list: ChatList?, talk: Talk?, places: Places?, pictures: Pictures?, film: Film?
         func look() async throws {
             for parcel in try await cloud.look(mine: [Parcel.here]).sorted(by: { $0.number < $1.number }) where parcel.kind == .page {
                 if parcel.name == Parcel.list, let new = try? pair.open(ChatList.self, parcel, from: .mac) { list = new }
                 if parcel.name == Parcel.talk, let new = try? pair.open(Talk.self, parcel, from: .mac) { talk = new }
+                if parcel.name == Parcel.places, let new = try? pair.open(Places.self, parcel, from: .mac) { places = new }
+                if parcel.name == Parcel.pictures, let new = try? pair.open(Pictures.self, parcel, from: .mac) { pictures = new }
+                if parcel.name == Parcel.film, let new = try? pair.open(Film.self, parcel, from: .mac) { film = new }
             }
         }
         func until(_ what: String, _ done: () -> Bool) async -> Bool {
@@ -1545,6 +1548,23 @@ final class DebugChannel {
                 try await cloud.send(pair.order(order))
                 _ = await until("message \(n) heard") { list?.outcomes.contains { $0.id == order.id } == true }
                 _ = await until("message \(n) answered") { talk?.parts.contains { if case .said(let text, _) = $0.kind { text.contains("message \(n) by") } else { false } } == true }
+            }
+            var there = Here(isOpen: true, phone: "iCloud test")
+            there.place = Place.videos.rawValue
+            func at() async throws { there.at = Date(); try await cloud.send(pair.page(Parcel.here, there, from: .phone, number: numbers.next())) }
+            try await at()
+            if await until("places", { places?.videos.isEmpty == false }), let videos = places?.videos {
+                there.pictures = videos.compactMap(\.picture)
+                try await at()
+                _ = await until("pictures") { pictures?.all.isEmpty == false }
+                did("pictures \(pictures?.all.values.map(\.count) ?? [])")
+                if let first = videos.first(where: { $0.name.contains("tour") }) ?? videos.first {
+                    there.film = first.id
+                    there.filmHas = 0
+                    try await at()
+                    _ = await until("film") { film?.video == first.id }
+                    did("film \(film?.data.count ?? 0) bytes, \(film?.problem ?? "whole")")
+                }
             }
             do { try await cloud.subscribe([.needsYou: "A chat needs you", .done: "A chat is done"]); did("subscribed") } catch { did("subscribe: \(error)") }
             do { try await cloud.listen(as: .phone); did("listens") } catch { did("listen: \(error)") }

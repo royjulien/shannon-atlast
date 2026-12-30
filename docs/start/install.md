@@ -108,6 +108,6 @@ Your files, your Claude and ChatGPT accounts, and everything in Chrome and Safar
 
 ## Good to know
 
-- Shannon runs only on a Mac. There is no Windows, iPhone or iPad version.
+- Shannon runs on a Mac. There is no Windows version. [On your iPhone](iphone.md), an app shows the chats of your Mac *(next version)*.
 - A copy you [build yourself](../reference/build.md) never updates itself, and has no **Check for Updates…**.
 - **Settings › Get started** has all of this in one place: your Claude account, your old browser, your links and your permissions. **Help › Set Up Shannon…** opens it.
