@@ -29,6 +29,9 @@ DMG="$DIST/Shannon-$VERSION.dmg"
 
 [[ -n "$IDENTITY" ]] || { echo "No Developer ID Application identity found" >&2; exit 1; }
 grep -qE "^## ${VERSION//./\\.}( |$)" CHANGELOG.md || { echo "CHANGELOG.md has no ## $VERSION entry" >&2; exit 1; }
+# iCloud for the chats on your iPhone comes in a Developer ID profile (developer.apple.com, Profiles).
+CLOUD_PROFILE="${SHANNON_PROFILE:-signing/Shannon.provisionprofile}"
+[[ -f "$CLOUD_PROFILE" ]] || { echo "No Developer ID profile at $CLOUD_PROFILE" >&2; exit 1; }
 [[ -f "$SPARKLE_KEY" ]] || { echo "No update signing key at $SPARKLE_KEY" >&2; exit 1; }
 
 echo "==> tests"
@@ -51,10 +54,11 @@ lipo -create .build/rel-arm64/release/atlast-mcp .build/rel-x86_64/release/atlas
 
 echo "==> bundle + sign ($IDENTITY)"
 mkdir -p "$DIST"
-ATLAST_SHIM_BINARY=.build/atlast-mcp-universal SHANNON_APP="$APP" SHANNON_BINARY=.build/Shannon-universal SHANNON_SIGN_IDENTITY="$IDENTITY" SHANNON_HARDENED=1 \
+ATLAST_SHIM_BINARY=.build/atlast-mcp-universal SHANNON_APP="$APP" SHANNON_BINARY=.build/Shannon-universal SHANNON_SIGN_IDENTITY="$IDENTITY" SHANNON_HARDENED=1 SHANNON_PROFILE="$CLOUD_PROFILE" \
     SPARKLE_FRAMEWORK=.build/rel-arm64/release/Sparkle.framework SHANNON_FEED_URL="$FEED_URL" SHANNON_ED_KEY="$ED_PUBLIC" \
     scripts/bundle.sh --release
 codesign --verify --strict --deep --verbose=1 "$APP"
+codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q "iCloud.com.julienroy.shannon" || { echo "Signed without iCloud" >&2; exit 1; }
 
 echo "==> notarize app"
 mkdir -p "$DIST"
