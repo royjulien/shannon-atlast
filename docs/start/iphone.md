@@ -35,7 +35,7 @@ A card says what the chat last told you, and what it asks. Answer with the butto
 
 Rather have it another way? In the app's settings, **Look** can follow your iPhone or stay light or dark, and **Text and rows sized as on my Mac** can be off.
 
-Press `+` for a new chat. You pick the project and the AI, and you can add photos.
+Press `+` for a new chat. You pick the project and the AI, and you can add photos, or paste a screenshot you copied. That works in any message.
 
 The picture at the top right is your account: how much of your plan is used, which browser profile's chats you see, Claude's plugins, and the app's settings.
 

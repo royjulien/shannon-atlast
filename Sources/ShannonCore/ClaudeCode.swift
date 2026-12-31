@@ -282,6 +282,8 @@ public struct ClaudeUsage: Sendable, TranscriptReader {
     public var prompts = 0
     public var lastPromptAt: Date?
     public var lastReplyAt: Date?
+    /// When you or the AI last said something. The conversation's file says less: a chat that's only opened again writes in it too.
+    public var lastWordAt: Date? { [lastPromptAt, lastReplyAt].compactMap { $0 }.max() }
     public var lastTurnDuration: TimeInterval?
     /// When Claude last finished a turn (its `turn_duration` record).
     public var lastTurnEndAt: Date?
@@ -756,6 +758,10 @@ public struct AgentSnapshot: Equatable, Sendable {
     /// The model that answers: its last answer's, or the one it starts with.
     public var model: String? { usage?.model ?? starts?.model }
     public var effort: String? { usage?.effort ?? starts?.effort }
+
+    /// When something was last said in it. Its file's date only for one that began here: an AI that opens an old
+    /// conversation again writes in it before anyone says a word. Nil is better than that date.
+    public func lastWord(fileChanged: Date?) -> Date? { usage?.lastWordAt ?? (resumed ? nil : fileChanged) }
 
     /// "2 shells and 1 agent still running", when Claude answered with work left running.
     public var backgroundSummary: String? {

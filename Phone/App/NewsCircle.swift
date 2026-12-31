@@ -169,7 +169,7 @@ struct AskParts: View {
                 if let code = question.code { CodeText(code, wraps: true, on: Ink.page) }
                 AnswerPills(link: link, chat: chat.id, question: question, showsDetails: isWide, done: done)
                 if question.takesWords {
-                    if isWide || question.options.isEmpty { QuickField(prompt: question.options.isEmpty ? "Your answer" : "Something else") { link.give(.answer(chat: chat.id, question: question.id, $0)); done() } }
+                    if isWide || question.options.isEmpty { QuickField(prompt: question.options.isEmpty ? "Your answer" : "Something else") { words, _ in link.give(.answer(chat: chat.id, question: question.id, words)); done() } }
                 }
             } else {
                 Text(chat.asks ?? "It needs you").font(isWide ? .title3.weight(.semibold) : .body.weight(.semibold)).lineLimit(isWide ? 8 : 3)
@@ -221,7 +221,10 @@ struct Pill: ButtonStyle {
 struct QuickField: View {
     let prompt: String
     var isWriting: Binding<Bool>?
-    let send: (String) -> Void
+    /// An answer to a question is words only.
+    var takesPhotos = false
+    let send: (String, [Data]) -> Void
+    @State private var photos = Photos()
     @State private var draft = ""
     @State private var turn = 0
     @State private var isIn = false
@@ -229,17 +232,20 @@ struct QuickField: View {
     private var words: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            WordsField(text: $draft, turn: turn, name: prompt, isWriting: $isIn)
-                .overlay(alignment: .topLeading) { if draft.isEmpty { Text(prompt).foregroundStyle(Ink.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) } }
-                .padding(.vertical, 11).padding(.leading, 16)
-            Button("Send", systemImage: "arrow.up") {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                send(words)
-                draft = ""
-                turn += 1
+        VStack(alignment: .leading, spacing: 8) {
+            if takesPhotos { PhotoStrip(photos: photos) }
+            HStack(alignment: .bottom, spacing: 4) {
+                WordsField(text: $draft, turn: turn, name: prompt, isWriting: $isIn, photos: takesPhotos ? photos : nil)
+                    .overlay(alignment: .topLeading) { if draft.isEmpty { Text(prompt).foregroundStyle(Ink.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) } }
+                    .padding(.vertical, 11).padding(.leading, 16)
+                Button("Send", systemImage: "arrow.up") {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    send(words, takesPhotos ? photos.take() : [])
+                    draft = ""
+                    turn += 1
+                }
+                .labelStyle(.iconOnly).buttonStyle(RoundButton()).disabled(photos.isLoading || (words.isEmpty && (!takesPhotos || photos.chosen.isEmpty)))
             }
-            .labelStyle(.iconOnly).buttonStyle(RoundButton()).disabled(words.isEmpty)
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Ink.raised))

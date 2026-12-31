@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.59
+
+For the iPhone app:
+
+- The time beside a chat is when something was last said in it. After Shannon opened again, every chat said the same few minutes, and the cards were out of order.
+- The end of a chat shows what its last answer made. Pages and designs from earlier answers stayed there under everything that came after. They're in the Library.
+- With the next version of the iPhone app: paste a picture or a screenshot into a message, in a chat, on a card, in a new chat and in Design.
+
 ## 0.2.58
 
 New:

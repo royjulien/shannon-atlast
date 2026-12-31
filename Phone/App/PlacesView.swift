@@ -121,7 +121,7 @@ struct DesignPlace: View {
     @AppStorage("profile") private var profile = ""
     @State private var words = ""
     @State private var photos = Photos()
-    @FocusState private var isWriting: Bool
+    @State private var isWriting = false
 
     private var designs: [Places.Thing] { (link.places?.things ?? []).filter { $0.kind == .design } }
     private var projects: [ChatList.Project] { link.list?.projects(in: profile) ?? [] }
@@ -134,7 +134,8 @@ struct DesignPlace: View {
         PlacePage("Design") { SearchButton() } content: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("What should Claude draw?").fontWeight(.semibold)
-                TextField("What should Claude draw?", text: $words, prompt: Text("Say it in your own words. A page, a poster, a new screen for your app.").foregroundStyle(Ink.faint), axis: .vertical).lineLimit(3...8).focused($isWriting)
+                WordsField(text: $words, turn: 0, name: "What should Claude draw?", isWriting: $isWriting, leads: true, lines: 3...8, photos: photos)
+                    .overlay(alignment: .topLeading) { if words.isEmpty { Text("Say it in your own words. A page, a poster, a new screen for your app.").foregroundStyle(Ink.faint).allowsHitTesting(false).accessibilityHidden(true) } }
                 PhotoStrip(photos: photos).padding(.horizontal, -8)
                 HStack(spacing: 4) {
                     Menu {

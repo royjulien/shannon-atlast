@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Where you write: a message, or the answer to what it asks.
 struct Composer: View {
@@ -31,7 +32,7 @@ struct Composer: View {
             PhotoStrip(photos: photos)
             HStack(alignment: .bottom, spacing: 4) {
                 if question == nil { PhotoButton(photos: photos) }
-                WordsField(text: $draft, turn: turn, name: prompt)
+                WordsField(text: $draft, turn: turn, name: prompt, photos: question == nil ? photos : nil)
                     .overlay(alignment: .topLeading) {
                         if draft.isEmpty { Text(prompt).foregroundStyle(Ink.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
                     }
@@ -74,7 +75,11 @@ struct WordsField: UIViewRepresentable {
     let turn: Int
     let name: String
     var isWriting: Binding<Bool>?
-    private static let mostLines: CGFloat = 7
+    /// `isWriting` also brings the keyboard, and takes it away.
+    var leads = false
+    var lines: ClosedRange<CGFloat> = 1...7
+    /// Where a picture you paste goes. Nil: it takes words only.
+    var photos: Photos?
 
     func makeUIView(context: Context) -> Box { let box = Box(); box.renew(context.coordinator); return box }
     func makeCoordinator() -> Writer { Writer(self) }
@@ -85,19 +90,38 @@ struct WordsField: UIViewRepresentable {
         if writer.turn != turn { writer.turn = turn; box.renew(writer) }
         if box.words.written != text { box.words.text = text }
         box.words.accessibilityLabel = name
+        box.words.photos = photos
+        if leads, let isWriting { box.lead(isWriting.wrappedValue) }
     }
 
     func sizeThatFits(_ size: ProposedViewSize, uiView box: Box, context: Context) -> CGSize? {
         guard let width = size.width, width.isFinite, width > 0 else { return nil }
         let line = box.words.font?.lineHeight ?? 20, all = box.words.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: ceil(min(max(all, line), line * Self.mostLines)))
+        return CGSize(width: width, height: ceil(min(max(all, line * lines.lowerBound), line * lines.upperBound)))
     }
 
     final class Box: UIView {
-        private(set) var words = UITextView()
+        private(set) var words = Words()
+        private var isLed = false, wants = false
+
+        /// Only a change moves the keyboard: put away by hand, it stays away.
+        func lead(_ on: Bool) {
+            guard on != isLed else { return }
+            isLed = on
+            guard on != words.isFirstResponder else { return }
+            wants = on && window == nil
+            // Not while the screen is being put together.
+            DispatchQueue.main.async { [self] in if isLed, window != nil { words.becomeFirstResponder() } else if !isLed { words.resignFirstResponder() } }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if wants, window != nil { wants = false; words.becomeFirstResponder() }
+        }
 
         func renew(_ writer: Writer) {
-            let old = words, new = UITextView()
+            let old = words, new = Words()
+            new.photos = old.photos
             new.font = .preferredFont(forTextStyle: .body)
             new.adjustsFontForContentSizeCategory = true
             new.textColor = UIColor(Ink.text)
@@ -113,6 +137,28 @@ struct WordsField: UIViewRepresentable {
             // Before the old one goes, so the keyboard stays up.
             if old.isFirstResponder { new.becomeFirstResponder() }
             old.removeFromSuperview()
+        }
+    }
+
+    /// A picture you paste goes with the message, as a photo you pick. By itself the field doesn't even offer Paste for one.
+    final class Words: UITextView {
+        var photos: Photos?
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(paste(_:)), photos != nil, UIPasteboard.general.hasImages { return true }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_ sender: Any?) {
+            let board = UIPasteboard.general
+            guard let photos, board.hasImages, !Self.hasWords(board) else { return super.paste(sender) }
+            photos.add(board.itemProviders)
+        }
+
+        /// Words with a picture among them are pasted as words. A picture copied from a page brings its address along, which isn't.
+        private static func hasWords(_ board: UIPasteboard) -> Bool {
+            guard board.hasStrings, let text = board.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return false }
+            return text.contains(where: \.isWhitespace) || URL(string: text)?.scheme == nil
         }
     }
 
@@ -150,7 +196,10 @@ struct RoundButton: ButtonStyle {
 final class Photos {
     struct Photo: Identifiable { let id = UUID(); let data: Data; let small: UIImage }
     private(set) var chosen: [Photo] = []
-    private(set) var isLoading = false
+    private var loads = 0
+    var isLoading: Bool { loads > 0 }
+    /// Why one isn't there.
+    private(set) var problem: String?
     static let most = 6
 
     var picked: [PhotosPickerItem] = [] {
@@ -158,19 +207,33 @@ final class Photos {
             guard !picked.isEmpty else { return }
             let items = picked
             picked = []
-            isLoading = true
-            Task {
-                for item in items {
-                    guard chosen.count < Self.most, let data = try? await item.loadTransferable(type: Data.self), let photo = await Self.fit(data) else { continue }
-                    chosen.append(photo)
-                }
-                isLoading = false
-            }
+            add(items.map { item in { try? await item.loadTransferable(type: Data.self) } })
         }
     }
 
-    func remove(_ id: UUID) { chosen.removeAll { $0.id == id } }
-    func take() -> [Data] { defer { chosen = [] }; return chosen.map(\.data) }
+    /// What you copied somewhere else.
+    func add(_ copied: [NSItemProvider]) {
+        add(copied.compactMap { item in
+            guard let type = item.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else { return nil }
+            return { await withCheckedContinuation { done in _ = item.loadDataRepresentation(forTypeIdentifier: type) { data, _ in done.resume(returning: data) } } }
+        })
+    }
+
+    private func add(_ all: [() async -> Data?]) {
+        problem = all.isEmpty ? "That picture couldn’t be added." : nil
+        guard !all.isEmpty else { return }
+        loads += 1
+        Task {
+            for load in all {
+                guard chosen.count < Self.most else { problem = "\(Self.most) pictures at most in one message."; break }
+                if let data = await load(), let photo = await Self.fit(data) { chosen.append(photo) } else { problem = "That picture couldn’t be added." }
+            }
+            loads -= 1
+        }
+    }
+
+    func remove(_ id: UUID) { chosen.removeAll { $0.id == id }; problem = nil }
+    func take() -> [Data] { defer { chosen = []; problem = nil }; return chosen.map(\.data) }
 
     /// 2000 points across is as much as the AIs look at. Drawn again, so where it was taken doesn't go along.
     private static func fit(_ data: Data) async -> Photo? {
@@ -202,6 +265,7 @@ struct PhotoButton: View {
 struct PhotoStrip: View {
     let photos: Photos
     var body: some View {
+        if let problem = photos.problem { Text(problem).font(.footnote).foregroundStyle(Ink.danger).padding(.horizontal, 14).padding(.top, 8) }
         if !photos.chosen.isEmpty || photos.isLoading {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {

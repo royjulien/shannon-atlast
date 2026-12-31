@@ -10,7 +10,7 @@ struct NewChatView: View {
     @AppStorage("newChatProject") private var chosen = ""
     @AppStorage("profile") private var profile = ""
     @State private var ai = ""
-    @FocusState private var isWriting: Bool
+    @State private var isWriting = false
 
     private var projects: [ChatList.Project] { link.list?.projects(in: profile) ?? [] }
     private var ais: [ChatList.AI] { link.list?.ais ?? [] }
@@ -22,7 +22,8 @@ struct NewChatView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
-                    TextField("What do you want done?", text: $text, prompt: Text("What do you want done?").foregroundStyle(Ink.faint), axis: .vertical).lineLimit(5...12).focused($isWriting)
+                    WordsField(text: $text, turn: 0, name: "What do you want done?", isWriting: $isWriting, leads: true, lines: 5...12, photos: photos)
+                    .overlay(alignment: .topLeading) { if text.isEmpty { Text("What do you want done?").foregroundStyle(Ink.faint).allowsHitTesting(false).accessibilityHidden(true) } }
                     PhotoStrip(photos: photos).padding(.horizontal, -8)
                     PhotoButton(photos: photos, isWide: true)
                 }
