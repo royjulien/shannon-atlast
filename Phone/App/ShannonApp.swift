@@ -9,7 +9,7 @@ struct ShannonApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var link = MacLink.shared
     @State private var lock = Lock.shared
-    @AppStorage("look") private var look = Look.automatic
+    @AppStorage("look") private var look = Look.mac
 
     var body: some Scene {
         WindowGroup {
@@ -18,7 +18,7 @@ struct ShannonApp: App {
             }
             .foregroundStyle(Ink.text)
             .tint(Ink.text)
-            .preferredColorScheme(look.scheme)
+            .preferredColorScheme(look.scheme(link.list?.look))
             .overlay { if lock.covers(phase) { LockView(lock: lock) } }
             // The code, seen with the Camera app. A link in a web page can't take you from your own Mac to another.
             .onOpenURL { if link.pair == nil || link.isGone { link.connect(to: $0.absoluteString) } }
@@ -33,6 +33,7 @@ struct ShannonApp: App {
 final class Delegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        SignInShelf.finishForgetting()
         if MacLink.shared.pair != nil { application.registerForRemoteNotifications() }
         return true
     }

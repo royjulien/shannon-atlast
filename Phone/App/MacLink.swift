@@ -57,6 +57,8 @@ final class MacLink {
     let pictures = PictureShelf()
     let film = FilmReel()
     let sight = MacSight()
+    let signIns = SignInShelf()
+    let folds = FoldShelf()
 
     @ObservationIgnored private var queue = OrderQueue()
     /// Done or on their way, to say what came of them.
@@ -81,6 +83,7 @@ final class MacLink {
     private let store = Store()
 
     private init() {
+        signIns.say = { [weak self] in self?.sayHere() }
         #if DEBUG
         if Demo.isWanted { showExample(); grow(); return }
         #endif
@@ -249,7 +252,8 @@ final class MacLink {
         pictures.clear()
         film.clear()
         sight.close()
-        if !isDemo { WebPage.forgetEverything(); PageView.forgetChoices() }
+        signIns.leave()
+        if !isDemo { WebPage.forgetEverything(); PageView.forgetChoices(); folds.clear() }
         (isDemo, places, said, wishes, place) = (false, nil, nil, [], .chats)
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
         (queue, recent, told, newest) = (OrderQueue(), [:], [], Newest())
@@ -324,7 +328,7 @@ final class MacLink {
         } catch {
             switch error as? CloudRoad.Trouble {
             case .noAccount: trouble = "Sign in to iCloud on this iPhone to reach your Mac when you’re out."
-            case .gone: if joining == nil, finder?.line == nil { isGone = true }
+            case .gone: if joining == nil, finder?.line == nil, !isGone { isGone = true; WebPage.forgetEverything() }
             case .wait(let seconds): waitsUntil = Date().addingTimeInterval(min(60, seconds))
             default: waitsUntil = Date().addingTimeInterval(3) // no internet, most often
             }
@@ -339,6 +343,14 @@ final class MacLink {
         await look(pair)
         flush()
         return list != before
+    }
+
+    /// Where a page opened from this chat gets its sign-ins; nil when the Mac gives none.
+    func signInSource(for chat: UUID?) -> SignInSource? {
+        guard let pair, !isDemo, list?.givesSignIns == true else { return nil }
+        let guess = list?.chats.first { $0.id == chat }?.profile ?? list?.profiles.first?.id
+        // Through iCloud it takes the Mac a look or two. One that isn't there isn't waited for.
+        return SignInSource(shelf: signIns, pair: pair.id, chat: chat, guess: guess, patience: reach == .near ? .seconds(4) : reach == .silent ? .seconds(1) : .seconds(14))
     }
 
     // MARK: What the phone says of itself
@@ -362,6 +374,7 @@ final class MacLink {
         here.pictures = pictures.wanted
         if let wanted = film.wanted { (here.film, here.filmHas) = (wanted.video, wanted.has) }
         here.sight = sight.asked
+        here.signIns = signIns.wanted
         return try? pair.page(Parcel.here, here, from: .phone, number: number)
     }
 
@@ -412,7 +425,7 @@ final class MacLink {
             guard let new = try? pair.open(ChatList.self, parcel, from: .mac) else { return }
             if isConnecting { connected(pair) }
             guard newest.takes(parcel.name, parcel.number) else { return }
-            if list != new { list = new }
+            if list != new { list = new; folds.hear(new) }
             isGone = false
             // It has read what this phone said last, or nearly: it's awake.
             if finder?.line != nil { reach = .near; askedAt = nil }
@@ -431,6 +444,9 @@ final class MacLink {
         case Parcel.sight:
             guard newest.takes(parcel.name, parcel.number), let new = try? pair.open(Sight.State.self, parcel, from: .mac) else { return }
             sight.take(new)
+        case Parcel.signIns:
+            guard newest.takes(parcel.name, parcel.number), let new = try? pair.open(SignedIn.self, parcel, from: .mac) else { return }
+            signIns.take(new)
         case Parcel.view:
             sight.take(parcel.number) { try? pair.open(Sight.View.self, parcel, from: .mac) }
         case Parcel.talk:

@@ -45,6 +45,11 @@ struct PageView: View {
     @State private var size = CGSize.zero
     /// The sign-in was waved away: you'd rather sign in here.
     @State private var signsInHere = false
+    /// The Mac's sign-ins were put in place once more; and you pressed iPhone.
+    @State private var triedAgain = false
+    @State private var choseHere = false
+    /// It went to the Mac by itself: back again if you aren't signed in there either.
+    @State private var wentByItself = false
 
     enum Side: String { case phone, mac, example }
 
@@ -89,6 +94,26 @@ struct PageView: View {
         }
         #endif
         .onDisappear { web.close() }
+        .onChange(of: sight.state) { meetMacsSignIn() }
+        .task(id: side == .phone && web.asksSignIn && !web.isLoading) { await meetSignIn() }
+    }
+
+    /// Your Mac is signed in there and the phone isn't: it's put right once, and else the Mac shows it. Not when you chose
+    /// the phone yourself, to sign in on it.
+    private func meetSignIn() async {
+        // On the way through a sign-in page, most often.
+        guard side == .phone, web.asksSignIn, !web.isLoading, (try? await Task.sleep(for: .seconds(1.2))) != nil, canUseMac, !signsInHere, web.macHasSignIns else { return }
+        if !triedAgain {
+            triedAgain = true
+            if await web.signInAgain() { return }
+        }
+        if side == .phone, !choseHere { wentByItself = true; show(.mac) }
+    }
+
+    private func meetMacsSignIn() {
+        guard wentByItself, side == .mac, let state = sight.state, !state.isLoading, let now = URL(string: state.address), let first = URL(string: opened.address) else { return }
+        wentByItself = false
+        if Sight.isSignIn(now, title: state.title, from: first) { choseHere = true; show(.phone) }
     }
 
     // MARK: Which of the two
@@ -100,7 +125,8 @@ struct PageView: View {
         guard size.width > 0 else { return }
         if link.isDemo, opened.picture != nil { side = .example; return }
         let chosen = (UserDefaults.standard.dictionary(forKey: Self.chosenKey) as? [String: String])?[host ?? ""].flatMap(Side.init(rawValue:))
-        show(isOnMac ? .mac : canUseMac ? chosen ?? (Sight.isBetterOnMac(opened.address) ? .mac : .phone) : .phone)
+        choseHere = chosen == .phone
+        show(isOnMac ? .mac : canUseMac ? chosen ?? (link.signInSource(for: opened.chat) == nil && Sight.isBetterOnMac(opened.address) ? .mac : .phone) : .phone)
     }
 
     private func show(_ new: Side) {
@@ -111,7 +137,7 @@ struct PageView: View {
             sight.close()
             link.sayHereSoon()
             guard web.webView == nil, let url = URL(string: now.flatMap { Sight.isOnMac($0) ? nil : $0 } ?? opened.address) else { return }
-            web.open(url, isWide: isWide)
+            web.open(url, isWide: isWide, signIns: link.signInSource(for: opened.chat))
         case .mac:
             // Where you were on the phone, unless that's the sign-in you came up against.
             let now = web.asksSignIn ? nil : web.url?.absoluteString
@@ -125,6 +151,7 @@ struct PageView: View {
     /// You chose: the same next time for this site.
     private func choose(_ new: Side) {
         guard new != side else { return }
+        choseHere = new == .phone
         if let host {
             var all = UserDefaults.standard.dictionary(forKey: Self.chosenKey) as? [String: String] ?? [:]
             all[host] = new.rawValue
@@ -218,13 +245,13 @@ struct PageView: View {
     // MARK: On the phone
 
     @ViewBuilder private var onPhone: some View {
-        WebPageView(page: web).opacity(web.problem == nil ? 1 : 0)
+        WebPageView(view: web.webView).opacity(web.problem == nil ? 1 : 0)
         if let problem = web.problem {
             Says("The page didn’t open", problem) {
                 Button("Try Again") { web.reload() }.buttonStyle(WideButton(isMain: true))
                 if canUseMac { Button("Show It from Your Mac") { choose(.mac) }.buttonStyle(WideButton()) }
             }
-        } else if web.asksSignIn, canUseMac, !signsInHere {
+        } else if web.asksSignIn, canUseMac, !signsInHere, choseHere || !web.macHasSignIns {
             hint("Signed in on your Mac?", "Show It from Your Mac", { choose(.mac) }) { signsInHere = true }
         }
     }
@@ -296,7 +323,7 @@ final class Tried {
     static let shared = Tried()
     var said = ""
 
-    static func follow(_ way: Way) async {
+    static func follow(_ way: Way, _ link: MacLink) async {
         guard let path = ProcessInfo.processInfo.environment["SHANNON_DO"] else { return }
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(200))
@@ -305,6 +332,8 @@ final class Tried {
             let words = new.split(separator: " ").map(String.init)
             guard words.count > 1 else { continue }
             if words[1] == "page", words.count > 2 { way.shown = .page(Opened(words[2], chat: words.count > 3 ? UUID(uuidString: words[3]) : way.path.last)) }
+            if words[1] == "fold", words.count > 2 { link.folds.toggle(words[2], onMac: link.list?.folds[words[2]] ?? false) }
+            if words[1] == "disconnect" { link.disconnect() }
             if words[1] == "link", words.count > 2, let url = URL(string: words[2]) { _ = way.open(url) }
             if words[1] == "chat", words.count > 2, let id = UUID(uuidString: words[2]) { way.go(to: id) }
         }

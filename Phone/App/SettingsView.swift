@@ -10,13 +10,16 @@ struct SettingsView: View {
     @State private var asks = false
     @Bindable private var lock = Lock.shared
 
-    @AppStorage("look") private var look = Look.automatic
+    @AppStorage("look") private var look = Look.mac
+    @AppStorage(MacSize.key) private var sizedAsMac = true
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Heading("Look").padding(.bottom, 10)
                 Segments(name: "Look", all: Look.allCases.map { ($0, $0.name) }, chosen: $look)
+                Box { Toggle("Text and rows sized as on my Mac", isOn: $sizedAsMac).boxRow() }.padding(.top, 12)
+                note("Changes with the size of the sidebar and the chats there, and Smaller rows in its Appearance settings.")
                 Heading("Notifications").padding(.top, 28).padding(.bottom, 10)
                 Box {
                     if allowed == .authorized {
@@ -62,13 +65,6 @@ struct SettingsView: View {
     private func note(_ words: String) -> some View { Text(words).font(.subheadline).foregroundStyle(Ink.muted).padding(.horizontal, 16).padding(.top, 10) }
 
     private func check() async { allowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
-}
-
-/// Light, dark, or as the iPhone is.
-enum Look: String, CaseIterable {
-    case automatic, light, dark
-    var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-    var scheme: ColorScheme? { switch self { case .automatic: nil; case .light: .light; case .dark: .dark } }
 }
 
 /// Face ID before the chats show, if you want it, and nothing of them in the list of open apps.

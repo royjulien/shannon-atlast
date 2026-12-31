@@ -63,6 +63,7 @@ A web page can hold words meant to trick an AI. Keep accounts with a lot to lose
 - That key is in your iPhone's keychain and your Mac's. Disconnect the phone, and the key and everything in iCloud for it are gone.
 - The camera is used once, to scan the code on your Mac. The photos you pick go to your Mac, and from there to your AI, like anything you send it.
 - A page your Mac opens for your phone comes as a picture, locked with that same key. When you close it, the picture goes from iCloud too. A page your iPhone opens itself goes from the website to your phone, like in Safari.
+- So you don't sign in again, your Mac gives your phone the cookies of the site you open there, and only of that one. They're locked with the same key, stay in the app on your phone, and go when you disconnect it. Away from your Wi-Fi they pass through your iCloud, and are written over once they have arrived. Your passwords and cards are never sent. **Settings › iPhone › Sign in to sites on your phone** turns this off.
 - Nothing of a private window goes to the phone, and no file outside a chat's own folders or your Mac's temporary folder.
 - Face ID is your iPhone's own. The app only hears yes or no.
 - What it last showed, its pictures and the last 5 videos you watched stay on the phone, to open faster. They go when you disconnect it.

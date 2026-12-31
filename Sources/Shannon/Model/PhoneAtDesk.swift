@@ -79,6 +79,7 @@ final class PhoneAtDesk {
         pictured = [:]
         sight?.toldNear = nil
         sight?.viewNear = 0
+        gave = nil
         new.onParcel = { [weak self] in self?.got($0) }
         new.onEnd = { [weak self, weak new] in
             guard let self, line === new else { return }
@@ -167,6 +168,7 @@ final class PhoneAtDesk {
             if said.film != filming?.id { filming?.work?.cancel(); filming = nil }
             if filming?.sent == nil { filming?.sent = said.filmHas ?? 0 }
             lookOut()
+            giveSignIns()
             changed?()
         case .order:
             do {
@@ -308,6 +310,7 @@ final class PhoneAtDesk {
         }
         film()
         lookOut()
+        giveSignIns()
 
         if let line, !line.isBehind {
             if list != nearShown.list, let page = page(Parcel.list, list) { line.send(page); nearShown.list = list }
@@ -514,6 +517,57 @@ final class PhoneAtDesk {
         }
     }
 
+    /// Whose sign-ins a page is opened with: its chat's, or, from the Library, the project's it was made in.
+    private func profile(for address: String, from chat: UUID?) -> String? {
+        if let place = chat.flatMap({ model.layout.location(ofPane: $0) }) {
+            return place.tab.browserProfile ?? model.project(ofTab: place.tab)?.browserProfile ?? model.atlast(place.windowID).homeProfileID
+        }
+        guard let folder = ClaudeLibrary.shared.things.first(where: { $0.url.absoluteString == address })?.folder else { return nil }
+        return Project.holding(folder: folder, in: model.projects)?.browserProfile
+    }
+
+    // MARK: Signed in on the phone too
+
+    /// The last ones asked for that went, and whether iCloud still holds them.
+    private var gave: UUID?
+    private var giving = false
+    private var signInsInCloud = false
+
+    /// The sign-ins of the site you go to on the phone: that site's alone, once each time they're asked for.
+    private func giveSignIns() {
+        guard isWatched, PhoneDesk.shared.givesSignIns, let wanted = here?.signIns else {
+            // They have arrived, or nobody waits for them.
+            if signInsInCloud, !giving, let cloud, Date() > cloudWaits, let empty = page(Parcel.signIns, SignedIn.none) {
+                giving = true
+                Task { [weak self] in
+                    do { try await cloud.send(empty); self?.signInsInCloud = false } catch { self?.trouble(error) }
+                    self?.giving = false
+                }
+            }
+            return
+        }
+        guard gave != wanted.id, !giving, line != nil || Date() > cloudWaits else { return }
+        giving = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { giving = false }
+            var new = SignedIn(id: wanted.id, profile: nil, site: "", cookies: [])
+            let place = wanted.chat.flatMap { self.model.layout.location(ofPane: $0) }
+            // Nothing of a private window goes to the phone.
+            if place.map({ self.model.atlast($0.windowID).isPrivate }) != true, let url = URL(string: wanted.address), let host = url.host(), !Sight.isOnMac(wanted.address) {
+                let site = SignedIn.site(of: host)
+                let its = await AwayPage.signIns(for: url, profile: wanted.profile ?? profile(for: wanted.address, from: wanted.chat)) { SignedIn.goes($0.name, $0.domain, to: site) }
+                new = SignedIn(id: wanted.id, profile: its.profile, site: site, cookies: its.cookies.map { SignedIn.Cookie($0) })
+                DebugLog.write("phone: \(new.cookies.count) cookies for a site it opened")
+            }
+            guard let parcel = await seal(Parcel.signIns, new), here?.signIns?.id == wanted.id else { return }
+            if let line { line.send(parcel); gave = wanted.id } else if let cloud {
+                signInsInCloud = true
+                do { try await cloud.send(parcel); gave = wanted.id } catch { trouble(error) }
+            }
+        }
+    }
+
     private func open(_ wanted: Sight.Wanted) async -> AwayPage {
         let size = CGSize(width: wanted.size.width, height: wanted.size.height)
         let place = wanted.chat.flatMap { model.layout.location(ofPane: $0) }
@@ -521,8 +575,7 @@ final class PhoneAtDesk {
         if let place, model.atlast(place.windowID).isPrivate { return .none("This page can’t be shown on your phone.") }
         let project = place.flatMap { model.project(ofTab: $0.tab) }
         if let url = URL(string: wanted.address), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            let profile = place.flatMap { $0.tab.browserProfile ?? project?.browserProfile ?? model.atlast($0.windowID).homeProfileID }
-            return await .open(url, profile: profile, size: size)
+            return await .open(url, profile: profile(for: wanted.address, from: wanted.chat), size: size)
         }
         guard let place, let chat = wanted.chat else { return .none("The chat this file is from was closed on your Mac.") }
         let folders = [model.agents[chat]?.cwd ?? place.tab.pane(chat)?.cwd, project?.folder].compactMap { $0 }, reference = wanted.address

@@ -35,6 +35,9 @@ final class PhoneDesk {
         }
     }
 
+    /// A page you open on the phone gets the sign-ins of its site from this Mac's browser.
+    var givesSignIns = UserDefaults.standard.object(forKey: "phoneSignIns") as? Bool ?? true { didSet { UserDefaults.standard.set(givesSignIns, forKey: "phoneSignIns") } }
+
     static let macName = (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
     /// Signed for iCloud. Without it, `CKContainer` would stop the app.
     static let hasCloud: Bool = {

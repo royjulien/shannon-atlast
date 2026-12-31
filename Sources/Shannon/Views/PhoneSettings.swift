@@ -19,6 +19,9 @@ struct PhoneSettings: View {
                     SettingsLine("Keep this Mac awake while it’s plugged in", "A Mac that sleeps can’t answer your phone. The screen still turns off.") {
                         Toggle("Keep this Mac awake while it’s plugged in", isOn: Binding { desk.staysAwake } set: { desk.staysAwake = $0 }).settingsSwitch()
                     }
+                    SettingsLine("Sign in to sites on your phone", "A page you open there gets that site’s sign-in from this Mac’s browser. Off, you sign in on the phone, or see the page through your Mac.") {
+                        Toggle("Sign in to sites on your phone", isOn: Binding { desk.givesSignIns } set: { desk.givesSignIns = $0 }).settingsSwitch()
+                    }
                 }
             }
         }

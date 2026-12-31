@@ -5,6 +5,9 @@ struct ChatsPlace: View {
     let link: MacLink
     @Environment(Way.self) private var way
     @AppStorage("profile") private var profile = ""
+    @AppStorage(MacSize.key) private var sizedAsMac = true
+    /// What the iPhone's own text size makes of a point.
+    @ScaledMetric(relativeTo: .body) private var unit = 1.0
 
     private var list: ChatList { link.list ?? ChatList() }
     /// The one picked, if the Mac still has it.
@@ -26,10 +29,10 @@ struct ChatsPlace: View {
             ReachCard(link: link).padding(.top, link.reach == .silent ? 20 : 0)
             ForEach(homeless, id: \.self) { chat in ProblemCard(text: link.problems[chat] ?? "") { link.dismissProblem(chat) }.padding(.top, 12) }
             ForEach(link.sent.filter { $0.chat == nil || ($0.again != nil && isGone($0.chat)) }) { StartingRow(link: link, new: $0).padding(.top, 14) }
-            VStack(spacing: 12) {
-                ForEach(asking) { chat in AskingCard(link: link, chat: chat, project: list.projects.first { $0.id == chat.project }?.name) }
+            if !asking.isEmpty { heading("Needs you").padding(.top, size.above) }
+            VStack(spacing: size.isCompact ? 8 : 12) {
+                ForEach(asking) { chat in AskingCard(link: link, chat: chat, size: size, project: list.projects.first { $0.id == chat.project }?.name) }
             }
-            .padding(.top, asking.isEmpty ? 0 : 20)
             if chats.isEmpty, link.sent.isEmpty {
                 VStack(spacing: 10) {
                     Text("No chats yet").font(Ink.title(24))
@@ -38,28 +41,20 @@ struct ChatsPlace: View {
                 }
                 .frame(maxWidth: .infinity).padding(.top, 90)
             }
-            ForEach(groups) { group in
+            ForEach(list.projects.filter { shown == nil || $0.profiles.contains(shown ?? "") }) { section($0) }
+            let others = rest.filter { !$0.isRun && !isKnown($0.project) }, runs = rest.filter { $0.isRun && !isKnown($0.project) }
+            if !others.isEmpty || !runs.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 10) {
-                        if let color = group.color { RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 10, height: 10) }
-                        Heading(group.title)
-                        Spacer(minLength: 0)
-                        if let project = group.project {
-                            Button { way.sheet = .new(project: project) } label: {
-                                Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.muted).frame(width: 44, height: 44).contentShape(.rect)
-                            }
-                            .buttonStyle(.plain).padding(.trailing, -12).accessibilityLabel("New chat in \(group.title)")
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    ForEach(group.chats) { chat in
-                        Button { way.path = [chat.id] } label: { ChatRow(chat: chat) }.buttonStyle(.plain)
-                    }
+                    if !list.projects.isEmpty, !others.isEmpty { heading("Other chats") }
+                    rows(others)
+                    scheduled(runs, in: nil)
                 }
-                .padding(.top, 18)
+                .padding(.top, list.projects.isEmpty ? 14 : size.above)
             }
         }
-        .animation(.snappy, value: groups.map { $0.chats.map(\.id) })
+        .animation(.snappy(duration: 0.2), value: rest.map(\.id))
+        .animation(.snappy(duration: 0.2), value: link.folds.all)
+        .animation(.snappy(duration: 0.2), value: size)
     }
 
     private var asking: [ChatList.Chat] { chats.filter { $0.state == .needsYou } }
@@ -71,56 +66,159 @@ struct ChatsPlace: View {
     }
     private func isGone(_ chat: UUID?) -> Bool { chat == nil || !list.chats.contains { $0.id == chat } }
 
-    private struct Group: Identifiable { let id: String, title: String; var color: Color?, project: UUID?; let chats: [ChatList.Chat] }
+    // MARK: As in the Mac's sidebar
 
-    private var groups: [Group] {
-        let rest = chats.filter { $0.state != .needsYou }
-        var groups: [Group] = []
-        for project in list.projects {
-            let its = rest.filter { $0.project == project.id && !$0.scheduled }
-            if !its.isEmpty { groups.append(Group(id: project.id.uuidString, title: project.name, color: Ink.pair(project.dark, project.light), project: project.id, chats: its)) }
+    private var size: RowSize { RowSize(list.look, follows: sizedAsMac, unit: unit) }
+    private var rest: [ChatList.Chat] { chats.filter { $0.state != .needsYou } }
+    private func isKnown(_ project: UUID?) -> Bool { list.projects.contains { $0.id == project } }
+    private func isFolded(_ key: String, _ mac: Bool?) -> Bool { link.folds.all.isFolded(key, onMac: mac ?? false) }
+    private func toggle(_ key: String, _ mac: Bool?) { link.folds.toggle(key, onMac: mac ?? false) }
+
+    private func heading(_ words: String) -> some View {
+        Text(words).font(.system(size: size.small, weight: .semibold)).foregroundStyle(Ink.faint).lineLimit(1).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, minHeight: size.row, alignment: .leading)
+    }
+
+    private func section(_ project: ChatList.Project) -> some View {
+        let its = rest.filter { $0.project == project.id }, key = project.id.uuidString, folded = isFolded(key, project.isFolded)
+        // Folded, it still says when one of its chats works or is done.
+        let state = ChatState.together(its.map(\.state))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button { toggle(key, project.isFolded) } label: {
+                    HStack(spacing: 8) {
+                        Text(project.name).font(.system(size: size.small, weight: .semibold)).lineLimit(1)
+                        if folded, state != .quiet { ChatCircle(state, size: size.circle) }
+                        Fold(isFolded: folded, size: size)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Ink.faint).frame(minHeight: size.row).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore).accessibilityLabel(project.name).accessibilityValue(folded ? "Folded" : "Open").accessibilityAddTraits([.isHeader, .isButton])
+                Button { way.sheet = .new(project: project.id) } label: {
+                    Image(systemName: "plus").font(.system(size: size.small, weight: .medium)).foregroundStyle(Ink.muted).frame(width: 44, height: size.row).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.trailing, -12).accessibilityLabel("New chat in \(project.name)")
+            }
+            if !folded {
+                rows(its.filter { !$0.isRun })
+                scheduled(its.filter(\.isRun), in: project)
+            }
         }
-        let known = Set(list.projects.map(\.id)), others = rest.filter { !$0.scheduled && !($0.project.map(known.contains) ?? false) }
-        if !others.isEmpty { groups.append(Group(id: "others", title: "Other chats", chats: others)) }
-        let scheduled = rest.filter(\.scheduled)
-        if !scheduled.isEmpty { groups.append(Group(id: "scheduled", title: "Scheduled", chats: scheduled)) }
-        return groups
+        .padding(.top, size.above)
+    }
+
+    /// Groups on their color, and the chats between them.
+    private func rows(_ chats: [ChatList.Chat]) -> some View {
+        ForEach(list.blocks(of: chats)) { block in
+            if let group = block.group {
+                let folded = isFolded(group.id.uuidString, group.isFolded), state = ChatState.together(block.chats.map(\.state))
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { toggle(group.id.uuidString, group.isFolded) } label: {
+                        HStack(spacing: 8) {
+                            HStack(spacing: 5) {
+                                if group.name.isEmpty { Circle().frame(width: 7, height: 7) } else { Text(group.name).lineLimit(1) }
+                                if folded { Text("\(block.chats.count)").monospacedDigit().opacity(0.8) }
+                            }
+                            .font(.system(size: size.small * 0.93, weight: .semibold)).foregroundStyle(Ink.pair(group.inkDark, group.inkLight))
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.pair(group.dark, group.light)))
+                            if folded, state != .quiet { ChatCircle(state, size: size.circle) }
+                            Fold(isFolded: folded, size: size)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(Ink.faint).frame(minHeight: size.row).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Group \(group.name), \(block.chats.count == 1 ? "1 chat" : "\(block.chats.count) chats")").accessibilityValue(folded ? "Folded" : "Open").accessibilityAddTraits(.isButton)
+                    if !folded { ForEach(block.chats) { row($0) } }
+                }
+                .padding(.horizontal, 8)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.pair(group.dark, group.light).opacity(0.10)))
+                // Its circles stay in line with the others.
+                .padding(.horizontal, -8).padding(.bottom, 3)
+            } else { ForEach(block.chats) { row($0) } }
+        }
+    }
+
+    @ViewBuilder private func scheduled(_ runs: [ChatList.Chat], in project: ChatList.Project?) -> some View {
+        if !runs.isEmpty {
+            let key = ChatList.scheduledKey(project?.id), mac = project == nil ? list.isScheduledFolded : project?.isScheduledFolded, folded = isFolded(key, mac), state = ChatState.together(runs.map(\.state))
+            Button { toggle(key, mac) } label: {
+                HStack(spacing: size.circle * 0.8) {
+                    Image(systemName: "clock").font(.system(size: size.small * 0.93, weight: .medium)).frame(width: size.circle)
+                    HStack(spacing: 8) {
+                        Text("Scheduled").font(.system(size: size.text)).foregroundStyle(Ink.muted)
+                        Text("\(runs.count)").font(.system(size: size.small))
+                        Fold(isFolded: folded, size: size)
+                    }
+                    Spacer(minLength: 0)
+                    if folded, state != .quiet { ChatCircle(state, size: size.circle) }
+                }
+                .foregroundStyle(Ink.faint).frame(minHeight: size.row).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore).accessibilityLabel("Scheduled, \(runs.count)").accessibilityValue(folded ? "Folded" : "Open").accessibilityAddTraits(.isButton)
+            if !folded { ForEach(runs) { row($0) } }
+        }
+    }
+
+    private func row(_ chat: ChatList.Chat) -> some View {
+        Button { way.path = [chat.id] } label: { ChatRow(chat: chat, list: list, size: size) }.buttonStyle(.plain)
     }
 }
 
+private extension ChatList.Chat {
+    /// A schedule's run, listed under Scheduled. One you put in a group stays in it.
+    var isRun: Bool { scheduled && group == nil }
+}
+
+/// The arrow of what folds.
+private struct Fold: View {
+    let isFolded: Bool, size: RowSize
+    var body: some View { Image(systemName: "chevron.down").font(.system(size: size.small * 0.75, weight: .semibold)).rotationEffect(.degrees(isFolded ? -90 : 0)) }
+}
+
 private struct ChatRow: View {
-    let chat: ChatList.Chat
+    let chat: ChatList.Chat, list: ChatList, size: RowSize
 
     var body: some View {
-        HStack(spacing: 14) {
-            VoiceRing(chat.state).frame(width: 16, height: 16)
-            Text(chat.title).fontWeight(chat.state == .done ? .semibold : .regular).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: size.circle * 0.8) {
+            ChatCircle(chat, in: list, size: size.circle)
+            HStack(spacing: 7) {
+                Text(chat.title).font(.system(size: size.text, weight: chat.state == .done ? .semibold : .regular)).lineLimit(1)
+                if chat.isPinned == true { Image(systemName: "pin").font(.system(size: size.small * 0.8, weight: .medium)).foregroundStyle(Ink.faint) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: 46)
+        .frame(minHeight: size.row)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(chat.title), \(chat.state.words)")
+        .accessibilityLabel([chat.title, chat.ai == list.usualAI ? nil : AIName.of(chat.ai), chat.isPinned == true ? "pinned" : nil, chat.state.words].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
 /// A chat that waits for you, with its answer at hand when all of the question fits here.
 private struct AskingCard: View {
     let link: MacLink
-    let chat: ChatList.Chat
+    let chat: ChatList.Chat, size: RowSize
     let project: String?
     @Environment(Way.self) private var way
 
     private var question: Talk.Question? { chat.question.flatMap { link.answered.contains($0.id) ? nil : $0 } }
+    /// At work again from the moment you answered.
+    private var asking: ChatList.Chat { var now = chat; if isAnswered { now.state = .working }; return now }
     private var isAnswered: Bool { chat.question.map { link.answered.contains($0.id) } == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Button { way.path = [chat.id] } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VoiceRing(isAnswered ? .working : .needsYou).frame(width: 18, height: 18).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                    ChatCircle(asking, in: link.list, size: size.circle * 1.1).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(chat.title).fontWeight(.semibold).lineLimit(2)
-                        Text(question?.title ?? chat.asks ?? "It needs you").font(.subheadline).foregroundStyle(Ink.muted).lineLimit(3)
+                        Text(chat.title).font(.system(size: size.text, weight: .semibold)).lineLimit(2)
+                        Text(question?.title ?? chat.asks ?? "It needs you").font(.system(size: size.small)).foregroundStyle(Ink.muted).lineLimit(3)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -135,7 +233,7 @@ private struct AskingCard: View {
                 }
             }
         }
-        .padding(16)
+        .padding(size.isCompact ? 12 : 16)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.needsBox))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Ink.needsEdge))
     }
