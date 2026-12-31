@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Links that arrive while Shannon is still opening its first window wait for it.
     private func openWhenReady(_ url: URL, tries: Int = 0) {
         if keyWindowID != nil { return openInAtlast(url) }
-        if tries == 0, model.layout.windows.isEmpty { model.newWindow() }
+        if tries == 0, model.layout.windows.isEmpty { model.emptyWindow(.web) }
         guard tries < 20 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.openWhenReady(url, tries: tries + 1) }
     }
@@ -268,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var pageInView: AtlastWindow? { keyWindowID.flatMap { model.stage($0).allowsPageCommands ? model.atlast($0) : nil } }
 
     /// Opens a page in the key window's browser (a new window's, if none is open) and shows it.
-    func openInAtlast(_ url: URL) { model.atlast(keyWindowID ?? model.newWindow()).open(url) }
+    func openInAtlast(_ url: URL) { model.atlast(keyWindowID ?? model.emptyWindow()).open(url) }
 
     @objc func flipView(_ sender: Any?) { if let id = keyWindowID { withAnimation(.snappy(duration: 0.2)) { model.flipView(in: id) } } }
     /// ⌃⌘1 Chat, ⌃⌘2 Side by side, ⌃⌘3 Stacked, ⌃⌘4 Web.
@@ -307,14 +307,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// View → Library, Videos, Design, Scheduled, Plugins: the place, or back from it.
     @objc func showPlace(_ sender: NSMenuItem) {
         guard WindowStage.Place.allCases.indices.contains(sender.tag) else { return }
-        let place = WindowStage.Place.allCases[sender.tag], id = keyWindowID ?? model.newWindow()
+        let place = WindowStage.Place.allCases[sender.tag], id = keyWindowID ?? model.emptyWindow()
         withAnimation(.snappy(duration: 0.18)) {
             if model.place(of: id) == place { model.leavePlace(in: id) } else { model.go(to: place, in: id) }
         }
     }
 
     @objc func newRoutine(_ sender: Any?) {
-        RoutineBook.shared.startNew(in: keyWindowID ?? model.newWindow())
+        RoutineBook.shared.startNew(in: keyWindowID ?? model.emptyWindow())
     }
 
     @objc func search(_ sender: Any?) { if let id = keyWindowID { model.searching = model.searching == id ? nil : id } }
@@ -342,18 +342,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// ⌘T: a new web tab, shown at once, whatever the window shows.
     @objc func newPage(_ sender: Any?) {
-        let id = keyWindowID ?? model.newWindow()
+        let id = keyWindowID ?? model.emptyWindow()
         model.showPage(in: id)
         model.atlast(id).newTab()
     }
 
     /// ⌥⌘N: a private tab (⇧⌘N, Chrome's and Safari's, is a new session here). Nothing it does is kept.
     @objc func newPrivatePage(_ sender: Any?) {
-        model.openPrivate(in: keyWindowID ?? model.newWindow())
+        model.openPrivate(in: keyWindowID ?? model.emptyWindow())
     }
 
     /// ⇧⌘N: a new Claude session in the project you're in, shown at once.
-    @objc func newSession(_ sender: Any?) { model.newSession(in: keyWindowID ?? model.newWindow()) }
+    @objc func newSession(_ sender: Any?) { model.newSession(in: keyWindowID ?? model.emptyWindow()) }
 
     @objc func newTab(_ sender: Any?) {
         guard let id = keyWindowID else { model.newWindow(); return }
@@ -399,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showSettings(_ sender: Any?) {
         let panel = SettingsPanel.shared
         if panel.openWindowID != nil { return panel.close() }
-        panel.toggle(windowID: keyWindowID ?? model.newWindow(), model: model)
+        panel.toggle(windowID: keyWindowID ?? model.emptyWindow(), model: model)
     }
 
     @objc func showSetup(_ sender: Any?) {
@@ -409,13 +409,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func showFirstSteps(_ sender: Any?) {
         SettingsPanel.shared.close()
-        model.welcome(in: keyWindowID ?? model.newWindow())
+        model.welcome(in: keyWindowID ?? model.emptyWindow())
     }
 
     @objc func showAround(_ sender: Any?) {
         SettingsPanel.shared.close()
         guard model.welcoming == nil else { return }
-        Onboarding.shared.showAround(in: keyWindowID ?? model.newWindow(), model)
+        Onboarding.shared.showAround(in: keyWindowID ?? model.emptyWindow(), model)
     }
 
     @objc func showFeatures(_ sender: Any?) {
@@ -424,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func importFromTerminal(_ sender: Any?) {
-        let window = keyWindowID ?? model.newWindow()
+        let window = keyWindowID ?? model.emptyWindow()
         func tell(_ title: String, _ text: String) { Task { await Dialogs.shared.tell(title, text, in: model.nsWindow(window)) } }
         do {
             let tabs = try TerminalApp.tabs()

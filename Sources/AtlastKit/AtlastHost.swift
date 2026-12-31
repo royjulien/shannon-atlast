@@ -394,9 +394,12 @@ public final class AtlastWindow {
     /// Opens a page for a chat, in the profile its project browses as: the page says which chat, and how
     /// to get back.
     public func open(_ url: URL, for opener: PageOpener?, profile id: String?) {
-        if let profile = AppState.shared.profiles.first(where: { $0.id == id }), browser.currentProfile.home !== profile {
-            browser.switchProfile(profile, remember: false)
+        guard let profile = AppState.shared.profiles.first(where: { $0.id == id }), browser.currentProfile.home !== profile else {
+            _ = browser.openPage(url, for: opener)
+            return
         }
+        if Browser.ownWindows { _ = browser.go(to: profile).openPage(url, for: opener); return }
+        browser.switchProfile(profile, remember: false)
         _ = browser.openPage(url, for: opener)
     }
     public var profileID: String { browser.currentProfileID }
@@ -448,6 +451,9 @@ public final class AtlastWindow {
         guard let tab = browser.currentProfile.selectedTab, browser.focusedClaudeTab == nil, Self.samePage(tab.address, url) else { return }
         tab.webView.reload()
     }
+    /// Whether each profile has its own window (Settings, General): then no window leaves its profile by itself.
+    public static var hasWindowPerProfile: Bool { Browser.ownWindows }
+
     /// A profile, or the tabs a window had in one (`profileID`): if those are gone, their profile.
     public func show(profile id: String) {
         let app = AppState.shared, home = id.components(separatedBy: Profile.spaceMark)[0]

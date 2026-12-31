@@ -26,7 +26,7 @@ struct GroupEditor: View {
             }
             .padding(10)
             LookRule()
-            LookMenuRow("New session in it", symbol: "plus") { leave { model.newTab(inGroup: group.id) } }
+            LookMenuRow("New session in it", symbol: "plus") { leave { model.newSession(inGroup: group.id) } }
             LookMenuRow("Ungroup", symbol: "rectangle.dashed") { leave { model.ungroup(group.id) } }
             LookMenuRow("Move it to a new window", symbol: "macwindow.badge.plus") { leave { model.openInNewWindow(.group(group.id)) } }
             LookMenuRow("Close its sessions", symbol: "xmark") { leave { model.closeGroup(group.id) } }

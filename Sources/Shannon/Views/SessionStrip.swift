@@ -46,7 +46,7 @@ struct SessionStrip: View {
         case .plus(nil):
             StripPlus(color: nil, help: "New terminal (⌥⌘T)") { model.newTab(in: windowID, besideActive: false) }
         case .plus(let group?):
-            StripPlus(color: group.color.color, help: "New session in \(group.name.isEmpty ? "this group" : group.name)") { model.newTab(inGroup: group.id) }
+            StripPlus(color: group.color.color, help: "New session in \(group.name.isEmpty ? "this group" : group.name)") { model.newSession(inGroup: group.id) }
         }
     }
 

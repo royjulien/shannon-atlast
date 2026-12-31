@@ -735,6 +735,25 @@ final class Browser {
         }
     }
 
+    /// Whether each profile has its own window (Settings, General).
+    static var ownWindows: Bool { Atlast.defaults.bool(forKey: Profile.ownWindowsKey) }
+
+    /// The one way to another profile, for whatever takes you there: here, or with a window for each, in its own. Then
+    /// this window never leaves its profile: every chat in it would seem to have gone to the other one, and its tabs to be
+    /// lost. Returns the window the profile is in.
+    @discardableResult
+    func go(to profile: Profile) -> Browser {
+        let profile = profile.home
+        if currentProfile.home === profile { return self }
+        guard Self.ownWindows, !profile.isPrivate else {
+            showProfile(profile)
+            return currentProfile.home === profile ? self : window(showing: profile) ?? self
+        }
+        guard let other = window(showing: profile) ?? app.openProfileWindow?(profile.id) else { showProfile(profile); return self }
+        other.window?.makeKeyAndOrderFront(nil)
+        return other
+    }
+
     /// A profile in a window of its own (⌘` goes between windows). If it has one already, that one comes forward.
     func openInNewWindow(_ profile: Profile) {
         if let other = window(showing: profile) {
@@ -856,7 +875,7 @@ final class Browser {
     /// never see a page signed in as someone else than the toolbar says.
     func focusClaudeTab(_ tab: BrowserTab) {
         if let profile = tab.profile, currentProfile.home !== profile {
-            if let other = window(showing: profile) {
+            if let other = window(showing: profile) ?? (Self.ownWindows ? app.openProfileWindow?(profile.id) : nil) {
                 other.window?.makeKeyAndOrderFront(nil)
                 other.focusClaudeTab(tab)
                 return
@@ -943,9 +962,12 @@ final class Browser {
         if select { seen = nil }
         app.pointers[tab.id] = nil
         forgetIfEmpty(session)
-        let profile = tab.profile ?? currentProfile.home
-        if currentProfile.home !== profile { switchProfile(profile) }
-        insert(tab, in: currentProfile, select: select)
+        let target = go(to: tab.profile ?? currentProfile.home)
+        if target !== self {
+            tab.delegate?.profile = target.currentProfile
+            tab.delegate?.home = target
+        }
+        target.insert(tab, in: target.currentProfile, select: select)
     }
 
     /// A chat that's gone, with nothing left open, goes too.

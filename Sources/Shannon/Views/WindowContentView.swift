@@ -348,7 +348,7 @@ struct NoSessions: View {
     let model: AppModel
 
     var body: some View {
-        LookEmpty("No sessions in this window", "Start one to talk to Claude here. Your web tabs are still open.") {
+        LookEmpty("No sessions in this window", "Start one to talk to Claude here." + (model.atlast(windowID).hasTabs ? " Your web tabs are still open." : "")) {
             VoiceRing(mode: .quiet).frame(width: 64, height: 64)
         } action: {
             Button("New session") { model.newSession(in: windowID) }.buttonStyle(.look(.main)).help("New session (⇧⌘N)")

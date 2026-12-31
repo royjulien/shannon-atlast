@@ -83,8 +83,9 @@ struct ProfileEditorSheet: View {
             browser.update(profile, name: trimmed, color: color)
         } else {
             let profile = browser.createProfile(name: trimmed, color: color)
-            browser.switchProfile(profile)
-            browser.newTab(in: profile)
+            close()
+            browser.go(to: profile).newTab()
+            return
         }
         close()
     }

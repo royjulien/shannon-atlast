@@ -364,7 +364,7 @@ struct ChromeImportSheet: View {
         case .finished:
             Button("Done", action: close).buttonStyle(.look)
             if let profile = job.results.first?.profile {
-                Button("Open \(profile.name)") { browser.switchProfile(profile); close() }.buttonStyle(.look(.main))
+                Button("Open \(profile.name)") { close(); browser.go(to: profile) }.buttonStyle(.look(.main))
             }
         case .failed:
             Button("Back") { job.phase = .choosing }.buttonStyle(.look)

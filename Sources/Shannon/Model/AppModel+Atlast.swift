@@ -338,7 +338,8 @@ extension AppModel {
         let before = (stage: stage(windowID), tab: window(windowID)?.activeTabID, profile: browser.profileID)
         let opener = PageOpener(chat: chat) { [weak self] in
             guard let self, self.window(windowID) != nil else { return }
-            self.atlast(windowID).show(profile: before.profile)
+            if self.atlast(windowID).profileID != before.profile { self.atlast(windowID).show(profile: before.profile) }
+            self.windows?.bringForward(windowID) // the page may be in its profile's own window
             // The session first (picking it leaves a place), then the view as it was, a place too, through
             // the same door as any change, so the keyboard follows.
             if let id = before.tab, self.window(windowID)?.tab(id) != nil { self.select(id) }
@@ -481,9 +482,5 @@ extension AppModel: ProfileKeeper {
     }
 
     /// A window of its own for a browser profile, showing the page.
-    func openProfileWindow() -> AtlastWindow? {
-        let id = newWindow()
-        pick(.web, in: id)
-        return atlast(id)
-    }
+    func openProfileWindow() -> AtlastWindow? { atlast(emptyWindow(.web)) }
 }
