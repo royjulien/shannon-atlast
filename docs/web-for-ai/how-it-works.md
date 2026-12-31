@@ -19,7 +19,7 @@ The first time in a project, it asks which of your browser profiles to use. That
 
 ## See its tabs
 
-Your AI's tabs sit to the right of your own tabs, in one button per chat: a circle, the icons of the sites and a number. The circle is orange while it works and gray when it's done.
+Your AI's tabs sit to the right of your own tabs, in one button per chat: a circle, the icons of the sites and a number. The logo in the circle says which AI it is: Claude, ChatGPT or Grok. The circle is orange while it works and blue when it's done.
 
 - Point at the button. You get a list of its tabs, and what it does in each one.
 - Click the button. All its tabs show at once, as small live pictures. Click one to watch it. **Back to your page** takes you back.
@@ -37,7 +37,7 @@ A small bar at the bottom of the page says what it's doing now, like "Clicking â
 
 To keep an eye on it while you do something else, right-click the tab and pick **Watch in a New Window**.
 
-You don't have to watch. Its tabs run just as fast when nobody looks.
+You don't have to watch. The tabs it's using run just as fast when nobody looks. One it hasn't touched for 3 minutes slows down, so it leaves your Mac free, and wakes up when the AI goes back to it.
 
 ## Take a tab over
 

@@ -29,14 +29,17 @@ struct ClaudeWall: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: session.id) { await pictures.follow { browser.claudeTabs(of: session) } }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Claude’s tabs, \(session.title)")
+        .accessibilityLabel("\(session.who)’s tabs, \(session.title)")
     }
 
     private func heading(_ count: Int, _ done: Bool) -> some View {
         let these = count == 1 ? "1 tab" : "\(count) tabs"
-        let title = session.paused ? "You paused Claude in \(these)" : done ? "Claude is done with \(count == 1 ? "this tab" : "these \(these)")" : "Claude is using \(these)"
+        let title = session.paused ? "You paused \(session.who) in \(these)" : done ? "\(session.who) is done with \(count == 1 ? "this tab" : "these \(these)")" : "\(session.who) is using \(these)"
         return VStack(alignment: .leading, spacing: 2) {
-            Text(title).title().foregroundStyle(.look(Look.text)).lineLimit(1)
+            HStack(spacing: 10) {
+                AIMarkView(ai: session.ai, size: 20)
+                Text(title).title().foregroundStyle(.look(Look.text)).lineLimit(1)
+            }
             Text("For “\(session.title)”. Click one to \(done ? "open" : "watch") it.").font(Look.body).foregroundStyle(.look(Look.muted)).lineLimit(1)
         }
     }
@@ -177,10 +180,10 @@ struct PagePill: View {
             if let tab = browser.focusedClaudeTab, let session = browser.session(owning: tab) {
                 let count = browser.claudeTabs(of: session).count
                 SayPill {
-                    VoiceRing(mode: session.ring).frame(width: 14, height: 14)
-                    Text(session.isDone ? "Claude is done here" : session.doing(in: tab) ?? "Claude is in another tab").lineLimit(1).truncationMode(.tail)
+                    AIRing(session: session).padding(.leading, session.ai == nil ? 0 : -8).padding(.trailing, session.ai == nil ? 0 : -4)
+                    Text(session.isDone ? "\(session.who) is done here" : session.doing(in: tab) ?? "\(session.who) is in another tab").lineLimit(1).truncationMode(.tail)
                 } buttons: {
-                    Button("Take over") { browser.takeOver(tab) }.buttonStyle(.look(.plain, height: Look.target)).help("Make it your own tab. Claude can’t use it any more.")
+                    Button("Take over") { browser.takeOver(tab) }.buttonStyle(.look(.plain, height: Look.target)).help("Make it your own tab. \(session.who) can’t use it any more.")
                     Button(count > 1 ? "See all \(count)" : "Back to your page") { if count > 1 { browser.see(session) } else { browser.focusedClaudeTabID = nil } }
                         .buttonStyle(.look(.quiet, height: Look.target))
                 }

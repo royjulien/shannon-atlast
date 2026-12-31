@@ -40,7 +40,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         revived = Date()
         let onScreen = webView.window != nil && webView.window?.isVisible == true && !Offscreen.isParked(webView)
         // Claude's tab comes back at once while Claude works; resting (its chat idle), when Claude next uses it.
-        if onScreen || session.map({ !$0.resting }) == true { webView.load(URLRequest(url: url)) }
+        if onScreen || session != nil && !Offscreen.isResting(webView) { webView.load(URLRequest(url: url)) }
         else if session != nil { tab.pendingURL = url; pendingReload = true }
         else { tab.pendingURL = url }
     }

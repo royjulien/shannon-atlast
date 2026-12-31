@@ -136,6 +136,7 @@ final class BrowserScript {
         try ClaudeTools.gate(session)
         steps += 1
         let tab = try target(args)
+        tab.wakeForUse()
         if op != "open", op != "sleep" { try ClaudeTools.gate(tab) }
         switch op {
         case "goto":

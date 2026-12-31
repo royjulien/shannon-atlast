@@ -442,7 +442,8 @@ extension AppModel: ProfileKeeper {
     func chat(of caller: ClaudeCaller) -> ClaudeChat? {
         guard let pane = sessions.pane(ofProcess: caller.pid), let tab = layout.location(ofPane: pane)?.tab else { return nil }
         // In a split, the pane's own name says which of its chats it is.
-        return ClaudeChat(id: pane, title: title(ofPane: pane, in: tab), project: project(ofTab: tab)?.name)
+        return ClaudeChat(id: pane, title: title(ofPane: pane, in: tab), project: project(ofTab: tab)?.name,
+                          ai: ai(ofPane: pane).map { WebAI(id: $0.rawValue, name: $0.name) })
     }
 
     func title(of chat: ClaudeChat) -> String? { layout.location(ofPane: chat.id).map { title(ofPane: chat.id, in: $0.tab) } }

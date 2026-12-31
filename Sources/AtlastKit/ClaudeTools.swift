@@ -22,7 +22,7 @@ enum ClaudeTools {
     When you need the user (log in, 2FA, captcha, payment, an ambiguous choice), call request_user with a short question, the steps if there are any, and choices; they answer without leaving what they are doing.
     Your tabs are signed in as one browser profile: the one the user bound to this project, not the one they are looking at. tab_open says which. The first time, the user is asked to choose; profile_set to another profile asks them too.
     Other chats can use the browser at the same time, each in its own tabs, as the same profile or another. You never see or disturb theirs.
-    Your tabs always run as if they were on screen, even when the user isn't looking at them. Never ask the user to show or focus a tab so it loads.
+    Your tabs run as if they were on screen, even when the user isn't looking at them. Never ask the user to show or focus a tab so it loads. One you haven't used for 3 minutes slows down, as background tabs do, until you use it again. Every open tab costs the user's Mac memory: close with tab_close those you're done with, unless the user wants to see them.
     To do something again and again (every morning, every Monday), use routine_create: Shannon runs it on this Mac, in this browser, signed in as this project's profile, and the user sees it under Scheduled.
     """
 
@@ -130,17 +130,6 @@ enum ClaudeTools {
             return error("The user has paused you in the browser. Do what you can without it, then tell them: they press Go on, where they see your tabs, when you may use it again.")
         }
         session.lastCall = .now
-        if session.resting {
-            session.resting = false
-            for tab in session.tabs {
-                Offscreen.wake(tab.webView)
-                if tab.delegate?.pendingReload == true, let url = tab.pendingURL {
-                    tab.delegate?.pendingReload = false
-                    tab.pendingURL = nil
-                    tab.webView.load(URLRequest(url: url))
-                }
-            }
-        }
         if session.state != .needsYou { session.state = .working }
         session.calls += 1
         defer {
@@ -414,9 +403,11 @@ enum ClaudeTools {
                 throw ToolError(message: "No tab \(ref). Use tabs_list.")
             }
             session.activeTabID = tab.id
+            tab.wakeForUse()
             return tab
         }
         guard let tab = session.activeTab else { throw ToolError(message: "You have no tabs yet. Use tab_open first.") }
+        tab.wakeForUse()
         return tab
     }
 

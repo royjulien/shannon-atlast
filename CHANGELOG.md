@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.54
+
+New:
+
+- An AI's tabs show which AI it is: its logo is in the circle, in the tab row and at the bottom of the page. The words say its name too ("ChatGPT is using 3 tabs"), also when it asks which profile to use. They always said Claude before.
+
+Better:
+
+- An AI with many tabs open leaves more of your Mac free. Only the tabs it's using run at full speed. One it hasn't touched for 3 minutes slows down, until the AI goes back to it. Before, all of them ran at full speed until it was done.
+
 ## 0.2.53
 
 Fixed:

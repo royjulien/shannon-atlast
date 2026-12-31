@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return }
             model.newSession(with: model.askedAI, in: id, message: text)
         }
+        AtlastHost.onMark { id, size in AIProvider(rawValue: id).map { AnyView(AIBadge(ai: $0, size: size)) } }
         AtlastHost.onPickUp { [model] browser in
             guard let id = model.atlastWindows.first(where: { $0.value.isSame(as: browser) })?.key else { return [] }
             return model.chatsToPickUp(in: id)

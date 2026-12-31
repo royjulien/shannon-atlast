@@ -43,11 +43,11 @@ final class Session: Identifiable {
     /// When Claude last went to a tab of its own.
     @ObservationIgnored private(set) var activeTabSince = Date.distantPast
     var state: State = .idle
-    /// When Claude last used the browser; and whether its tabs rest meanwhile (Offscreen.rest).
+    /// When Claude last used the browser.
     @ObservationIgnored var lastCall = Date.now
-    /// What it's having done right now: several at once, sometimes.
-    @ObservationIgnored var calls = 0
-    @ObservationIgnored var resting = false
+    /// What it's having done right now: several at once, sometimes; and since when there has been something.
+    @ObservationIgnored var calls = 0 { didSet { if oldValue == 0, calls > 0 { busySince = .now } } }
+    @ObservationIgnored private(set) var busySince = Date.distantPast
     var status = "Connected"
     var question: Question?
     var log: [String] = []

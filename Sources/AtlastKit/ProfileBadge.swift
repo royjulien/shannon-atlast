@@ -22,7 +22,7 @@ struct ProfileBadge: View {
         .pointerStyle(.link)
         .focusEffectDisabled()
         .onHover { hovering = $0 }
-        .help("\(profile.name), your browser profile" + (elsewhere.isEmpty ? "" : ". Claude has tabs in \(elsewhere.map(\.profile.name).formatted())"))
+        .help("\(profile.name), your browser profile" + elsewhere.map { ". \($0.who.has) tabs in \($0.profile.name)" }.joined())
         .accessibilityLabel("Browser profile, \(profile.name)")
         .pops($open, width: 260) { ProfileList { open = false } }
     }
@@ -63,8 +63,8 @@ private struct ProfileList: View {
     var body: some View {
         let current = browser.currentProfile.home, elsewhere = browser.claudeElsewhere
         ForEach(browser.profiles) { profile in
-            let claudes = elsewhere.first { $0.profile === profile }?.count ?? 0
-            ProfileRow(profile: profile, current: profile === current, claudes: claudes, ownWindows: ownWindows, close: close) { go(to: profile) }
+            let there = elsewhere.first { $0.profile === profile }
+            ProfileRow(profile: profile, current: profile === current, claudes: there.map { "\($0.who.has) \($0.count) tab\($0.count == 1 ? "" : "s") here" }, ownWindows: ownWindows, close: close) { go(to: profile) }
         }
         let secret = browser.app.privateProfile
         LookMenuRow("Private window", detail: secret.map { "\($0.tabs.count) tab\($0.tabs.count == 1 ? "" : "s") open" }, selected: current.isPrivate) {
@@ -94,8 +94,8 @@ private struct ProfileList: View {
 private struct ProfileRow: View {
     let profile: Profile
     let current: Bool
-    /// Tabs Claude has in it, when it isn't the one you're in.
-    let claudes: Int
+    /// Which AIs have tabs in it, in words, when it isn't the one you're in.
+    let claudes: String?
     let ownWindows: Bool
     let close: () -> Void
     let pick: () -> Void
@@ -103,7 +103,7 @@ private struct ProfileRow: View {
     @State private var hovering = false
 
     var body: some View {
-        LookMenuRow(profile.name, detail: claudes > 0 ? "Claude has \(claudes) tab\(claudes == 1 ? "" : "s") here" : nil, selected: current) {
+        LookMenuRow(profile.name, detail: claudes, selected: current) {
             profile.badge(22)
         } trailing: {
             if current { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(.look(Look.text)).opacity(hovering ? 0 : 1) }
