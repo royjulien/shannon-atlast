@@ -501,7 +501,7 @@ struct ResumeBar: View {
     /// What happened, and what the button says.
     private var words: (String, String) {
         func quoted(_ words: String?) -> String { words.map { "“\($0)”" } ?? "" }
-        let agent = recovery.agent, ai = (agent?.ai ?? .claude).name, chat = "\(ai) session \(quoted(agent?.title))"
+        let agent = recovery.agent, ai = (agent?.ai ?? .claude).name, chat = ["\(ai) session", agent?.title.map { quoted($0) }].compactMap(\.self).joined(separator: " ")
         switch recovery.tmux {
         case .running(let tmux):
             let still = "tmux session \(quoted(tmux.session)) is still running"

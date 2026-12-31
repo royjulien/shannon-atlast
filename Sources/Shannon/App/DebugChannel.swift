@@ -1045,8 +1045,8 @@ final class DebugChannel {
                 }
             }
         case "rename": activeTab.map { model.rename(tab: $0.id, to: a1) }
-        case "group":
-            // group <name> [color]: a new one, with the chat you're on.
+        case "groupChat":
+            // groupChat <name> [color]: a new group, with the chat you're on.
             activeTab.map { model.createGroup(with: $0.id) }
             model.editingGroupID = nil
             if let made = activeTab?.groupID { model.updateGroup(made) { ($0.name, $0.color) = (a1, GroupColor(rawValue: a2) ?? $0.color) } }
