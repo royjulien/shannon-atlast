@@ -54,7 +54,7 @@ struct HomeView: View {
         .onChange(of: link.cameFor, initial: true) { openWhatYouCameFor() }
         #if DEBUG
         .task { Demo.go(way, link) }
-        .task { await Tried.follow(way) }
+        .task { await Tried.follow(way, link) }
         #endif
     }
 

@@ -2,6 +2,7 @@ import AppKit
 import AtlastKit
 import PhoneLink
 import ShannonCore
+import SwiftUI
 
 /// What the phone sees of the chats, and what it asks for, in Shannon's own terms.
 extension AppModel {
@@ -9,12 +10,16 @@ extension AppModel {
     func chatsForPhone() -> ChatList {
         var list = ChatList()
         list.mac = PhoneDesk.macName
-        var profiles: [String: String] = [:], order: [String] = []
+        var profiles: [String: String] = [:], order: [String] = [], groups: [ChatList.Group] = []
         for window in layout.windows {
             let browser = atlast(window.id)
             guard !browser.isPrivate else { continue }
             let profile = browser.homeProfileID
             if profiles[profile] == nil { profiles[profile] = browser.homeProfileName; order.append(profile) }
+            for group in window.groups.values {
+                let color = group.color.nsColor, ink = NSColor(group.color.onColor)
+                groups.append(.init(id: group.id, name: group.name, dark: color.hex(dark: true), light: color.hex(dark: false), inkDark: ink.hex(dark: true), inkLight: ink.hex(dark: false), isFolded: group.isCollapsed))
+            }
             let latest = Set(RoutineRuns.grouped(window.tabs.filter { $0.routineID != nil }, routines: []).map(\.latest.id))
             for tab in window.tabs {
                 for pane in tab.paneIDs {
@@ -24,6 +29,8 @@ extension AppModel {
                                             asks: state == .needsYou ? question(ofPane: pane) ?? "\(ai.name) needs you" : nil, scheduled: tab.routineID != nil)
                     // Still there to open, from Scheduled.
                     if tab.routineID != nil, state != .needsYou, isHidden(tab) || !latest.contains(tab.id) { chat.isUnlisted = true }
+                    (chat.group, chat.isPinned) = (tab.groupID, tab.important == true ? true : nil)
+                    if state == .done, hasBackgroundWork(pane: pane) { chat.runsOn = true }
                     list.chats.append(chat)
                 }
             }
@@ -33,14 +40,23 @@ extension AppModel {
                     continue
                 }
                 let color = color(of: project).nsColor
-                list.projects.append(.init(id: project.id, name: project.name, dark: color.hex(dark: true), light: color.hex(dark: false), profiles: [profile]))
+                var new = ChatList.Project(id: project.id, name: project.name, dark: color.hex(dark: true), light: color.hex(dark: false), profiles: [profile])
+                (new.isFolded, new.isScheduledFolded) = (project.isCollapsed, !isScheduledOpen(project.id))
+                list.projects.append(new)
             }
         }
         // In the sidebar's order, whichever window lists it first.
         let places = Dictionary(projects.enumerated().map { ($1.id, $0) }) { a, _ in a }
         list.projects.sort { places[$0.id] ?? 0 < places[$1.id] ?? 0 }
         list.profiles = order.map { .init(id: $0, name: profiles[$0] ?? "") }
+        // A dictionary has no order of its own, and a list that differs is sent again.
+        list.groups = groups.sorted { $0.id.uuidString < $1.id.uuidString }
+        list.isScheduledFolded = !isScheduledOpen(nil)
+        list.look = .init(isLight: Appearance.shared.showsLight, isCompact: UserDefaults.standard.bool(forKey: SidebarDensity.key),
+                          scale: interfaceScale("sidebar"), chatScale: ReaderZoom.shared.scale)
+        list.givesSignIns = PhoneDesk.shared.givesSignIns
         let usual = AIAccounts.shared.defaultAI
+        list.usual = usual.rawValue
         list.ais = readyAIs.sorted { ($0 == usual ? 0 : 1) < ($1 == usual ? 0 : 1) }.map { .init(id: $0.rawValue, name: $0.name) }
         return list
     }

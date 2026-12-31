@@ -29,7 +29,7 @@ public final class EmbeddedPage {
     static func profile(signedInTo url: URL, first: Profile) async -> Profile {
         guard let host = url.host(), let mark = signInCookie[host] else { return first }
         func signedIn(_ profile: Profile) async -> Bool {
-            await profile.dataStore.httpCookieStore.allCookies().contains { cookie in
+            await profile.dataStore.cookies().contains { cookie in
                 cookie.name == mark && (cookie.domain == host || cookie.domain.hasSuffix("." + host) || cookie.domain == "." + host)
                     && (cookie.expiresDate ?? .distantFuture) > .now
             }

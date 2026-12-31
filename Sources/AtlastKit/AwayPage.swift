@@ -60,6 +60,12 @@ public final class AwayPage: NSObject {
         return page
     }
 
+    /// A site's cookies in the profile a page of it would open with, for the phone to open it signed in.
+    public static func signIns(for url: URL, profile: String?, which: (HTTPCookie) -> Bool) async -> (profile: String, cookies: [HTTPCookie]) {
+        let all = AppState.shared.profiles, first = all.first { $0.id == profile } ?? all[0], chosen = await EmbeddedPage.profile(signedInTo: url, first: first)
+        return (chosen.id, await chosen.dataStore.cookies().filter { ($0.expiresDate ?? .distantFuture) > .now && which($0) })
+    }
+
     /// A file on this Mac, if it's one of the chat's: in its folders, or where programs keep what's temporary.
     public static func open(file path: String, folders: [String], size: CGSize) -> AwayPage {
         let page = AwayPage(size: size), url = URL(fileURLWithPath: path)

@@ -29,6 +29,10 @@ Want to look around first? Press **See an Example First**. Nothing in it is real
 | **Design** | Say what to draw, and Claude starts on your Mac |
 | **Scheduled** | Your routines: when each runs, how it went, and run, pause or change it |
 
+**Chats** looks like the sidebar on your Mac: the same projects and groups, pinned chats first, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
+
+Rather have it another way? In the app's settings, **Look** can follow your iPhone or stay light or dark, and **Text and rows sized as on my Mac** can be off.
+
 Press `+` for a new chat. You pick the project and the AI, and you can add photos.
 
 The circle at the top right is your account: how much of your plan is used, which browser profile's chats you see, Claude's plugins, and the app's settings.
@@ -39,10 +43,14 @@ If your AI gives you a command to run, like one that starts with `npm`, press **
 
 Press a link in a chat, or a page or design in **Library**. It opens right there, in the app. There are two ways to see it, and you switch at the bottom:
 
-- **iPhone**: your phone opens the page itself. You can type in it and sign in.
+- **iPhone**: your phone opens the page itself, signed in as on your Mac. You can type in it.
 - **Mac**: your Mac opens it out of sight, with the sign-ins of your browser profile, and sends your phone a picture of the whole page. You scroll, zoom and press things in it. Typing works on your Mac only.
 
-What your AI made on Claude's site opens from your Mac, because that's where you're signed in. So do a page that runs on your Mac (`localhost`), and a file your chat wrote: a page, a PDF, a picture or a text. Only files in the chat's own folders, or in your Mac's temporary folder, can be opened.
+You don't sign in again. When you open a page, your Mac gives your phone the sign-ins for that one site, from the browser profile of the chat it's in. Sign out on your Mac, and the phone is signed out the next time you open that site there. Some sites don't accept a sign-in from another device. Your phone then shows the page from your Mac by itself.
+
+Don't want sign-ins on your phone? On your Mac, turn off **Settings › iPhone › Sign in to sites on your phone**.
+
+A page that runs on your Mac (`localhost`), and a file your chat wrote (a page, a PDF, a picture or a text) always open from your Mac. Only files in the chat's own folders, or in your Mac's temporary folder, can be opened.
 
 The 3 dots at the top have **Desktop Size**, **Share** and **Open in Safari**.
 
