@@ -1581,7 +1581,7 @@ final class AppModel {
     func status(ofPane paneID: UUID, in tab: TerminalTab) -> PaneStatus {
         let agent = agents[paneID]
         if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) || claudeAsking.contains(paneID)
-            || unsent[paneID] != nil || pagesWaiting[paneID] != nil || CommandWatch.shared.stuck[paneID] != nil { return .needsYou }
+            || unsent[paneID] != nil || pagesWaiting[paneID] != nil || (agent?.status == .idle && CommandWatch.shared.stuck[paneID] != nil) { return .needsYou }
         // At work again is what counts, whatever it finished before.
         if agent?.status == .busy, !(attentionPanes.contains(paneID) && isComingBack(paneID)) { return .working }
         if attentionPanes.contains(paneID) { return rang(paneID, in: tab) ? .needsYou : .finished } // bell, or Claude done
