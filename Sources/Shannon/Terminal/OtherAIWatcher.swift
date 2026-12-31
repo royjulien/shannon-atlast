@@ -108,7 +108,7 @@ final class OtherAIWatcher {
             fromBefore = nil
             tell(notices)
         }
-        var snap = AgentSnapshot(status: status, title: reading.firstPrompt.map(Self.title), lastPrompt: reading.lastPrompt, sessionID: reading.mirror.sessionID)
+        var snap = AgentSnapshot(status: status, title: reading.firstPrompt.map { Self.title(ChatLink.read($0).text) }, lastPrompt: reading.lastPrompt, sessionID: reading.mirror.sessionID)
         snap.ai = ai
         snap.resumed = resumed != nil || resumedUnnamed
         snap.waitingFor = waitingFor

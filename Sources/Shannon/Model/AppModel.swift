@@ -1318,7 +1318,7 @@ final class AppModel {
             return updateBadge()
         }
         guard finished, let (tab, title, place) = news(of: paneID, agent) else { return }
-        notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.lastPrompt)
+        notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.asked)
     }
 
     private func tab(ofRun paneID: UUID) -> TerminalTab? {
@@ -1354,7 +1354,7 @@ final class AppModel {
             }
             guard let self, self.attentionPanes.contains(paneID), !self.isVisibleToUser(pane: paneID) else { return }
             self.notifier?.post(.needsInput, tabID: tab, headline: self.question(ofPane: paneID) ?? "\((agent.ai ?? .claude).name) needs you",
-                                title: title, place: place, detail: agent.lastPrompt)
+                                title: title, place: place, detail: agent.asked)
         }
     }
 

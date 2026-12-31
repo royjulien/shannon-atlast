@@ -40,6 +40,13 @@ public enum StepWords {
         case .agent: return call.summary.isEmpty ? pick("working with an agent", "asked an agent") : pick("working with an agent: ", "asked an agent: ") + call.summary
         case .question: return pick("asking you something", "asked you something")
         case .browser: return browser(call.name, done: done)
+        case .chat:
+            let who = call.summary.isEmpty ? "another AI" : call.summary
+            switch call.name.components(separatedBy: "__").last {
+            case "chat_ask": return pick("asking ", "asked ") + who
+            case "chat_wait": return pick("waiting for the other chat", "waited for the other chat")
+            default: return pick("looking at the linked chats", "looked at the linked chats")
+            }
         case .other:
             guard let app = app(of: call.name) else { return pick("working", "did one more step") }
             return pick("using ", "used ") + app
@@ -193,6 +200,10 @@ extension Conversation.Turn {
         }
         if of[.web] != nil { said.append("looked on the web") }
         if of[.browser] != nil { said.append("used the browser") }
+        if let chats = of[.chat]?.filter({ $0.name.hasSuffix("chat_ask") }), !chats.isEmpty {
+            let who = Set(chats.map(\.summary))
+            said.append("asked " + (who.count == 1 && who.first?.isEmpty == false ? who.first! : "other AIs"))
+        }
         if let agents = of[.agent] {
             let started = agents.filter { $0.name != "SendMessage" }.count
             said.append(started == 0 ? "talked to an agent" : "started " + n(started, "agent", "agents"))

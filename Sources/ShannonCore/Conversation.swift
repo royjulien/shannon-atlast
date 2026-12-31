@@ -23,6 +23,8 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         public var endedAt: Date?
         /// `compacted`: Claude Code did it by itself, to make room; you didn't ask for it.
         public var byItself = false
+        /// Who wrote the prompt, when it came from another chat (linked chats).
+        public var sender: ChatLink.Sender?
         /// Pasted images in the prompt.
         public var images = 0
         /// Where the prompt's images came from, when Claude Code noted it ("[Image: source: …]").
@@ -43,10 +45,10 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
             steps.compactMap { if case .note(let text, let isError) = $0 { (text, isError) } else { nil } }
         }
         /// Messages you sent while Claude worked on this turn.
-        public var messages: [String] { steps.compactMap { if case .message(let m, _) = $0 { m } else { nil } } }
+        public var messages: [String] { messagesWithImages.map(\.text) }
         /// The same, with where each one's images came from.
         public var messagesWithImages: [(text: String, images: [String])] {
-            steps.compactMap { if case .message(let m, let images) = $0 { (m, images) } else { nil } }
+            steps.compactMap { if case .message(let m, let images) = $0 { (ChatLink.read(m).text, images) } else { nil } }
         }
         /// Each time Claude stopped to ask you: what it wrote just before, and what you answered. That's part
         /// of the conversation, not a step on the way to the answer.
@@ -234,7 +236,9 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
                 if takenBack == nil { takeBackLast() }
             case "prompt_more":
                 if let more = obj["content"] as? String, case .prompt(let text)? = turns.last?.kind, turns.last?.steps.isEmpty == true {
-                    turns[turns.count - 1].kind = .prompt(text + "\n" + more)
+                    let whole = ChatLink.read(text + "\n" + more)
+                    turns[turns.count - 1].kind = .prompt(whole.text)
+                    turns[turns.count - 1].sender = turns[turns.count - 1].sender ?? whole.sender
                 }
             case "local_command":
                 if let text = obj["content"] as? String { command(text, time: time) }
@@ -304,7 +308,9 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         let after = obj["parentUuid"] as? String
         // You stopped the one before, unanswered, and wrote it again.
         if let after, let last = turns.last, last.after == after { takeBackLast() }
-        startTurn(.prompt(t), time: time)
+        let message = ChatLink.read(t)
+        startTurn(.prompt(message.text), time: time)
+        turns[turns.count - 1].sender = message.sender
         turns[turns.count - 1].images = images
         turns[turns.count - 1].after = after
     }
@@ -511,6 +517,8 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
             call.added = new.count
             for (i, l) in new.prefix(diffLimit).enumerated() { call.diff.append(DiffLine(kind: .added, text: l, number: i + 1)) }
             call.diffMore = max(0, new.count - diffLimit)
+        case "mcp__atlast__chat_ask":
+            call.summary = input["to"] as? String ?? ""
         case "AskUserQuestion":
             call.questions = (input["questions"] as? [[String: Any]] ?? []).map { q in
                 Question(text: q["question"] as? String ?? "",
@@ -588,7 +596,10 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
 
 /// What a tool does, for the words its steps are told in (`StepWords`).
 public enum ToolKind: Sendable {
-    case shell, edit, read, web, agent, question, browser, other
+    case shell, edit, read, web, agent, question, browser
+    /// Another chat, linked with this one.
+    case chat
+    case other
 
     public init(_ name: String) {
         switch name {
@@ -598,7 +609,7 @@ public enum ToolKind: Sendable {
         case "WebFetch", "WebSearch": self = .web
         case "Agent", "Task", "SendMessage", "Workflow": self = .agent
         case "AskUserQuestion": self = .question
-        default: self = name.hasPrefix("mcp__atlast__") ? .browser : .other
+        default: self = name.hasPrefix("mcp__atlast__chat") ? .chat : name.hasPrefix("mcp__atlast__") ? .browser : .other
         }
     }
 }

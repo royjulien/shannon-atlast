@@ -524,7 +524,7 @@ private struct StepView: View, Equatable {
         case .notice(let text):
             Text(text).font(Theme.reader(13)).foregroundStyle(.look(Look.faint)).padding(.vertical, 4)
         case .message(let text, let images):
-            if all { MidTurnMessage(text: text, images: images).padding(.vertical, 8) }
+            if all { MidTurnMessage(text: ChatLink.read(text).text, images: images).padding(.vertical, 8) }
         case .note(let text, let isError):
             if all { NoteRow(text: text, isError: isError).padding(.vertical, 6) }
         case .tool(let call):

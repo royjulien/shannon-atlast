@@ -123,7 +123,7 @@ public struct PastChatIndex: Sendable {
         func take(_ lines: [String]) {
             for line in lines where said == nil {
                 guard let text = TranscriptLine.object(line).flatMap(AIMirror.written), !text.isEmpty else { continue }
-                said = Conversation.withoutImageMarkers(text)
+                said = ChatLink.read(Conversation.withoutImageMarkers(text)).text
             }
         }
         if file.pathExtension == "json" {

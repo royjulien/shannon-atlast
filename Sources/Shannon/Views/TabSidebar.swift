@@ -488,11 +488,11 @@ struct SidebarTabRow: View {
     private var subtitle: String? {
         if let agent = model.agent(inTab: tab) {
             switch agent.status {
-            case .waiting: return "Needs you: " + (question ?? agent.waitingFor ?? agent.lastPrompt ?? "a question")
-            case .busy: return agent.lastPrompt.map { "Working: " + $0 } ?? "Working…"
+            case .waiting: return "Needs you: " + (question ?? agent.waitingFor ?? agent.asked ?? "a question")
+            case .busy: return agent.asked.map { "Working: " + $0 } ?? "Working…"
             case .idle where agent.backgroundWork:
-                return "Answered, " + (agent.backgroundSummary ?? "") + (agent.lastPrompt.map { ": " + $0 } ?? "")
-            case .idle: return agent.lastPrompt ?? "Nothing going on"
+                return "Answered, " + (agent.backgroundSummary ?? "") + (agent.asked.map { ": " + $0 } ?? "")
+            case .idle: return agent.asked ?? "Nothing going on"
             }
         }
         guard let command = model.running[tab.focusedPaneID], !command.hasPrefix("-") else { return nil }
