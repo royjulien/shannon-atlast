@@ -14,7 +14,7 @@ Your AI stops when it needs you: to pick something, to allow a command, to agree
 | In that chat | A yellow card, right above the message field |
 | On a web page | The question over the page, with its answers. Next to a chat too, when it's about that page. A long command is cut short: click the arrows to read all of it in the chat |
 | In another chat | The chat moves to **Needs you** at the top of the sidebar |
-| In another profile's window, or in another app | The question, beside Shannon's circle at the top of your Mac *(next version)*. Click the circle and answer right there |
+| In another profile's window, or in another app | The question, beside Shannon's circle at the top of your Mac. Click the circle and answer right there |
 
 The number on Shannon's icon in the Dock says how many chats wait for you. [The circle at the top of your Mac](../window/menu-bar.md) has the rest.
 

@@ -19,7 +19,7 @@ The sidebar is the list down the left of the window. It shows every project and 
 | **Library**, **Videos**, **Design**, **Scheduled**, **Plugins** | Five pages that open where the chat was. See [Library](../places/library.md), [Videos](../places/videos.md), [Design](../places/design.md), [Scheduled](../places/scheduled.md) and [Plugins](../places/plugins.md) |
 | Your name and the settings button | Your Claude account, and **Settings** |
 
-Do you have windows open in more than one profile? Then **Other profiles** is near the foot *(next version)*. Each has its picture, and one word: needs you, done, or working. Click one to go to its window. To answer without going there, use [the circle at the top of your Mac](menu-bar.md).
+Do you have windows open in more than one profile? Then **Other profiles** is near the foot. Each has its picture, and one word: needs you, done, or working. Click one to go to its window. To answer without going there, use [the circle at the top of your Mac](menu-bar.md).
 
 ![The sidebar, with one chat that needs you](../images/sidebar.webp)
 

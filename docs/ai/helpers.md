@@ -43,13 +43,13 @@ Sometimes Claude has answered, but what it started still runs. The chat then has
 
 ## Stop one
 
-- A command: click the square on its row *(next version)*. All of it stops, with everything it started. Commands an agent left running are in the list too.
+- A command: click the square on its row. All of it stops, with everything it started. Commands an agent left running are in the list too.
 - Or ask: "Stop the dev server." Claude does it.
 - Type `/tasks` to see Claude's own list, and stop one there.
 
 `esc` and the square button stop the answer Claude is writing. To stop everything, close the chat. Shannon asks you first.
 
-## A command that looks stuck *(next version)*
+## A command that looks stuck
 
 Some commands wait for something that never comes. When one has printed nothing and done nothing for 30 minutes, the chat says **This looks stuck. Stop it?**
 

@@ -38,7 +38,7 @@ Blue goes away when you open the chat. If you quit before you read it, it's stil
 
 ## Get told when it's done
 
-When you can't see a chat, the circle at the top of your Mac tells you two things *(next version)*:
+When you can't see a chat, the circle at the top of your Mac tells you two things:
 
 - It has a question. The question shows beside the circle. Click it to answer right there.
 - It's done. How its answer starts shows for 6 seconds. Then it waits in the list under the circle.

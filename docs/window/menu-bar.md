@@ -1,7 +1,6 @@
 ---
 title: The circle at the top of your Mac
 description: See what your AIs are doing from any app, and answer their questions without leaving it.
-next: true
 ---
 
 Shannon has a circle in the menu bar, beside the clock. It shows how all your chats are doing, in every profile. When one asks you something, you answer right there, and stay in the app you're in.

@@ -174,7 +174,7 @@ You see **Hold ⌘Q to quit**. That's so you don't quit by mistake. Hold the key
 
 ### Shannon didn't tell you a chat was done
 
-- Shannon tells you with [the circle at the top of your Mac](../window/menu-bar.md) *(next version)*. The words beside it show for 6 seconds. Click the circle to see every chat.
+- Shannon tells you with [the circle at the top of your Mac](../window/menu-bar.md). The words beside it show for 6 seconds. Click the circle to see every chat.
 - No circle there? The menu bar may have no room left for it. Quit an app that has an icon there.
 - While the circle can't be seen, you get a Mac notification. For that, go to **Settings › Permissions**: **Notifications** should say **Allowed**. A Focus, like Do Not Disturb, hides those.
 - You're told nothing about a chat you're looking at, nor about a schedule that's done.
