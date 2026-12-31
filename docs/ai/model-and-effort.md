@@ -3,7 +3,7 @@ title: Model, effort and permissions
 description: Pick which model answers, how hard it thinks, and what it may do without asking you.
 ---
 
-The message field shows which model answers and at which effort. Click them, or the ring next to them. A card opens: **This session**. Everything about how this chat answers is there. Close it with `esc`, the ×, or a click next to it.
+The message field shows which model answers and at which effort, from the moment a chat starts. Click them, or the ring next to them. A card opens: **This session**. Everything about how this chat answers is there. Close it with `esc`, the ×, or a click next to it.
 
 ![Everything about this chat, in one card](../images/session.webp)
 

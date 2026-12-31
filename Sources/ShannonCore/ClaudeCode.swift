@@ -736,6 +736,8 @@ public struct AgentSnapshot: Equatable, Sendable {
     /// Started with --resume / --continue: the transcript predates this process.
     public var resumed = false
     public var usage: ClaudeUsage?
+    /// What it answers with, as its app says when it starts: for what no answer has said yet.
+    public var starts: ModelInUse?
     /// The session transcript; its subagents' transcripts are in `<name>/subagents/`.
     public var transcriptPath: String?
     /// Claude's working folder, from its session file.
@@ -750,6 +752,10 @@ public struct AgentSnapshot: Equatable, Sendable {
     public var readingBack = false
     /// What its app said on its screen before the conversation began ("MCP server failed to start").
     public var notices: [AIScreen.Notice] = []
+
+    /// The model that answers: its last answer's, or the one it starts with.
+    public var model: String? { usage?.model ?? starts?.model }
+    public var effort: String? { usage?.effort ?? starts?.effort }
 
     /// "2 shells and 1 agent still running", when Claude answered with work left running.
     public var backgroundSummary: String? {

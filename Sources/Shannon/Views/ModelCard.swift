@@ -44,7 +44,7 @@ extension AppModel {
         if let queued = queuedPick[paneID]?.model, let found = models.first(where: { $0.id == queued }) { return found }
         if let picked = pickedModel[paneID], (usage?.lastReplyAt ?? .distantPast) < picked.at,
            let found = models.first(where: { $0.id == picked.alias }) { return found }
-        if let id = usage?.model { return models.first { $0.id == id } ?? AIModel(id: id, name: id) }
+        if let id = usage?.model ?? agents[paneID]?.starts?.model { return models.first { $0.id == id } ?? AIModel(id: id, name: id) }
         return models.first { $0.detail == "Default" } ?? models.first
     }
 
@@ -58,7 +58,7 @@ extension AppModel {
             let now = otherModel(ofPane: paneID, ai: ai)
             return ((now?.efforts ?? []).map { ($0.id, $0.name) }, otherEffort(ofPane: paneID, model: now))
         }
-        let now = pickedClaudeModel(ofPane: paneID) ?? info?.model ?? agents[paneID]?.usage?.model
+        let now = pickedClaudeModel(ofPane: paneID) ?? info?.model ?? agents[paneID]?.model
         let option = now.flatMap { now in ModelChoice.options(including: now).first { ClaudeModels.same($0.id, now) } }
         if option?.efforts?.isEmpty == true { return ([], nil) }
         return (ModelChoice.efforts(of: option).map { ($0.level, $0.name) },

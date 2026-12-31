@@ -90,6 +90,18 @@ public enum ClaudeModels {
             }
     }
 
+    /// The model Claude Code starts new sessions with, once you've picked one (`model` in `~/.claude/settings.json`).
+    public static func savedModel(settingsJSON: Data) -> String? {
+        let root = try? JSONSerialization.jsonObject(with: settingsJSON) as? [String: Any]
+        return (root?["model"] as? String).flatMap { parse($0) == nil ? nil : $0 }
+    }
+
+    /// The version a name without one stands for ("opus", "opus[1m]"): its family's newest.
+    public static func version(of name: String, in options: [ClaudeModelOption]) -> String {
+        guard let (family, version) = parse(name), version.isEmpty else { return name }
+        return options.first { $0.family == family }?.id ?? name
+    }
+
     /// The effort Claude Code saved for `model` (`modelSettings` in `~/.claude/settings.json`), used when
     /// the chat hasn't answered at one yet.
     public static func savedEffort(settingsJSON: Data, model: String) -> String? {

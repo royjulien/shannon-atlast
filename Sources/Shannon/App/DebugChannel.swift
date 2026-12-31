@@ -887,7 +887,7 @@ final class DebugChannel {
             // plan? <path>: asks how much of the plan is used, now; then writes what the chat on screen says of it.
             PlanWatch.shared.refresh(ifOlderThan: 0)
             guard let pane = activeTab?.focusedPaneID else { return }
-            let ai = model.ai(ofPane: pane) ?? .claude, name = model.pickedClaudeModel(ofPane: pane) ?? model.agents[pane]?.usage?.model
+            let ai = model.ai(ofPane: pane) ?? .claude, name = model.pickedClaudeModel(ofPane: pane) ?? model.agents[pane]?.model
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 write("\(ai.rawValue) \(name ?? "-"): \(PlanWatch.shared.usage[ai]?.line(model: name, now: Date()).map { "\($0.text) [\($0.level)]" } ?? "nothing")", to: a1)
             }

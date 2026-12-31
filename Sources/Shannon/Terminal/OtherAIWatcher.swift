@@ -115,6 +115,7 @@ final class OtherAIWatcher {
         snap.cwd = reading.mirror.cwd ?? cwd
         snap.workFolder = reading.mirror.cwd
         snap.usage = reading.usage
+        if let ai, reading.usage.model == nil { snap.starts = ModelInUse.asked(ai, arguments: arguments) }
         snap.transcriptPath = (mirrorURL ?? kept)?.path
         // Looked for everywhere at once: not found in a few seconds, it isn't there.
         let looking = resumed != nil && source == nil && kept == nil && Date().timeIntervalSince(started) < 8

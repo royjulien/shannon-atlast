@@ -95,6 +95,20 @@ final class ClaudeWatcher {
         return snap
     }
 
+    /// What it answers with before an answer says so: right after it started, and again after /clear.
+    /// `fieldIsUp`: it has drawn its first screen; what that doesn't say comes from how it was started.
+    func starts(_ agent: AgentSnapshot, rows: [String], fieldIsUp: Bool) -> ModelInUse? {
+        if let model = agent.usage?.model {
+            // An answer that doesn't say its effort had the one it started with.
+            let same = inUse?.model.map { ClaudeModels.same($0, model) } == true
+            inUse = ModelInUse(model: model, effort: agent.usage?.effort ?? (same ? inUse?.effort : nil))
+            return inUse
+        }
+        inUse = ModelInUse.claude(onScreen: rows, before: inUse)
+        return inUse?.model != nil || !fieldIsUp ? inUse : ModelChoice.asked(arguments: arguments).map { ModelInUse(model: $0.model, effort: inUse?.effort ?? $0.effort) }
+    }
+    private var inUse: ModelInUse?
+
     /// It has had a conversation file of its own since it started; until then, `transcriptURL` may be the
     /// one it carries on.
     private var ownSeen = false
@@ -105,7 +119,7 @@ final class ClaudeWatcher {
     }
 
     private func reset() {
-        pid = 0; arguments = []; record = nil; forgetTranscript(); window = nil
+        pid = 0; arguments = []; record = nil; inUse = nil; forgetTranscript(); window = nil
         ownSeen = false; carriesOn = false; lastLookup = .distantPast
     }
 
