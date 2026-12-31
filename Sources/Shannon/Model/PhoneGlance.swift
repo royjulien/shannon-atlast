@@ -69,7 +69,7 @@ final class PhoneGlance {
             let answer = words.flatMap { $0.isEmpty ? nil : $0 } ?? turns.last(where: { !$0.answer.isEmpty })?.answer ?? []
             seen[id]?.read = (changed, its.state)
             seen[id]?.said = AnswerWords.plain(answer).map { $0.shortened(to: Self.mostWords) }
-            if seen[id]?.state == .working { seen[id]?.doing = turns.last?.doingNow ?? seen[id]?.doing }
+            if seen[id]?.state == .working, let doing = turns.last?.doingNow { seen[id]?.doing = doing }
         }
     }
 }

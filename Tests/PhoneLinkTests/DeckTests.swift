@@ -81,6 +81,27 @@ struct NewsTests {
         #expect(News(true, chat, in: all).body == "The page is ready.")
     }
 
+    /// A yes is never offered beside a command that's cut.
+    @Test func noAnswersWithoutAllOfTheQuestion() {
+        func news(_ code: String?, _ more: String? = nil) -> News {
+            let (all, chat) = list(1) { $0.question = .init(id: UUID(), title: "Run it?", more: more, code: code, options: [.init(id: 1, label: "Yes", isMain: true), .init(id: 2, label: "No")]) }
+            return News(false, chat, in: all)
+        }
+        #expect(news("npm test", "Runs the tests").body == "Run it?\nnpm test\nRuns the tests")
+        #expect(news("npm test").answers.count == 2 && news("npm test").smallAnswers.count == 2)
+        let long = String(repeating: "rm x; ", count: 80)
+        #expect(news(long).answers.isEmpty && news(long).smallAnswers.isEmpty)
+        #expect(news("npm test", "Runs the tests").smallAnswers.isEmpty && news("a\nb").smallAnswers.isEmpty && !news("a\nb").answers.isEmpty)
+    }
+
+    @Test func aSmallButtonSaysNoAndKeepsWhatItAgreesTo() {
+        func short(_ label: String) -> String { Talk.Option(id: 1, label: label).short }
+        #expect(short("No, and tell Claude what to do differently (esc)") == "No" && short("No, keep it") == "No, keep it" && short("Cancel (esc)") == "Cancel")
+        // A yes that agrees to more than this once says so in full.
+        #expect(short("Yes, and don’t ask again for npm run commands") == "Yes, and don’t ask again for npm run commands")
+        #expect(!Talk.Option(id: 1, label: "Nothing else").isNo)
+    }
+
     @Test func wordsAreNeverCutInHalf() {
         #expect("one two three four".shortened(to: 12) == "one two…")
         #expect("short".shortened(to: 12) == "short")

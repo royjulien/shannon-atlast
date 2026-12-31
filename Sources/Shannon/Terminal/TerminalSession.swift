@@ -864,7 +864,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             if let v = inherited[key] { env[key] = v }
         }
         #if DEBUG
-        if FirstRunCopy.standIns { env["ZDOTDIR"] = inherited["ZDOTDIR"] }
+        // A test copy with stand-in AIs: its shells find those, never the real ones.
+        if inherited["SHANNON_AI_HOME"] != nil, let own = inherited["ZDOTDIR"] { env["ZDOTDIR"] = own }
         #endif
         env["HOME"] = Self.homeDirectory
         env["USER"] = env["USER"] ?? NSUserName()

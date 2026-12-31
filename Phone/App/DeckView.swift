@@ -23,10 +23,15 @@ struct ChatsPlace: View {
                 } else { cards }
             }
             .padding(.bottom, 6)
-            .onChange(of: chats, initial: true) { deal(at: card) }
+            .onChange(of: chats, initial: true) { old, new in
+                // The Mac's first word since you came: what asks goes first, unless you already moved on.
+                let isFirst = old != new && Date().timeIntervalSince(cameAt) < 10 && card == deck.cards.first && !way.isWriting
+                if isFirst { cameAt = .distantPast; card = nil }
+                deal(at: card)
+            }
             .onChange(of: profile) { card = nil; deal(at: nil) }
             // Back after a while: what asks is first again.
-            .onChange(of: phase) { old, new in if new == .background { leftAt = Date() } else if new == .active, let leftAt, Date().timeIntervalSince(leftAt) > 60 { self.leftAt = nil; card = nil; deal(at: nil) } }
+            .onChange(of: phase) { old, new in if new == .background { leftAt = Date() } else if new == .active, let leftAt, Date().timeIntervalSince(leftAt) > 60 { (self.leftAt, cameAt) = (nil, Date()); card = nil; deal(at: nil) } }
             .onChange(of: way.place) { _, place in if place == .chats, way.path.isEmpty { card = nil; deal(at: nil) } }
             .onChange(of: card, initial: true) { _, card in way.card = card }
             #if DEBUG
@@ -35,6 +40,8 @@ struct ChatsPlace: View {
         }
     }
     @State private var leftAt: Date?
+    /// When you came, until the Mac's list has arrived.
+    @State private var cameAt = Date()
 
     private func deal(at current: UUID?) {
         deck.deal(chats, at: current)
@@ -128,7 +135,7 @@ private struct ChatCard: View {
                     Button(action: open) {
                         VStack(alignment: .leading, spacing: 12) {
                             words
-                            if let code = question?.code { Text(code).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted).lineLimit(4) }
+                            if let code = question?.code { Text(code).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted) }
                             if state == .working { Text(chat.doing ?? "Working").font(.subheadline).foregroundStyle(Ink.muted).lineLimit(1) }
                         }
                         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -159,8 +166,8 @@ private struct ChatCard: View {
         else if state != .needsYou, state != .working { Text("Open the chat to read it.").foregroundStyle(Ink.faint) }
         if state == .needsYou {
             VStack(alignment: .leading, spacing: 4) {
-                Text(question?.title ?? chat.asks ?? "It needs you").fontWeight(.semibold).lineLimit(5)
-                if let more = question?.more { Text(more).font(.subheadline).foregroundStyle(Ink.muted).lineLimit(4) }
+                Text(question?.title ?? chat.asks ?? "It needs you").fontWeight(.semibold)
+                if let more = question?.more { Text(more).font(.subheadline).foregroundStyle(Ink.muted) }
             }
         }
     }
@@ -215,11 +222,9 @@ struct QuickAnswers {
         guard !question.onMac, question.title.count <= 200, let yes = question.options.first(where: \.isMain) else { return nil }
         self.yes = yes
         word = yes.label.count <= 20 ? yes.label : "Yes"
-        no = question.options.last { !$0.isMain && Self.isNo($0.label) }
+        no = question.options.last { !$0.isMain && $0.isNo }
         if no == nil, question.options.count > 1 { return nil }
     }
-
-    static func isNo(_ label: String) -> Bool { label == "No" || label.hasPrefix("No,") || label.hasPrefix("Don’t") || label.hasPrefix("Don't") }
 }
 
 extension ChatList {

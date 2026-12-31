@@ -316,12 +316,7 @@ final class MacLink {
     private func begin(_ pair: Pair) {
         end()
         if Self.hasCloud { cloud = CloudRoad(pair: pair.id) }
-        let finder = NearFinder(at: Self.fixed, hello: { [weak self] in self?.hello(pair) }, accepts: { (try? pair.open(ChatList.self, $0, from: .mac)) != nil })
-        finder.onUp = { [weak self] _ in self?.reach = .near; self?.sayHere() }
-        finder.onDown = { [weak self] in if self?.reach == .near { self?.reach = .looking }; self?.headed?.near = nil; self?.askedAt = Date() }
-        finder.onParcel = { [weak self] in self?.got($0, pair) }
-        finder.start()
-        self.finder = finder
+        find(pair)
         askedAt = Date()
         loop = Task { [weak self] in
             var looked = Date.distantPast, joined = false
@@ -330,7 +325,7 @@ final class MacLink {
                 sayHereIfDue()
                 await pushOrders(force: false)
                 // Near, nothing comes by iCloud that isn't here already.
-                if finder.line == nil, Date().timeIntervalSince(looked) > 1.8, Date() > waitsUntil { looked = Date(); await look(pair) }
+                if finder?.line == nil, Date().timeIntervalSince(looked) > 1.8, Date() > waitsUntil { looked = Date(); await look(pair) }
                 watchForSilence()
                 expire()
                 try? await Task.sleep(for: .milliseconds(300))
@@ -399,6 +394,16 @@ final class MacLink {
         here.sight = sight.asked
         here.signIns = signIns.wanted
         return try? pair.page(Parcel.here, here, from: .phone, number: number)
+    }
+
+    /// Its Mac on the Wi-Fi.
+    private func find(_ pair: Pair) {
+        let finder = NearFinder(at: Self.fixed, hello: { [weak self] in self?.hello(pair) }, accepts: { (try? pair.open(ChatList.self, $0, from: .mac)) != nil })
+        finder.onUp = { [weak self] _ in self?.reach = .near; self?.sayHere() }
+        finder.onDown = { [weak self] in if self?.reach == .near { self?.reach = .looking }; self?.headed?.near = nil; self?.askedAt = Date() }
+        finder.onParcel = { [weak self] in self?.got($0, pair) }
+        finder.start()
+        self.finder = finder
     }
 
     func sayHere() {
@@ -595,12 +600,18 @@ final class MacLink {
     func answerFromOutside(_ what: Order.What) async {
         guard let pair, let chat = Order(number: 0, what).chat else { return }
         if cloud == nil, Self.hasCloud { cloud = CloudRoad(pair: pair.id) }
-        let id = give(what)
-        for _ in 0..<12 where queue.waiting.contains(where: { $0.id == id }) {
+        let id = give(what), started = Date()
+        var isWaiting: Bool { queue.waiting.contains { $0.id == id } }
+        answering += 1
+        while isWaiting, Date().timeIntervalSince(started) < 20 {
+            // At home the Wi-Fi is quicker, and does without iCloud. Opened meanwhile, the app looks by itself.
+            if finder == nil, !isActive { find(pair) }
             await pushOrders(force: true)
-            await look(pair)
-            if queue.waiting.contains(where: { $0.id == id }) { try? await Task.sleep(for: .seconds(1.5)) }
+            if finder?.line == nil { await look(pair) }
+            for _ in 0..<5 where isWaiting { try? await Task.sleep(for: .milliseconds(300)) }
         }
+        answering -= 1
+        if answering == 0, !isActive { finder?.stop(); finder = nil; reach = .looking }
         flush()
         // Else it goes when the Mac is there again: it waits in the queue.
         guard !isActive, let problem = problems[chat] else { return }
@@ -608,6 +619,8 @@ final class MacLink {
         (words.title, words.body, words.userInfo) = ("Your answer wasn’t given", problem, ["chat": chat.uuidString])
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id.uuidString, content: words, trigger: nil))
     }
+
+    @ObservationIgnored private var answering = 0
 
     /// What shows outside the app: the Dynamic Island, and the notifications that are over.
     func showOutside() {

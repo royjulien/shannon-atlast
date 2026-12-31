@@ -1,3 +1,4 @@
+import UserNotifications
 import SwiftUI
 
 /// Something you opened in the app: a link from a chat, a page or design it made, a file it wrote.
@@ -344,6 +345,13 @@ final class Tried {
                 link.give(.pick(chat: id, question: question.id, option: option.id, label: option.label))
             }
             if words[1] == "start", words.count > 2 { link.give(.start(project: link.list?.projects.first?.id, profile: nil, ai: "claude", words.dropFirst(2).joined(separator: " "), photos: [])) }
+            // What NewsService makes of iCloud's notification, which doesn't come in the Simulator: in three seconds, for when the app is away.
+            if words[1] == "note", words.count > 3, let id = UUID(uuidString: words[3]), let list = link.list, let chat = list.chats.first(where: { $0.id == id }) {
+                let content = UNMutableNotificationContent()
+                content.categoryIdentifier = (words[2] == "done" ? CloudRoad.Kind.done : .needsYou).rawValue
+                await News(words[2] == "done", chat, in: list).put(in: content, hides: words.count > 4)
+                try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
+            }
             if words[1] == "back" { way.home() }
             if words[1] == "disconnect" { link.disconnect() }
             if words[1] == "link", words.count > 2, let url = URL(string: words[2]) { _ = way.open(url) }

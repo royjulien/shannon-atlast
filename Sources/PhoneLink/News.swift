@@ -17,13 +17,22 @@ public struct News: Codable, Equatable, Sendable {
 
     /// Under its title.
     public var body: String {
-        guard let question else { return words ?? (isDone ? "It’s done." : "It needs you.") }
-        return ([question.title, question.more] + (question.more == nil ? [question.code] : [])).compactMap { $0 }.joined(separator: "\n").shortened(to: 400)
+        guard question != nil else { return words ?? (isDone ? "It’s done." : "It needs you.") }
+        return asked.shortened(to: Self.most)
     }
+    private static let most = 400
+    private var asked: String { question.map { [$0.title, $0.code, $0.more].compactMap { $0 }.joined(separator: "\n") } ?? "" }
 
-    /// The answers there's room for under a notification.
+    /// The answers there's room for under a notification: none when it doesn't show all of what you'd say yes to.
     public static let mostAnswers = 4
-    public var answers: [Talk.Option] { question.map { $0.onMac || $0.options.count > Self.mostAnswers ? [] : $0.options } ?? [] }
+    public var answers: [Talk.Option] { question.map { $0.onMac || $0.options.count > Self.mostAnswers || asked.count > Self.most ? [] : $0.options } ?? [] }
+
+    /// The Dynamic Island has less room: three side by side, under two short lines.
+    public var smallAnswers: [Talk.Option] {
+        guard let question, question.more == nil, answers.count <= 3, question.title.count <= 80, (question.code ?? "").count <= 80, question.code?.contains(where: \.isNewline) != true,
+              question.options.allSatisfy({ $0.short.count <= 24 && ($0.detail == nil || $0.detail == $0.label) }) else { return [] }
+        return answers
+    }
 
     public init(_ isDone: Bool, _ chat: ChatList.Chat, in list: ChatList) {
         let profile = list.profiles.count > 1 ? list.profiles.first { $0.id == chat.profile }?.name : nil
@@ -39,5 +48,15 @@ public extension String {
         let start = prefix(most - 1)
         let end = start.lastIndex(where: \.isWhitespace).flatMap { distance(from: startIndex, to: $0) > most / 2 ? $0 : nil } ?? start.endIndex
         return self[..<end].trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+}
+
+public extension Talk.Option {
+    var isNo: Bool { label == "No" || ["No,", "Don’t", "Don't"].contains { label.hasPrefix($0) } }
+
+    /// What a small button says: without the terminal's key, and a long no is just that.
+    var short: String {
+        let words = label.hasSuffix("(esc)") ? String(label.dropLast(5)).trimmingCharacters(in: .whitespaces) : label
+        return isNo && words.count > 20 ? "No" : words
     }
 }

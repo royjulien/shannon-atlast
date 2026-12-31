@@ -11,7 +11,16 @@ struct Island: Widget {
                 .widgetURL(link(context.state))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.bottom) { Whole(state: context.state, isOld: context.isStale).padding(.horizontal, 4).padding(.bottom, 4) }
+                // Beside the camera there's room for whose it is; the rest goes under it.
+                DynamicIslandExpandedRegion(.leading) {
+                    if let ask = context.state.ask, !context.isStale {
+                        HStack(spacing: 8) { Rings(state: context.state, isOld: false, most: 1); Text(ask.place).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }.padding(.leading, 2)
+                    }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if context.state.ask != nil, !context.isStale, context.state.needsYou > 1 { Text("1 of \(context.state.needsYou)").font(.footnote).foregroundStyle(.secondary).monospacedDigit().padding(.top, 4).padding(.trailing, 4) }
+                }
+                DynamicIslandExpandedRegion(.bottom) { Whole(state: context.state, isOld: context.isStale, isUnderCamera: true).padding(.horizontal, 4).padding(.bottom, 4) }
             } compactLeading: {
                 Rings(state: context.state, isOld: context.isStale)
             } compactTrailing: {
@@ -60,13 +69,14 @@ private struct Badge: View {
 /// Held, and on the Lock Screen: the question and its answers, or how many chats work.
 private struct Whole: View {
     let state: ChatsActivity.ContentState, isOld: Bool
+    var isUnderCamera = false
 
     var body: some View {
         if isOld {
             HStack(spacing: 12) { Rings(state: state, isOld: true); Text("Open Shannon for the latest"); Spacer(minLength: 0) }.font(.subheadline).foregroundStyle(.secondary)
         } else if let ask = state.ask {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: isUnderCamera ? 6 : 10) {
+                if isUnderCamera { Text(ask.title).font(.subheadline.weight(.semibold)).lineLimit(1) } else { HStack(spacing: 12) {
                     if let badge = state.badges.first { Badge(badge: badge, color: yellow, size: 34) } else { Rings(state: state, isOld: false) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(ask.title).font(.subheadline.weight(.semibold))
@@ -75,19 +85,22 @@ private struct Whole: View {
                     Spacer(minLength: 0)
                     if state.needsYou > 1 { Text("1 of \(state.needsYou)").font(.footnote).foregroundStyle(.secondary).monospacedDigit() }
                 }
-                .lineLimit(1)
-                Text(ask.words).fontWeight(.semibold).lineLimit(2).minimumScaleFactor(0.85)
+                .lineLimit(1) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ask.words).font(.subheadline.weight(isUnderCamera ? .regular : .semibold)).lineLimit(ask.code == nil ? 2 : 1).minimumScaleFactor(0.8)
+                    if let code = ask.code { Text(code).font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8) }
+                }
                 if let question = ask.question, !ask.answers.isEmpty {
                     HStack(spacing: 8) {
                         ForEach(ask.answers) { answer in
                             Button(intent: AnswerIntent(chat: ask.chat, question: question, answer)) {
-                                Text(answer.label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(answer.isMain ? .black : .white)
-                                    .padding(.horizontal, 16).frame(minHeight: 40).background(Capsule().fill(answer.isMain ? Color.white : Color.white.opacity(0.16)))
+                                Text(answer.short).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(answer.isMain ? .black : .white)
+                                    .padding(.horizontal, 16).frame(minHeight: isUnderCamera ? 34 : 40).background(Capsule().fill(answer.isMain ? Color.white : Color.white.opacity(0.16)))
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                }
+                } else { Text("Open Shannon to answer").font(.footnote).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {

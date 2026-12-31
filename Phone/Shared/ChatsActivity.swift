@@ -8,10 +8,12 @@ struct ChatsActivity: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         /// A profile's letter on its color.
         struct Badge: Codable, Hashable { var letter: String, color: UInt32 }
-        struct Answer: Codable, Hashable, Identifiable { var id: Int, label: String, isMain: Bool }
+        /// `label` as the Mac knows it: it only takes that one. `short` is for the button.
+        struct Answer: Codable, Hashable, Identifiable { var id: Int, label: String, short: String, isMain: Bool }
         struct Ask: Codable, Hashable {
             var chat: UUID, title: String, place: String
-            var question: UUID?, words: String
+            var question: UUID?, words: String, code: String?
+            /// Only with all of what you'd say yes to in sight.
             var answers: [Answer]
         }
         var needsYou = 0, working = 0

@@ -90,6 +90,7 @@ struct NewsPanel: View {
                 case .all: AllNews(link: link, news: news)
                 }
             }
+            .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -155,8 +156,8 @@ struct AskParts: View {
         VStack(alignment: .leading, spacing: 12) {
             if let question = link.question(of: chat) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(question.title).font(isWide ? .title3.weight(.semibold) : .body.weight(.semibold)).lineLimit(isWide ? nil : 3)
-                    if let more = question.more { Text(more).font(.subheadline).foregroundStyle(Ink.muted).lineLimit(isWide ? nil : 2) }
+                    Text(question.title).font(isWide ? .title3.weight(.semibold) : .body.weight(.semibold))
+                    if let more = question.more { Text(more).font(.subheadline).foregroundStyle(Ink.muted) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if let code = question.code { CodeText(code, wraps: true, on: Ink.page) }
@@ -183,13 +184,13 @@ struct AnswerPills: View {
             VStack(spacing: 8) {
                 ForEach(question.options) { option in
                     Button { pick(option) } label: {
-                        VStack(spacing: 2) { Text(option.label); if let detail = option.detail, detail != option.label { Text(detail).font(.footnote).fontWeight(.regular).opacity(0.75) } }.frame(maxWidth: .infinity)
+                        VStack(spacing: 2) { Text(option.short); if let detail = option.detail, detail != option.label { Text(detail).font(.footnote).fontWeight(.regular).opacity(0.75) } }.frame(maxWidth: .infinity)
                     }
                     .buttonStyle(Pill(isMain: option.isMain))
                 }
             }
         } else {
-            Wrap(spacing: 8) { ForEach(question.options) { option in Button(option.label) { pick(option) }.buttonStyle(Pill(isMain: option.isMain)) } }
+            Wrap(spacing: 8) { ForEach(question.options) { option in Button(option.short) { pick(option) }.buttonStyle(Pill(isMain: option.isMain)) } }
         }
     }
 

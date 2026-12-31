@@ -49,9 +49,8 @@ final class IslandKeeper {
         }
         if !hides, let first = asking.first {
             let news = News(false, first, in: list)
-            // Three fit side by side. More are answered in the app.
-            let answers = news.answers.count <= 3 ? news.answers.map { ChatsActivity.ContentState.Answer(id: $0.id, label: $0.label.shortened(to: 24), isMain: $0.isMain) } : []
-            state.ask = .init(chat: first.id, title: first.title.shortened(to: 80), place: news.place, question: first.question?.id, words: (first.question?.title ?? first.asks ?? "It needs you").shortened(to: 200), answers: answers)
+            let answers = news.smallAnswers.map { ChatsActivity.ContentState.Answer(id: $0.id, label: $0.label, short: $0.short, isMain: $0.isMain) }
+            state.ask = .init(chat: first.id, title: first.title.shortened(to: 80), place: news.place, question: first.question?.id, words: (first.question?.title ?? first.asks ?? "It needs you").shortened(to: 160), code: first.question?.code?.shortened(to: 80), answers: answers)
         }
         return state
     }
