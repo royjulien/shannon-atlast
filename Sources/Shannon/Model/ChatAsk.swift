@@ -52,6 +52,12 @@ extension AppModel {
         return question(ofPane: pane).map { ChatAsk(id: $0, pane: pane, title: $0) }
     }
 
+    /// One that isn't in words Shannon can read: a login, a dialog it doesn't know.
+    func unreadAsk(in tab: TerminalTab) -> ChatAsk {
+        let pane = pane(of: tab, .needsYou)
+        return ChatAsk(id: "unread", pane: pane, title: "\((agents[pane]?.ai ?? .claude).name) is asking you something")
+    }
+
     private func chatAsk(_ question: BrowserQuestion, _ pane: UUID) -> ChatAsk {
         var ask = ChatAsk(id: question.id.uuidString, pane: pane, title: question.words.title, about: [question.words.rest, question.detail].compactMap { $0 }.joined(separator: "\n").nonBlank,
                           steps: question.words.steps)

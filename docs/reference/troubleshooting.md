@@ -172,13 +172,13 @@ Shannon looks once a day, and puts the new version in place when you quit. If yo
 
 You see **Hold ⌘Q to quit**. That's so you don't quit by mistake. Hold the keys, or press them twice. To turn it off, pick **Shannon › Warn Before Quitting (⌘Q)**.
 
-### A notification never came
+### Shannon didn't tell you a chat was done
 
-- You only get one for a chat you can't see. If you're looking at it, or it's in front in Shannon's window, there's none.
-- Go to **Settings › Permissions**. **Notifications** should say **Allowed**.
-- Is a Focus on, like Do Not Disturb? It hides them. Allow Shannon in it, in System Settings.
-- Only a question makes a sound. For a soft one when an answer is ready too, click the bell at the foot of the sidebar, then **Sound off**.
-- A schedule that's done sends none. One that needs your answer does.
+- Shannon tells you with [the circle at the top of your Mac](../window/menu-bar.md) *(next version)*. The words beside it show for 6 seconds. Click the circle to see every chat.
+- No circle there? The menu bar may have no room left for it. Quit an app that has an icon there.
+- While the circle can't be seen, you get a Mac notification. For that, go to **Settings › Permissions**: **Notifications** should say **Allowed**. A Focus, like Do Not Disturb, hides those.
+- You're told nothing about a chat you're looking at, nor about a schedule that's done.
+- For a soft sound, click the circle, then **Sound off**.
 
 ### Your AI can't open files in Documents or on the Desktop
 

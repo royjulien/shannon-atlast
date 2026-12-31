@@ -254,9 +254,14 @@ private extension View {
     /// Follows what a chat asks, off its screen, while it's drawn.
     func reads(_ chat: UUID, _ model: AppModel, _ ask: Binding<ChatAsk?>) -> some View {
         task(id: chat) {
+            var tries = 0
             while !Task.isCancelled {
                 let tab = model.windowID(containingTab: chat).flatMap { model.window($0)?.tab(chat) }
-                let now = tab.flatMap { model.status(ofTab: $0) == .needsYou ? model.chatAsk(in: $0) : nil }
+                let asks = tab.flatMap { model.status(ofTab: $0) == .needsYou ? $0 : nil }
+                var now = asks.flatMap(model.chatAsk)
+                tries = asks == nil || now != nil ? 0 : tries + 1
+                // It asks, but not in words Shannon can read off its screen: the chat has them.
+                if let asks, tries > 10, ask.wrappedValue == nil { now = model.unreadAsk(in: asks) }
                 // Its screen can be without it for a moment, while it's drawn again.
                 if let now, now.id != ask.wrappedValue?.id { ask.wrappedValue = now }
                 model.news.check(chat, asks: now?.id)

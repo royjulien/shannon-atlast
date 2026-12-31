@@ -38,13 +38,19 @@ enum ProcessInspector {
         return [pid] + children(of: pid).flatMap { family(of: $0, depth: depth + 1) }
     }
 
-    /// The processor time it has used.
+    /// The processor time it has used, in nanoseconds.
     static func work(of pid: pid_t) -> UInt64 {
         var info = proc_taskinfo()
         let size = Int32(MemoryLayout<proc_taskinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return 0 }
-        return info.pti_total_user + info.pti_total_system
+        // Counted in the processor's own ticks.
+        return UInt64(Double(info.pti_total_user + info.pti_total_system) * Self.tick)
     }
+    private static let tick: Double = {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return Double(base.numer) / Double(max(1, base.denom))
+    }()
 
     /// The file it prints to.
     static func standardOutput(of pid: pid_t) -> String? {

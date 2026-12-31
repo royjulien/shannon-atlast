@@ -160,6 +160,17 @@ struct QuietCommandsTests {
         #expect(!q.looksStuck(key, at: 20_000) && !q.looksStuck(other, at: 20_000))
     }
 
+    @Test("a look around each second isn't work; a thousandth of a processor is, and so is another program") func idles() {
+        var waits = QuietCommands(), works = QuietCommands(), steps = QuietCommands()
+        for (n, t) in stride(from: 0.0, through: 3600, by: 30).enumerated() {
+            let n = UInt64(n)
+            waits.look([key: Signs(work: [44: 10, 45: n * 3_000_000], printed: 0)], at: t)
+            works.look([key: Signs(work: [44: 10, 45: n * 60_000_000], printed: 0)], at: t)
+            steps.look([key: Signs(work: [44: 10, Int32(100 + n): 5], printed: 0)], at: t)
+        }
+        #expect(waits.looksStuck(key, at: 3600) && !works.looksStuck(key, at: 3600) && !steps.looksStuck(key, at: 3600))
+    }
+
     @Test("keep waiting: it isn't asked again; another process with the same number is another command") func kept() {
         var q = QuietCommands()
         q.look([key: still], at: 0); q.look([key: still], at: 4000)

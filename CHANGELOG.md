@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+New:
+
+- Shannon has a circle at the top of your Mac, beside the clock. It shows how all your chats are doing, in every app and every profile: orange with how many work, yellow with the question when one needs you, blue with how the answer starts when one is done. Click it and answer right there. You stay in the app you're in.
+- The circle has the picture of the profile a chat is in, when it's not the one you're in. Its list has all your chats, under their profile. In a window that fills the screen, the circle is in the window's top row.
+- **Other profiles** at the foot of the sidebar: each profile you have open, and whether it needs you, is done or works.
+- A command your AI left running that has done nothing for 30 minutes: Shannon asks **This looks stuck. Stop it?** It could stay there for days, and keep your Mac awake. You can also stop any command from the list in its chat, and that list now has the commands of Claude's helpers too.
+
+Better:
+
+- One thing tells you, not three. The bell with your last 10, the card at the foot of the sidebar and the Mac notification are gone. You get a Mac notification only while the circle can't be seen, as when another app fills the screen.
+- A command that looks stuck no longer keeps your Mac awake.
+
 ## 0.2.56
 
 New, with the next version of the iPhone app:

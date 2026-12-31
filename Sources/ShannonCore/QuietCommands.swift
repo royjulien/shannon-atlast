@@ -13,7 +13,7 @@ public struct QuietCommands: Equatable, Sendable {
 
     /// What shows that a command goes on.
     public struct Signs: Equatable, Sendable {
-        /// The processor time each of its processes has used.
+        /// The processor time each of its processes has used, in nanoseconds.
         public var work: [Int32: UInt64]
         /// How much it printed.
         public var printed: UInt64
@@ -28,7 +28,11 @@ public struct QuietCommands: Equatable, Sendable {
 
     public static let after: TimeInterval = 30 * 60
 
-    private struct Seen: Equatable, Sendable { var signs: Signs, since: TimeInterval }
+    /// A program that only waits still looks around now and then, as `tail -f` does each second: a ten-thousandth of a
+    /// processor. One that does something uses far more than this part of one.
+    static let idle = 0.001
+
+    private struct Seen: Equatable, Sendable { var signs: Signs, at: TimeInterval, since: TimeInterval }
     private var seen: [Key: Seen] = [:]
     /// You said to keep waiting for it.
     private var kept: Set<Key> = []
@@ -38,10 +42,18 @@ public struct QuietCommands: Equatable, Sendable {
     /// `time`: of a clock that stops while the Mac sleeps, as the commands do.
     public mutating func look(_ now: [Key: Signs], at time: TimeInterval) {
         for (key, signs) in now {
-            if signs.talks || signs.sleeps || seen[key]?.signs != signs { seen[key] = Seen(signs: signs, since: time) }
+            let last = seen[key], goesOn = last.map { Self.goesOn(signs, after: $0.signs, in: time - $0.at) } ?? true
+            seen[key] = Seen(signs: signs, at: time, since: goesOn ? time : last?.since ?? time)
         }
         seen = seen.filter { now[$0.key] != nil }
         kept.formIntersection(now.keys)
+    }
+
+    private static func goesOn(_ now: Signs, after last: Signs, in time: TimeInterval) -> Bool {
+        // Other programs than before: it's at another step.
+        if now.talks || now.sleeps || now.printed != last.printed || Set(now.work.keys) != Set(last.work.keys) { return true }
+        let used = now.work.reduce(0.0) { $0 + Double($1.value) - Double(last.work[$1.key] ?? 0) }
+        return used > max(0, time) * idle * 1e9
     }
 
     public func quiet(_ key: Key, at time: TimeInterval) -> TimeInterval { seen[key].map { max(0, time - $0.since) } ?? 0 }

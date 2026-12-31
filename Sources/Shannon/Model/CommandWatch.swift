@@ -36,6 +36,9 @@ final class CommandWatch {
     #if DEBUG
     /// A test doesn't wait half an hour: its clock runs this much ahead.
     @ObservationIgnored var ahead: TimeInterval = 0
+    var debugFound: String {
+        found.flatMap { pane, commands in commands.map { "\(pane.uuidString.prefix(4)) \($0.key.pid) quiet \(Int(quiet($0.key))) talks \($0.signs.talks) sleeps \($0.signs.sleeps) printed \($0.signs.printed) work \($0.signs.work.values.sorted())" } }.joined(separator: "; ")
+    }
     #endif
 
     /// No command started in the chat itself runs longer than this without going to the background.

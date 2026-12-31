@@ -687,9 +687,10 @@ final class DebugChannel {
         case "stuckAhead":
             // stuckAhead <seconds>: looks at the commands left running, and again as if that much later.
             CommandWatch.shared.look()
-            try? await Task.sleep(for: .seconds(1))
-            CommandWatch.shared.ahead = Double(a1) ?? 0
-            CommandWatch.shared.look()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                CommandWatch.shared.ahead = Double(a1) ?? 0
+                CommandWatch.shared.look()
+            }
         case "news?":
             // news? <path>: what the circle shows, the chats under it, the other profiles, and the commands left running.
             func name(_ id: UUID) -> String { String(id.uuidString.prefix(4)) }
@@ -699,6 +700,7 @@ final class DebugChannel {
                 chats \(news.chats.map { "\(name($0.id)) \($0.state) \($0.profile)" })
                 neighbors \(news.neighbors.map { "\($0.id) \($0.state.map { "\($0)" } ?? "-")" }) home \(news.home ?? "-") page \(MenuBarCircle.shared.page.map { "\($0)" } ?? "-") badge \(NSApp.dockTile.badgeLabel ?? "-")
                 stuck \(CommandWatch.shared.stuck.map { "\(name($0.key)) \($0.value.id.pid) \($0.value.name) \(Int($0.value.quiet))" }) unlisted \(CommandWatch.shared.unlisted.map { "\(name($0.key)) \($0.value.map(\.description))" })
+                commands \(CommandWatch.shared.debugFound)
                 """, to: a1)
         case "rawKey":
             // Presses a key in the first window's active pane: down, up, enter or esc.
