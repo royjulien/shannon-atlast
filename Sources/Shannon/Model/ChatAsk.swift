@@ -96,7 +96,8 @@ extension AppModel {
             return ChatAsk(id: key, pane: pane, title: ask.question, about: ask.about?.replacingOccurrences(of: "\n\n", with: " "),
                            code: ask.runs || subject.contains("/") ? subject : nil, answers: [answer(allow, ask.yes, isMain: true), answer(refuse, "Not now")])
         }
-        guard ask.isSimple else { return ChatAsk(id: key, pane: pane, title: ask.title) }
+        // Gemini's sign-in too: the card for its key is in the chat.
+        guard ask.isSimple, ask.title != GeminiSignIn.asks else { return ChatAsk(id: key, pane: pane, title: ask.title) }
         // To chat about it, you open the chat.
         var mine = ChatAsk(id: key, pane: pane, title: ask.title, about: ask.note, answers: ask.options.filter { $0.submits && $0.label != "Chat about this" }.map { answer($0) })
         if ask.ownWords != nil || ask.wordsOnly {

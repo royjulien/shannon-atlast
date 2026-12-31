@@ -291,6 +291,28 @@ public struct AIScreen: Equatable, Sendable {
 
     // MARK: Rows
 
+    /// A row without what's drawn with characters: a logo in dots or blocks, a spinner, a bar. Chat and the sidebar
+    /// show words: ChatGPT's logo was the title of its first question.
+    static func undrawn(_ row: String) -> String {
+        guard row.unicodeScalars.contains(where: isInk) else { return row }
+        return String(String.UnicodeScalarView(row.unicodeScalars.map { isInk($0) ? " " : $0 })).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Only a drawing, or the edge of a box: nothing to read.
+    public static func isDrawing(_ row: String) -> Bool {
+        let marks = row.unicodeScalars.filter { $0 != " " }
+        return marks.count >= 3 && marks.allSatisfy { isInk($0) || (0x2500...0x257F).contains($0.value) }
+    }
+
+    /// Braille dots, blocks and shades. Not the thin bars down the left of a command, nor the line over a panel.
+    private static func isInk(_ c: Unicode.Scalar) -> Bool {
+        switch c.value {
+        case 0x258E, 0x258F, 0x2594: false
+        case 0x2800...0x28FF, 0x2580...0x259F, 0x1FB00...0x1FBFF: true
+        default: false
+        }
+    }
+
     /// A row without the box drawn around it, its picked option marked as Claude Code marks its own (❯).
     /// Every column stays where it was.
     static func plain(_ row: String, by ai: AIProvider) -> String {

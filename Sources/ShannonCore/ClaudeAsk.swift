@@ -103,11 +103,12 @@ public struct ClaudeAsk: Equatable, Sendable {
             return text.range(of: "     ").map { String(text[..<$0.lowerBound]) } ?? text
         }
         if ai != .claude {
-            (allow, refuse, title, subject, reason, note, runs) = Self.another(ai, clean, options)
+            let last = parsed.lastIndex { $0 != nil } ?? rows.count - 1
+            (allow, refuse, title, subject, reason, note, runs) = Self.another(ai, clean, options, under: Self.under(rows[(last + 1)...]))
             return
         }
         // A long question goes over several lines: all of them, up to the empty one above.
-        let paragraphs = Self.paragraphs(clean.map(Self.unbarred))
+        let paragraphs = Self.paragraphs(clean.map { AIScreen.undrawn(Self.unbarred($0)) })
         let question = paragraphs.last?.joined(separator: " ") ?? "Claude is asking you something"
         // Its tabs ("← ☐ Color ✔ Submit →") and its box's name aren't words to read.
         let others = paragraphs.dropLast().filter { p in !(p.count == 1 && (p[0].count < 30 || p[0].contains("☐") || p[0].contains("☒"))) }
@@ -144,7 +145,7 @@ public struct ClaudeAsk: Equatable, Sendable {
 
     /// Another AI's question: "Would you like to run the following command?" over the command after a "$", a
     /// question with its answers, or a notice with what to do about it ("Update available · 0.179.0 → 0.180.0").
-    private static func another(_ ai: AIProvider, _ lines: [String], _ options: [DialogOption])
+    private static func another(_ ai: AIProvider, _ lines: [String], _ options: [DialogOption], under: [String])
         -> (DialogOption?, DialogOption?, String, String?, String?, String?, Bool) {
         // How far through its questions it is, and where a command runs when that's here, say nothing.
         let clutter = /^(Field \d+\/\d+.*|Question \d+\/\d+.*|Environment: local|\d+ of \d+)$/
@@ -156,6 +157,7 @@ public struct ClaudeAsk: Equatable, Sendable {
         if let i = blocks.firstIndex(where: { $0[0].hasPrefix("$ ") }) {
             command = blocks.remove(at: i).joined(separator: "\n").dropFirst(2).trimmingCharacters(in: .whitespaces)
         }
+        blocks = blocks.map { $0.map(AIScreen.undrawn).filter { !$0.isEmpty } }.filter { !$0.isEmpty }
         if let i = blocks.firstIndex(where: { $0[0].hasPrefix("Reason: ") }) {
             reason = String(blocks.remove(at: i).joined(separator: " ").dropFirst("Reason: ".count))
         }
@@ -167,8 +169,11 @@ public struct ClaudeAsk: Equatable, Sendable {
         }
         // The line that asks, else the first: a notice's own title.
         var title = "\(ai.name) is asking you something"
-        let asks = blocks.lastIndex { $0.contains { $0.contains("?") && !$0.contains("://") } }
-        if let i = asks ?? blocks.indices.first {
+        // (What it's about can end in a "?" too: "Description: command failed; retry without sandbox?")
+        let asks = blocks.firstIndex { ai.knownWords($0) != nil } ?? blocks.lastIndex { $0.contains { $0.contains("?") && !$0.contains("://") } }
+        // A welcome over it isn't what it asks.
+        let first = blocks.count > 1 && blocks[0][0].hasPrefix("Welcome to ") ? 1 : blocks.indices.first
+        if let i = asks ?? first {
             var block = blocks[i]
             let whole = block.joined(separator: " ")
             if asks != nil, whole.count <= 200, whole.hasSuffix("?") {
@@ -186,6 +191,7 @@ public struct ClaudeAsk: Equatable, Sendable {
             }
             blocks[i] = block
         }
+        if ai == .google, title.hasPrefix(GeminiSignIn.itsWords) { title = GeminiSignIn.asks }
         var words: [String] = []
         if let command { words.append("$ " + command) }
         if let reason { words.append(reason) }
@@ -194,7 +200,20 @@ public struct ClaudeAsk: Equatable, Sendable {
             let short = block.count <= 4 && block.allSatisfy { $0.count < 60 && $0.contains(": ") }
             words.append(block.joined(separator: short ? "\n" : " "))
         }
+        words += under
         return (yes, no, title, nil, nil, words.joined(separator: "\n\n").nonEmpty, false)
+    }
+
+    /// What another AI says under its answers: that the last one didn't work ("Failed to sign in. Message: …"). Not
+    /// its keys, nor how to use its list.
+    private static func under(_ rows: ArraySlice<String>) -> [String] {
+        let lines = rows.map { row -> String in
+            let text = AIScreen.undrawn(row).trimmingCharacters(in: .whitespaces)
+            let isHelp = !KeyHint.parse(row).isEmpty || text.contains(#/^\(Use .+\)$|^option \d+/\d+|^[↑↓▲▼ ]+$|^Press /#)
+            return isHelp ? "" : text
+        }
+        // One line alone is a program's name or a hint; a problem says so, in a sentence.
+        return paragraphs(lines).map { $0.joined(separator: " ") }.filter { $0.count >= 24 && $0.contains(" ") && !$0.hasPrefix("Terms of Service") && !$0.hasPrefix("https://") }
     }
 
     /// The bars Claude draws down the left of a command or a long question.
@@ -238,7 +257,7 @@ public struct ClaudeAsk: Equatable, Sendable {
     }
 
     private static func word(_ label: String) -> String { label.lowercased().prefix { $0.isLetter }.description }
-    private static func isRule(_ line: String) -> Bool { line.count > 3 && line.allSatisfy { "─╌▔━-".contains($0) } }
+    private static func isRule(_ line: String) -> Bool { line.count > 3 && (line.allSatisfy { "─╌▔━-".contains($0) } || AIScreen.isDrawing(line)) }
 }
 
 private extension String {

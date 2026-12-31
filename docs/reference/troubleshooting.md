@@ -45,7 +45,7 @@ Claude signs you out after about 4 weeks.
 | **Claude Code didn’t start. Try again.** | Open a terminal with `⌥⌘T`, type `claude`, and see what it says |
 | **Sign-in didn’t finish. Try again, or use an API key.** | For ChatGPT and Grok. Press **Try again**, or use **Use an API Key…** in the `⋯` menu |
 
-Gemini has no sign-in in Shannon. Press **Add a key**.
+Google no longer lets personal accounts use Gemini CLI. Press **Add a key**, or paste a key in the card the chat shows and click **Use this key**.
 
 ### A chat shows nothing
 

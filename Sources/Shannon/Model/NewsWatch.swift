@@ -211,6 +211,7 @@ extension AppModel {
 
     /// The window comes to you, on what it was on.
     func go(toWindow window: UUID) {
+        FrontKeeper.shared.broughtByHand()
         windows?.focusWindow(for: window)
         NSApp.activate()
     }

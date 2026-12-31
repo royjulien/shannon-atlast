@@ -68,7 +68,7 @@ To copy some lines, select them and press `⌘C`. You get the code only, without
 
 ## See what one answer changed
 
-After an answer that changed files, the chat has a card with those files. Click a file to go to its changes. **See the changes** opens them all.
+After an answer that changed files, the chat has a card with those files. Click a file to go to its changes. **See the changes** opens them all, next to the chat. When an AI asks before it changes a file, the card shows the lines first, so you see what you say yes to.
 
 Right-click a file in the card for **Show the Lines Here**, to read them right in the chat, or **Copy the Changes**.
 
