@@ -120,7 +120,7 @@ struct SearchPalette: View {
                 model.open(tab.id)
             }
         }
-        let past = model.pastChats.filter { matches($0.title, $0.ai.name, model.projectName(ofFolder: $0.folder)) }.prefix(text.isEmpty ? 4 : 8).map { chat in
+        let past = model.pastChats.filter { matches($0.title, $0.ai.name, $0.ai == .openai ? "ChatGPT" : "", model.projectName(ofFolder: $0.folder)) }.prefix(text.isEmpty ? 4 : 8).map { chat in
             PaletteItem(id: "e-\(chat.id)", icon: .ai(chat.ai), title: chat.title,
                         detail: "\(model.projectName(ofFolder: chat.folder)), \(chat.last.formatted(.relative(presentation: .named)))") { model.openPast(chat, in: windowID) }
         }

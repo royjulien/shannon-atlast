@@ -93,4 +93,4 @@ Side by side, it's the half you used last.
 - Closing a terminal where something runs asks you first.
 - A page that a program opens goes to Shannon's browser.
 - Claude's Chrome add-on is off in Shannon, so Claude uses the browser in the window. Start Claude with `claude --chrome` to use Chrome that one time.
-- The button says "Show Claude Code's terminal" in every chat. In a ChatGPT chat, it shows Codex.
+- In a chat with another AI, the button shows that AI's own app: Codex, Grok Build or Gemini CLI.

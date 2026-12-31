@@ -102,7 +102,7 @@ private struct AIAccountRow: View {
     private var plan: String {
         switch ai {
         case .claude: "Pro or Max"
-        case .openai: "Plus, Pro or Business"
+        case .openai: "ChatGPT Plus, Pro or Business"
         case .grok: "SuperGrok or X Premium+"
         case .google: "An API key from Google"
         }

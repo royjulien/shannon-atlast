@@ -1,9 +1,9 @@
 ---
 title: Which AI
-description: Claude, ChatGPT, Grok and Gemini: what each one needs, how to add it, and what works with which.
+description: Claude, Codex, Grok and Gemini: what each one needs, how to add it, and what works with which.
 ---
 
-Shannon Atlast runs 4 AIs: Claude, ChatGPT, Grok and Gemini. Each one runs through its maker's own app, with the plan or the key you already have. Shannon adds nothing to the price.
+Shannon Atlast runs 4 AIs: Claude, Codex, Grok and Gemini. Each one runs through its maker's own app, with the plan or the key you already have. Shannon adds nothing to the price.
 
 You can use one, or all 4 at once, each in its own chat.
 
@@ -12,7 +12,7 @@ You can use one, or all 4 at once, each in its own chat.
 | AI | Its app | A plan that works | Or a key from |
 | --- | --- | --- | --- |
 | Claude | Claude Code, by Anthropic | Pro or Max | console.anthropic.com |
-| ChatGPT | Codex, by OpenAI | Plus, Pro or Business | platform.openai.com |
+| Codex | Codex, by OpenAI | ChatGPT Plus, Pro or Business | platform.openai.com |
 | Grok | Grok Build, by xAI | SuperGrok or X Premium+ | console.x.ai |
 | Gemini | Gemini CLI, by Google | See below | aistudio.google.com |
 
@@ -56,7 +56,7 @@ Another AI always opens a new chat. The old one stays. The new AI doesn't know w
 
 Claude gets the most. This is where the others stand.
 
-| | Claude | ChatGPT | Grok | Gemini |
+| | Claude | Codex | Grok | Gemini |
 | --- | :---: | :---: | :---: | :---: |
 | [Chat you can read](chat.md) | Yes | Yes | Yes | Yes |
 | [Run a command it gives you](run-commands.md) | Yes | Yes | Yes | Yes |
@@ -82,7 +82,7 @@ Another AI that runs in a terminal works too. Open a plain terminal with `⌥⌘
 The ⋯ menu next to each AI has:
 
 - **Sign In Again**, when you changed plans or accounts.
-- **Sign Out**, for ChatGPT and Grok.
+- **Sign Out**, for Codex and Grok.
 - **Stop Using It Here**, for all but Claude. It leaves Shannon's lists. Its app and its sign-in stay on your Mac.
 
 ## Your Claude sign-in runs out
@@ -97,5 +97,5 @@ You can renew any time in **Settings › Get started**, next to **Your Claude ac
 
 - One sign-in per AI. You can't have 2 Claude plans or 2 ChatGPT accounts in Shannon at the same time. Website accounts are different: you can have as many [profiles](../browser/profiles.md) as you like.
 - The models you see come from each AI's own app, for your account. If one is missing, your plan may not have it.
-- ChatGPT's app updates itself now and then and has to start again. Shannon starts it again in the same chat, and says why if the update failed.
+- Codex updates itself now and then and has to start again. Shannon starts it again in the same chat, and says why if the update failed.
 - Shannon never reads the files where the AIs keep your sign-in. It only looks if they're there.

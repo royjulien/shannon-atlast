@@ -314,7 +314,7 @@ private struct SettingsList: View {
             SettingsGroup {
                 switchLine("Answer Claude’s questions in Chat", "Off shows them in the terminal", $model.dialogsInGodMode)
                 switchLine("Show agents", "Under the session that started them", $model.showAgentStrip)
-                switchLine("Show how much of your plan is used", "Under the message field, for Claude and ChatGPT", $showsPlanUsage)
+                switchLine("Show how much of your plan is used", "Under the message field, for Claude and Codex", $showsPlanUsage)
                 switchLine("Copy what I select", nil, $model.copyOnSelect)
             }
             SettingsGroup("Terminal") {

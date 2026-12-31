@@ -3,7 +3,7 @@ title: Videos
 description: Every video your chats made, by project or by chat. Play one, drag it out, or go back to the chat that made it.
 ---
 
-Ask an AI for a video and it ends up in some folder. After a few chats, nobody knows where. Videos finds them all and shows them in one place. It works with Claude, ChatGPT, Grok and Gemini.
+Ask an AI for a video and it ends up in some folder. After a few chats, nobody knows where. Videos finds them all and shows them in one place. It works with Claude, Codex, Grok and Gemini.
 
 ## Open Videos
 
@@ -59,5 +59,5 @@ Chats also work with clips, older versions and downloads. Those are left out at 
 - The same video in two folders shows once.
 - Only MP4, MOV, M4V and WebM files are listed. A WebM shows no picture until you play it.
 - A chat that only says which folder its videos are in, and never names a file, isn't found.
-- Videos made in a chat on Claude's or ChatGPT's own computers aren't here until they're on your Mac.
+- Videos made in a chat on Claude's or Codex's own computers aren't here until they're on your Mac.
 - Shannon reads the chats and the videos on your Mac. It sends nothing anywhere for this.

@@ -21,8 +21,8 @@ Shannon Atlast is a free app for the Mac. Your AIs and your browser share one wi
 
 The first time, a card with 5 short steps covers the window. **Continue** goes on and **Back** goes back. Return presses the button that matters, and Esc goes back too. Nothing here is final: all of it is in Settings later.
 
-1. **Which AI do you use?** Pick Claude, ChatGPT, Grok or Gemini. The best match for your Mac is already picked.
-   - It says **Not installed**? Click **Install**. Shannon gets the AI's own app for you. You can go on while it does.
+1. **Which AI do you use?** Pick Claude, Codex, Grok or Gemini. The best match for your Mac is already picked.
+   - There is an **Install** button? Click it. Shannon gets the AI's own app for you. You can go on while it does.
    - Then click **Sign in**. The AI's page opens inside Shannon. Once you're in, you're back at the steps.
    - Have an API key instead? Click **Use an API key**. Gemini always needs one: click **Add a key**.
 2. **How do you want to talk to it?** **Chat** shows messages, pictures and buttons. **Terminal** shows the AI's own screen. `⇧⌘R` switches a chat any time.

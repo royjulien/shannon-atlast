@@ -33,7 +33,7 @@ So when a chat waits for an answer, `⌘K` and then Return takes you there.
 | **Go to** | The address you typed, like `github.com` |
 | **Sessions** | Chats and terminals in all your windows, by their name or their project's |
 | **Not sent yet** | Messages you wrote and didn't send, also from chats you closed |
-| **Earlier sessions** | Conversations with Claude, ChatGPT, Grok and Gemini that aren't open now, by name, AI or project |
+| **Earlier sessions** | Conversations with Claude, Codex, Grok and Gemini that aren't open now, by name, AI or project |
 | **Web tabs** | The tabs open in this window, and the ones your AI has open |
 | **Library** | Pages, designs and docs Claude made |
 | **Videos** | Videos your chats made |

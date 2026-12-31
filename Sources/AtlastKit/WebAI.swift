@@ -9,7 +9,7 @@ public struct WebAI: Hashable, Sendable {
     /// The one behind a connection, from what its program calls itself ("claude-code", "codex-mcp-client").
     init?(client: String) {
         let said = client.lowercased()
-        let known = [("claude", "claude", "Claude"), ("codex", "openai", "ChatGPT"), ("openai", "openai", "ChatGPT"), ("chatgpt", "openai", "ChatGPT"),
+        let known = [("claude", "claude", "Claude"), ("codex", "openai", "Codex"), ("openai", "openai", "Codex"), ("chatgpt", "openai", "Codex"),
                      ("grok", "grok", "Grok"), ("gemini", "google", "Gemini")]
         guard let match = known.first(where: { said.contains($0.0) }) else { return nil }
         self.init(id: match.1, name: match.2)
@@ -23,7 +23,7 @@ extension Session {
 }
 
 @MainActor extension [Session] {
-    /// "Claude has", "ChatGPT and Claude have".
+    /// "Claude has", "Claude and Codex have".
     var has: String { let names = Set(map { $0.who }).sorted(); return names.formatted() + (names.count == 1 ? " has" : " have") }
 }
 

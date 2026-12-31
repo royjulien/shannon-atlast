@@ -1,9 +1,9 @@
 ---
 title: Work in the cloud
-description: Run a Claude or ChatGPT chat on its maker's computers instead of your Mac.
+description: Run a Claude or Codex chat on its maker's computers instead of your Mac.
 ---
 
-A chat normally works on your Mac, in your project's folder. Claude and ChatGPT can also work on their own computers, in the cloud. Your Mac's files stay as they are.
+A chat normally works on your Mac, in your project's folder. Claude and Codex can also work on their own computers, in the cloud. Your Mac's files stay as they are.
 
 ## Start a chat in the cloud
 
@@ -23,7 +23,7 @@ The cloud works on your project's copy on GitHub, not on your folder. Changes yo
 
 | AI | Where it answers |
 | --- | --- |
-| ChatGPT | In the chat, like any other. You can stop it, and messages you add wait in the queue |
+| Codex | In the chat, like any other. You can stop it, and messages you add wait in the queue |
 | Claude | On its page on claude.ai, which opens beside the chat. What you write in the chat goes to the same place |
 
 For Claude, a card above the message field has 2 buttons:
@@ -41,8 +41,8 @@ If Claude wants to know first whether you trust the folder, start a chat on this
 
 - You need to be signed in with your plan. A key doesn't open the cloud.
 - Grok and Gemini have no **Cloud** here.
-- ChatGPT takes images with a message, and no other files. Claude takes files on its page only.
-- Quit Shannon while ChatGPT works in the cloud, and the answer is there when you open it again. If your Mac sleeps or loses its connection, the chat says so: ask ChatGPT how far it is.
+- Codex takes images with a message, and no other files. Claude takes files on its page only.
+- Quit Shannon while Codex works in the cloud, and the answer is there when you open it again. If your Mac sleeps or loses its connection, the chat says so: ask Codex how far it is.
 - Shannon can't see when Claude is done in the cloud, so it can't tell you.
 - The cloud can't use Shannon's browser or anything else on your Mac.
 - Model, effort and permissions are the cloud's own.

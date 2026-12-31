@@ -330,6 +330,8 @@ private struct AITile: View {
             return job.kind == .installing ? "Installing" + (job.fraction.map { " \(Int($0 * 100))%" } ?? "…") : "Signing in…"
         }
         return switch AIAccounts.shared.status(ai) {
+        // Many who pay for ChatGPT don't know that Codex comes with it.
+        case .notInstalled where ai == .openai, .signedOut where ai == .openai: "With ChatGPT"
         case .notInstalled: "Not installed"
         case .checking: "Looking…"
         case .signedOut: ai == .google ? "Needs a key" : "Not signed in"

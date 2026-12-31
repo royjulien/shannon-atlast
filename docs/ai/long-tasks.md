@@ -60,7 +60,7 @@ Quit, restart your Mac, or have a crash. When you open Shannon again, you get ba
 - your chats, each going on from where it was,
 - your web tabs.
 
-This works for Claude, ChatGPT, Grok and Gemini. The chats you see come first, the others follow in the background. A chat you click goes next.
+This works for Claude, Codex, Grok and Gemini. The chats you see come first, the others follow in the background. A chat you click goes next.
 
 An answer that was cut off doesn't go on by itself. Open the chat and write "continue".
 

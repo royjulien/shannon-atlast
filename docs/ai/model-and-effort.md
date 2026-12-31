@@ -20,7 +20,7 @@ For Claude, Shannon lists each version by name, the newest first:
 | Sonnet | **Fast and capable** |
 | Haiku | **Fastest** |
 
-For ChatGPT, Grok and Gemini, the list comes from their app, for your account. It can take a moment to show.
+For Codex, Grok and Gemini, the list comes from their app, for your account. It can take a moment to show.
 
 You can also type it. In a Claude chat, type `/model` and a space, then pick.
 
@@ -30,7 +30,7 @@ Effort is how long the AI thinks before it answers. Click a dot, from least on t
 
 The message field shows the effort next to the model. Its color gets warmer as it goes up, from grey at **Low** to violet, pink and orange together at **Max**.
 
-Claude has **Low**, **Medium**, **High**, **Extra high** and **Max**. Some models have fewer. ChatGPT and Grok models have their own. Gemini has no effort to pick, so you don't see it there.
+Claude has **Low**, **Medium**, **High**, **Extra high** and **Max**. Some models have fewer. Codex and Grok models have their own. Gemini has no effort to pick, so you don't see it there.
 
 In a Claude chat, you can type `/effort` too.
 
@@ -48,7 +48,7 @@ In a Claude chat, you can type `/effort` too.
 | **Auto** | Goes ahead with what's safe; asks about the rest |
 | **Never ask** | Does everything without asking |
 
-### ChatGPT
+### Codex
 
 | Pick | What happens |
 | --- | --- |
@@ -82,7 +82,7 @@ The last pick for each AI is red. With it, nobody checks before a file is delete
 | --- | --- | --- |
 | Model or effort | Right away, for your next message | When this answer is done |
 | Permissions, Claude and Gemini | Right away | Right away, unless it's asking you something |
-| Permissions, ChatGPT and Grok | Right away | When this answer is done |
+| Permissions, Codex and Grok | Right away | When this answer is done |
 
 While a change waits, the card says that the AI switches as soon as it's done with this answer. The new model remembers the whole chat.
 

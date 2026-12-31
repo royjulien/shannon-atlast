@@ -5,7 +5,7 @@ description: Every tool your AI has in Shannon's browser, with its options, its 
 
 You never need this page to use the web with your AI. It's for you if you write prompts, skills or scheduled jobs, and want to know what your AI can do in the browser and how to ask for it by name.
 
-Claude, ChatGPT and Grok get the same tools. In Claude Code's own lists, each name starts with `mcp__atlast__`, so `run` is `mcp__atlast__run`.
+Claude, Codex and Grok get the same tools. In Claude Code's own lists, each name starts with `mcp__atlast__`, so `run` is `mcp__atlast__run`.
 
 ## All of them
 
