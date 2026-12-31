@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.52
+
+Fixed:
+
+- With **Each profile in its own window** on, opening a profile you just brought over from Chrome, or just made, took over the window you were in: its chats and projects seemed to belong to the new profile, and its web tabs were gone from sight. The new profile now gets its own window, and yours stays as it was. The same goes for a page a chat opens in another profile, and for an AI's tab you go to or take over.
+- If it happened to you, nothing is lost. In that window, click the round profile picture, rest the pointer on the profile it was in, click the 3 dots and pick **Open in This Window**. That now also works when another window is on the same profile.
+
 ## 0.2.51
 
 Fixed:

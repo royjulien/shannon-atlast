@@ -64,7 +64,7 @@ private struct ProfileList: View {
         let current = browser.currentProfile.home, elsewhere = browser.claudeElsewhere
         ForEach(browser.profiles) { profile in
             let claudes = elsewhere.first { $0.profile === profile }?.count ?? 0
-            ProfileRow(profile: profile, current: profile === current, claudes: claudes, ownWindows: ownWindows, close: close) { go(to: profile, window: ownWindows) }
+            ProfileRow(profile: profile, current: profile === current, claudes: claudes, ownWindows: ownWindows, close: close) { go(to: profile) }
         }
         let secret = browser.app.privateProfile
         LookMenuRow("Private window", detail: secret.map { "\($0.tabs.count) tab\($0.tabs.count == 1 ? "" : "s") open" }, selected: current.isPrivate) {
@@ -84,11 +84,10 @@ private struct ProfileList: View {
         }
     }
 
-    private func go(to profile: Profile, window: Bool) {
+    private func go(to profile: Profile) {
         close()
-        if window { return browser.openInNewWindow(profile) }
-        browser.focusedClaudeTabID = nil
-        browser.showProfile(profile)
+        if !ownWindows { browser.focusedClaudeTabID = nil }
+        browser.go(to: profile)
     }
 }
 
@@ -121,7 +120,7 @@ private struct ProfileRow: View {
             // The other way from the setting: here instead of a window of its own, or the reverse.
             Button(ownWindows ? "Open in This Window" : "Open in New Window") {
                 close()
-                if ownWindows { browser.focusedClaudeTabID = nil; browser.showProfile(profile) } else { browser.openInNewWindow(profile) }
+                if ownWindows { browser.focusedClaudeTabID = nil; browser.switchProfile(profile) } else { browser.openInNewWindow(profile) }
             }
         }
         Button("Edit…") { close(); browser.profileEditor = ProfileEditRequest(profileID: profile.id) }

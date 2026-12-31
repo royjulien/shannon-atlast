@@ -45,7 +45,9 @@ Two profiles can't have the same name. The picture is the first letter on your c
 
 In the list, click the 3 dots beside a profile and pick **Open in New Window**.
 
-Want that every time? Turn on **Each profile in its own window** in **Settings › General**. Picking a profile then opens its window, or goes to it if it's already open.
+Want that every time? Turn on **Each profile in its own window** in **Settings › General**. Picking a profile then opens its window, or goes to it if it's already open. So does making one, or bringing one over from Chrome.
+
+With that on, a window never changes profile by itself. To change it yourself, click the 3 dots beside a profile and pick **Open in This Window**. The chats in the window stay in it.
 
 ## Use 2 windows of the same profile
 

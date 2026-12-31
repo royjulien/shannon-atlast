@@ -1,4 +1,5 @@
 import Foundation
+import AtlastKit
 import ShannonCore
 
 /// Chats in the cloud, in their tabs (`CloudChats`).
@@ -91,7 +92,11 @@ extension AppModel {
         guard let url = CloudChats.shared.page(chat), let pane = pane(ofCloud: chat), let (windowID, tab) = layout.location(ofPane: pane) else { return }
         link(tab.id, to: url)
         guard asked || isVisibleToUser(pane: pane) else { return }
-        if let profile = tab.browserProfile ?? project(ofTab: tab)?.browserProfile, atlast(windowID).profileID != profile { atlast(windowID).show(profile: profile) }
+        if let profile = tab.browserProfile ?? project(ofTab: tab)?.browserProfile, atlast(windowID).homeProfileID != profile {
+            // Its page needs that profile's sign-ins, and a window with one of its own stays in it.
+            if AtlastWindow.hasWindowPerProfile { return atlast(windowID).open(url, for: nil, profile: profile) }
+            atlast(windowID).show(profile: profile)
+        }
         followLink(ofChat: tab.id)
         pick(stage(windowID).pair, in: windowID)
         use(.chat, in: windowID)
