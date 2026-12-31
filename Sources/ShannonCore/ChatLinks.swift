@@ -169,6 +169,11 @@ public struct LinkedAsks: Codable, Equatable, Sendable {
     /// The chat `pane` answers another AI now: its answer goes there, so being done isn't news to you.
     public func isAnsweringAnAI(_ pane: UUID) -> Bool { all.contains { $0.to == pane && $0.state == .sent && !$0.byUser } }
 
+    /// The chats whose last word is the answer to what you asked from this one.
+    public func answered(in pane: UUID) -> Set<UUID> {
+        Set(all.filter { $0.from == pane && $0.byUser }.map(\.to)).filter { to in all.last { $0.to == to }.map { $0.from == pane && $0.byUser && !$0.isOpen } == true }
+    }
+
     /// A split's first chat was closed and another took its place.
     public mutating func move(_ pane: UUID, to new: UUID) {
         for i in all.indices {

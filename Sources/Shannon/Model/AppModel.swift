@@ -1555,7 +1555,11 @@ final class AppModel {
         guard !launching || allPanes else { return }
         guard let tab = layout.location(ofPane: tabID)?.tab else { return }
         lastSeen[tab.id] = Date()
-        for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] { clearAttention(pane: pane, reason: reason) }
+        for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] {
+            clearAttention(pane: pane, reason: reason)
+            // What you asked other chats with @, you read here.
+            for other in LinkDesk.shared.asks.answered(in: pane) { clearAttention(pane: other, reason: "answer read where you asked") }
+        }
         if activity.contains(tabID) { activity.remove(tabID) }
         if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }
         if !tab.paneIDs.contains(where: attentionPanes.contains) { notifier?.clear(tabID: tabID) }

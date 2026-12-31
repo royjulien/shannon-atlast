@@ -217,13 +217,16 @@ struct LinkedAskBox: View {
     @State private var hovering = false
 
     var body: some View {
-        let name = ask.toAI.name
+        let tab = model.layout.location(ofPane: ask.to)?.tab, name = ask.toAI.name
+        // "Claude asked Claude" says nothing.
+        let other = !ask.byUser && ask.fromAI == ask.toAI ? tab.map { "“\($0.displayTitle)”" } ?? "another \(name)" : name
+        let title = ask.byUser ? "You asked \(other)" : "\(ask.fromAI.name) asked \(other)"
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 AIBadge(ai: ask.toAI, size: 15 * ReaderZoom.shared.scale)
-                Text(ask.byUser ? "You asked \(name)" : "\(ask.fromAI.name) asked \(name)").font(Theme.reader(14, .semibold)).foregroundStyle(.look(Look.text)).lineLimit(1)
+                Text(title).font(Theme.reader(14, .semibold)).foregroundStyle(.look(Look.text)).lineLimit(1)
                 Spacer(minLength: 8)
-                if let tab = model.layout.location(ofPane: ask.to)?.tab {
+                if let tab {
                     Button { model.open(tab.id) } label: {
                         HStack(spacing: 4) { Text("Open its chat"); Image(systemName: "chevron.right").font(Theme.reader(10, .medium)) }
                             .font(Theme.reader(12)).foregroundStyle(.look(hovering ? Look.text : Look.muted))
@@ -251,7 +254,7 @@ struct LinkedAskBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).strokeBorder(.look(Look.hairline)))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(ask.byUser ? "You asked \(name)" : "\(ask.fromAI.name) asked \(name)")
+        .accessibilityLabel(title)
     }
 
     private func waiting(_ name: String) -> some View {
@@ -296,7 +299,7 @@ struct SenderLine: View {
     var body: some View {
         Button { open?(sender) } label: {
             HStack(spacing: 6) {
-                if let ai = sender.name.flatMap(AIProvider.named) { AIBadge(ai: ai, size: 13 * ReaderZoom.shared.scale) }
+                if let ai = sender.name.flatMap(AIProvider.named) { AIBadge(ai: ai, size: 13 * ReaderZoom.shared.scale).accessibilityHidden(true) }
                 Text("\(sender.name ?? "You"), from \(sender.chat)").lineLimit(1).truncationMode(.tail)
             }
             .font(Theme.reader(12)).foregroundStyle(.look(hovering && open != nil ? Look.text : Look.muted))

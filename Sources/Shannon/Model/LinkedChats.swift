@@ -184,7 +184,11 @@ extension AppModel {
                 guard isOpen(), let to = place() else { return }
                 guard let tab = layout.location(ofPane: to)?.tab else { return end(.failed, "Its chat was closed.") }
                 if agents[to] == nil, !claudeAsking.contains(to) {
-                    if missing == 0 { resumeNow(tab.id) } // one Shannon hasn't brought back yet
+                    // One Shannon hasn't brought back yet, or whose AI has quit since: it goes on from where it was.
+                    if missing == 0 {
+                        resumeNow(tab.id)
+                        if recovery(to) != nil { resumeAgent(to) }
+                    }
                     missing += 1
                     if missing > 100 { return end(.failed, "\(name) isn’t running in that chat any more.") }
                 } else { missing = 0 }
@@ -331,7 +335,7 @@ extension AppModel {
             guard there.count < Self.mostLinked else { return no("There are \(there.count) chats linked with this one already. Ask one of those.") }
             // You linked them once: another of the same AI needs no new yes.
             if !there.contains(where: { chatPane(of: $0).flatMap(self.ai(ofPane:)) == ai }) {
-                let answer = await approve("Let \(name) ask \(ai.name) for help?",
+                let answer = await approve("Let \(name) ask \(ai == me.ai ? "another \(ai.name)" : ai.name) for help?",
                                            "\(ai.name) gets a chat of its own under this one, in the same folder, and uses your \(ai.name) plan. Only you can say yes when it needs permission.", [Self.letIt, Self.dont])
                 guard answer == Self.letIt else { return no("The user didn’t allow it. Go on without \(ai.name), and don’t ask again unless they bring it up.") }
             }
