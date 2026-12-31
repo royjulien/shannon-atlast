@@ -86,11 +86,19 @@ final class PhonePlaces {
               from: Made.from(thing, model: model), picture: MadePictures.shared.stamp(of: thing).map { "\(Self.short(thing.id))-\($0)" })
     }
 
-    /// What one chat made, for its end.
+    /// What a chat made in its last answer, for its end. What it made before is in the Library: under a later answer
+    /// it looked like a part of that one.
     func made(by chat: UUID, _ model: AppModel) -> (things: [Places.Thing], videos: [Places.Video]) {
         let places = places(model)
-        return (Array(places.things.filter { $0.open == chat }.prefix(3)), Array(places.videos.filter { $0.open == chat }.prefix(3)))
+        return (Array(places.things.filter { $0.open == chat && isOfLastAnswer($0, chat, model) }.prefix(3)),
+                Array(places.videos.filter { video in video.open == chat && videos[video.id].map { Self.isAfter($0.changed, chat, model) } ?? false }.prefix(3)))
     }
+
+    func isOfLastAnswer(_ thing: Places.Thing, _ chat: UUID, _ model: AppModel) -> Bool {
+        ClaudeLibrary.shared.things.first { $0.id == thing.id }.map { Self.isAfter($0.changed, chat, model) } ?? false
+    }
+
+    private static func isAfter(_ date: Date, _ chat: UUID, _ model: AppModel) -> Bool { model.agents[chat]?.usage?.lastPromptAt.map { date >= $0 } ?? false }
 
     /// "Shop, today".
     private static func from(_ folder: String?, _ date: Date, _ model: AppModel) -> String {

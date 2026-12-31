@@ -111,7 +111,8 @@ private struct ChatCard: View {
     private var question: Talk.Question? { link.question(of: chat) }
     /// An older Shannon on the Mac doesn't say these: what's known of the chat from when you were in it.
     private var said: String? { chat.said ?? link.talks[chat.id].flatMap { talk in talk.parts.lazy.reversed().compactMap { if case .said(let text, _) = $0.kind { AnswerWords.plain([text])?.shortened(to: 320) } else { nil } }.first } }
-    private var made: Places.Thing? { link.places?.things.first { $0.open == chat.id && $0.picture != nil } }
+    /// What its last answer made: the Mac says which.
+    private var made: Places.Thing? { chat.picture.flatMap { key in link.places?.things.first { $0.picture == key } } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -126,7 +127,7 @@ private struct ChatCard: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Button(action: open) { Text(chat.title).font(Ink.title(29)).tracking(-0.2).lineSpacing(-2).lineLimit(3).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
                         .buttonStyle(.plain).accessibilityHint("Opens the chat").accessibilityValue(state.words)
-                    if let key = chat.picture ?? made?.picture {
+                    if let key = chat.picture {
                         Button { if let made { way.shown = .thing(made) } else { open() } } label: {
                             MadePicture(link: link, key: key, symbol: "doc.richtext", shape: 1.55).clipShape(.rect(cornerRadius: 18, style: .continuous))
                         }
@@ -141,9 +142,9 @@ private struct ChatCard: View {
                         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    ForEach(link.sent.filter { $0.chat == chat.id }) { message in
+                    ForEach(link.sent.filter { $0.chat == chat.id && !isAnswered($0) }) { message in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(message.text).lineLimit(3)
+                            Text(message.text.isEmpty ? message.photos == 1 ? "1 photo" : "\(message.photos) photos" : message.text).lineLimit(3)
                             Text(message.again != nil ? "Not sent. Open the chat to try again." : message.isHeard ? "Sent" : link.reach == .silent ? "Waiting for your Mac" : "Sending").font(.footnote).foregroundStyle(message.again != nil ? Ink.danger : Ink.faint)
                         }
                         .foregroundStyle(Ink.muted)
@@ -185,16 +186,19 @@ private struct ChatCard: View {
                     } else {
                         if question.options.count > 5 { Button("See the Answers", action: open).buttonStyle(CardButton(isMain: true)) }
                         else if !question.options.isEmpty { AnswerPills(link: link, chat: chat.id, question: question).frame(maxWidth: .infinity, alignment: .leading) }
-                        if question.takesWords { QuickField(prompt: "Answer", isWriting: $way.isWriting) { link.give(.answer(chat: chat.id, question: question.id, $0)) } }
+                        if question.takesWords { QuickField(prompt: "Answer", isWriting: $way.isWriting) { words, _ in link.give(.answer(chat: chat.id, question: question.id, words)) } }
                     }
                 }
             } else { Button("Answer in the Chat", action: open).buttonStyle(CardButton(isMain: true)) }
         } else {
-            QuickField(prompt: state == .done ? "Ask for a change" : state == .working ? "Add something" : "Reply", isWriting: $way.isWriting) { link.give(.say(chat: chat.id, $0, photos: [])) }
+            QuickField(prompt: state == .done ? "Ask for a change" : state == .working ? "Add something" : "Reply", isWriting: $way.isWriting, takesPhotos: true) { words, photos in link.give(.say(chat: chat.id, words, photos: photos)) }
         }
     }
 
     private func open() { way.path = [chat.id] }
+
+    /// What it says above is the answer to it.
+    private func isAnswered(_ message: MacLink.Sent) -> Bool { message.isHeard && message.again == nil && state != .working && (chat.at.map { $0 > message.at } ?? false) }
 
     private func pick(_ question: Talk.Question, _ option: Talk.Option) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()

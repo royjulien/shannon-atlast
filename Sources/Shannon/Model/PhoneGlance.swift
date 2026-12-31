@@ -26,7 +26,9 @@ final class PhoneGlance {
         let there = Set(list.chats.map(\.id))
         seen = seen.filter { there.contains($0.key) }
         var pictures: [UUID: String] = [:]
-        for thing in PhonePlaces.shared.places(model, fresh: watched).things { if let chat = thing.open, let picture = thing.picture, pictures[chat] == nil { pictures[chat] = picture } }
+        for thing in PhonePlaces.shared.places(model, fresh: watched).things {
+            if let chat = thing.open, let picture = thing.picture, pictures[chat] == nil, PhonePlaces.shared.isOfLastAnswer(thing, chat, model) { pictures[chat] = picture }
+        }
 
         for i in list.chats.indices {
             let chat = list.chats[i], path = model.agents[chat.id]?.transcriptPath
@@ -34,10 +36,11 @@ final class PhoneGlance {
             let isNew = seen[chat.id] == nil
             if its.path != path { (its.path, its.changed, its.read) = (path, nil, nil) }
             if looks || its.changed == nil, let path { its.changed = Self.changed(path) }
-            // It was so when Shannon opened: since its conversation last changed, most likely.
-            if isNew { its.since = its.changed } else if its.state != chat.state { (its.state, its.since) = (chat.state, now) }
-            // A quiet one goes by its conversation, which can also go on without a word of it here.
-            if chat.state == .quiet, let changed = its.changed { its.since = changed }
+            let last = model.agents[chat.id]?.lastWord(fileChanged: its.changed)
+            // It was so when Shannon opened: since its last message, most likely.
+            if isNew { its.since = last } else if its.state != chat.state { (its.state, its.since) = (chat.state, now) }
+            // One that's over goes by its last message. When Shannon opens again, every chat changes its state and its file.
+            if chat.state != .working, chat.state != .needsYou, last != nil || chat.state == .quiet { its.since = last }
             if chat.state != .working { its.doing = nil }
             seen[chat.id] = its
             (list.chats[i].said, list.chats[i].doing, list.chats[i].at, list.chats[i].picture) = (its.said, its.doing, its.since, pictures[chat.id])

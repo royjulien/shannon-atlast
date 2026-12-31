@@ -20,6 +20,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 
 - [The 4 views](window/views.md): See the chat, the web page, or both. How to switch, give one side more room, and keep a chat and its page together.
 - [The sidebar](window/sidebar.md): Your projects and chats, down the left of the window. What each part does, how to fold it, move things and right-click.
+- [The circle at the top of your Mac](window/menu-bar.md): See what your AIs are doing from any app, and answer their questions without leaving it.
 - [Projects](window/projects.md): A folder with its chats, its browser account and its AI. How to make one, change it, add start buttons and remove it.
 - [Sessions](window/sessions.md): Start a chat, read its circle, name it, group it, get told when it’s done, and find it back after you quit.
 - [Split a session, use more windows](window/split.md): Two or more chats or terminals side by side in one session, and as many windows as you want. How to split, move and close.
