@@ -107,13 +107,15 @@ public struct ClaudeAsk: Equatable, Sendable {
             return
         }
         // A long question goes over several lines: all of them, up to the empty one above.
-        let paragraphs = Self.paragraphs(clean)
+        let paragraphs = Self.paragraphs(clean.map(Self.unbarred))
         let question = paragraphs.last?.joined(separator: " ") ?? "Claude is asking you something"
         // Its tabs ("← ☐ Color ✔ Submit →") and its box's name aren't words to read.
         let others = paragraphs.dropLast().filter { p in !(p.count == 1 && (p[0].count < 30 || p[0].contains("☐") || p[0].contains("☒"))) }
 
+        // With a place for your own words it's a question of Claude's, also when its answers start with yes and no:
+        // taken for a permission, only its last line was shown.
         let yes = options.first { Self.word($0.label) == "yes" }, no = options.last { Self.word($0.label) == "no" }
-        guard let yes, let no else {
+        guard let yes, let no, options.allSatisfy(\.submits) else {
             (allow, refuse, title, subject, reason, runs) = (nil, nil, question, nil, nil, false)
             note = others.isEmpty ? nil : others.map { $0.joined(separator: " ") }.joined(separator: "\n\n")
             return
@@ -124,7 +126,7 @@ public struct ClaudeAsk: Equatable, Sendable {
             (title, subject, runs) = ("Claude wants to run", command, true)
             note = Self.warnings(under: clean[(i + 1)...])
             // What it's for is over the command's box; a command nobody explained has only the box.
-            let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !"│┃▏▎|".contains($0.prefix(1)) }.joined(separator: " ")
+            let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !(Self.bars + "|").contains($0.prefix(1)) }.joined(separator: " ")
             reason = over.isEmpty || command.hasPrefix(over) || over.hasPrefix(command) ? nil : over
         } else if let m = last.firstMatch(of: /^Do you want to (make this edit to|edit|create|overwrite|write to|read|delete|allow reading from) (.+?)\?$/) {
             let verb = String(m.1)
@@ -195,6 +197,13 @@ public struct ClaudeAsk: Equatable, Sendable {
         return (yes, no, title, nil, nil, words.joined(separator: "\n\n").nonEmpty, false)
     }
 
+    /// The bars Claude draws down the left of a command or a long question.
+    private static let bars = "│┃▏▎"
+    private static func unbarred(_ line: String) -> String {
+        guard let first = line.first, bars.contains(first) else { return line }
+        return line.dropFirst().trimmingCharacters(in: .whitespaces)
+    }
+
     /// The lines, in blocks set apart by empty ones and rules.
     private static func paragraphs(_ lines: [String]) -> [[String]] {
         lines.split { $0.isEmpty || isRule($0) }.map(Array.init)
@@ -204,7 +213,7 @@ public struct ClaudeAsk: Equatable, Sendable {
     private static func command(in rows: ArraySlice<String>) -> String? {
         let lines = rows.map { $0.trimmingCharacters(in: .whitespaces) }
         if let top = lines.firstIndex(where: isRule), let bottom = lines[(top + 1)...].firstIndex(where: isRule) {
-            let inside = lines[(top + 1)..<bottom].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "│┃▏▎|").union(.whitespaces)) }
+            let inside = lines[(top + 1)..<bottom].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: bars + "|").union(.whitespaces)) }
             let text = inside.filter { !$0.isEmpty }.joined(separator: " ")
             if !text.isEmpty { return text }
         }

@@ -10,13 +10,17 @@ struct Composer: View {
     let ai: String
     let sent: () -> Void
     @State private var photos = Photos()
-    @SceneStorage private var draft: String
+    /// What's in the field.
+    @State private var draft = ""
+    /// The same, for when you come back to this chat. Never read while you write: for a moment after the first letter it
+    /// still says there's nothing, and a chat that changed right then put that back in the field, over what you typed.
+    @SceneStorage private var kept: String
     /// Each message has a field of its own.
     @State private var turn = 0
 
     init(link: MacLink, chat: UUID, question: Talk.Question?, isWorking: Bool, ai: String, sent: @escaping () -> Void) {
         self.link = link; self.chat = chat; self.question = question; self.isWorking = isWorking; self.ai = ai; self.sent = sent
-        _draft = SceneStorage(wrappedValue: "", "draft." + chat.uuidString)
+        _kept = SceneStorage(wrappedValue: "", "draft." + chat.uuidString)
     }
 
     private var words: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -39,6 +43,8 @@ struct Composer: View {
                 }
             }
         }
+        .onAppear { if draft.isEmpty { draft = kept } }
+        .onChange(of: draft) { kept = draft }
         .padding(4)
         // In the question's own card, it has no edge of its own.
         .glassEffect(question == nil ? .regular.interactive() : .identity, in: .rect(cornerRadius: 26))
@@ -76,7 +82,7 @@ struct WordsField: UIViewRepresentable {
         let writer = context.coordinator
         writer.field = self
         if writer.turn != turn { writer.turn = turn; box.renew(writer) }
-        if box.words.text != text { box.words.text = text }
+        if box.words.written != text { box.words.text = text }
         box.words.accessibilityLabel = name
     }
 
@@ -113,7 +119,17 @@ struct WordsField: UIViewRepresentable {
         var field: WordsField
         var turn: Int
         init(_ field: WordsField) { self.field = field; turn = field.turn }
-        func textViewDidChange(_ view: UITextView) { field.text = view.text }
+        func textViewDidChange(_ view: UITextView) { field.text = view.written }
+    }
+}
+
+private extension UITextView {
+    /// What you wrote. The end of a word the keyboard guesses, gray after the cursor, is in `text` too: it went along
+    /// with a message sent before you took it.
+    var written: String {
+        guard let guess = markedTextRange, !guess.isEmpty, let cursor = selectedTextRange, cursor.isEmpty, compare(guess.start, to: cursor.start) == .orderedSame,
+              let before = textRange(from: beginningOfDocument, to: guess.start), let after = textRange(from: guess.end, to: endOfDocument) else { return text }
+        return (text(in: before) ?? "") + (text(in: after) ?? "")
     }
 }
 
