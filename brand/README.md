@@ -15,7 +15,6 @@ Send these files to anyone who asks for the logo:
 | `favicon.svg`, `favicon.ico`, `favicon-16/32/48.png`, `apple-touch-icon.png` | Websites. Small sizes have thicker lines, so they stay sharp. |
 | `social-card.png` | 1280 × 640, for GitHub and link previews. |
 | `app-icon-black*`, `favicon-black.svg` | Copies kept because other sites link to them. |
-| `ideas/` | Old logos. Don't use them. `ideas/one-and-zero/` is the bar and ring the app had until December 23, 2026. |
 
 `scripts/app-icon.swift` draws the icon in `Resources/`. Copy `Resources/AppIcon.png` here when it changes.
 

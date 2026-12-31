@@ -245,7 +245,7 @@ import Testing
 
     /// At effort Ultra, Codex's field starts with "»": still its field, empty, written in or after an answer.
     @Test func theFieldAtUltra() {
-        let foot = ["", "  GPT-6.3 Astra ultra · ~/Documents/websites/osc & tbsc", "  design/shop", "", "  ← for agents   ⚠ 3 warnings · f2 to view"]
+        let foot = ["", "  GPT-6.3 Astra ultra · ~/Documents/websites/red & blue", "  design/shop", "", "  ← for agents   ⚠ 3 warnings · f2 to view"]
         let new = ["", "  Local  ⌃x b cycle", "", "» Ask Codex to do anything"] + foot
         #expect(AIScreen.read(new, by: .openai).state == .field && AIScreen.isNewChat(new, by: .openai))
         #expect(AIScreen.said(new, by: .openai) == nil)

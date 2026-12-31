@@ -4,14 +4,11 @@
 *.zip
 .DS_Store
 dist/
-# What demo shells write into the demo home (scripts/demo-screenshot.sh)
-demo/home/Library/
-demo/home/.zcompdump*
-demo/home/.zsh_sessions/
-demo/home/.zsh_history
-
 # Provisioning profiles (scripts/bundle.sh): your own, from your Apple developer account
 signing/
 
 # Xcode's own, for the iPhone app
 xcuserdata/
+
+# Notes a design tool keeps for itself
+.impeccable/

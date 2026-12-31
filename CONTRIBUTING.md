@@ -127,22 +127,6 @@ If you add a tab or group operation, add a unit test for it and make sure the
 invariant fuzz test still passes. Test data must be invented: no real host names,
 folders or session names.
 
-## A picture of the app
-
-To show a change in a pull request, take one from the app itself, with nothing real in it. It goes to `assets/screenshot.png`:
-
-```bash
-scripts/demo-screenshot.sh
-```
-
-A demo copy of the app runs with `HOME=demo/home` (a plain zsh prompt) and a throwaway
-`CLAUDE_CONFIG_DIR`. In that shell, `claude` is `demo/fake-claude.swift`, which writes
-Claude Code's session file, transcript and subagent transcripts without calling
-anything. The shell defines `claude` as a function so the real one can't start, and the
-script checks that before playing. It sets up tabs and groups through the debug channel,
-starts the fake, opens the sidebar and captures the window with `screencapture -l`
-(no pointer; other windows don't matter). Your clipboard is saved and restored.
-
 ## Style
 
 - Swift 6.2 with strict concurrency. The UI is `@MainActor`.
@@ -169,5 +153,4 @@ The Download buttons on the website and in the README ask for the latest release
 --publish` puts it in the release next to `Shannon-X.Y.Z.dmg`; it's the same file. Making a release by hand? Add it too.
 
 In the same pull request, make the docs say it's out: set `released` in `site/docs.json` to the version, and take the
-*(next version)* marks and `next: true` lines out of `docs/`. The home page names the size and the version it was measured
-on, in `site/boards/Site.dc.html`; `cd site && npm run build` puts it in `site/public`.
+*(next version)* marks and `next: true` lines out of `docs/`.
