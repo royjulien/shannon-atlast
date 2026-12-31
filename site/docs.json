@@ -1,6 +1,6 @@
 {
-  "released": "0.2.60",
-  "next": "0.2.61",
+  "released": "0.2.61",
+  "next": "0.2.62",
   "labels": ["System Settings", "Finder", "Keyboard", "Keyboard Shortcuts", "Mission Control", "Privacy & Security", "Notifications", "Automation"],
   "keys": ["⌥Return", "⌥→", "⌘→", "⌘Tab"]
 }

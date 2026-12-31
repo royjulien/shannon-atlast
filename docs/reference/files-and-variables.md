@@ -14,6 +14,7 @@ In `~/Library/Application Support/Shannon/`:
 | File or folder | What it holds |
 | --- | --- |
 | `layout.json` | Your windows, projects, sessions, groups and start buttons |
+| `linked.json` | What your AIs asked each other in [linked chats](../ai/linked-chats.md), and the answers *(next version)* |
 | `layout.json.prev` | A copy from before the last time a window went away |
 | `drafts.json` | Messages you wrote and didn't send. Only you can read it |
 | `cloud` | Your chats in the cloud, as they came back. Only you can read it |

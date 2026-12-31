@@ -11,7 +11,7 @@ The box at the bottom of a chat is where you talk to your AI. Type and press `�
 | `⌥⏎` | Adds a line. Shift and `⏎` works too |
 | `esc` | Stops your AI while it works |
 | `/` | Lists commands |
-| `@` | Lists the files of your project |
+| `@` | Lists the files of your project, and the other AIs you can ask *(next version)* |
 | `⇥` | Takes what's offered |
 | `↑` `↓` | Move in a list |
 
@@ -73,6 +73,10 @@ The list is Claude's. It shows in other AIs' chats too, but they have commands o
 Type `@` and part of a file's name. Pick it with `↑` `↓` and `⏎`. Your AI then knows which file you mean.
 
 It looks in the folder of the chat. Hidden folders and folders like `node_modules` are left out.
+
+## Ask another AI with @ *(next version)*
+
+Type `@Codex` and your question. Codex answers in a chat of its own, and you see the answer here. It works with every AI you've set up. See [Linked chats](linked-chats.md).
 
 ## Talk
 

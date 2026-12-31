@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.61
+
+New:
+
+- **Linked chats**: your AIs can ask each other for help. Type `@Codex` and your question in a Claude chat, or say "ask Codex to check this". The other AI answers in a chat of its own, and you see the messages in both. **Link a chat** at the top of a chat links one that's already open.
+- In the sidebar, linked chats sit under the first one, joined by a line, each with its own circle. The small arrow folds them.
+- You stay in charge: only you can say yes when an AI wants to do something, you're asked before one AI writes to another for the first time, and after 6 messages between them Shannon asks if they should go on.
+
 ## 0.2.60
 
 - ChatGPT is called **Codex** everywhere in Shannon, as OpenAI calls the app that runs in your chats. Nothing else changes: you still sign in with your ChatGPT plan, and your chats stay where they are. Search finds them by either name.

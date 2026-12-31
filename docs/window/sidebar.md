@@ -75,6 +75,7 @@ On a chat:
 | --- | --- |
 | **Mark as Unread** | Turns the circle blue, as if it had just finished, so you come back to it |
 | **Pin to the Top of Its Project** | Keeps it first |
+| **Link With** | Another chat, or a new one with an AI you pick. They can then ask each other for help. **Unlink** ends it. See [Linked chats](../ai/linked-chats.md) *(next version)* |
 | **Unlink Its Page** | Lets go of the web page it's [kept together](views.md#keep-a-chat-and-its-page-together) with |
 | **Rename…**, **Use Automatic Name** | Your own name, or the one it gives itself |
 | **Add to New Group**, **Add to Group**, **Remove from Group** | See [Groups](sessions.md#put-chats-in-a-group) |
