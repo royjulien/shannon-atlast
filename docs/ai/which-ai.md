@@ -18,7 +18,7 @@ You can use one, or all 4 at once, each in its own chat.
 
 A plan is what you pay each month. A key is a long password that charges you for what you use. Pick one or the other.
 
-Gemini needs a key. Shannon can't sign you in with your Google account. If you already signed in to Gemini CLI in a terminal, that works too, and Shannon finds it.
+Gemini needs a key. Google no longer lets personal accounts use Gemini CLI, not even with Google AI Pro or Ultra. A work account with Gemini Code Assist Standard or Enterprise still works. If a Gemini chat asks how to sign in, paste your key right there and click **Use this key**: the chat starts again with it.
 
 ## Add an AI
 

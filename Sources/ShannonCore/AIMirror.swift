@@ -64,6 +64,8 @@ public struct AIMirror: Sendable {
     private var grokPiece: Int??
 
     /// What Codex asked in a call that has no answer yet, by the call's id.
+    /// The edits a call going on said it would make (AIEdits).
+    var foreseen: [(call: String, id: String, path: String, isPatch: Bool)] = []
     private var codexAsked: [String: [(id: String, text: String)]] = [:]
 
     public init(ai: AIProvider) { self.ai = ai }
@@ -167,10 +169,12 @@ public struct AIMirror: Sendable {
         return lines
     }
 
-    mutating func result(id: String, output: String, isError: Bool = false, at time: Date) -> [String] {
+    mutating func result(id: String, output: String, isError: Bool = false, patch: [[String: Any]]? = nil, at time: Date) -> [String] {
         guard openTools.remove(id) != nil else { return [] }
-        return [Self.json(["type": "user", "timestamp": Self.iso(time),
-                           "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": output, "is_error": isError]]]])]
+        var line: [String: Any] = ["type": "user", "timestamp": Self.iso(time),
+                                   "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": output, "is_error": isError]]]]
+        if let patch, !patch.isEmpty { line["toolUseResult"] = ["structuredPatch": patch] }
+        return [Self.json(line)]
     }
 
     /// Token counts for the usage meter: what the last call took in (the context) and gave out.
@@ -183,6 +187,7 @@ public struct AIMirror: Sendable {
         var lines = flush(at: time)
         turnOpen = false
         // Tools left without a result (the turn was stopped) stop being "running".
+        foreseen = []
         for id in openTools { lines += result(id: id, output: "(stopped)", isError: true, at: time) }
         let ms = turnStart.map { time.timeIntervalSince($0) * 1000 } ?? 0
         lines.append(Self.json(["type": "system", "subtype": "turn_duration", "durationMs": ms, "timestamp": Self.iso(time)]))
@@ -287,7 +292,8 @@ public struct AIMirror: Sendable {
             return flush(at: time)
         case "tool_call":
             guard let id = update["toolCallId"] as? String else { return [] }
-            let (name, input) = Self.grokTool(update)
+            var (name, input) = Self.grokTool(update)
+            if let edit = Self.acpEdit(update, cwd: cwd) { (name, input) = ("Edit", ["file_path": edit.path, "structuredPatch": edit.hunks]) }
             var lines = tool(id: id, name: name, input: input, at: time)
             if let status = update["status"] as? String, status == "completed" || status == "failed" {
                 lines += result(id: id, output: Self.acpOutput(update), isError: status == "failed", at: time)
@@ -296,7 +302,7 @@ public struct AIMirror: Sendable {
         case "tool_call_update":
             guard let id = update["toolCallId"] as? String, let status = update["status"] as? String,
                   status == "completed" || status == "failed" else { return [] }
-            return flush(at: time) + result(id: id, output: Self.acpOutput(update), isError: status == "failed", at: time)
+            return flush(at: time) + result(id: id, output: Self.acpOutput(update), isError: status == "failed", patch: Self.acpEdit(update, cwd: cwd)?.hunks, at: time)
         case "turn_completed":
             var lines = flush(at: time)
             // Its answer whole, when none of it came.
@@ -338,7 +344,10 @@ public struct AIMirror: Sendable {
         switch update["kind"] as? String {
         case "execute": return ("Bash", ["command": first("command", "cmd") ?? title])
         case "read": return ("Read", ["file_path": path ?? title])
-        case "edit", "delete", "move": return ("Edit", ["file_path": path ?? title])
+        case "edit", "delete", "move":
+            var input = ["file_path": path ?? title]
+            if let old = first("old_string", "old_str"), let new = first("new_string", "new_str") { (input["old_string"], input["new_string"]) = (old, new) }
+            return ("Edit", input)
         case "search": return ("Grep", ["pattern": first("pattern", "query", "glob") ?? title])
         case "fetch": return (first("url") != nil ? "WebFetch" : "WebSearch", ["url": first("url") ?? "", "query": first("query") ?? title])
         default: return (tool.isEmpty ? "Tool" : tool, raw.isEmpty ? ["description": title] : raw)
@@ -412,6 +421,7 @@ public struct AIMirror: Sendable {
             case "thread_rolled_back":
                 return takenBack(at: time)
             case "item_completed":
+                if let item = payload["item"] as? [String: Any], item["type"] as? String == "FileChange" { return codexChanged(item, at: time) }
                 // What you typed, word for word, even where the AI's own copy looks like something its app added.
                 guard let item = payload["item"] as? [String: Any], item["type"] as? String == "UserMessage", item["client_id"] is String else { return [] }
                 let parts = item["content"] as? [[String: Any]] ?? []
@@ -489,6 +499,7 @@ public struct AIMirror: Sendable {
             if name.hasPrefix("request_user_input") {
                 codexAsked[id] = (arguments["questions"] as? [[String: Any]] ?? []).map { ($0["id"] as? String ?? "", $0["question"] as? String ?? $0["title"] as? String ?? "") }
             }
+            if let lines = codexEdits(id, name: name, arguments: arguments, at: time) { return lines }
             let (tool, input) = Self.codexTool(name, arguments)
             return self.tool(id: id, name: tool, input: input, at: time)
         case "function_call_output", "custom_tool_call_output":
@@ -508,7 +519,7 @@ public struct AIMirror: Sendable {
                     return given.isEmpty ? nil : "\"\(q.text)\"=\"\(given)\""
                 }.joined(separator: ", ")
             }
-            return result(id: id, output: output, isError: failed, at: time)
+            return codexEditsEnded(id, output: output, isError: failed, at: time) + result(id: id, output: output, isError: failed, at: time)
         case "web_search_call":
             let id = item["id"] as? String ?? UUID().uuidString
             let query = (item["action"] as? [String: Any])?["query"] as? String ?? ""

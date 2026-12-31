@@ -519,6 +519,8 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         default:
             break
         }
+        // Another AI's edit (AIMirror) comes with its lines.
+        if input["structuredPatch"] != nil { applyPatch(&call, input) }
         return call
     }
 
@@ -544,13 +546,15 @@ public struct Conversation: Equatable, Sendable, TranscriptReader {
         call.removed = 0
         for (h, hunk) in hunks.enumerated() {
             if h > 0 { keep(&call, DiffLine(kind: .gap, text: "")) }
+            // A patch that isn't made yet doesn't say which lines they'll be.
+            let numbered = hunk["newStart"] != nil
             var old = hunk["oldStart"] as? Int ?? 1, new = hunk["newStart"] as? Int ?? 1
             for raw in hunk["lines"] as? [String] ?? [] {
                 let text = String(raw.dropFirst())
                 switch raw.first {
-                case "+": keep(&call, DiffLine(kind: .added, text: text, number: new)); new += 1; call.added += 1
-                case "-": keep(&call, DiffLine(kind: .removed, text: text, number: old)); old += 1; call.removed += 1
-                case " ": keep(&call, DiffLine(kind: .context, text: text, number: new)); old += 1; new += 1
+                case "+": keep(&call, DiffLine(kind: .added, text: text, number: numbered ? new : nil)); new += 1; call.added += 1
+                case "-": keep(&call, DiffLine(kind: .removed, text: text, number: numbered ? old : nil)); old += 1; call.removed += 1
+                case " ": keep(&call, DiffLine(kind: .context, text: text, number: numbered ? new : nil)); old += 1; new += 1
                 default: break // "\ No newline at end of file"
                 }
             }

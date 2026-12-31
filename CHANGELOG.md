@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.56
+
+New:
+
+- A Gemini chat that asks how to sign in now has a card for it: paste a key, or sign in with a work account. When Google turns down your account, the card says why (Google no longer takes personal accounts in Gemini CLI) and what to do instead. The chat then starts again with the key.
+- ChatGPT and Grok chats list the files they changed, as Claude's do, with **See the changes**. Before they change a file, you see the lines you're saying yes to.
+
+Better:
+
+- **See the changes** puts the changes next to the chat, also in a smaller window. The right panel makes room, and is back when you close them. It's on the card for a single file too.
+
+Fixed:
+
+- A page an AI opened, like a sign-in, could bring Shannon to the front while you were working in another app. The page now waits in Shannon, and you stay where you are. Shannon also no longer jumps to the front when it finishes starting.
+- ChatGPT's sign-in question showed pieces of its logo in the sidebar and in notifications. They now show the question, and each answer comes with its explanation.
+- When a chat got wider or narrower, your message could end up on top of the answer.
+- The button for the terminal said "Claude Code" in every chat. It now names the AI you're with.
+
 ## 0.2.55
 
 New:

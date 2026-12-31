@@ -62,7 +62,8 @@ struct AttentionLine: View {
             ask = nil
             guard let pane = shown.waitingPane else { return }
             while !Task.isCancelled {
-                let now = model.sessions.existing(pane)?.openDialog(waiting: true)?.ask
+                // Gemini's sign-in is answered in its chat, where the card for it is.
+                let now = model.sessions.existing(pane)?.openDialog(waiting: true).flatMap { $0.geminiSignIn == nil ? $0.ask : nil }
                 if now != ask { ask = now }
                 try? await Task.sleep(for: .milliseconds(200))
             }
@@ -241,6 +242,46 @@ struct ChoiceBox: View {
                 }
             }
         }
+    }
+}
+
+/// Gemini has no way in yet: what works, and the key right here. Its own list offers a personal Google account first,
+/// which Google turns away.
+struct GeminiKeyCard: View {
+    let ask: GeminiSignIn
+    let useKey: (String) -> Void
+    let pick: (DialogOption) -> Void
+    @State private var key = ""
+
+    private var detail: String {
+        if let problem = ask.problem { return problem }
+        return (ask.refusedPersonal ? "Google no longer takes personal accounts in Gemini’s app, also with Google AI Pro or Ultra. " : "")
+            + "Make a key on Google’s site and paste it here. It stays on your Mac."
+    }
+
+    var body: some View {
+        AskCard(question: ask.refusedPersonal ? "Google didn’t accept that account. Use a key instead" : ask.problem != nil ? "That didn’t work" : "Gemini needs a key", detail: detail) {
+            HStack(spacing: 8) {
+                LookField("Google API key", text: $key, height: 32, secret: true, submit: save)
+                Button("Get one") { WebBrowser.openHere(AIProvider.google.apiKeyPage) }.buttonStyle(.look(.plain))
+                Button("Use this key", action: save).buttonStyle(.look(.main)).disabled(trimmed.isEmpty)
+            }
+            HStack(spacing: 4) {
+                if let google = ask.google {
+                    Button("Sign in with a work account") { pick(google) }.buttonStyle(.look(.quiet, height: 28))
+                        .help("For a company with Gemini Code Assist Standard or Enterprise")
+                }
+                if let vertex = ask.vertex { Button("Use Google Cloud") { pick(vertex) }.buttonStyle(.look(.quiet, height: 28)).help("Vertex AI, with a project of yours") }
+            }
+            .padding(.leading, -8)
+        }
+    }
+
+    private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func save() {
+        guard !trimmed.isEmpty else { return }
+        useKey(trimmed)
+        key = ""
     }
 }
 

@@ -73,6 +73,8 @@ extension AppModel {
                 if (changes.new + changes.committed).contains(where: { $0.path == file }) {
                     // Beside a chat shows its own project: this one works in another (its folder and the terminal's can differ).
                     guard projectDesk(in: windowID) === desk else { return false }
+                    // First: the window is drawn again when the changes come, and would miss what changes after them.
+                    if hasRoomBeside(in: windowID) { panelMakesRoom(in: windowID) }
                     showReview(file, in: windowID, desk: desk)
                     return true
                 }
@@ -81,6 +83,14 @@ extension AppModel {
             }
         }
         return false
+    }
+
+    /// The answer and what it changed fit next to each other, but not with the panel too, which lists the same files.
+    private func hasRoomBeside(in windowID: UUID) -> Bool {
+        guard let width = nsWindow(windowID)?.frame.width else { return false }
+        let gap = WindowContentView.gap, left = tabsOnLeft ? (isRail(windowID) ? ProjectRail.width : widths(windowID).sidebar) + gap : gap
+        let both = StagePanes.leastChat + StagePanes.seam(browserVibe) + StagePanes.leastPage, room = width - left - gap
+        return room >= both && room - SidebarPanel.width(widths(windowID).panel) - gap < both
     }
 
     /// A file's place in a project, whichever way both are written ("/tmp" is "/private/tmp").
@@ -96,6 +106,7 @@ extension AppModel {
     func closeReview(in windowID: UUID) {
         guard let review = review(in: windowID) else { return }
         reviews[windowID]?[review.desk.root] = nil
+        panelTakesRoomBack(in: windowID)
         again { $0.reviews[windowID] = $0.reviews[windowID] }
         if reviewHasKeyboard(in: windowID) || nsWindow(windowID)?.firstResponder === nsWindow(windowID) {
             DispatchQueue.main.async { [weak self] in self?.putKeyboardBack(in: windowID) }
