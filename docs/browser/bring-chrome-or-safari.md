@@ -16,7 +16,7 @@ Bring your old browser with you, so you don't start from zero. From Chrome, you 
 
 A list shows each step as it's done. It takes a few seconds for each profile, a little more for one you've used for years. You don't have to wait: click **Close, and carry on** and use Shannon meanwhile. To see how far it is, open the same window again.
 
-Then click **Done**, or open the profile right there.
+Then click **Done**, or open the profile right there. If you have [each profile in its own window](profiles.md), it gets one, and yours stays as it is.
 
 You can leave Chrome open the whole time. The same window opens from the profile menu, with **Bring one over from Chrome**.
 

@@ -36,7 +36,7 @@ What you may still have to set up. **Shannon › Set Up Shannon…** brings you 
 | --- | --- | --- |
 | **Block ads and trackers** | On | Stops most ads and trackers. The shield in the address bar changes it for one site. See [Ad blocker](../browser/ad-blocker.md) |
 | **Load pages ahead** | On | A site you use often starts loading while you type its name |
-| **Each profile in its own window** | Off | On: picking another profile opens its own window. Off: it opens in the window you're in |
+| **Each profile in its own window** | Off | On: another profile always opens in its own window, also one you just made or brought over. Off: it opens in the window you're in |
 | **Downloads** | Your Downloads folder | **Change** picks another folder. **Reset** goes back |
 
 ### Long jobs
