@@ -126,7 +126,7 @@ function html(page) {
 // ---- The page around it
 
 const TAU = Math.PI * 2, HM = [[2, 1], [3, 0.75], [5, 0.45], [7, 0.25]]
-/** One line of the circle, as on the home page (boards/Site.dc.html), held still: people are reading. */
+/** One line of the circle, as on the home page, held still: people are reading. */
 function line(i, R, A, loose, c, K) {
     const amps = HM.map((w, q) => w[1] * (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(c * (0.55 + 0.29 * i + 0.21 * q) + i * 2.1 + q * 1.3))))
     let d = ''
@@ -172,7 +172,7 @@ ${md ? `<link rel="alternate" type="text/markdown" href="${md}">\n` : ''}<meta n
 <meta property="og:url" content="${url}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(about)}">
-<meta property="og:image" content="${HOME}og.png">
+<meta property="og:image" content="${HOME}card.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="${site}favicon.png">
 <link rel="apple-touch-icon" href="${site}apple-touch-icon.png">

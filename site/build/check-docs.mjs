@@ -12,7 +12,7 @@ const docs = path.join(root, 'docs')
 const config = JSON.parse(fs.readFileSync(path.join(root, 'site/docs.json'), 'utf8'))
 const plan = JSON.parse(fs.readFileSync(path.join(docs, 'pages.json'), 'utf8'))
 const sources = (process.env.SHANNON_SOURCES ?? [path.join(root, 'Sources'), path.join(root, 'Phone/App')].join(':')).split(':')
-const notPages = new Set(['GUIDE.md', 'WRITING.md'])
+const notPages = new Set(['WRITING.md'])
 
 const files = (dir, ext) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? files(path.join(dir, e.name), ext) : e.name.endsWith(ext) ? [path.join(dir, e.name)] : [])

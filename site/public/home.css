@@ -1,0 +1,41 @@
+/* The home page. Written by hand: nothing makes this file. */
+@font-face{font-family:Jost;font-weight:400 700;font-display:swap;src:url(fonts/jost.woff2) format('woff2')}
+html{color-scheme:dark;background:#000;scroll-behavior:smooth;-webkit-text-size-adjust:100%}body{margin:0;background:#000}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.h{container:h/inline-size;background:#000;color:#F3F1EF;font:400 19px/1.5 Jost,Futura,"Avenir Next",sans-serif;overflow:clip;-webkit-font-smoothing:antialiased}
+.h *{box-sizing:border-box}.h h1,.h h2,.h h3,.h p,.h ol,.h ul,.h figure{margin:0;padding:0}.h ol,.h ul{list-style:none}
+.h ::selection{background:#F3F1EF;color:#000}.h :focus-visible{outline:3px solid #F2C14E;outline-offset:3px}
+.h a{color:inherit;text-underline-offset:.22em;text-decoration-thickness:1px}.h a:hover{text-decoration-thickness:2px}
+.h button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.w{padding-inline:max(clamp(20px,5cqw,72px),(100cqw - 1440px)/2)}.w .w{padding-inline:0}
+.h1{font-weight:600;font-size:clamp(45px,6.5cqw,92px);line-height:.94;letter-spacing:-.04em}
+.h2{font-weight:600;font-size:clamp(38px,5cqw,72px);line-height:1;letter-spacing:-.034em;text-wrap:balance}
+.lead{font-size:clamp(19px,1.6cqw,23px);line-height:1.45;text-wrap:pretty}
+.mut{color:#B5AEA7}.fine{font-size:16px;color:#A39C95}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:58px;padding:0 28px;border-radius:14px;background:#F3F1EF;color:#000!important;font-weight:600;font-size:20px;text-decoration:none;white-space:nowrap;transition:background .15s}.btn:hover{background:#fff}
+.term{font-size:clamp(13.5px,1.2cqw,18px)!important;overflow-wrap:anywhere}.code{font:500 16px/1.5 "SF Mono",ui-monospace,Menlo,monospace}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px 72px;align-items:end}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:72px}
+.cols{display:grid;grid-template-columns:17fr 31fr 48fr;gap:2cqw}
+.pick{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:56px;align-items:start}
+.pick li button{display:block;width:100%;padding:18px 0;border-top:1px solid #35312D;color:#A39C95;font-weight:600;font-size:clamp(24px,2.2cqw,31px);line-height:1.15;letter-spacing:-.02em}.pick li button:hover,.pick li button[aria-expanded=true]{color:#F3F1EF}
+.four{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;padding-top:26px}
+.phones{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;height:clamp(530px,42cqw,640px);overflow:hidden}.pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;align-items:start}
+.lists{display:grid;grid-template-columns:7fr 5fr;gap:72px}.big li{font-weight:600;font-size:clamp(25px,2.7cqw,38px);line-height:1.25;letter-spacing:-.028em}
+.h details{border-top:1px solid #35312D}.h summary{display:flex;justify-content:space-between;gap:20px;align-items:center;min-height:68px;cursor:pointer;font-weight:600;font-size:22px;list-style:none}.h summary::-webkit-details-marker{display:none}.h details p{padding:0 48px 26px 0;color:#B5AEA7;max-width:66ch}
+.end{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:56px;align-items:center;border-top:1px solid #35312D;padding-block:clamp(72px,6.4cqw,104px)}.shot{overflow:hidden;border-radius:16px;border:1px solid #35312D}.shot img{display:block;width:100%;height:auto}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:20px}.duo p{padding-top:18px}
+.lnk{display:flex;gap:28px;align-items:center}.lnk a{text-decoration:none}.lnk a:hover{text-decoration:underline}
+.onphone{display:none}
+.h b{font-weight:600}.nb{white-space:nowrap}.dim{color:#A39C95}.stack{display:flex;flex-direction:column;gap:26px}.gap{padding-bottom:48px}
+.sec{padding-top:clamp(80px,6.6cqw,112px)}.low{padding-bottom:clamp(80px,6.6cqw,112px)}.mid{align-items:center}
+.pick li p{padding:0 12px 24px 0}.h [hidden]{display:none!important}
+.h .play{min-height:44px;min-width:44px;color:#F3F1EF;text-decoration:underline;text-underline-offset:.22em}
+.h summary::after{content:"";flex:none;width:18px;height:18px;background:linear-gradient(currentColor 0 0) 50%/2px 16px no-repeat,linear-gradient(currentColor 0 0) 50%/16px 2px no-repeat}.h details[open] summary::after{transform:rotate(45deg)}
+/* The circle always turns, slowly, also with Reduce Motion on. */
+.ring{animation:turn 24s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+@container h (max-width:820px){
+.top,.two,.pick,.lists,.end{grid-template-columns:minmax(0,1fr);gap:32px}.end{gap:40px}.end>img{display:none!important}.duo{grid-template-columns:minmax(0,1fr);gap:36px}
+.cols{grid-template-columns:minmax(0,1fr);gap:26px}.lnk .wide,.onmac{display:none}.onphone{display:inline-flex}
+.phones{grid-template-columns:minmax(0,1fr);height:760px;gap:20px;align-content:start}.pair{grid-template-columns:1fr;width:min(100%,360px);justify-self:center}.pair>:last-child{display:none}
+.zoom{width:172%!important}.four{grid-template-columns:1fr 1fr;gap:20px}.btn{width:100%}}
