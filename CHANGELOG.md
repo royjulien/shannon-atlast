@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+Fixed:
+
+- A long question from Claude could show with a bar in front, words stuck together and answers missing, on the Mac and on the iPhone. If its answers began with yes and no, only its last line was there.
+- On the iPhone, the first letters of a message could change places or go missing when the chat moved on just as you began.
+- On the iPhone, the gray word the keyboard suggests went along with your message even if you hadn’t taken it.
+
 ## 0.2.49
 
 New:

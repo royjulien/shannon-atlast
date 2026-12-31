@@ -426,7 +426,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     func screenRows() -> [String] {
         let t = view.getTerminal(), now = [view.writes, t.cols, t.rows, t.getTopVisibleRow()]
         if let screen, screen.of == now { return screen.rows }
-        let rows = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        let rows = (0..<t.rows).map { t.getLine(row: $0)?.words ?? "" }
         screen = (now, rows)
         return rows
     }
@@ -439,7 +439,6 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             i > 0 && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("❯") && lines[i - 1].contains("──")
         }) else { return nil }
         let end = lines[start...].firstIndex { $0.contains("──") } ?? lines.count
-        // Claude moves the cursor over the gap in "[Image #3]": that cell reads as a NUL, not a space.
         return lines[start..<end].joined(separator: "\n").components(separatedBy: "[Image").count - 1
     }
 
@@ -527,7 +526,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let ai = agent?.ai ?? .claude
         let t = view.getTerminal()
         let lines = (0..<t.rows).map { t.getLine(row: $0) }
-        let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
+        let text = lines.map { $0?.words ?? "" }
         let screen = read(text, by: ai)
         let updating = screen.state == .other && ai.isUpdating(onScreen: text)
         switch screen.state {
@@ -555,7 +554,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let ai = agent?.ai ?? .claude
         let t = view.getTerminal()
         let lines = (0..<t.rows).map { t.getLine(row: $0) }
-        let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
+        let text = lines.map { $0?.words ?? "" }
         guard let rows = AIScreen.said(text, by: ai, sent: sent), !AIScreen.repeats(Array(text[rows]), conversation) else { return nil }
         return OpenDialog(ai: ai, rows: rows.map { lines[$0].map(Self.attributed) ?? AttributedString() }, text: Array(text[rows]), keys: [], isOther: true)
     }
@@ -854,4 +853,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         if path == "/" { return "/" }
         return (path as NSString).lastPathComponent
     }
+}
+
+private extension BufferLine {
+    /// As text, up to its last cell with something in it.
+    var words: String { AIScreen.row((0..<getTrimmedLength()).lazy.map { (self[$0].getCharacter(), Int(self[$0].width)) }) }
 }

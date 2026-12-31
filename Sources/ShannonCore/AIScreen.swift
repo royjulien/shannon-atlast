@@ -27,6 +27,13 @@ public struct AIScreen: Equatable, Sendable {
         self.state = state; self.rows = rows; self.keys = keys
     }
 
+    /// A row as text, from its cells. An AI moves the cursor over a gap instead of writing spaces: such a cell holds
+    /// nothing, and read as it is the words stuck together and an answer's row wasn't one. The second half of a wide
+    /// character (width 0) stays, so what's lined up stays so.
+    public static func row(_ cells: some Sequence<(character: Character, width: Int)>) -> String {
+        String(cells.map { $0.character == "\0" && $0.width > 0 ? " " : $0.character })
+    }
+
     /// The most rows of a screen Chat shows.
     static let most = 30
 

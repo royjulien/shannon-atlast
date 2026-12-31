@@ -101,6 +101,27 @@ struct ClaudeAskTests {
         #expect(!names.isPermission)
     }
 
+    /// A long question has a bar down its left, and Claude moves the cursor over some of the gaps instead of writing
+    /// spaces: those cells hold nothing. The phone said "│ There are … │Arethosethevideos…", with one answer of three.
+    @Test func aLongQuestionDrawnWithGaps() throws {
+        func row(_ text: String) -> String { AIScreen.row(text.map { (character: $0 == "_" ? Character("\0") : $0, width: 1) }) }
+        let rows = ["────────────────────────────────────────", " ☐ Videos", "",
+                    "│ There are no video files on GitHub. The only things that play are the demo windows",
+                    "│_Are_those_the_videos_you_want_gone?", "",
+                    "❯ 1. Yes, use images and GIFs", "__ __The demo windows become still pictures.",
+                    "__2._No, keep the demo windows", "_____They_stay as they are.", "__3. Type something.",
+                    "────────────────────────────────────────", "__4. Chat about this", "", "Enter to select · ↑/↓ to navigate · Esc to cancel"].map(row)
+        let screen = AIScreen.read(rows, by: .claude)
+        #expect(screen.state == .question)
+        let ask = try #require(ClaudeAsk(rows: Array(rows[screen.rows])))
+        #expect(ask.title == "There are no video files on GitHub. The only things that play are the demo windows Are those the videos you want gone?")
+        #expect(ask.options.map(\.label) == ["Yes, use images and GIFs", "No, keep the demo windows", "Type something.", "Chat about this"])
+        #expect(ask.details[1] == "The demo windows become still pictures." && ask.details[2] == "They stay as they are.")
+        #expect(ask.ownWords?.number == 3 && ask.isSimple && ask.note == nil)
+        // The second half of a wide character isn't a gap.
+        #expect(AIScreen.row([(character: "你", width: 2), (character: "\0", width: 0), (character: "\0", width: 1), (character: "a", width: 1)]) == "你\0 a")
+    }
+
     /// What ChatGPT asks while it goes on working: folded to a line over its field, then opened there.
     @Test func whatChatGPTAsksWhileItWorks() throws {
         let working = ["› plan the winter sale", "", "• Working (4s • esc to interrupt)", ""], field = ["", "› Ask Codex to do anything", "", "  gpt-6.3 high · ~/shop"]
