@@ -63,4 +63,4 @@ seals (tested in `PhoneLinkTests`).
    test copy is a Mac that sleeps. A simulator never asks about the Wi-Fi: leaving the app and coming back while it
    says "Connecting to your Mac" does the same to it.
 
-**Last confirmed in sync with the code:** 2026-12-31, with version 0.2.57 (answers from a notification or the Dynamic Island: the same queue, over the Wi-Fi and iCloud, with the app closed).
+**Last confirmed in sync with the code:** 2026-12-31, with version 0.2.58 (answers from a notification or the Dynamic Island: the same queue, over the Wi-Fi and iCloud, with the app closed).
