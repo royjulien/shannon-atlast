@@ -266,20 +266,46 @@ extension AIProvider {
     }
 
     /// Gemini CLI asks how to sign in until its settings say so, even with a key at hand. You gave Shannon a key for it:
-    /// this says so there, as picking "Gemini API key" on its own screen would. Another choice of yours stays, and so
-    /// does the rest of the file, word for word.
+    /// this says so there, as picking "Gemini API key" on its own screen would. The rest of the file stays, word for
+    /// word, and so does another choice of yours, but for `now`: you've just added the key, so it's the key you want,
+    /// not the account you tried before.
     @discardableResult
-    public static func geminiUsesItsKey(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
-        let file = home.appending(path: ".gemini/settings.json"), choice = #""security": {"auth": {"selectedType": "gemini-api-key"}}"#
+    public static func geminiUsesItsKey(home: URL = FileManager.default.homeDirectoryForCurrentUser, now: Bool = false) -> Bool {
+        let file = home.appending(path: ".gemini/settings.json"), key = "gemini-api-key"
+        let type = #""selectedType": "\#(key)""#, auth = #""auth": {\#(type)}"#, choice = #""security": {\#(auth)}"#
         guard FileManager.default.fileExists(atPath: file.path) else {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             return (try? Data("{\n  \(choice)\n}\n".utf8).write(to: file)) != nil
         }
+        func read(_ text: String) -> [String: Any]? { try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] }
+        func chosen(_ settings: [String: Any]?) -> String? { ((settings?["security"] as? [String: Any])?["auth"] as? [String: Any])?["selectedType"] as? String }
         // What isn't plain JSON (a comment in it) is left to Gemini, which then asks.
-        guard let text = try? String(contentsOf: file, encoding: .utf8), let start = text.firstIndex(of: "{"),
-              let settings = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], settings["security"] == nil else { return false }
-        let new = text[...start] + "\n  \(choice)" + (settings.isEmpty ? "\n" : ",") + text[text.index(after: start)...]
-        guard (try? JSONSerialization.jsonObject(with: Data(new.utf8))) != nil else { return false }
+        guard let text = try? String(contentsOf: file, encoding: .utf8), let settings = read(text) else { return false }
+        /// The text with one thing more at the start of an object.
+        func adding(_ what: String, after start: String.Index, isEmpty: Bool) -> String {
+            text[...start] + "\n  " + what + (isEmpty ? "\n" : ",") + text[text.index(after: start)...]
+        }
+        func opening(_ name: String, from: String.Index) -> String.Index? {
+            text.range(of: #""\#(name)"\s*:\s*\{"#, options: .regularExpression, range: from..<text.endIndex).map { text.index(before: $0.upperBound) }
+        }
+        var new: String?
+        if let security = settings["security"] as? [String: Any] {
+            guard now, let at = opening("security", from: text.startIndex) else { return false }
+            if let had = security["auth"] as? [String: Any] {
+                guard let inside = opening("auth", from: at) else { return false }
+                if had["selectedType"] != nil, let old = text.range(of: #""selectedType"\s*:\s*("[^"]*"|null)"#, options: .regularExpression, range: inside..<text.endIndex) {
+                    new = text.replacingCharacters(in: old, with: type)
+                } else {
+                    new = adding(type, after: inside, isEmpty: had.isEmpty)
+                }
+            } else if security["auth"] == nil {
+                new = adding(auth, after: at, isEmpty: security.isEmpty)
+            }
+        } else if settings["security"] == nil, let start = text.firstIndex(of: "{") {
+            new = adding(choice, after: start, isEmpty: settings.isEmpty)
+        }
+        // Only if it then says that, and has all it had.
+        guard let new, let after = read(new), chosen(after) == key, Set(after.keys).isSuperset(of: settings.keys) else { return false }
         return (try? Data(new.utf8).write(to: file.resolvingSymlinksInPath())) != nil
     }
 

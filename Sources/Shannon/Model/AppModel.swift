@@ -246,14 +246,20 @@ final class AppModel {
     }
     func panelHasRoom(in windowID: UUID) { if panelGaveWay.contains(windowID) { panelGaveWay.remove(windowID) } }
 
+    /// Windows where it stepped aside for a chat and its changes, side by side, until those close.
+    private var panelMadeRoom: Set<UUID> = []
+    func panelMakesRoom(in windowID: UUID) { if isSidebarOpen(windowID) { panelMadeRoom.insert(windowID) } }
+    func panelTakesRoomBack(in windowID: UUID) { if panelMadeRoom.contains(windowID) { panelMadeRoom.remove(windowID) } }
+
     func isSidebarOpen(_ windowID: UUID) -> Bool {
-        if panelGaveWay.contains(windowID) { return false }
+        if panelGaveWay.contains(windowID) || panelMadeRoom.contains(windowID) && review(in: windowID) != nil { return false }
         if isAside(windowID, changed: panelOfPages) { return panelOfPages[windowID] ?? false }
         return panelByProfile[atlast(windowID).homeProfileID] ?? panelBefore
     }
 
     func setSidebar(_ windowID: UUID, open: Bool) {
         panelHasRoom(in: windowID)
+        panelTakesRoomBack(in: windowID)
         if isAside(windowID, changed: panelOfPages) { panelOfPages[windowID] = open; return }
         panelByProfile[atlast(windowID).homeProfileID] = open
         UserDefaults.standard.set(panelByProfile, forKey: "rightPanelByProfile")
@@ -1267,6 +1273,11 @@ final class AppModel {
     /// ChatGPT quits once it has updated itself, and asks to be started again: Shannon does, in the same
     /// conversation.
     private func reopenUpdated(_ paneID: UUID, was ai: AIProvider?, saved: AgentSessionRef?) -> Bool {
+        if let command = startsAgain.removeValue(forKey: paneID), Date().timeIntervalSince(command.asked) < 20, let session = sessions.existing(paneID) {
+            DebugLog.write("agent \(paneID.uuidString.prefix(4)) starts again with its key")
+            session.view.send(txt: TypedText.command(command.line) + "\r")
+            return true
+        }
         guard let ai, let session = sessions.existing(paneID), case let rows = session.screenRows(), ai.quitToUpdate(onScreen: rows),
               let command = saved?.resumeCommand ?? session.lastAICommand else { return false }
         DebugLog.write("agent \(paneID.uuidString.prefix(4)) updated itself, starting it again")
@@ -1384,6 +1395,7 @@ final class AppModel {
         DebugLog.write("notification click \(tabID.uuidString.prefix(4))")
         open(tabID)
         windows?.focusWindow(for: wid)
+        FrontKeeper.shared.broughtByHand()
         NSApp.activate()
     }
 
@@ -1427,6 +1439,8 @@ final class AppModel {
     @ObservationIgnored private var tmuxAlive: [UUID: Bool] = [:]
     /// Whether each pane's saved Claude session has a conversation to resume, looked up once.
     @ObservationIgnored private var keptConversation: [UUID: Bool] = [:]
+    /// AIs told to quit to start again another way: the command, and since when.
+    @ObservationIgnored var startsAgain: [UUID: (line: String, asked: Date)] = [:]
 
     /// What this pane was running before the app restarted: a Claude session to resume,
     /// or a tmux session to re-attach (or recreate, with Claude resumed inside).

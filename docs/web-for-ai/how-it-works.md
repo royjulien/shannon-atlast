@@ -69,7 +69,7 @@ If a chat works in another profile than the one you're looking at, your profile 
 
 ## Pages it opens for you
 
-Sometimes a program in the chat needs you to see a page, like the sign-in page of a tool. That page opens as one of your own tabs, in the project's profile. A bar on it says which chat opened it.
+Sometimes a program in the chat needs you to see a page, like the sign-in page of a tool. That page opens as one of your own tabs, in the project's profile. A bar on it says which chat opened it. If you're working in another app, you stay there, and the page waits in Shannon.
 
 - **Go back** takes you back to what you were doing. The page stays open in its tab.
 - **Open chat** goes to the chat that opened it.

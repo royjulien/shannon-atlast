@@ -104,6 +104,13 @@ public struct DialogOption: Equatable, Sendable {
 
     /// Codex wraps a long label under itself, where another AI puts a description: it's one label.
     private static func joinWrappedLabels(_ rows: [String], _ found: inout [(option: DialogOption, column: Int, label: Int)?], _ column: Int) {
+        // A line goes on under itself only when its next word had no room: ChatGPT's sign-in puts what an answer means
+        // there too ("Sign in with ChatGPT", "Usage included with Plus…").
+        let width = rows.map(\.count).max() ?? 0
+        func goesOn(_ i: Int) -> Bool {
+            guard rows.indices.contains(i + 1), let word = rows[i + 1].split(separator: " ").first else { return false }
+            return rows[i].count + 1 + word.count > width - 4 // its list can be a little narrower than the rest
+        }
         for i in rows.indices {
             guard let hit = found[i], hit.column == column else { continue }
             if let detail = hit.option.detail {
@@ -111,7 +118,7 @@ public struct DialogOption: Equatable, Sendable {
                 continue
             }
             var label = hit.option.label, next = i + 1
-            while next < rows.count, found[next] == nil, rows[next].prefix(while: { $0 == " " }).count == hit.label, !rows[next].isEmpty {
+            while next < rows.count, found[next] == nil, rows[next].prefix(while: { $0 == " " }).count == hit.label, !rows[next].isEmpty, goesOn(next - 1) {
                 label += " " + rows[next].trimmingCharacters(in: .whitespaces)
                 next += 1
             }

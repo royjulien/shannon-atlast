@@ -55,7 +55,7 @@ To see every step all the time, open the ⋯ menu at the top of the chat and tur
 
 The card says how many files changed, and how many lines were added and removed in each.
 
-- **See the changes** opens them next to the chat, line by line. See [See what changed](../code/changes.md).
+- **See the changes** opens them next to the chat, line by line. In a smaller window the right panel makes room, and comes back when you close them. See [See what changed](../code/changes.md).
 - Click one file to see only that one.
 - Right-click a file and pick **Show the Lines Here** to read the lines in the chat. Right-click the lines for **Copy the Changes** or **Copy the New Lines**.
 - With more than 9 files, a button shows them all.
