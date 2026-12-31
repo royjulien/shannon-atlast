@@ -181,9 +181,9 @@ struct ReaderView: View {
 
     final class FrameBox {
         var sections: [Int: (last: Int, minY: CGFloat, maxY: CGFloat)] = [:]
-        /// Where each turn's answer starts, from the top of the conversation, and how tall each of your messages is.
+        /// Where each turn's answer starts, from the top of the conversation, and how big each of your messages is.
         var answers: [Int: CGFloat] = [:]
-        var cards: [Int: CGFloat] = [:]
+        var cards: [Int: CGSize] = [:]
         /// What you've read; anything after it is new.
         var read: QuietChat.Mark?
         /// Stopped at the start of a new answer, with more of it below.
@@ -225,6 +225,8 @@ struct ReaderView: View {
         let offset: CGFloat
         let content: CGFloat
         let atBottom: Bool
+        /// Nothing to scroll to.
+        var fits: Bool { content <= container }
     }
     @State private var settleTask: Task<Void, Never>?
 
@@ -287,7 +289,9 @@ struct ReaderView: View {
                 }
             VStack(spacing: 8) {
                 if let windowID { AttentionLine(windowID: windowID, model: model, place: .chat, pane: paneID) }
-                if let dialog, let ask = simpleAsk {
+                if let dialog, let signIn = dialog.geminiSignIn {
+                    GeminiKeyCard(ask: signIn, useKey: { model.useGeminiKey($0, in: paneID); focusRequest += 1 }) { model.pickDialogOption($0, from: signIn.current, in: paneID) }
+                } else if let dialog, let ask = simpleAsk {
                     if ask.isPermission, ask.runs { CommandBox(ask: ask) { pick($0, from: ask.current) } }
                     else { ChoiceBox(ask: ask, words: model.typedAnswer(to: ask, in: paneID), leave: Self.leave(dialog, ask), press: { press($0, dialog) },
                                    send: { model.sendTypedAnswer(to: ask, in: paneID); focusRequest += 1 }) { pick($0, from: ask.current) } }
@@ -545,11 +549,16 @@ struct ReaderView: View {
                         // Not past the start of a new answer.
                         ConversationFeed.count("scroll.container")
                         let y = min(max(0, new.offset + old.container - new.container), answerPlace ?? .infinity)
-                        if !frames.held { Task { @MainActor in position.scrollTo(y: y) } }
+                        if !frames.held, !new.fits { Task { @MainActor in position.scrollTo(y: y) } }
                         if abs(new.container - old.container) > 2 { settleAfterResize() }
                     }
                     // Narrower or wider, every row wraps anew.
                     if new.width != old.width, pinned, !userScrolling { settleAfterResize() }
+                    // All of it on screen: that's its end, whatever place it had. Left at a place of its own, it was drawn
+                    // as if scrolled, your message over the answer.
+                    if new.fits, !pinned, feed.following, !userScrolling, lastOffset.tracking {
+                        Task { @MainActor in if !pinned { readAll(); settleAfterResize() } }
+                    }
                     Task { @MainActor in pageIfNeeded(feed) }
                 }
                 // New content (a turn, Claude's answer growing, the spinner line, a sent
@@ -651,16 +660,18 @@ struct ReaderView: View {
     /// The scroll that puts a new answer's first line right under your message, which stays on top.
     private var answerPlace: CGFloat? {
         guard let feed, let row = QuietChat.unread(feed.rows, after: frames.read), let top = frames.answers[row.id] else { return nil }
-        let card = feed.rows.last { if case .prompt = $0.turn.kind { true } else { false } }.flatMap { frames.cards[$0.id] } ?? 0
+        let card = feed.rows.last { if case .prompt = $0.turn.kind { true } else { false } }.flatMap { frames.cards[$0.id]?.height } ?? 0
         return max(0, top - (StickySectionStyle.sticks(card, in: lastOffset.container) ? card : 0) - ReaderStyle.gap - StickySectionStyle.margin)
     }
 
     /// A message shown whole scrolls with the rest, from its first line: that's where it was clicked, stuck to the top
     /// with its place in the conversation maybe far above.
-    private func messageMeasured(_ id: Int, _ height: CGFloat) {
+    private func messageMeasured(_ id: Int, _ size: CGSize) {
         let before = frames.cards[id], view = lastOffset.container
-        frames.cards[id] = height
-        guard let before, view > 0, StickySectionStyle.sticks(before, in: view), !StickySectionStyle.sticks(height, in: view),
+        frames.cards[id] = size
+        // Taller because the chat got narrower isn't a click.
+        guard let before, before.width == size.width, view > 0,
+              StickySectionStyle.sticks(before.height, in: view), !StickySectionStyle.sticks(size.height, in: view),
               let top = frames.sections[id]?.minY, top < 0 else { return }
         settleTask?.cancel()
         settleTask = nil
@@ -725,6 +736,8 @@ struct ReaderView: View {
         guard let place = answerPlace else { return }
         let end = max(0, lastOffset.content - lastOffset.container)
         frames.held = place < end - 1
+        // Shorter than the view, it sits at the bottom, and place 0 would be higher up.
+        if lastOffset.content <= lastOffset.container { position.scrollTo(edge: .bottom); return }
         let y = min(place, end)
         if abs(y - lastOffset.y) > 0.5 { position.scrollTo(y: y) }
     }
@@ -772,6 +785,7 @@ struct ReaderView: View {
                         focus: focus, workOpen: !focus != openWork.contains(turn.id), openTools: openTools,
                         toggleWork: { toggle(&openWork, turn.id) }, toggleTool: { toggle(&openTools, $0) },
                         showsPrompt: showsPrompt, isLast: row.last == latest, asks: row.last == latest && agent?.status == .waiting,
+                        asksUnseen: row.last == latest && agent?.status == .waiting && agent?.ai != nil,
                         frames: frames)
             .equatable()
     }
@@ -1300,8 +1314,8 @@ enum StickySectionStyle {
 /// rows scroll past, and the next section pushes it away. It's only drawn further down, so
 /// scrolling changes no layout.
 private struct StickySection<Card: View, Rows: View>: View {
-    /// The message's own height.
-    let measured: (CGFloat) -> Void
+    /// The message's own size.
+    let measured: (CGSize) -> Void
     @ViewBuilder let card: Card
     @ViewBuilder let rows: Rows
     @State private var height: CGFloat = 0
@@ -1309,7 +1323,7 @@ private struct StickySection<Card: View, Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ReaderStyle.gap) {
             card
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [measured] in measured($0) }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { [measured] in measured($0) }
                 .padding(.vertical, StickySectionStyle.margin)
                 .background(.look(Look.card))
                 // What scrolls under it fades out instead of being cut. At rest this lies in the gap below it.
@@ -1363,6 +1377,8 @@ private struct DialogBox: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if plain.count > 10, plain.allSatisfy({ "─╌▔".contains($0) }) {
                             Rectangle().fill(.look(Look.hairline)).frame(height: 1).padding(.vertical, 7)
+                        } else if AIScreen.isDrawing(plain) {
+                            EmptyView() // a logo, the edge of a box
                         } else if plain.isEmpty, i == 0 || dialog.text[i - 1].allSatisfy(\.isWhitespace) {
                             EmptyView() // one empty row says as much as ten
                         } else if let option = options[i], let current {

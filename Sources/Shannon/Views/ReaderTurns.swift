@@ -24,6 +24,8 @@ struct TurnView: View, Equatable {
     var isLast = false
     /// It waits for your yes.
     var asks = false
+    /// To make a change, in words that don't show it: another AI's question. Claude's own box has its lines.
+    var asksUnseen = false
     /// The zoom it was drawn at: a change redraws it (it's otherwise skipped when equal).
     var zoom = ReaderZoom.shared.scale
     /// Told where its answer starts.
@@ -34,7 +36,7 @@ struct TurnView: View, Equatable {
     static let stepPage = 100
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.turn == b.turn && a.news == b.news && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast && a.asks == b.asks
+        a.turn == b.turn && a.news == b.news && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast && a.asks == b.asks && a.asksUnseen == b.asksUnseen
             && a.focus == b.focus && a.workOpen == b.workOpen && a.openTools == b.openTools
     }
 
@@ -50,7 +52,7 @@ struct TurnView: View, Equatable {
             header
             if steps, first, !early { work(all: true) }
             let changes = FileChange.group(turn.steps)
-            if !changes.isEmpty, !told { FilesCard(changes: changes, showCode: !focus, openTools: openTools, toggle: toggleTool) }
+            if !changes.isEmpty, !told { FilesCard(changes: changes, showCode: !focus, asks: asksUnseen, openTools: openTools, toggle: toggleTool) }
             // What Claude asked you, with what it wrote first, stays; so do messages you sent while it worked.
             if !told {
                 ForEach(turn.asked) { AskedView(asked: $0) }
@@ -673,7 +675,7 @@ private struct FileItems: View {
 /// One file Claude changed in a turn: every edit to it, in order.
 struct FileChange: Identifiable, Equatable {
     static func == (a: Self, b: Self) -> Bool {
-        a.path == b.path && a.added == b.added && a.removed == b.removed && a.failed == b.failed
+        a.path == b.path && a.added == b.added && a.removed == b.removed && a.failed == b.failed && a.pending == b.pending
             && a.diffs.map(\.lines) == b.diffs.map(\.lines)
     }
 
@@ -683,6 +685,8 @@ struct FileChange: Identifiable, Equatable {
     /// One per edit: the lines kept for display, and how many more it had.
     var diffs: [(lines: [Conversation.DiffLine], more: Int)] = []
     var failed = false
+    /// Not made yet: it's being made, or it waits for your yes.
+    var pending = false
     var id: String { path }
 
     static func group(_ steps: [Conversation.Step]) -> [FileChange] {
@@ -697,6 +701,7 @@ struct FileChange: Identifiable, Equatable {
             changes[i].removed += call.removed
             changes[i].diffs.append((call.diff, call.diffMore))
             if call.isError { changes[i].failed = true }
+            if call.result == nil { changes[i].pending = true }
         }
         return changes
     }
@@ -707,6 +712,8 @@ struct FileChange: Identifiable, Equatable {
 private struct FilesCard: View {
     let changes: [FileChange]
     let showCode: Bool
+    /// It waits for your yes: a change it hasn't made shows its lines, which is what you say yes to.
+    let asks: Bool
     let openTools: Set<String>
     let toggle: (String) -> Void
     @Environment(\.readerActions) private var actions
@@ -714,22 +721,25 @@ private struct FilesCard: View {
     private static let few = 8
 
     private func key(_ change: FileChange) -> String { "code:" + change.path }
-    private func isOpen(_ change: FileChange) -> Bool { showCode != openTools.contains(key(change)) }
+    private func isOpen(_ change: FileChange) -> Bool { (showCode || asks && change.pending) != openTools.contains(key(change)) }
 
     var body: some View {
         let shown = all || changes.count <= Self.few + 1 ? changes : Array(changes.prefix(Self.few))
         VStack(alignment: .leading, spacing: 0) {
-            if changes.count > 1 {
-                HStack(spacing: 8) {
-                    Text("\(changes.count) files changed").font(Theme.reader(13)).foregroundStyle(.look(Look.muted))
-                    Spacer(minLength: 0)
-                    Button("See the changes") { see(changes[0], orOpen: changes) }.buttonStyle(.look(.quiet, height: 28))
+            // Also over one file: nothing else says the change opens beside the chat.
+            HStack(spacing: 8) {
+                let files = "\(changes.count) file\(changes.count == 1 ? "" : "s")"
+                Text(changes.contains(where: \.pending) ? "\(files) to change" : "\(files) changed").font(Theme.reader(13)).foregroundStyle(.look(Look.muted))
+                Spacer(minLength: 0)
+                if !changes.allSatisfy(\.pending) {
+                    Button { see(changes[0], orOpen: changes) } label: { Label("See the changes", systemImage: "rectangle.split.2x1") }
+                        .buttonStyle(.look(.quiet, height: 28)).help("Line by line, beside this chat")
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 6)
-                .frame(minHeight: 36)
-                .overlay(alignment: .bottom) { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
             }
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .frame(minHeight: 36)
+            .overlay(alignment: .bottom) { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
             ForEach(shown) { change in
                 FileRow(change: change, folder: folder(change.path, in: actions), open: isOpen(change)) { see(change, orOpen: [change]) } flip: { toggle(key(change)) }
                 if isOpen(change) {

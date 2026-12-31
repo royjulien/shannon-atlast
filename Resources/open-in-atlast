@@ -4,4 +4,5 @@
 here="$(cd "$(dirname "$0")" && pwd)"
 [ $# -eq 1 ] && "$here/../MacOS/atlast-mcp" open "$1" && exit 0
 app="$(cd "$here/../.." && pwd)"
-exec /usr/bin/open ${SHANNON_BACKGROUND:+-g} -a "$app" "$@"
+# -g: it opens there without taking you out of the app you're in.
+exec /usr/bin/open -g -a "$app" "$@"

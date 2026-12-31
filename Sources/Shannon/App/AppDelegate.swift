@@ -31,7 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 // `open` is usually gone before its link gets here; then the chats themselves say which.
                 let pane = model.sessions.pane(ofProcess: sender) ?? (ProcessInspector.parent(of: sender) == nil ? model.likelyOpener(of: url, sender: sender) : nil)
                 DebugLog.write("link \(url.host() ?? "") from \(sender)\(ProcessInspector.parent(of: sender) == nil ? " (gone)" : ""): chat \(pane.map { String($0.uuidString.prefix(4)) } ?? "none")")
-                if let pane, openForChat(url, pane) { return }
+                if let pane, openForChat(url, pane) {
+                    FrontKeeper.shared.pageFromChat()
+                    return
+                }
             }
             openWhenReady(url)
         }
@@ -131,10 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
         FirstRunCopy.keepDiary()
-        // Restarted by scripts/dev-watch.sh on each save: don't take the keyboard.
-        if ProcessInfo.processInfo.environment["SHANNON_BACKGROUND"] != nil { return }
         #endif
-        NSApp.activate()
+        FrontKeeper.shared.start()
+        // It doesn't ask to be in front: opened by you, macOS puts it there. Asked for here, a slow start took you out
+        // of the app you had gone back to, and so did a start in the background.
     }
 
     /// Coming back to the app counts as seeing the front tab of the key window.
@@ -150,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        FrontKeeper.shared.broughtByHand()
         if !flag { model.newWindow() }
         return true
     }

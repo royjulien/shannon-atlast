@@ -36,6 +36,21 @@ extension AppModel {
         if ai != .claude { updatePane(pane) { $0.ai = ai } }
     }
 
+    /// The key you gave in Gemini's own sign-in: kept as in Settings, and its app starts again with it, in the same
+    /// chat (nothing was said in it yet).
+    func useGeminiKey(_ key: String, in paneID: UUID) {
+        AIAccounts.shared.setKey(key, for: .google)
+        guard AIAccounts.shared.hasKey(.google), let session = sessions.existing(paneID) else { return }
+        startsAgain[paneID] = (AIAccounts.shared.command(.google), Date())
+        Task {
+            // ⌃C twice leaves it, from any of its screens.
+            for _ in 0..<2 {
+                session.view.send(txt: "\u{3}")
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
     /// Which AI a pane runs: Claude when Claude Code is there, else the one Shannon started in it.
     func ai(ofPane paneID: UUID) -> AIProvider? {
         if let ai = layout.location(ofPane: paneID)?.tab.pane(paneID)?.ai { return ai }

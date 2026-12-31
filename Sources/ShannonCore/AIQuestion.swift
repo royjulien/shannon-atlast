@@ -70,6 +70,6 @@ extension AIProvider {
 
     /// The first line with words in it: a panel's title.
     private static func firstWords(_ rows: [String]) -> String? {
-        rows.lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { $0.contains(where: \.isLetter) && $0.count < 160 }
+        rows.lazy.map { AIScreen.undrawn($0).trimmingCharacters(in: .whitespaces) }.first { $0.contains(where: \.isLetter) && $0.count < 160 }
     }
 }

@@ -195,6 +195,11 @@ final class AIAccounts {
                                                  attributes: [.posixPermissions: 0o700])
         let line = "export \(ai.apiKeyVariable)='\(trimmed.replacingOccurrences(of: "'", with: ""))'\n"
         FileManager.default.createFile(atPath: file.path, contents: Data(line.utf8), attributes: [.posixPermissions: 0o600])
+        // The key is what you want from here on, not the account it was signed in with, or wasn't.
+        if ai == .google {
+            AIProvider.geminiUsesItsKey(home: OtherAIWatcher.home, now: true)
+            answers[ai] = AIProvider.geminiSignedIn(home: OtherAIWatcher.home)
+        }
         add(ai)
         refresh(force: true)
         model?.startFirstChat()

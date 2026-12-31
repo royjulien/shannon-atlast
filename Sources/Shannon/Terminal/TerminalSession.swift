@@ -529,6 +529,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         private struct Box: Equatable { let ai: AIProvider, text: [String] }
         @MainActor private static var read: [(box: Box, ask: ClaudeAsk?)] = []
+        /// Gemini's sign-in, which has a card of its own.
+        @MainActor var geminiSignIn: GeminiSignIn? { ai == .google ? GeminiSignIn(rows: text, by: ai) : nil }
         /// The same, when it's simple enough to show as the app's own; a panel shows as it's drawn.
         @MainActor var simpleAsk: ClaudeAsk? { isPanel ? nil : ask.flatMap { $0.isSimple ? $0 : nil } }
     }

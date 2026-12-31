@@ -281,7 +281,7 @@ private struct AllChats: View {
     private var line: some View { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
 
     private func openShannon() {
-        if let window = model.news.home.flatMap({ home in model.news.neighbors.first { $0.id == home }?.window }) { model.go(toWindow: window) } else { NSApp.activate() }
+        if let window = model.news.home.flatMap({ home in model.news.neighbors.first { $0.id == home }?.window }) { model.go(toWindow: window) } else { FrontKeeper.shared.broughtByHand(); NSApp.activate() }
     }
 
     /// With one profile, there's nothing to say about it: what asks, what works, what's done.

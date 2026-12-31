@@ -102,7 +102,7 @@ struct SessionProfileChoices: View {
     }
 }
 
-/// Claude Code itself in place of the chat, and back: one button, lit while the terminal shows. The
+/// The AI's own terminal in place of the chat, and back: one button, lit while the terminal shows. The
 /// window's own Chat · Side by side · Web stays the only "Chat" on screen.
 struct TerminalToggle: View {
     let paneID: UUID
@@ -110,7 +110,7 @@ struct TerminalToggle: View {
 
     var body: some View {
         let terminal = !model.isReading(paneID)
-        LookIcon("apple.terminal", terminal ? "Back to the chat" : "Show Claude Code’s terminal", keys: "⇧⌘R", lit: terminal) {
+        LookIcon("apple.terminal", terminal ? "Back to the chat" : "Show \(model.agents[paneID]?.ai?.name ?? "the")\(model.agents[paneID]?.ai == nil ? "" : "’s") terminal", keys: "⇧⌘R", lit: terminal) {
             model.toggleReader(paneID)
             model.select(pane: paneID)
         }
