@@ -85,7 +85,11 @@ final class AIAccounts {
     /// asked itself whether you're signed in (and for its models), at most once a minute.
     func refresh(force: Bool = false) {
         let there = Set(AIProvider.allCases.filter { FileManager.default.fileExists(atPath: Self.keyFile($0).path) })
-        if there != keys { keys = there }
+        if there != keys {
+            keys = there
+            // Chats from before start with the script too.
+            if !there.isEmpty { _ = Self.runner() }
+        }
         for ai in AIProvider.allCases {
             let path = Self.find(ai)
             paths[ai] = path
@@ -210,15 +214,7 @@ final class AIAccounts {
         #else
         let keys = "$HOME/Library/Application Support/Shannon/keys"
         #endif
-        let script = """
-        #!/bin/sh
-        # Shannon: runs an AI's app with the API key you gave Shannon for it.
-        key="\(keys)/$1.env"
-        shift
-        [ -f "$key" ] && . "$key"
-        exec "$@"
-
-        """
+        let script = AIProvider.keyRunner(keys: keys)
         if (try? String(contentsOf: url, encoding: .utf8)) != script {
             try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: url.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
@@ -244,6 +240,7 @@ final class AIAccounts {
             start += " -c " + AgentSessionRef.shellQuote("mcp_servers.atlast.command=\"\(shim)\"")
         }
         guard status(ai) == .apiKey else { return start }
+        if ai == .google { AIProvider.geminiUsesItsKey(home: OtherAIWatcher.home) }
         return "'\(Self.runner())' \(ai.rawValue) " + start
     }
 

@@ -265,6 +265,39 @@ extension AIProvider {
             && FileManager.default.fileExists(atPath: home.appending(path: ".gemini/oauth_creds.json").path)
     }
 
+    /// Gemini CLI asks how to sign in until its settings say so, even with a key at hand. You gave Shannon a key for it:
+    /// this says so there, as picking "Gemini API key" on its own screen would. Another choice of yours stays, and so
+    /// does the rest of the file, word for word.
+    @discardableResult
+    public static func geminiUsesItsKey(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        let file = home.appending(path: ".gemini/settings.json"), choice = #""security": {"auth": {"selectedType": "gemini-api-key"}}"#
+        guard FileManager.default.fileExists(atPath: file.path) else {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return (try? Data("{\n  \(choice)\n}\n".utf8).write(to: file)) != nil
+        }
+        // What isn't plain JSON (a comment in it) is left to Gemini, which then asks.
+        guard let text = try? String(contentsOf: file, encoding: .utf8), let start = text.firstIndex(of: "{"),
+              let settings = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], settings["security"] == nil else { return false }
+        let new = text[...start] + "\n  \(choice)" + (settings.isEmpty ? "\n" : ",") + text[text.index(after: start)...]
+        guard (try? JSONSerialization.jsonObject(with: Data(new.utf8))) != nil else { return false }
+        return (try? Data(new.utf8).write(to: file.resolvingSymlinksInPath())) != nil
+    }
+
+    /// The small script that starts an AI's app with the key you gave Shannon for it: `ai-run google <command>`. The
+    /// command can begin with a variable (`PATH=…`, for an app Shannon installed), which only a shell or `env` reads:
+    /// run as it was, no app Shannon installed could start with a key.
+    public static func keyRunner(keys: String) -> String {
+        """
+        #!/bin/sh
+        # Shannon: runs an AI's app with the API key you gave Shannon for it.
+        key="\(keys)/$1.env"
+        shift
+        [ -f "$key" ] && . "$key"
+        exec /usr/bin/env "$@"
+
+        """
+    }
+
     /// `gemini --list-models -o json`: the models your account has.
     public static func geminiModels(listed: String) -> [AIModel] {
         guard let start = listed.firstIndex(of: "["),

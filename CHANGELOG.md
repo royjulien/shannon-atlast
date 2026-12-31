@@ -9,6 +9,7 @@ New:
 Fixed:
 
 - A long ChatGPT task that told you something along the way was then called done at every pause, with a notification each time, while it was still working. You now hear it once, when it's really done.
+- Gemini didn't start with an API key when Shannon had installed it: the terminal said "No such file or directory". ChatGPT, installed by Shannon and used with a key, had the same problem. Gemini also no longer asks how to sign in when you gave Shannon a key.
 - The sound of a page that makes its own, like a chess board, could stop for good after hours on a busy Mac. Shannon now renews that page's sound from time to time, between two sounds.
 
 ## 0.2.54
