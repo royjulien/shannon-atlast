@@ -32,8 +32,8 @@ public struct StayAwake: Equatable, Sendable {
 extension AgentSnapshot {
     /// The Mac going to sleep would stop something: it's answering, what it started still runs, or it goes on
     /// by itself at a set time (a loop). Not one that waits for you.
-    /// - Parameter onlyServes: the shells it left running are all servers (a site being previewed), which would
-    ///   keep the Mac awake for good.
+    /// - Parameter onlyServes: the shells it left running are all servers (a site being previewed) or look stuck
+    ///   (`QuietCommands`), which would keep the Mac awake for good.
     public func works(onlyServes: Bool = false, at now: Date = Date()) -> Bool {
         if status == .busy { return true }
         if let next = usage?.wakesAt, next > now { return true }

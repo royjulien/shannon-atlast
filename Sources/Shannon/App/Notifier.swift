@@ -2,7 +2,8 @@ import AppKit
 import ShannonCore
 import UserNotifications
 
-/// macOS notifications for Claude sessions that need you, plus the Dock badge.
+/// macOS notifications for chats that need you or are done, for when Shannon's circle at the top of the Mac is out of
+/// sight (an app in full screen, no room for it), plus the Dock badge.
 /// Clicking a notification jumps to its tab.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
@@ -82,7 +83,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-/// The soft sound when a chat is done, turned on with the bell in the list of news.
+/// The soft sound when a chat is done or needs you, turned on under the circle at the top of the Mac.
 @MainActor
 enum NewsSound {
     static let key = "newsSound", file = "Done.wav"

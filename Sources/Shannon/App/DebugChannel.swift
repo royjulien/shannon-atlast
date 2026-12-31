@@ -673,22 +673,32 @@ final class DebugChannel {
         case "inFront":
             // inFront <n>: the nth window (from 0) over this copy's others, as when you click it.
             if let w = model.layout.windows[nth: Int(a1)] { model.windows?.focusWindow(for: w.id) }
-        case "newsPointer":
-            // newsPointer <circle|card> <on|off>: the pointer resting there, in the last window. SwiftUI says so only in a
-            // window that's in front, which this copy's never is.
-            if let w = model.layout.windows.last?.id { model.news.pointer(on: a1 == "card" ? .card : .circle, a2 == "on", in: w) }
-        case "newsList":
-            // newsList <bell|card|off>: the list of news, in the last window.
-            if let w = model.layout.windows.last?.id { if a1 == "off" { model.news.closeList() } else { model.news.openList(in: w, from: a1 == "card" ? .card : .bell) } }
+        case "bar":
+            // bar <toggle|away|here|full|window|hidden|shown|real <seconds> <path>|png>: a click on the circle; as in another app and back; as in
+            // full screen and back; as with the circle out of sight and back; the real one, at the top of your Mac for that long; what's under it, drawn.
+            switch a1 {
+            case "toggle": MenuBarCircle.shared.debugToggle()
+            case "away", "here": model.news.away = a1 == "away"
+            case "full", "window": model.news.pretendFull = a1 == "full"
+            case "real": MenuBarCircle.shared.debugReal(for: Double(a2) ?? 2) { write($0, to: args.last ?? "") }
+            case "hidden", "shown": MenuBarCircle.shared.pretendHidden = a1 == "hidden"
+            default: composite(MenuBarCircle.shared.debugWindows.reversed(), options: 1 << 0, to: a1)
+            }
+        case "stuckAhead":
+            // stuckAhead <seconds>: looks at the commands left running, and again as if that much later.
+            CommandWatch.shared.look()
+            try? await Task.sleep(for: .seconds(1))
+            CommandWatch.shared.ahead = Double(a1) ?? 0
+            CommandWatch.shared.look()
         case "news?":
-            // news? <path>: the card that's open, what there is, whose circle pulses and where the circles are.
+            // news? <path>: what the circle shows, the chats under it, the other profiles, and the commands left running.
             func name(_ id: UUID) -> String { String(id.uuidString.prefix(4)) }
-            let news = model.news
+            let news = model.news, face = news.face
             write("""
-                card \(news.card.map { "\(name($0.item.chat)) \($0.item.asking ? "asks" : "done") in \(name($0.window))" } ?? "-")
-                news \(news.news.map { "\(name($0.chat)) \($0.asking ? "asks" : "done")" })
-                list \(news.list.map { "\(name($0.window)) \($0.from)" } ?? "-") log \(news.log.entries.map { "\(name($0.chat)) \($0.asking ? "asks" : "done")" }) badge \(NSApp.dockTile.badgeLabel ?? "-")
-                pulsing \(news.pulsing.map(name)) places \(news.places.map { "\(name($0)) \($1)" })
+                face \(face.ring) \(face.profiles) count \(face.count ?? 0) telling \(face.telling.map { name($0.chat) } ?? "-") words \(news.words ?? "-") pulses \(face.pulses)
+                chats \(news.chats.map { "\(name($0.id)) \($0.state) \($0.profile)" })
+                neighbors \(news.neighbors.map { "\($0.id) \($0.state.map { "\($0)" } ?? "-")" }) home \(news.home ?? "-") page \(MenuBarCircle.shared.page.map { "\($0)" } ?? "-") badge \(NSApp.dockTile.badgeLabel ?? "-")
+                stuck \(CommandWatch.shared.stuck.map { "\(name($0.key)) \($0.value.id.pid) \($0.value.name) \(Int($0.value.quiet))" }) unlisted \(CommandWatch.shared.unlisted.map { "\(name($0.key)) \($0.value.map(\.description))" })
                 """, to: a1)
         case "rawKey":
             // Presses a key in the first window's active pane: down, up, enter or esc.

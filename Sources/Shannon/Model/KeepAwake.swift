@@ -46,7 +46,7 @@ final class KeepAwake {
     func look() {
         guard let model else { return }
         let working = model.agents.filter { pane, agent in
-            let serves = agent.hasOnlyShells && (model.sessions.existing(pane)?.onlyServes ?? false)
+            let serves = agent.hasOnlyShells && (model.sessions.existing(pane)?.claudeProcess.map(CommandWatch.shared.isSettled) ?? false)
             return agent.works(onlyServes: serves)
         }.count
         let command = model.commandRuns.values.contains { $0.state == .running }

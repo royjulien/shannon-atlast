@@ -212,6 +212,7 @@ extension AppModel {
         if let ask = ask(in: pane) { return ask.question }
         if unsent[pane] != nil { return "\((agents[pane]?.ai ?? .claude).name) didn’t get your message" }
         if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
+        if CommandWatch.shared.stuck[pane] != nil { return CommandWatch.Stuck.question }
         if let tab = layout.location(ofPane: pane)?.tab, rang(pane, in: tab) { return "Rang for you" }
         return nil
     }
