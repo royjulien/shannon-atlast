@@ -1050,7 +1050,7 @@ final class AppModel {
 
     func moveTabToNewWindow(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID) else { return }
-        if window(wid)?.tabs.count == 1 { return }
+        if let w = window(wid), w.tabs.count == 1 + w.helpers(of: tabID).count { return }
         let frame = cascadedFrame(from: wid) // read before mutate: no access to layout while it is inout
         openDetached { $0.detachTab(tabID, frame: frame) }
     }
@@ -1167,7 +1167,7 @@ final class AppModel {
         let frame = WindowFrame(x: point.x - 80, y: point.y - size.height + 30, width: size.width, height: size.height)
 
         let movesEverything = switch payload {
-        case .tab: source.tabs.count == 1
+        case .tab(let id): source.tabs.count == 1 + source.helpers(of: id).count
         case .group(let g): source.tabs.allSatisfy { $0.groupID == g }
         }
         if movesEverything {

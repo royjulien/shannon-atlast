@@ -152,6 +152,10 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     public var ranAt: Date?
     /// The routine's runs before this one, oldest first: read above it in its chat, one session for them all.
     public var earlierRuns: [EarlierRun]?
+    /// The chat it helps (linked chats): it's listed under that one. Set with `WindowLayout.link`.
+    public var helps: UUID?
+    /// The chats that help this one are folded away under it.
+    public var foldsHelpers: Bool?
 
     public init(id: UUID = UUID(), customTitle: String? = nil, autoTitle: String = "Terminal",
                 cwd: String? = nil, groupID: UUID? = nil, agentSession: AgentSessionRef? = nil,
