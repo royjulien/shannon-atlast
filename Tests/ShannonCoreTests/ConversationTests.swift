@@ -292,7 +292,7 @@ struct ConversationTests {
     @Test(arguments: [
         "I built a browser to fix what annoyed me in Chrome, then fused it with my AI app: Shannon Atlast (free, open source, Mac)",
         "make sure it works, then tell me", "open the door", "find what annoys you", "Hello", "hello world", "MadeNewBrowser", "/compact", "API_KEY=abc123",
-        "/Users/me/Documents/plan.pdf", "https://example.com/submit", "julien-roy-photo.png", "func welcome() {}", "let x = 1", "{ \"a\": 1 }", "SELECT 1", "src/app.ts",
+        "/Users/me/Documents/plan.pdf", "https://example.com/submit", "ana-photo.png", "func welcome() {}", "let x = 1", "{ \"a\": 1 }", "SELECT 1", "src/app.ts",
         "Hi Sam,\n\nThanks for writing. It's private.", "added 12 packages in 3s", "well-known - but new", "# Title\nSome words here",
     ])
     func wordsArentACommand(_ text: String) { #expect(ShellCommand.runnable(language: nil, code: text) == nil) }

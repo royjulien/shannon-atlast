@@ -190,8 +190,8 @@ import Testing
     }
 
     @Test func codexFileCitationsBecomeLinks() {
-        let text = "Guides:\n\n:codex-file-citation{path=\"/Users/me/app/Echo One/out.pdf\" purpose=\"output\"}\n\n:codex-file-citation{path=\"/tmp/x.pdf\"}"
-        #expect(AIMirror.codexCitations(text, cwd: "/Users/me/app") == "Guides:\n\n[Echo One/out.pdf](/Users/me/app/Echo%20One/out.pdf)\n\n[x.pdf](/tmp/x.pdf)")
+        let text = "Guides:\n\n:codex-file-citation{path=\"/Users/me/app/Blue One/out.pdf\" purpose=\"output\"}\n\n:codex-file-citation{path=\"/tmp/x.pdf\"}"
+        #expect(AIMirror.codexCitations(text, cwd: "/Users/me/app") == "Guides:\n\n[Blue One/out.pdf](/Users/me/app/Blue%20One/out.pdf)\n\n[x.pdf](/tmp/x.pdf)")
         #expect(AIMirror.codexCitations("no citations", cwd: nil) == "no citations")
     }
 }

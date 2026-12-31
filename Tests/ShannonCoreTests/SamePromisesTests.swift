@@ -172,7 +172,7 @@ import Testing
 
     // MARK: The promises
 
-    /// What happened to Julien: an answer, then a message with a picture. The message stayed gray, and its steps went
+    /// What happened once: an answer, then a message with a picture. The message stayed gray, and its steps went
     /// to the turn before, over the answer.
     @Test func aPictureAfterAnAnswer() {
         let events: [Event] = [.ask("Check the ads"), .tool("ls"), .answer("All good."), .done,

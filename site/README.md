@@ -5,18 +5,17 @@ each time something here or in `../docs` changes on `main` (`.github/workflows/w
 
 ## The home page
 
-It is made from the four boards in `boards/`, which come from the design canvas: the page (`Site`), and the
-three live demos in it (`Window`, `Fleet`, `Team`).
-
-To change it, replace a board, then:
+Plain files, written by hand: `public/index.html`, `home.css` and `home.js`. Nothing builds them, and the page can be
+read without the script. Its pictures are in `public/pictures`, and a few come from `../docs/images`, so make the docs
+once before you look at it:
 
     cd site
     npm install
-    npm run build
+    npm run docs
+    python3 -m http.server -d public
 
-`build/compile.mjs` turns the boards into small [Preact](https://preactjs.com) parts. `build/build.mjs` draws the
-page once, so it reads without waiting for the scripts, and writes `public/`. Don't edit `index.html`, `app.js`,
-`site.css` or `licenses.txt` in `public/` by hand: the next build writes over them.
+The pictures show the real app, with scripted chats and made-up shops, mail and people. Keep it that way: nothing real
+goes in a picture. A moving picture has a still one next to it, for people who have Reduce Motion on.
 
 ## The docs
 
