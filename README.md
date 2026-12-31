@@ -51,6 +51,8 @@ Here, each project keeps its own account. This is one mail site, at one moment, 
 
 In Chrome, one person counted **244 steps in the wrong account in 16 days**: [their report](https://github.com/anthropics/claude-code/issues/88057). People want [the same fix in Codex](https://github.com/openai/codex/issues/40467). Both were open on December 31, 2026.
 
+Would you rather stay in Chrome? Here is [every fix we found](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/wrong-chrome-profile/), also the ones other people made.
+
 ## What’s in the window
 
 <table>
