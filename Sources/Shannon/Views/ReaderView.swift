@@ -261,6 +261,8 @@ struct ReaderView: View {
     /// Messages you sent that the conversation doesn't show yet (queued, or Claude is
     /// still writing them down): shown dimmed at its end.
     @State private var pending: [PendingMessage] = []
+    /// The @ button's list is open.
+    @State private var pickingAI = false
     /// Why the attached files can't go with the message.
     @State private var refused: String?
 
@@ -340,6 +342,7 @@ struct ReaderView: View {
             },
             showChange: { [model, paneID] in await model.showChange($0, from: paneID) }))
         .environment(\.openURL, WebBrowser.action)
+        .environment(\.openSender) { [model, paneID] in model.openSender($0, of: paneID) }
         .task(id: model.debugTranscript ?? agent?.transcriptPath) {
             guard let path = model.debugTranscript ?? agent?.transcriptPath else { feed = nil; return }
             let f = model.conversationFeed(path)
@@ -444,9 +447,12 @@ struct ReaderView: View {
                             EarlierRunsView(paneID: paneID, model: model) { showedRun() }
                         }
                         let latest = turns.last?.id
+                        let sections = Self.sections(feed.rows)
+                        let linked = LinkedPlaces(asks, in: sections, hasEarlier: feed.hasEarlier, following: feed.following)
+                        ForEach(linked.first) { AskedByYou(ask: $0, model: model) }
                         // Each of your messages heads its section and sticks to the top while
                         // you scroll through what followed; the next one pushes it away.
-                        ForEach(Self.sections(feed.rows), id: \.id) { section in
+                        ForEach(sections, id: \.id) { section in
                             if let prompt = section.prompt, case .prompt(let text) = prompt.kind {
                                 StickySection(measured: { messageMeasured(section.id, $0) }) {
                                     MessageBubble(turn: prompt, text: text)
@@ -455,17 +461,18 @@ struct ReaderView: View {
                                         // A just-started turn has nothing under its message yet: no row,
                                         // so no gap that would push what follows down a beat.
                                         if row.id != prompt.id || !row.turn.steps.isEmpty || row.turn.duration != nil {
-                                            turnView(row, latest: latest, agent: agent, showsPrompt: row.id != prompt.id)
+                                            turnView(row, latest: latest, agent: agent, showsPrompt: row.id != prompt.id, linked: linked.inTurn[row.id] ?? [])
                                         }
                                     }
                                 }
                                 .modifier(Placed(box: frames, first: section.id, last: section.rows.last?.last ?? section.id))
                             } else {
                                 ForEach(section.rows) { row in
-                                    turnView(row, latest: latest, agent: agent)
+                                    turnView(row, latest: latest, agent: agent, linked: linked.inTurn[row.id] ?? [])
                                         .modifier(Placed(box: frames, first: row.id, last: row.last))
                                 }
                             }
+                            ForEach(linked.after[section.id] ?? []) { AskedByYou(ask: $0, model: model) }
                         }
                         if feed.following {
                             // What works beside the chat: each of it, or a line for all when you hid them.
@@ -585,7 +592,8 @@ struct ReaderView: View {
     @ViewBuilder private func empty(_ agent: AgentSnapshot?) -> some View {
         let why = emptyWhy
         let words = why.words((agent?.ai ?? .claude).name, resumed: agent?.resumed == true)
-        if waiting.isEmpty, model.unsent[paneID] == nil {
+        let asks = asks
+        if waiting.isEmpty, model.unsent[paneID] == nil, asks.isEmpty {
             VStack(spacing: 14) {
                 if why == .new {
                     blank(.quiet, title: "What are we doing?", cloud?.ai == .claude ? "Ask a question or give Claude a job. It answers on its own page, beside this chat." : agent?.ai == nil
@@ -600,6 +608,7 @@ struct ReaderView: View {
                 VStack(alignment: .leading, spacing: ReaderStyle.gap) {
                     if why != .new { Text(words).font(Theme.reader(13)).foregroundStyle(.look(Look.muted)) }
                     notes(agent)
+                    ForEach(asks) { AskedByYou(ask: $0, model: model) }
                     pendingArea(agent)
                 }
                 .padding(.horizontal, 20)
@@ -634,6 +643,9 @@ struct ReaderView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// What this chat asked the ones it's linked with, and you from here.
+    private var asks: [LinkedAsk] { LinkDesk.shared.asks.all.filter { $0.from == paneID } }
+
     /// Changes when what the conversation shows grows or shrinks: turns, the last turn's
     /// steps and answer, messages waiting, Claude's spinner, the cards at its end.
     private func contentKey(_ agent: AgentSnapshot?) -> String {
@@ -642,6 +654,7 @@ struct ReaderView: View {
         let results = last?.steps.reduce(0) { if case .tool(let call) = $1, call.result != nil { $0 + 1 } else { $0 } } ?? 0
         return "\(feed?.conversation.turns.count ?? 0)/\(last?.steps.count ?? 0)/\(results)/\(answer)/\(last?.duration != nil)"
             + "/\(waiting.count)/\(model.unsent[paneID]?.count ?? 0)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
+            + "/\(asks.count)/\(asks.count(where: \.isOpen))"
             // The cards under it: agents and commands at work, Claude's web tabs.
             + "/\(model.showAgentStrip && AgentsCard.shows(paneID, model) ? Helper.all(in: paneID, model).count : 0)/\(windowID.map { model.atlast($0).usesTabs(chat: paneID) } ?? false)"
     }
@@ -774,7 +787,7 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity)
     }
 
-    private func turnView(_ row: QuietChat.Row, latest: Int?, agent: AgentSnapshot?, showsPrompt: Bool = true) -> some View {
+    private func turnView(_ row: QuietChat.Row, latest: Int?, agent: AgentSnapshot?, showsPrompt: Bool = true, linked: [LinkedAsk] = []) -> some View {
         let turn = row.turn
         // A message you just sent starts the live turn; until it's in Claude's files, the
         // last turn there is the previous one, which is done.
@@ -786,7 +799,7 @@ struct ReaderView: View {
                         toggleWork: { toggle(&openWork, turn.id) }, toggleTool: { toggle(&openTools, $0) },
                         showsPrompt: showsPrompt, isLast: row.last == latest, asks: row.last == latest && agent?.status == .waiting,
                         asksUnseen: row.last == latest && agent?.status == .waiting && agent?.ai != nil,
-                        frames: frames)
+                        frames: frames, linked: linked, model: model)
             .equatable()
     }
 
@@ -876,7 +889,7 @@ struct ReaderView: View {
                 // One line: the text between the buttons. Longer: the text across the whole box, the buttons
                 // on a row under it, until it's sent. The field itself never moves, so it keeps the keyboard.
                 HStack(alignment: .bottom, spacing: 6) {
-                    if !roomy { addMenu }
+                    if !roomy { addMenu; askButton }
                     inputField(agent, busy: busy, offered: offered)
                         .padding(.vertical, Composer.inset(Self.inputFont))
                         .padding(.horizontal, roomy ? 6 : 0)
@@ -894,6 +907,7 @@ struct ReaderView: View {
                 if roomy {
                     HStack(spacing: 6) {
                         addMenu
+                        askButton
                         Spacer(minLength: 0)
                         sendControls(busy: busy)
                     }
@@ -917,6 +931,20 @@ struct ReaderView: View {
         AddMenu(model: model, room: AttachmentTray.limit - attachments.count, attach: attach, insert: insert) { command in
             // Not while it asks something: what's sent then is the answer.
             if question == nil, dialog == nil { deliver(command, []) } else { insert(command) }
+        }
+    }
+
+    /// Who you can ask from here with @.
+    private var targets: [LinkTarget] { model.linkTargets(from: paneID) }
+
+    @ViewBuilder private var askButton: some View {
+        if !targets.isEmpty {
+            LookIcon("at", "Ask another AI", size: 14, lit: pickingAI) {
+                pickingAI.toggle()
+                selection = 0
+                focusRequest += 1
+            }
+            .frame(height: Composer.row)
         }
     }
 
@@ -963,7 +991,7 @@ struct ReaderView: View {
                         } else {
                             let name = (agent?.ai ?? .claude).name
                             Text(question != nil ? "Type your answer" : busy ? "Add to the queue"
-                                 : feed?.conversation.turns.isEmpty == false ? "Reply to \(name)" : "Ask, or give \(name) a job")
+                                 : feed?.conversation.turns.isEmpty == false ? "Reply to \(name)" + (targets.isEmpty || fieldWidth < 440 ? "" : ", or @ to ask another AI") : "Ask, or give \(name) a job")
                         }
                     }
                     .font(Font(Self.inputFont))
@@ -980,9 +1008,10 @@ struct ReaderView: View {
             }
             .onChange(of: draft) { _, new in
                 selection = 0
+                pickingAI = false
                 if new.contains("@"), fileList == nil, let cwd = agent?.cwd { loadFiles(cwd) }
             }
-            .help("⏎ sends, ⌥⏎ adds a line, / for commands, @ for files")
+            .help("⏎ sends, ⌥⏎ adds a line, / for commands, @ for files\(targets.isEmpty ? "" : " or another AI")")
     }
 
     /// The field's font, zoomed with the chat.
@@ -1080,6 +1109,7 @@ struct ReaderView: View {
 
     /// What to offer for the draft: commands while it's a lone "/word", files for a trailing "@word".
     private var completions: [Completion] {
+        if pickingAI { return offers("") }
         guard draft != dismissedFor else { return [] }
         // Its commands are its terminal's.
         if cloud != nil, draft.hasPrefix("/") { return [] }
@@ -1091,9 +1121,17 @@ struct ReaderView: View {
             if !choices.isEmpty { return choices }
         }
         if let token = lastToken, token.hasPrefix("@") {
-            return FileIndex.matching(String(token.dropFirst()), in: fileList ?? [])
+            // At the start of a message, who it's for comes before the files.
+            let who = token.count == draft.count && dialog == nil ? offers(String(token.dropFirst())) : []
+            return who + FileIndex.matching(String(token.dropFirst()), in: fileList ?? [])
         }
         return []
+    }
+
+    /// The AIs to ask whose name starts like this.
+    private func offers(_ typed: String) -> [Completion] {
+        targets.filter { typed.isEmpty || $0.name.lowercased().hasPrefix(typed.lowercased()) }
+            .map { Completion(insert: "@" + $0.name, detail: $0.pane == nil ? "in a new chat" : $0.title, ai: $0.ai) }
     }
 
     private var lastToken: Substring? {
@@ -1126,7 +1164,7 @@ struct ReaderView: View {
                 accept(pick)
                 if pick.insert.hasPrefix("/") { submit() }
                 return true
-            case .escape: dismissedFor = draft; return true
+            case .escape: if pickingAI { pickingAI = false } else { dismissedFor = draft }; return true
             case .right: return false
             }
         }
@@ -1138,7 +1176,10 @@ struct ReaderView: View {
     }
 
     private func accept(_ completion: Completion) {
-        if draft.hasPrefix("/"), !draft.contains(" ") || completion.insert.contains(" ") {
+        if pickingAI {
+            pickingAI = false
+            draft = completion.insert + " " + draft
+        } else if draft.hasPrefix("/"), !draft.contains(" ") || completion.insert.contains(" ") {
             draft = completion.insert + (completion.insert.contains(" ") ? "" : " ")
         } else if let token = lastToken {
             draft = String(draft.dropLast(token.count)) + completion.insert + " "
@@ -1174,7 +1215,7 @@ struct ReaderView: View {
         ForEach(Array(unsent.enumerated()), id: \.offset) { _, text in
             let mine = pending.last { text.hasPrefix($0.text) }
             VStack(alignment: .trailing, spacing: 6) {
-                MessageBubble(text: mine?.text ?? text, files: mine?.files ?? [], startedAt: mine?.at, dimmed: false)
+                MessageBubble(text: mine?.text ?? ChatLink.read(text).text, files: mine?.files ?? [], startedAt: mine?.at, dimmed: false)
                 if let cloud, let why = CloudChats.shared.trouble(cloud), text == unsent.first {
                     Text(why).font(Theme.reader(13)).foregroundStyle(.look(Look.muted)).multilineTextAlignment(.trailing).frame(maxWidth: 460, alignment: .trailing)
                 }
@@ -1247,6 +1288,16 @@ struct ReaderView: View {
         // to be pressed again once the box was gone.
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
+        // "@Codex …" goes to that one's chat, not to this one's AI.
+        let targets = targets
+        if let to = ChatLink.addressed(text, among: targets.map(\.name)), let target = targets.first(where: { $0.name == to.name }) {
+            guard !to.message.isEmpty || !attachments.isEmpty else { focusRequest += 1; return }
+            model.ask(target, to.message, attaching: attachments, from: paneID)
+            emptyField()
+            attachments = []
+            if feed?.following == false { backToLatest() } else { readAll(); settle() }
+            return
+        }
         deliver(text, attachments)
         emptyField()
         attachments = []
@@ -1457,6 +1508,7 @@ private struct CompletionList: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 Button { pick(item) } label: {
                     HStack(spacing: 14) {
+                        if let ai = item.ai { AIBadge(ai: ai, size: 14).padding(.trailing, -4) }
                         Text(item.insert)
                             .fontWeight(i == selection ? .semibold : .regular).foregroundStyle(.look(Look.text))
                             .lineLimit(1).truncationMode(.middle)

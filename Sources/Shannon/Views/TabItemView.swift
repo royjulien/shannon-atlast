@@ -317,6 +317,7 @@ struct TabContextMenu: View {
             Button("Unlink Its Page") { model.link(tab.id, to: nil) }
         }
         Divider()
+        LinkMenuItems(tab: tab, model: model)
         Button("Rename…") { model.askName(of: tab) }
         if tab.customTitle != nil {
             Button("Use Automatic Name") { model.rename(tab: tab.id, to: nil) }

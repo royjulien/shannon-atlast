@@ -26,9 +26,9 @@ struct ChatLinksTests {
     }
 
     @Test func whatTheOthersSaidGoesWithYourNextMessage() {
-        var asks = ChatAsks()
+        var asks = LinkedAsks()
         let lead = UUID(), grok = UUID()
-        let ask = ChatAsk(from: lead, to: grok, fromAI: .claude, toAI: .grok, byUser: true, text: "What do others do?")
+        let ask = LinkedAsk(from: lead, to: grok, fromAI: .claude, toAI: .grok, byUser: true, text: "What do others do?")
         asks.add(ask); asks.sent(ask.id); asks.end(ask.id, .answered, "They use codes.")
         let news = asks.takeNews(for: lead), sent = ChatLink.adding(news, to: "Do the same")
         #expect(sent.contains("They use codes."))
@@ -47,12 +47,12 @@ struct ChatLinksTests {
         #expect(ChatLink.addressed("ask @Codex", among: names) == nil)
     }
 
-    private func ask(_ from: UUID, _ to: UUID, byUser: Bool = false, at: Date = Date()) -> ChatAsk {
-        ChatAsk(from: from, to: to, fromAI: .claude, toAI: .openai, byUser: byUser, text: "?", at: at)
+    private func ask(_ from: UUID, _ to: UUID, byUser: Bool = false, at: Date = Date()) -> LinkedAsk {
+        LinkedAsk(from: from, to: to, fromAI: .claude, toAI: .openai, byUser: byUser, text: "?", at: at)
     }
 
     @Test func noneWaitsForOneThatWaitsForIt() {
-        var asks = ChatAsks()
+        var asks = LinkedAsks()
         let a = UUID(), b = UUID(), c = UUID()
         let first = asks.add(ask(a, b))!
         #expect(asks.add(ask(b, a)) == nil)
@@ -65,7 +65,7 @@ struct ChatLinksTests {
     }
 
     @Test func aChatGetsOneAtATime() {
-        var asks = ChatAsks()
+        var asks = LinkedAsks()
         let a = UUID(), b = UUID(), c = UUID()
         let first = asks.add(ask(a, c))!, second = asks.add(ask(b, c))!
         #expect(asks.isNext(first)); #expect(!asks.isNext(second))
@@ -78,7 +78,7 @@ struct ChatLinksTests {
     }
 
     @Test func countsWhatTheAIsWroteSinceYouDid() {
-        var asks = ChatAsks()
+        var asks = LinkedAsks()
         let a = UUID(), b = UUID(), now = Date()
         for i in 0..<4 { asks.add(ask(a, b, at: now.addingTimeInterval(Double(i)))); asks.all.forEach { asks.end($0.id, .answered, "") } }
         asks.add(ask(a, b, byUser: true, at: now.addingTimeInterval(9)))
@@ -101,20 +101,20 @@ struct ChatLinksTests {
     @Test func theAnswerIsTheOneToThatMessage() {
         let sent = ChatLink.wrap("Check it", from: .init(name: "Claude", chat: "Gift cards"))
         let before = [prompt("Hello"), says("Hi")]
-        #expect(ChatAsk.outcome(of: sent, in: turns(before), since: since, free: true) == nil)
+        #expect(LinkedAsk.outcome(of: sent, in: turns(before), since: since, free: true) == nil)
         let taken = before + [prompt(sent)]
         #expect(turns(taken).last?.sender?.name == "Claude")
         #expect(turns(taken).last?.kind == .prompt("Check it"))
-        #expect(ChatAsk.outcome(of: sent, in: turns(taken), since: since, free: true) == nil)
+        #expect(LinkedAsk.outcome(of: sent, in: turns(taken), since: since, free: true) == nil)
         let answered = taken + [says("It works")]
-        #expect(ChatAsk.outcome(of: sent, in: turns(answered), since: since, free: false) == nil) // still at it
-        #expect(ChatAsk.outcome(of: sent, in: turns(answered), since: since, free: true) == .answered("It works"))
+        #expect(LinkedAsk.outcome(of: sent, in: turns(answered), since: since, free: false) == nil) // still at it
+        #expect(LinkedAsk.outcome(of: sent, in: turns(answered), since: since, free: true) == .answered("It works"))
         // You wrote there right after: that answer isn't the one.
-        #expect(ChatAsk.outcome(of: sent, in: turns(answered + [prompt("And now?"), says("Later")]), since: since, free: false) == .answered("It works"))
-        #expect(ChatAsk.outcome(of: sent, in: turns(taken + [prompt("Never mind"), says("OK")]), since: since, free: true) == .failed("The user went on to something else before it answered."))
-        #expect(ChatAsk.outcome(of: sent, in: turns(taken + [prompt("[Request interrupted by user]")]), since: since, free: true) == .failed("The user stopped it before it answered."))
+        #expect(LinkedAsk.outcome(of: sent, in: turns(answered + [prompt("And now?"), says("Later")]), since: since, free: false) == .answered("It works"))
+        #expect(LinkedAsk.outcome(of: sent, in: turns(taken + [prompt("Never mind"), says("OK")]), since: since, free: true) == .failed("The user went on to something else before it answered."))
+        #expect(LinkedAsk.outcome(of: sent, in: turns(taken + [prompt("[Request interrupted by user]")]), since: since, free: true) == .failed("The user stopped it before it answered."))
         // Typed by you in that chat, the same words aren't the same message.
-        #expect(ChatAsk.outcome(of: sent, in: turns([prompt("Check it"), says("Mine")]), since: since, free: true) == nil)
+        #expect(LinkedAsk.outcome(of: sent, in: turns([prompt("Check it"), says("Mine")]), since: since, free: true) == nil)
     }
 
     @Test func steps() {

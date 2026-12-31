@@ -322,12 +322,14 @@ extension AppModel {
         let moved = Set(needing)
         var ids = needing
         for project in projects where !project.isCollapsed {
-            ids += ProjectCard.blocks(window.stripItems(inProject: project.id).without(moved)).flatMap(\.tabs).map(\.id)
+            ids += ProjectCard.blocks(window.stripItems(inProject: project.id).without(moved, in: window)).flatMap(\.tabs).map(\.id)
             if isScheduledOpen(project.id) { ids += listedRuns(inProject: project.id, in: windowID).flatMap(rows).map(\.id) }
         }
-        for case .tab(let tab) in TabSidebar.itemsInNoProject(window, projects: projects).without(moved) { ids.append(tab.id) }
+        for case .tab(let tab) in TabSidebar.itemsInNoProject(window, projects: projects).without(moved, in: window) { ids.append(tab.id) }
         if isScheduledOpen(nil) { ids += listedRuns(inProject: nil, in: windowID).flatMap(rows).map(\.id) }
-        return ids
+        // A linked chat that needs you is up there and in its place: once is enough.
+        var seen: Set<UUID> = []
+        return ids.filter { seen.insert($0).inserted }
     }
 
     /// ⌘1…⌘8: the nth session in the sidebar; ⌘9 the last.

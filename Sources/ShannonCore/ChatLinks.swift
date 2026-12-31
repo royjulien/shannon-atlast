@@ -42,7 +42,7 @@ public enum ChatLink {
     }
 
     /// Your message, with what the linked chats answered since: the AI you write to hasn't seen it.
-    public static func adding(_ answers: [ChatAsk], to message: String) -> String {
+    public static func adding(_ answers: [LinkedAsk], to message: String) -> String {
         guard !answers.isEmpty else { return message }
         let told = answers.map { ask in
             "\(ask.byUser ? "the user asked" : "you asked") \(ask.toAI.name): “\(short(ask.text, 600))”\nIt answered:\n\(short(ask.answer ?? "", 6000))"
@@ -50,7 +50,7 @@ public enum ChatLink {
         return message + "\n\n" + news + "this happened in the linked chats.]\n" + told.joined(separator: "\n\n")
     }
 
-    static func short(_ text: String, _ most: Int) -> String { text.count > most ? text.prefix(most) + "… (cut here)" : text }
+    public static func short(_ text: String, _ most: Int) -> String { text.count > most ? text.prefix(most) + "… (cut here)" : text }
 
     /// A chat's name in one line, without what would end it early.
     static func clean(_ name: String) -> String {
@@ -73,7 +73,7 @@ public enum ChatLink {
 }
 
 /// One question from a chat to another, and its answer.
-public struct ChatAsk: Codable, Identifiable, Equatable, Sendable {
+public struct LinkedAsk: Codable, Identifiable, Equatable, Sendable {
     public enum State: String, Codable, Sendable {
         /// Waiting for that chat to be free.
         case waiting
@@ -109,15 +109,15 @@ public struct ChatAsk: Codable, Identifiable, Equatable, Sendable {
 
 /// The questions between chats, oldest first, and the rules they keep: a chat gets one at a time; none waits for one
 /// that waits for it; and after a few between the AIs alone, you say whether they go on.
-public struct ChatAsks: Codable, Equatable, Sendable {
+public struct LinkedAsks: Codable, Equatable, Sendable {
     /// How many times the AIs of a thread write to each other before you're asked.
     public static let limit = 6
     static let kept = 300
 
-    public private(set) var all: [ChatAsk] = []
+    public private(set) var all: [LinkedAsk] = []
     public init() {}
 
-    public func ask(_ id: UUID) -> ChatAsk? { all.last { $0.id == id } }
+    public func ask(_ id: UUID) -> LinkedAsk? { all.last { $0.id == id } }
 
     /// Asked by its AI, that chat waits, itself or through the ones it asked, for the answer of `other`.
     public func waits(_ pane: UUID, for other: UUID) -> Bool {
@@ -132,7 +132,7 @@ public struct ChatAsks: Codable, Equatable, Sendable {
 
     /// Nil when it would never end: that chat waits for this one's answer, or it's the same chat.
     @discardableResult
-    public mutating func add(_ ask: ChatAsk) -> UUID? {
+    public mutating func add(_ ask: LinkedAsk) -> UUID? {
         guard ask.from != ask.to, ask.byUser || !waits(ask.to, for: ask.from) else { return nil }
         all.append(ask)
         if all.count > Self.kept, let old = all.firstIndex(where: { !$0.isOpen }) { all.remove(at: old) }
@@ -148,14 +148,14 @@ public struct ChatAsks: Codable, Equatable, Sendable {
     public mutating func sent(_ id: UUID) { change(id) { if $0.state == .waiting { $0.state = .sent } } }
 
     /// The first word on it is the last.
-    public mutating func end(_ id: UUID, _ state: ChatAsk.State, _ answer: String) {
+    public mutating func end(_ id: UUID, _ state: LinkedAsk.State, _ answer: String) {
         change(id) { if $0.isOpen { $0.state = state; $0.answer = answer } }
     }
 
     public mutating func told(_ id: UUID) { change(id) { if !$0.isOpen { $0.known = true } } }
 
     /// What that chat's AI hasn't been told yet, to go with your next message; from then on it has.
-    public mutating func takeNews(for pane: UUID) -> [ChatAsk] {
+    public mutating func takeNews(for pane: UUID) -> [LinkedAsk] {
         let news = all.filter { $0.from == pane && $0.state == .answered && !$0.known }
         news.forEach { told($0.id) }
         return news
@@ -180,12 +180,12 @@ public struct ChatAsks: Codable, Equatable, Sendable {
     /// As Shannon opens: nobody waits for those any more.
     public mutating func cutOff() { for ask in all where ask.isOpen { end(ask.id, .failed, "Shannon was closed before it answered.") } }
 
-    private mutating func change(_ id: UUID, _ change: (inout ChatAsk) -> Void) {
+    private mutating func change(_ id: UUID, _ change: (inout LinkedAsk) -> Void) {
         if let i = all.lastIndex(where: { $0.id == id }) { change(&all[i]) }
     }
 }
 
-extension ChatAsk {
+extension LinkedAsk {
     /// What its chat says of it, once that's settled: the answer, or why none comes. `turns` are its latest.
     public enum Outcome: Equatable, Sendable { case answered(String), failed(String) }
 

@@ -6,9 +6,11 @@ public struct Completion: Equatable, Sendable, Identifiable {
     /// What replaces the token being typed ("/effort", "@Sources/App.swift").
     public let insert: String
     public let detail: String?
+    /// Someone to ask ("@Codex"), with its mark.
+    public let ai: AIProvider?
     public var id: String { insert }
 
-    public init(insert: String, detail: String? = nil) { self.insert = insert; self.detail = detail }
+    public init(insert: String, detail: String? = nil, ai: AIProvider? = nil) { self.insert = insert; self.detail = detail; self.ai = ai }
 }
 
 public enum SlashCommands {

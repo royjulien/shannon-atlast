@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         CommandWatch.shared.start(model)
         PhoneDesk.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
+        LinkDesk.shared.start(folder: model.supportFolder)
         VideoShelf.shared.start(folder: model.supportFolder)
         #if DEBUG
         debug = DebugChannel(model: model, app: self)

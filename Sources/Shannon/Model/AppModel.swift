@@ -489,6 +489,9 @@ final class AppModel {
         guard !asksSomething(paneID) else {
             return whenAnswered(paneID, orGone: { $0.giveBack(text, files, to: paneID) }) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
         }
+        // What the linked chats answered since goes with it: this AI hasn't seen that.
+        let isCommand = text.first.map { "/!#".contains($0) } == true
+        let text = isCommand ? text : ChatLink.adding(LinkDesk.shared.takeNews(for: paneID), to: text)
         note(given: text, files, to: paneID)
         let images = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
         let others = files.filter { !images.contains($0) }
@@ -555,7 +558,7 @@ final class AppModel {
                 session.view.send(txt: "\u{3}")
                 self.given[paneID] = nil
                 self.takenBack.insert(paneID)
-                self.giveBack(back.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), back.flatMap(\.files), to: paneID)
+                self.giveBack(back.map { ChatLink.read($0.text).text }.filter { !$0.isEmpty }.joined(separator: "\n\n"), back.flatMap(\.files), to: paneID)
                 DebugLog.write("agent \(paneID.uuidString.prefix(4)) gave a message back")
                 return
             }
@@ -915,6 +918,7 @@ final class AppModel {
             self[keyPath: kept].remove(pane)
             if let new { self[keyPath: kept].insert(new) }
         }
+        if let new { LinkDesk.shared.move(pane, to: new) }
         if let typed = typedAnswers.removeValue(forKey: pane), !typed.text.isEmpty { giveBack(typed.text, to: pane) }
         move(\.agents); move(\.liveTmux); move(\.tmuxAlive); move(\.keptConversation); move(\.resumeLaunched)
         move(\.running); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
@@ -1211,6 +1215,8 @@ final class AppModel {
             if let prompt = agent?.lastPrompt, prompt != previous?.lastPrompt {
                 for text in unsent[paneID] ?? [] where AIScreen.isSame(prompt, text) { settle(unsent: text, in: paneID) }
             }
+            // Written by you, there: its thread's AIs may write to each other again.
+            if let prompt = agent?.lastPrompt, prompt != previous?.lastPrompt, previous != nil, ChatLink.read(prompt).sender == nil { wroteInThread(of: paneID) }
             if agent?.usage?.signedOut == true, previous?.usage?.signedOut != true { ClaudeAccount.shared.chatSignedOut() }
             if let want = focusRequests[paneID], agent?.usage?.focusView == want { focusRequests[paneID] = nil }
             // A session answered long ago with a shell left running reads as working until its
@@ -1308,6 +1314,8 @@ final class AppModel {
             finished = false
         }
         if finished, let began { StarAsking.shared.finished(after: Date().timeIntervalSince(began), transcript: agent.transcriptPath) }
+        // Another chat gets its answer, and says when it's done itself.
+        if finished, LinkDesk.shared.asks.isAnsweringAnAI(paneID) { finished = false }
         // Left open in front of an empty chair: the phone still hears it.
         if finished, isVisibleToUser(pane: paneID) { PhoneDesk.shared.finishedInFront(paneID) }
         guard !isVisibleToUser(pane: paneID) else { return }
