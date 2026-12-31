@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.56
+## 0.2.57
 
 New:
 
@@ -17,6 +17,13 @@ Fixed:
 - ChatGPT's sign-in question showed pieces of its logo in the sidebar and in notifications. They now show the question, and each answer comes with its explanation.
 - When a chat got wider or narrower, your message could end up on top of the answer.
 - The button for the terminal said "Claude Code" in every chat. It now names the AI you're with.
+
+## 0.2.56
+
+New, with the next version of the iPhone app:
+
+- The chats on your iPhone look like the sidebar on your Mac: light or dark, the size of the text and rows, groups, pins, what's folded, and which AI a chat runs on.
+- A page you open on your iPhone is signed in as on your Mac, in the chat's browser profile. Your Mac gives your phone the sign-ins of that one site, locked with the key only the two have. **Settings › iPhone › Sign in to sites on your phone** turns it off.
 
 ## 0.2.55
 

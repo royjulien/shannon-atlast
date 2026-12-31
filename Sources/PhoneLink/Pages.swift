@@ -18,6 +18,8 @@ public struct ChatList: Codable, Equatable, Sendable {
         public var dark: UInt32, light: UInt32
         /// The profiles that list it.
         public var profiles: [String]
+        /// Folded in the Mac's sidebar, and its schedules' runs.
+        public var isFolded: Bool?, isScheduledFolded: Bool?
         public init(id: UUID, name: String, dark: UInt32, light: UInt32, profiles: [String]) {
             self.id = id; self.name = name; self.dark = dark; self.light = light; self.profiles = profiles
         }
@@ -35,6 +37,9 @@ public struct ChatList: Codable, Equatable, Sendable {
         public var question: Talk.Question?
         /// An earlier run of a schedule, or one of a schedule you hid: there to open, but not listed.
         public var isUnlisted: Bool?
+        public var group: UUID?, isPinned: Bool?
+        /// Its answer is there, and what it started still runs.
+        public var runsOn: Bool?
         public init(id: UUID, title: String, ai: String, profile: String, project: UUID?, state: ChatState, asks: String? = nil, scheduled: Bool = false) {
             self.id = id; self.title = title; self.ai = ai; self.profile = profile; self.project = project
             self.state = state; self.asks = asks; self.scheduled = scheduled
@@ -60,6 +65,14 @@ public struct ChatList: Codable, Equatable, Sendable {
     /// What this Shannon can do (`phoneLinkVersion`). The two ends are updated apart: whatever is added to a page
     /// after the first one out is optional, and a new order asks for its version.
     public var version: Int? = phoneLinkVersion
+    public var look: Look?
+    /// The AI new chats start with.
+    public var usual: String?
+    public var groups: [Group]?
+    /// The runs of schedules in no project.
+    public var isScheduledFolded: Bool?
+    /// The Mac gives a page you open its sign-ins (`SignedIn`).
+    public var givesSignIns: Bool?
 
     public init() {}
 }
@@ -195,6 +208,8 @@ public struct Here: Codable, Equatable, Sendable {
     public var pictures: [String]?, film: String?, filmHas: Int?
     /// The page it would like to see as the Mac sees it.
     public var sight: Sight.Wanted?
+    /// The site it would like to be signed in to.
+    public var signIns: SignedIn.Wanted?
     public var version: Int? = phoneLinkVersion
     public init(isOpen: Bool, chat: UUID? = nil, earlier: Int = 0, phone: String, at: Date = Date()) {
         self.isOpen = isOpen; self.chat = chat; self.earlier = earlier; self.phone = phone; self.at = at
@@ -205,4 +220,5 @@ public struct Here: Codable, Equatable, Sendable {
 public enum Place: String, CaseIterable, Sendable { case chats, library, videos, design, scheduled, account, plugins }
 
 /// Goes up when an end learns something the other should know about. 2: the Mac shows pages (`Sight`).
-public let phoneLinkVersion = 2
+/// 3: it gives them its sign-ins (`SignedIn`), and says how its sidebar looks.
+public let phoneLinkVersion = 3

@@ -29,7 +29,7 @@ enum SignIns {
             let file = stores.appending(path: "\(profile.storeID.uuidString.lowercased())/Cookies/Cookies.binarycookies")
             let old = await Task.detached { (try? Data(contentsOf: file)).map(CookieFile.parse) ?? [] }.value
             let store = profile.dataStore.httpCookieStore
-            var known = Set(await store.allCookies().map(\.place))
+            var known = Set(await profile.dataStore.cookies().map(\.place))
             var added = 0
             for cookie in old where (cookie.expiresDate ?? .distantPast) > .now && known.insert(cookie.place).inserted {
                 await store.setCookie(cookie)
@@ -101,5 +101,13 @@ enum CookieFile {
             page += size
         }
         return cookies
+    }
+}
+
+extension WKWebsiteDataStore {
+    /// All of them. One no page has used since the app opened says it has none, until its records are read.
+    func cookies() async -> [HTTPCookie] {
+        _ = await dataRecords(ofTypes: [WKWebsiteDataTypeCookies])
+        return await httpCookieStore.allCookies()
     }
 }

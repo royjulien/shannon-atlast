@@ -12,22 +12,73 @@ final class WebPage: NSObject {
     private(set) var problem: String?
     @ObservationIgnored private var first: URL?
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
-    @ObservationIgnored private(set) var webView: WKWebView?
+    /// Seen by the page's view: it's made once the sign-ins are there, after the view is.
+    private(set) var webView: WKWebView?
 
     /// You were sent to a sign-in instead of what you opened.
     var asksSignIn: Bool { if let url, let first { Sight.isSignIn(url, title: title, from: first) } else { false } }
 
-    func open(_ url: URL, isWide: Bool) {
+    /// Signed in as on your Mac, when it gives its sign-ins: they're there before the page is.
+    func open(_ url: URL, isWide: Bool, signIns source: SignInSource?) {
         first = url
         self.url = url
         self.isWide = isWide
-        let view = webView ?? make()
-        problem = nil
-        view.load(URLRequest(url: url))
+        self.source = source
+        (problem, isLoading) = (nil, true)
+        opening?.cancel()
+        opening = Task {
+            var store = WKWebsiteDataStore.default()
+            if let source {
+                let got = await source.ask(url, profile: nil)
+                if Task.isCancelled { return }
+                if got == nil, let host = url.host() { asked[SignedIn.site(of: host)] = true }
+                profile = got?.profile ?? source.guess
+                if let profile {
+                    let place = source.place(of: profile)
+                    if let got { await take(got, in: place) }
+                    store = SignInShelf.store(place)
+                }
+            }
+            if Task.isCancelled { return }
+            make(store).load(URLRequest(url: url))
+        }
     }
 
-    private func make() -> WKWebView {
+    @ObservationIgnored private var source: SignInSource?
+    @ObservationIgnored private var profile: String?
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    /// The sites the Mac has given its sign-ins for, since this was opened: false when it had none, true also when it didn't answer in time.
+    @ObservationIgnored private var asked: [String: Bool] = [:]
+    /// The Mac has sign-ins for the page's site, as far as is known.
+    var macHasSignIns: Bool { first?.host().map { asked[SignedIn.site(of: $0)] == true } ?? false }
+
+    private func take(_ new: SignedIn, in place: UUID, anew: Bool = false) async {
+        guard !new.site.isEmpty else { return }
+        asked[new.site] = !new.cookies.isEmpty
+        await SignInShelf.put(new, in: place, anew: anew)
+    }
+
+    /// You go on to another site: it's signed in there too, before anything is asked of it. One that didn't come in time
+    /// isn't waited for again.
+    private func signIn(to url: URL) async {
+        guard let source, let profile, let host = url.host(), !Sight.isOnMac(url.absoluteString) else { return }
+        let site = SignedIn.site(of: host)
+        guard asked[site] == nil else { return }
+        asked[site] = true
+        if let new = await source.ask(url, profile: profile) { await take(new, in: source.place(of: profile)) }
+    }
+
+    /// It asks to sign in all the same: what the Mac has is put in place anew, and the page opened again. False when there's nothing to put.
+    func signInAgain() async -> Bool {
+        guard let source, let profile, let first, webView != nil, let new = await source.ask(first, profile: profile), !new.cookies.isEmpty, let webView else { return false }
+        await take(new, in: source.place(of: profile), anew: true)
+        webView.load(URLRequest(url: first))
+        return true
+    }
+
+    private func make(_ store: WKWebsiteDataStore) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = store
         config.allowsInlineMediaPlayback = true
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = true
@@ -45,6 +96,9 @@ final class WebPage: NSObject {
     }
 
     func close() {
+        opening?.cancel()
+        source?.shelf.leave()
+        (opening, source, profile, asked) = (nil, nil, nil, [:])
         watches = []
         webView?.stopLoading()
         webView?.pauseAllMediaPlayback()
@@ -67,6 +121,7 @@ final class WebPage: NSObject {
     /// The sign-ins and what pages kept: they go when the Mac is disconnected.
     static func forgetEverything() {
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+        SignInShelf.forgetAll()
     }
 
     private func failed(_ error: any Error) {
@@ -87,6 +142,7 @@ extension WebPage: WKNavigationDelegate, WKUIDelegate {
             if action.navigationType == .linkActivated { _ = await UIApplication.shared.open(url) }
             return (.cancel, preferences)
         }
+        if action.targetFrame?.isMainFrame != false { await signIn(to: url) }
         // iOS would give a pressed link to another site to that site's app: loaded as if it were typed, it stays here.
         if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false, url.host() != webView.url?.host() {
             webView.load(URLRequest(url: url))
@@ -131,11 +187,13 @@ extension WebPage: WKNavigationDelegate, WKUIDelegate {
 }
 
 struct WebPageView: UIViewRepresentable {
-    let page: WebPage
+    let view: WKWebView?
     func makeUIView(context: Context) -> UIView { let box = UIView(); put(in: box); return box }
     func updateUIView(_ box: UIView, context: Context) { put(in: box) }
     private func put(in box: UIView) {
-        guard let view = page.webView, view.superview !== box else { return }
+        guard view?.superview !== box || view == nil else { return }
+        box.subviews.forEach { $0.removeFromSuperview() }
+        guard let view else { return }
         view.frame = box.bounds
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         box.addSubview(view)

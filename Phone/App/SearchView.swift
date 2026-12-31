@@ -20,7 +20,7 @@ struct SearchView: View {
         let schedules = words.isEmpty ? [] : (link.places?.schedules ?? []).filter { has($0.name, project($0.project)) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                if !chats.isEmpty { group("Chats") { ForEach(chats) { chat in row(chat.title, project(chat.project)) { VoiceRing(chat.state).frame(width: 16, height: 16) } action: { way.go(to: chat.id) } } } }
+                if !chats.isEmpty { group("Chats") { ForEach(chats) { chat in row(chat.title, project(chat.project)) { ChatCircle(chat, in: link.list) } action: { way.go(to: chat.id) } } } }
                 if !things.isEmpty { group("Library") { ForEach(things.prefix(30)) { thing in row(thing.title, thing.chat.map { "From " + $0 } ?? thing.from) { icon(.library) } action: { way.shown = .thing(thing) } } } }
                 if !videos.isEmpty { group("Videos") { ForEach(videos.prefix(30)) { video in row(video.name, video.chat.map { "From " + $0 } ?? video.from) { icon(.videos) } action: { way.shown = .video(video) } } } }
                 if !schedules.isEmpty { group("Scheduled") { ForEach(schedules) { one in row(one.name, one.words) { icon(.scheduled) } action: { way.sheet = .schedule(one.id) } } } }
