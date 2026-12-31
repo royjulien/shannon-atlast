@@ -127,6 +127,7 @@ struct TabSidebar: View {
                     withAnimation { proxy.scrollTo(id) }
                 }
             }
+            OtherProfiles(windowID: windowID, model: model)
             VStack(spacing: 0) {
                 ForEach(WindowStage.Place.allCases, id: \.self) { place in
                     NavRow(symbol: place.symbol, title: place.title, help: place.help, muted: true, selected: model.place(of: windowID) == place) {
@@ -136,7 +137,6 @@ struct TabSidebar: View {
             }
             .padding(.vertical, 8)
             .overlay(alignment: .top) { Rectangle().fill(.look(Look.hairline)).frame(height: 1) }
-            ElsewhereLine(windowID: windowID, model: model)
             StarLine()
             UpdateLine()
             AccountRow(windowID: windowID, model: model)
@@ -267,7 +267,6 @@ private struct AccountRow: View {
             .onHover { hovering = $0 }
             .help(other ? "Your AIs" : status?.email.map { "\($0)\nYour Claude account" } ?? "Your Claude account")
             .accessibilityLabel(other ? name : "Claude account: \(name)")
-            NewsBell(windowID: windowID, model: model)
             SettingsButton(windowID: windowID, model: model)
         }
         .padding(.trailing, 4)

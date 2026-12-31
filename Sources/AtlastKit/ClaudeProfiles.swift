@@ -249,6 +249,10 @@ extension AtlastHost {
 
     public static func profileName(_ id: String?) -> String? { AppState.shared.profiles.first { $0.id == id }?.name }
 
+    public static func profileColor(_ id: String) -> UInt32? { AppState.shared.profiles.first { $0.id == id }.map { $0.color & 0xFFFFFF } }
+    /// Those that have one.
+    public static var profilePictures: [(id: String, picture: NSImage)] { AppState.shared.profiles.compactMap { one in one.picture.map { (one.id, $0) } } }
+
     /// A profile's picture, or its letter on its color; nothing if it's gone.
     @ViewBuilder public static func profileBadge(_ id: String?, size: CGFloat) -> some View {
         if let profile = AppState.shared.profiles.first(where: { $0.id == id }) { profile.badge(size) }

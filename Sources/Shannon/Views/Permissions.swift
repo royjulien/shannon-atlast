@@ -32,7 +32,7 @@ enum MacPermission: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .notifications: "Know when Claude is done or has a question"
+        case .notifications: "Know when an AI is done or asks, while you can’t see Shannon’s circle"
         case .files: "Work in your Documents and Desktop"
         case .microphone: "Calls, voice notes and talking to Claude"
         case .speech: "Turns what you say into text"

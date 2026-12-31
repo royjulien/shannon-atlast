@@ -40,6 +40,12 @@ struct AttentionLine: View {
                     Button("Watch") { model.atlast(windowID).watch(work) }.buttonStyle(.look(.plain, height: 28))
                     if place == .alone { Button("Open chat") { openChat(work.chat) }.buttonStyle(.look(.quiet, height: 28)) }
                 }
+            case .stuck(let command):
+                AskBar(question: CommandWatch.Stuck.question, detail: command.why, floats: floats) {
+                    Button("Keep waiting") { CommandWatch.shared.keepWaiting(for: command) }.buttonStyle(.look)
+                    Button("Stop it") { CommandWatch.shared.stop(command) }.buttonStyle(.look(.main))
+                }
+                .help(command.shell.command)
             case .done(let pane):
                 SayPill {
                     HStack(spacing: 10) {
@@ -456,7 +462,7 @@ private struct QuestionBox: View {
 }
 
 /// Your own words, as the last of the answers: where the AI's app has "Type something" or "Other".
-private struct AnswerField: View {
+struct AnswerField: View {
     static let other = "Something else"
     let prompt: String
     @Binding var text: String
@@ -524,14 +530,14 @@ private struct CodeField: View {
 }
 
 /// Answers, two to a row.
-private struct AnswerGrid<Answers: View>: View {
+struct AnswerGrid<Answers: View>: View {
     @ViewBuilder let answers: Answers
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(minimum: 120), spacing: 8), GridItem(.flexible(minimum: 120), spacing: 8)], spacing: 8) { answers }
     }
 }
 
-private struct AnswerButton: View {
+struct AnswerButton: View {
     let title: String
     let detail: String?
     let profile: String?
@@ -574,6 +580,7 @@ enum Attention: Equatable {
     case question(BrowserQuestion, (Int, Int)?)
     case waiting(UUID)
     case working(BrowserWork)
+    case stuck(CommandWatch.Stuck)
     case done(UUID)
     case nothing
 
@@ -584,6 +591,7 @@ enum Attention: Equatable {
         case (.question(let x, let i), .question(let y, let j)): x.id == y.id && i?.0 == j?.0 && i?.1 == j?.1
         case (.waiting(let x), .waiting(let y)): x == y
         case (.working(let x), .working(let y)): x == y
+        case (.stuck(let x), .stuck(let y)): x == y
         case (.done(let x), .done(let y)): x == y
         case (.nothing, .nothing): true
         default: false
@@ -642,14 +650,17 @@ extension AppModel {
         let questions = [0, 1, 2].flatMap { r in found.filter { rank($0) == r } }
         let agent = pane.flatMap { agents[$0] }
         let work = AtlastHost.work.first { $0.chat == pane && pane != nil && !(stage(windowID).showsPage && atlast(windowID).isWatching($0)) }
+        let stuck = pane.flatMap { CommandWatch.shared.stuck[$0] }
         switch AttentionKind.pick(question: !questions.isEmpty,
                                   waiting: !place.inChat && (place != .shared || hidesChat(windowID)) && agent?.status == .waiting, // in the chat, the whole dialog shows
                                   // In the chat, what it does is at the end of it.
                                   working: work != nil && (place == .terminal || place == .alone),
+                                  stuck: stuck != nil && place != .shared,
                                   done: !place.inChat && place != .shared && agent?.status == .idle && pane.map(attentionPanes.contains) == true) {
         case .question: return .question(questions[0], questions.count > 1 ? (1, questions.count) : nil)
         case .waiting: return .waiting(pane!)
         case .working: return .working(work!)
+        case .stuck: return .stuck(stuck!)
         case .done: return .done(pane!)
         case .nothing: return .nothing
         }

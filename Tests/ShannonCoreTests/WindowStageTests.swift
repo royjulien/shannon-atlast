@@ -134,6 +134,7 @@ struct WindowStageTests {
         #expect(AttentionKind.pick(question: true, waiting: true, working: true, done: true) == .question)
         #expect(AttentionKind.pick(question: false, waiting: true, working: true, done: true) == .waiting)
         #expect(AttentionKind.pick(question: false, waiting: false, working: true, done: true) == .working)
+        #expect(AttentionKind.pick(question: false, waiting: false, working: false, stuck: true, done: true) == .stuck)
         #expect(AttentionKind.pick(question: false, waiting: false, working: false, done: true) == .done)
         #expect(AttentionKind.pick(question: false, waiting: false, working: false, done: false) == .nothing)
     }

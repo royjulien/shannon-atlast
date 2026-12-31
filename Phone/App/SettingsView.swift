@@ -1,3 +1,4 @@
+import ActivityKit
 import LocalAuthentication
 import SwiftUI
 import UserNotifications
@@ -10,6 +11,7 @@ struct SettingsView: View {
     @State private var asks = false
     @Bindable private var lock = Lock.shared
 
+    @AppStorage(IslandKeeper.key) private var island = true
     @AppStorage("look") private var look = Look.mac
     @AppStorage(MacSize.key) private var sizedAsMac = true
 
@@ -19,6 +21,9 @@ struct SettingsView: View {
                 Heading("Look").padding(.bottom, 10)
                 Segments(name: "Look", all: Look.allCases.map { ($0, $0.name) }, chosen: $look)
                 Box { Toggle("Text and rows sized as on my Mac", isOn: $sizedAsMac).boxRow() }.padding(.top, 12)
+                if link.list != nil, link.list?.look == nil, !link.isDemo {
+                    note("Shannon on your Mac is an older version, so the look can’t follow it yet. Update it there, then quit it and open it again.")
+                }
                 note("Changes with the size of the sidebar and the chats there, and Smaller rows in its Appearance settings.")
                 Heading("Notifications").padding(.top, 28).padding(.bottom, 10)
                 Box {
@@ -32,7 +37,12 @@ struct SettingsView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                note("They come once you’ve been away from your Mac for a minute, and never say what a chat is about.")
+                note(lock.isOn ? "They come once you’ve been away from your Mac for a minute. With \(lock.kind ?? "Face ID") on, they don’t say what a chat is about."
+                     : "They come once you’ve been away from your Mac for a minute. Hold one to answer it.")
+                if ActivityAuthorizationInfo().areActivitiesEnabled {
+                    Box { Toggle("In the Dynamic Island", isOn: $island).boxRow() }.padding(.top, 12)
+                    note("How many chats work or need you, also on the Lock Screen, once you leave the app.")
+                }
                 if let kind = lock.kind {
                     Box { Toggle("Ask for \(kind)", isOn: $lock.isOn).boxRow() }.padding(.top, 28)
                     note("Each time you open Shannon on this iPhone.")
@@ -58,6 +68,7 @@ struct SettingsView: View {
         } message: { if !link.isDemo { Text("Your chats stay on your Mac. To see them here again, scan a new code.") } }
         .task { await check() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await check() } }
+        .onChange(of: island) { link.showOutside() }
         .onChange(of: needsYou) { link.tellsNeedsYou = needsYou; Task { await link.notify() } }
         .onChange(of: done) { link.tellsDone = done; Task { await link.notify() } }
     }
@@ -71,7 +82,7 @@ struct SettingsView: View {
 @MainActor @Observable
 final class Lock {
     static let shared = Lock()
-    var isOn = UserDefaults.standard.bool(forKey: "lock") { didSet { UserDefaults.standard.set(isOn, forKey: "lock"); isLocked = false } }
+    var isOn = UserDefaults.standard.bool(forKey: "lock") { didSet { UserDefaults.standard.set(isOn, forKey: "lock"); isLocked = false; MacLink.shared.shareKey(); MacLink.shared.showOutside() } }
     private(set) var isLocked = UserDefaults.standard.bool(forKey: "lock")
     private var isAsking = false
 

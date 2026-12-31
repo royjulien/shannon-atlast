@@ -149,9 +149,16 @@ final class PhoneAtDesk {
         changed?()
     }
 
-    func tell(_ news: CloudRoad.News) {
+    /// Its question is on its screen by now.
+    func canRead(_ chat: UUID) -> Bool { question(of: chat) != nil }
+
+    /// `chat`: as it is in the list now.
+    func tell(_ kind: CloudRoad.Kind, _ chat: ChatList.Chat, in list: ChatList) {
         guard let cloud else { return }
-        Task { do { try await cloud.tell(news) } catch { DebugLog.write("phone: iCloud didn't take the news: \(error)") } }
+        var chat = chat
+        if kind == .needsYou, let asked = question(of: chat.id) { (chat.question, chat.asks) = (Self.short(asked), asked.title) }
+        guard let note = page(Parcel.note + UUID().uuidString, News(kind == .done, chat, in: list)) else { return }
+        Task { do { try await cloud.tell(kind, note) } catch { DebugLog.write("phone: iCloud didn't take the news: \(error)") } }
     }
 
     // MARK: What it says
@@ -232,6 +239,7 @@ final class PhoneAtDesk {
             case .page(let question):
                 guard let choice = question.choices.first(where: { $0.id == option && $0.title == label }) else { return problem(Self.gone) }
                 question.answer(choice)
+            case .stuck(let command): if option == 0 { CommandWatch.shared.stop(command) } else { CommandWatch.shared.keepWaiting(for: command) }
             case .screen(let ask):
                 guard let ask, let picked = ask.options.first(where: { $0.number == option && $0.label == label }),
                       await model.pick(picked, from: ask.current, seen: ask, in: chat) else {
@@ -247,6 +255,7 @@ final class PhoneAtDesk {
             questions[chat]?.answeredAt = Date()
             switch asked.source {
             case .page(let question): question.reply(words)
+            case .stuck: break // it takes no words
             case .screen(let ask): if let ask { model.reply(words, to: ask, in: chat) }
             }
         case .stop(let chat): model.interrupt(pane: chat)
@@ -322,7 +331,7 @@ final class PhoneAtDesk {
 
     /// A question the list has room for: all of it, or none.
     private static func short(_ question: Talk.Question) -> Talk.Question? {
-        guard !question.onMac, !question.options.isEmpty, (question.code?.count ?? 0) + (question.more?.count ?? 0) <= 600 else { return nil }
+        guard !question.onMac, !question.options.isEmpty || question.takesWords, (question.code?.count ?? 0) + (question.more?.count ?? 0) <= 600 else { return nil }
         return question
     }
 
@@ -644,7 +653,7 @@ final class PhoneAtDesk {
     // MARK: What it's asked
 
     private struct Asked {
-        enum Source { case page(BrowserQuestion), screen(ClaudeAsk?) }
+        enum Source { case page(BrowserQuestion), screen(ClaudeAsk?), stuck(CommandWatch.Stuck) }
         let id: UUID
         var source: Source
         var shown: Talk.Question
@@ -658,6 +667,7 @@ final class PhoneAtDesk {
             switch (source, other.source) {
             case (.page(let a), .page(let b)): a.id == b.id
             case (.screen(let a?), .screen(let b?)): a.isSame(as: b)
+            case (.stuck(let a), .stuck(let b)): a.id == b.id
             case (.screen(nil), .screen(nil)): shown.code == other.shown.code
             default: false
             }
@@ -692,6 +702,10 @@ final class PhoneAtDesk {
         guard let agent = model.agents[chat] else {
             guard model.claudeAsking.contains(chat) else { return nil }
             return Asked(id: id, source: .screen(nil), shown: .init(id: id, title: "It asks something before the chat starts", onMac: true))
+        }
+        if agent.status == .idle, let stuck = CommandWatch.shared.stuck[chat] {
+            return Asked(id: id, source: .stuck(stuck), shown: .init(id: id, title: CommandWatch.Stuck.question, more: stuck.why,
+                                                                      options: [.init(id: 0, label: "Stop it", isMain: true), .init(id: 1, label: "Keep waiting")]))
         }
         guard let session = model.screen(of: chat), let open = session.openDialog(waiting: agent.status == .waiting), !open.isUpdating else { return nil }
         // A panel someone opened on the Mac isn't a question for the phone.

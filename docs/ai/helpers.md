@@ -39,16 +39,24 @@ Sometimes Claude has answered, but what it started still runs. The chat then has
 
 - The chat is free. Write your next message.
 - When an agent is done, Claude hears it and goes on by itself. You see a line that says it finished. Several at once are one line, like "3 agents finished". Rest the pointer on it to see which.
-- Your Mac stays awake for it. A server alone, like a website you're previewing, doesn't count. See [Long tasks](long-tasks.md).
+- Your Mac stays awake for it. A server alone, like a website you're previewing, doesn't count, and neither does a command that looks stuck. See [Long tasks](long-tasks.md).
 
 ## Stop one
 
-There's no stop button on a row. Do one of these:
-
-- Ask: "Stop the dev server." Claude does it.
+- A command: click the square on its row. All of it stops, with everything it started. Commands an agent left running are in the list too.
+- Or ask: "Stop the dev server." Claude does it.
 - Type `/tasks` to see Claude's own list, and stop one there.
 
 `esc` and the square button stop the answer Claude is writing. To stop everything, close the chat. Shannon asks you first.
+
+## A command that looks stuck
+
+Some commands wait for something that never comes. When one has printed nothing and done nothing for 30 minutes, the chat says **This looks stuck. Stop it?**
+
+- **Stop it** stops the command and everything it started. Claude hears about it.
+- **Keep waiting** leaves it alone. Shannon doesn't ask about it again.
+
+Shannon never stops one by itself. It doesn't ask about a server, a command that's connected to something, or one that waits for a set time. Claude's commands only.
 
 ## In the terminal
 

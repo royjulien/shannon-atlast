@@ -1,41 +1,40 @@
 import AppKit
 import ShannonCore
 
-/// Follows what's done or needs you in every window, and where you are, for the card that tells it (`NewsCard` has
-/// the rules, `ElsewhereCard` draws it).
+/// Follows what works, asks or is done in every window, and where you are, for Shannon's circle at the top of the Mac
+/// (`BarNews` has the rules, `MenuBarCircle` puts it there, `BarFace` and `BarPanel` draw it).
 @MainActor @Observable
 final class NewsWatch {
-    struct Card: Equatable { let window: UUID, item: NewsCard.Item }
-    /// The card that's open. There's one at most, in the window you're in.
-    private(set) var card: Card?
-    /// What there is, the newest first.
-    private(set) var news: [NewsCard.Item] = []
-    /// The windows whose circle pulses: you haven't noticed it yet.
-    private(set) var pulsing: Set<UUID> = []
-    /// Where each window's circle is, from the window's top left. The card opens from it.
-    var places: [UUID: CGRect] = [:]
-    /// Where each window's bell is.
-    var bells: [UUID: CGRect] = [:]
+    /// What the circle shows.
+    private(set) var face = BarNews.Face(ring: .quiet)
+    /// Beside it: what's asked, or what's done.
+    private(set) var words: String?
+    /// The chats that work, ask or are done, in every open window.
+    private(set) var chats: [BarNews.Chat] = []
+    /// The other profiles with a window open, for the foot of the sidebar.
+    struct Neighbor: Equatable, Identifiable { let id: String, window: UUID, state: BarNews.State? }
+    private(set) var neighbors: [Neighbor] = []
+    /// The profile you're in, or were in last.
+    private(set) var home: String?
+    /// The windows that fill the screen: macOS hides the top of the Mac there, and the circle is in them.
+    private(set) var full: Set<UUID> = []
 
-    /// The list of the latest news, and what it opened from.
-    struct List: Equatable { let window: UUID, from: Spot }
-    private(set) var list: List?
-    /// What's in it, the newest first.
-    private(set) var log = NewsLog()
+    /// What you just answered from the circle, until the chat goes on.
+    struct Sent: Equatable { let ask: String, words: String, at: Date }
+    private(set) var sent: [UUID: Sent] = [:]
 
-    /// What the pointer is on.
-    enum Spot: Hashable { case circle, card, bell }
-
-    @ObservationIgnored private var rules = NewsCard()
-    @ObservationIgnored private var pointer: Set<Spot> = []
+    @ObservationIgnored private var rules = BarNews()
+    @ObservationIgnored private var since: [BarNews.Item: Date] = [:]
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var next: Task<Void, Never>?
+    @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var watches: [NSObjectProtocol] = []
 
     func start(_ model: AppModel) {
         self.model = model
-        if let kept = UserDefaults.standard.data(forKey: "newsLog"), let log = try? JSONDecoder().decode(NewsLog.self, from: kept) { self.log = log }
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+        UserDefaults.standard.removeObject(forKey: "newsLog") // the list the bell had
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                     NSWindow.didEnterFullScreenNotification, NSWindow.willExitFullScreenNotification, NSWindow.willCloseNotification] {
             // Once it has settled: between two windows there's none for a moment.
             watches.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.async { self?.look() }
@@ -44,26 +43,11 @@ final class NewsWatch {
         follow()
     }
 
-    func elsewhere(than window: UUID) -> [NewsCard.Item] {
-        let others = news.filter { $0.window != window }
-        return others.filter(\.asking) + others.filter { !$0.asking }
-    }
-
-    /// Its card shows (or is about to) in the window you're in: macOS's own notification would say it twice.
+    /// The circle tells it: macOS's own notification would say it twice. Not of a window that's closed, whose chats are
+    /// put away, nor while nobody can see the circle.
     func tells(ofWindow window: UUID) -> Bool {
-        guard let front, model?.launching == false else { return false }
-        return front != window && model?.windows?.isOpen(window) == true
-    }
-
-    func pointer(on spot: Spot, _ isOn: Bool, in window: UUID) {
-        if isOn {
-            pointer.insert(spot)
-            rules.rest(in: window)
-        } else {
-            guard pointer.remove(spot) != nil, pointer.isEmpty else { return }
-            rules.leave()
-        }
-        look()
+        guard let model, !model.launching, model.windows?.isOpen(window) == true else { return false }
+        return MenuBarCircle.shared.isInSight || front.map(full.contains) == true
     }
 
     func went(to chat: UUID) {
@@ -71,26 +55,24 @@ final class NewsWatch {
         look()
     }
 
-    func openList(in window: UUID, from spot: Spot) {
-        rules.openList(in: window)
-        pointer = []
-        list = List(window: window, from: spot)
-        look()
-    }
+    func chat(_ id: UUID) -> BarNews.Chat? { chats.first { $0.id == id } }
 
-    func closeList() {
-        guard list != nil else { return }
-        rules.closeList()
-        look()
+    func answered(_ chat: UUID, _ ask: String, _ words: String) { sent[chat] = Sent(ask: ask, words: words, at: Date()) }
+    /// It wasn't there to answer anymore.
+    func notAnswered(_ chat: UUID) { sent[chat] = nil }
+    /// `asks`: what it asks now. Something else, or still the same a few seconds later: it wants another answer.
+    func check(_ chat: UUID, asks: String?) {
+        guard let was = sent[chat], let asks, asks != was.ask || Date().timeIntervalSince(was.at) > 4 else { return }
+        sent[chat] = nil
     }
 
     // MARK: Looking
 
     /// Looks again whenever a chat's status changes, a few times a second at most.
     private func follow() {
-        var now: [NewsCard.Item]?
+        var now: Found?
         withObservationTracking {
-            now = found()
+            now = gather()
         } onChange: { [weak self] in
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(100))
@@ -100,33 +82,72 @@ final class NewsWatch {
         look(at: now)
     }
 
-    private func found() -> [NewsCard.Item]? {
-        // Chats coming back as Shannon opens aren't news.
-        guard let model, !model.launching else { return nil }
-        return model.layout.windows.filter { model.windows?.isOpen($0.id) != false }.flatMap { window in
-            window.tabs.compactMap { tab in
-                let status = model.status(ofTab: tab)
-                if status == .finished, model.isQuietRun(tab) { return nil }
-                return status == .finished || status == .needsYou ? NewsCard.Item(chat: tab.id, window: window.id, asking: status == .needsYou) : nil
-            }
-        }
+    func look() { look(at: gather()) }
+
+    private struct Found {
+        var items: [BarNews.Item] = [], working: [BarNews.Chat] = []
+        var visible: Set<UUID> = []
+        var states: [(window: UUID, profile: String, state: BarNews.State?)] = []
     }
 
-    private func look() { look(at: found()) }
+    private func gather() -> Found? {
+        // Chats coming back as Shannon opens aren't news.
+        guard let model, !model.launching else { return nil }
+        var found = Found()
+        for window in model.layout.windows where model.windows?.isOpen(window.id) != false {
+            let profile = model.atlast(window.id).homeProfileID
+            var most: BarNews.State?
+            for tab in window.tabs {
+                let state: BarNews.State? = switch model.status(ofTab: tab) {
+                case .needsYou: .asking
+                // A schedule's run that's done, and one you marked unread yourself, aren't news.
+                case .finished: model.isQuietRun(tab) || model.markedUnread.contains(tab.id) ? nil : .done
+                case .working: .working
+                default: nil
+                }
+                guard let state else { continue }
+                most = max(most ?? state, state)
+                if state == .working { found.working.append(.init(id: tab.id, window: window.id, profile: profile, state: state, since: nil)) }
+                else { found.items.append(.init(chat: tab.id, window: window.id, profile: profile, asking: state == .asking)) }
+                if model.isTabVisible(tab.id) { found.visible.insert(tab.id) }
+            }
+            found.states.append((window.id, profile, most))
+        }
+        return found
+    }
 
-    private func look(at found: [NewsCard.Item]?) {
+    /// Changes only what changed, so nothing is drawn again for nothing.
+    private func look(at found: Found?) {
         next?.cancel()
-        guard let found else { return }
-        let again = rules.look(found, front: front, at: ProcessInfo.processInfo.systemUptime)
-        note(rules.fresh, of: found)
-        // Only what changed, so nothing is drawn again for nothing.
-        if let list, rules.listing != list.window { self.list = nil }
-        let card = rules.open.map { Card(window: $0.window, item: $0.item) }
-        if card == nil { pointer.remove(.card) }
-        if card != self.card { self.card = card }
-        if news != rules.news { news = rules.news }
-        let pulsing = Set((model?.layout.windows ?? []).map(\.id).filter(rules.pulses))
-        if pulsing != self.pulsing { self.pulsing = pulsing }
+        guard let model, let found else { return }
+        let (items, working, visible, states) = (found.items, found.working, found.visible, found.states)
+        let front = front, full = Set(model.layout.windows.map(\.id).filter(isFull))
+        if full != self.full { self.full = full }
+        if let front, let profile = states.first(where: { $0.window == front })?.profile, profile != home { home = profile }
+        if home == nil { home = states.last?.profile }
+
+        let first = rules.news.isEmpty && since.isEmpty
+        let again = rules.look(items, from: .init(front: front, visible: visible, isOpen: MenuBarCircle.shared.isOpen), at: ProcessInfo.processInfo.systemUptime)
+        for item in rules.fresh { since[item] = Date() }
+        if !first { since = since.filter { items.contains($0.key) } }
+        let chats = rules.news.map { BarNews.Chat(id: $0.chat, window: $0.window, profile: $0.profile, state: $0.asking ? .asking : .done, since: since[$0]) } + working
+        if chats != self.chats { self.chats = chats }
+        let asking = Set(items.filter(\.asking).map(\.chat))
+        if sent.keys.contains(where: { !asking.contains($0) }) { sent = sent.filter { asking.contains($0.key) } }
+
+        var neighbors: [Neighbor] = []
+        for state in states {
+            if let i = neighbors.firstIndex(where: { $0.id == state.profile }) {
+                // Two windows in one profile: the one with more to say.
+                if let new = state.state, neighbors[i].state.map({ new > $0 }) ?? true { neighbors[i] = Neighbor(id: state.profile, window: state.window, state: new) }
+            } else { neighbors.append(Neighbor(id: state.profile, window: state.window, state: state.state)) }
+        }
+        if neighbors != self.neighbors { self.neighbors = neighbors }
+
+        let face = rules.face(working: working.count, home: home)
+        if face.telling != self.face.telling { read(face.telling) }
+        if face != self.face { self.face = face }
+        if rules.fresh.contains(where: { !visible.contains($0.chat) && tells(ofWindow: $0.window) }) { NewsSound.play() }
         next = again.map { wait in
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(wait))
@@ -135,32 +156,74 @@ final class NewsWatch {
         }
     }
 
-    /// Writes down what's new, and rings for it when the card tells it (macOS's notification has its own sound).
-    private func note(_ fresh: [NewsCard.Item], of found: [NewsCard.Item]) {
-        guard let model else { return }
-        // One you marked unread yourself isn't news.
-        func isNews(_ item: NewsCard.Item) -> Bool { !model.markedUnread.contains(item.chat) }
-        var log = log
-        let current = Dictionary(found.map { ($0.chat, $0.asking) }) { $0 || $1 }, fresh = fresh.filter(isNews)
-        for item in fresh.reversed() { log.add(item.chat, asking: item.asking, at: Date(), current: current) }
-        // Unread since before Shannon opened.
-        for item in found where isNews(item) && !log.entries.contains(where: { $0.chat == item.chat }) && log.entries.count < NewsLog.most {
-            log.add(item.chat, asking: item.asking, at: nil, current: current)
+    /// The words of what it tells now: its chat's name until the question is on its screen, or its answer is read.
+    private func read(_ item: BarNews.Item?) {
+        reading?.cancel()
+        guard let item, let model, let tab = model.window(item.window)?.tab(item.chat) else { words = nil; return }
+        words = item.asking ? model.question(in: tab) ?? tab.displayTitle : tab.displayTitle
+        reading = Task { [weak self] in
+            if item.asking {
+                for _ in 0..<20 where !Task.isCancelled {
+                    if let asked = model.question(in: tab) { self?.words = asked.replacingOccurrences(of: "\n", with: " "); break }
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+            } else if let said = await model.answer(in: tab), !Task.isCancelled { self?.words = said.title }
+            guard !Task.isCancelled, let self else { return }
+            let place = item.profile == self.home ? "" : " in \(model.atlast(item.window).homeProfileName)"
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: "\(tab.displayTitle) \(item.asking ? "needs you" : "is done")\(place). \(self.words ?? "")",
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
         }
-        log.keep { model.windowID(containingTab: $0) != nil }
-        if log != self.log {
-            self.log = log
-            UserDefaults.standard.set(try? JSONEncoder().encode(log), forKey: "newsLog")
-        }
-        if fresh.contains(where: { tells(ofWindow: $0.window) }) { NewsSound.play() }
     }
 
     /// The window you're in; nil while you're in another app.
     private var front: UUID? {
         #if DEBUG
         // Never in front: its window counts as the one you're in.
-        if BackgroundCopy.on { return NSApp.orderedWindows.lazy.compactMap { $0 as? TerminalWindow }.first { $0.isVisible }?.windowID }
+        if BackgroundCopy.on { return away ? nil : NSApp.orderedWindows.lazy.compactMap { $0 as? TerminalWindow }.first { $0.isVisible }?.windowID }
         #endif
-        return NSApp.isActive ? (NSApp.keyWindow as? TerminalWindow)?.windowID : nil
+        return NSApp.isActive ? (NSApp.keyWindow as? TerminalWindow)?.windowID ?? (MenuBarCircle.shared.isOpen ? (NSApp.mainWindow as? TerminalWindow)?.windowID : nil) : nil
+    }
+    var inShannon: Bool { front != nil }
+
+    private func isFull(_ window: UUID) -> Bool {
+        #if DEBUG
+        if pretendFull { return true }
+        #endif
+        // Unless the top of the Mac stays there: System Settings, Menu Bar.
+        return model?.nsWindow(window)?.styleMask.contains(.fullScreen) == true && !UserDefaults.standard.bool(forKey: "AppleMenuBarVisibleInFullscreen")
+    }
+
+    #if DEBUG
+    /// For a test: as in another app; as in full screen.
+    @ObservationIgnored var away = false { didSet { look() } }
+    @ObservationIgnored var pretendFull = false { didSet { look() } }
+    #endif
+}
+
+extension AppModel {
+    /// You go to a chat, from the circle, the sidebar or a notification.
+    func go(toChat chat: UUID) {
+        news.went(to: chat)
+        reveal(tabID: chat)
+    }
+
+    /// The window comes to you, on what it was on.
+    func go(toWindow window: UUID) {
+        FrontKeeper.shared.broughtByHand()
+        windows?.focusWindow(for: window)
+        NSApp.activate()
+    }
+
+    /// The first pane of a tab with something to say.
+    func pane(of tab: TerminalTab, _ status: PaneStatus) -> UUID { tab.paneIDs.first { self.status(ofPane: $0, in: tab) == status } ?? tab.focusedPaneID }
+
+    /// What a chat that's done answered: its first sentence, and the rest.
+    func answer(in tab: TerminalTab) async -> (title: String, rest: String?)? {
+        guard let path = agents[pane(of: tab, .finished)]?.transcriptPath else { return nil }
+        let feed = ConversationFeed(path: path)
+        await feed.open()
+        return feed.conversation.turns.last(where: { !$0.answer.isEmpty }).flatMap { AnswerWords.split($0.answer) }
     }
 }

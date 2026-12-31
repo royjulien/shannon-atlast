@@ -123,7 +123,7 @@ What macOS lets Shannon do. Press **Allow** to be asked by macOS. **Open System 
 
 | Setting | What it's for |
 | --- | --- |
-| **Notifications** | Tells you when Claude is done or has a question |
+| **Notifications** | Tells you when an AI is done or has a question, while you can't see [Shannon's circle](../window/menu-bar.md) at the top of your Mac |
 | **Files and folders** | Lets your AI work in Documents and on the Desktop. macOS calls this **Full Disk Access** |
 | **Microphone** | Calls, voice notes and talking to Claude |
 | **Speech recognition** | Turns what you say into text |

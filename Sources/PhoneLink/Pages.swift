@@ -9,7 +9,9 @@ public enum ChatState: String, Codable, Sendable { case quiet, background, worki
 public struct ChatList: Codable, Equatable, Sendable {
     public struct Profile: Codable, Equatable, Sendable, Identifiable {
         public var id: String, name: String
-        public init(id: String, name: String) { self.id = id; self.name = name }
+        /// Its color, 0xRRGGBB, and what to ask its picture by, when it has one.
+        public var color: UInt32?, picture: String?
+        public init(id: String, name: String, color: UInt32? = nil, picture: String? = nil) { self.id = id; self.name = name; self.color = color; self.picture = picture }
     }
 
     public struct Project: Codable, Equatable, Sendable, Identifiable {
@@ -40,6 +42,12 @@ public struct ChatList: Codable, Equatable, Sendable {
         public var group: UUID?, isPinned: Bool?
         /// Its answer is there, and what it started still runs.
         public var runsOn: Bool?
+        /// What it last said, without the marks it's written with, and what it does now. Not of every chat: the ones you'd look at.
+        public var said: String?, doing: String?
+        /// Since when it's as it is.
+        public var at: Date?
+        /// What to ask the picture of what it made by.
+        public var picture: String?
         public init(id: UUID, title: String, ai: String, profile: String, project: UUID?, state: ChatState, asks: String? = nil, scheduled: Bool = false) {
             self.id = id; self.title = title; self.ai = ai; self.profile = profile; self.project = project
             self.state = state; self.asks = asks; self.scheduled = scheduled
@@ -220,5 +228,6 @@ public struct Here: Codable, Equatable, Sendable {
 public enum Place: String, CaseIterable, Sendable { case chats, library, videos, design, scheduled, account, plugins }
 
 /// Goes up when an end learns something the other should know about. 2: the Mac shows pages (`Sight`).
-/// 3: it gives them its sign-ins (`SignedIn`), and says how its sidebar looks.
-public let phoneLinkVersion = 3
+/// 3: it gives them its sign-ins (`SignedIn`), and says how its sidebar looks. 4: it says what each chat last said, and
+/// what it tells you while you're away has the question in it (`News`).
+public let phoneLinkVersion = 4

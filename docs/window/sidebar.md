@@ -17,25 +17,9 @@ The sidebar is the list down the left of the window. It shows every project and 
 | **Scheduled** | What your scheduled jobs did, folded into one line. Open, it has one row for each job. A project's own jobs are listed under that project |
 | **New project** | Picks a folder and makes a project of it |
 | **Library**, **Videos**, **Design**, **Scheduled**, **Plugins** | Five pages that open where the chat was. See [Library](../places/library.md), [Videos](../places/videos.md), [Design](../places/design.md), [Scheduled](../places/scheduled.md) and [Plugins](../places/plugins.md) |
-| Your name, the bell and the settings button | Your Claude account, your last notifications, and **Settings** |
+| Your name and the settings button | Your Claude account, and **Settings** |
 
-A chat in another window can be done or have a question too. Then the picture of that window's profile shows near the foot.
-
-It also tells you, like a notification: a card opens from the picture, with the chat's name and what it asks. After about 6 seconds the card folds back, and the picture pulses until you've noticed. Rest the pointer on the picture to open the card again.
-
-- **Open chat** goes to that chat.
-- A click anywhere else on the card, or on the picture, opens your notifications.
-
-## See your last notifications
-
-Click the bell beside **Settings**, at the foot of the sidebar. The list has your last 10 notifications, from every profile. Five show, and you scroll to the others.
-
-- They're grouped by profile, then by project. Each project has its own color, the one you pick in its editor.
-- What needs you comes first. What you've read is gray.
-- Click one to go to its chat.
-- **Sound off** means a chat that's done makes no sound. Click it for a soft one: it then says **Sound on**, and plays it once so you hear it.
-
-Press `Esc`, or click beside the list, to close it. A schedule that's done isn't in it, because some run every few minutes. See [Scheduled](../places/scheduled.md).
+Do you have windows open in more than one profile? Then **Other profiles** is near the foot. Each has its picture, and one word: needs you, done, or working. Click one to go to its window. To answer without going there, use [the circle at the top of your Mac](menu-bar.md).
 
 ![The sidebar, with one chat that needs you](../images/sidebar.webp)
 

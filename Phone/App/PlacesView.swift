@@ -7,7 +7,7 @@ struct LibraryPlace: View {
     private var things: [Places.Thing] { link.places?.things ?? [] }
 
     var body: some View {
-        PlacePage("Library", about: "Pages, designs and docs your chats made.") {
+        PlacePage("Library") { SearchButton() } content: {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)], spacing: 22) {
                 ForEach(things) { thing in
                     Button { way.shown = .thing(thing) } label: { ThingTile(link: link, thing: thing) }.buttonStyle(.plain)
@@ -66,7 +66,7 @@ struct VideosPlace: View {
     private var videos: [Places.Video] { link.places?.videos ?? [] }
 
     var body: some View {
-        PlacePage("Videos", about: "Videos your chats made.") {
+        PlacePage("Videos") { SearchButton() } content: {
             LazyVStack(spacing: 24) {
                 ForEach(videos) { video in
                     Button { way.shown = .video(video) } label: { VideoTile(link: link, video: video) }.buttonStyle(.plain)
@@ -131,7 +131,7 @@ struct DesignPlace: View {
     private var hasClaude: Bool { link.list?.ais.contains { $0.id == "claude" } != false }
 
     var body: some View {
-        PlacePage("Design") {
+        PlacePage("Design") { SearchButton() } content: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("What should Claude draw?").fontWeight(.semibold)
                 TextField("What should Claude draw?", text: $words, prompt: Text("Say it in your own words. A page, a poster, a new screen for your app.").foregroundStyle(Ink.faint), axis: .vertical).lineLimit(3...8).focused($isWriting)

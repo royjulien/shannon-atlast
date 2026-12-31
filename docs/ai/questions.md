@@ -14,10 +14,9 @@ Your AI stops when it needs you: to pick something, to allow a command, to agree
 | In that chat | A yellow card, right above the message field |
 | On a web page | The question over the page, with its answers. Next to a chat too, when it's about that page. A long command is cut short: click the arrows to read all of it in the chat |
 | In another chat | The chat moves to **Needs you** at the top of the sidebar |
-| In another window | A card at the foot of the sidebar, with the question. After a few seconds it folds back into that profile's picture. **Open chat** goes there |
-| In another app | A notification with a sound, and a number on Shannon's icon in the Dock |
+| In another profile's window, or in another app | The question, beside Shannon's circle at the top of your Mac. Click the circle and answer right there |
 
-The notification says what's asked. Click it to go to the chat.
+The number on Shannon's icon in the Dock says how many chats wait for you. [The circle at the top of your Mac](../window/menu-bar.md) has the rest.
 
 ## Pick an answer
 
@@ -87,5 +86,5 @@ Grok asks this the first time you use it in a folder. Click "Yes, proceed" or "N
 ## Good to know
 
 - To answer in the terminal instead, go to **Settings › Chat** and turn off **Answer Claude's questions in Chat**. Shannon then switches to the terminal while a question is up, and back after.
-- No notification? Look in **Settings › Permissions**, and in **System Settings › Notifications**. A chat you can see sends none.
+- Can't see the circle at the top of your Mac? Shannon sends a Mac notification instead, if you allowed it in **Settings › Permissions**. A chat you can see sends none.
 - Your Mac may go to sleep while your AI only waits for you. The question is still there when you come back.

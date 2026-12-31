@@ -45,6 +45,8 @@ final class ShellOutput {
 struct ShellPopover: View {
     let shell: ClaudeShell
     let output: ShellOutput
+    let stopping: Bool
+    let stop: () -> Void
     private static let bottom = "bottom"
 
     var body: some View {
@@ -55,6 +57,7 @@ struct ShellPopover: View {
                     Text(status).font(Look.body).foregroundStyle(.look(shell.status == .failed ? Look.danger : Look.muted)).lineLimit(1)
                 }
                 Spacer(minLength: 12)
+                if shell.status == .running { Button(stopping ? "Stopping…" : "Stop") { stop() }.buttonStyle(.look(.plain, height: 28)).disabled(stopping) }
                 if let file = shell.outputFile { Button("Open all of it") { AppModel.openInItsApp(file) }.buttonStyle(.look(.plain, height: 28)) }
             }
             .padding(.leading, 16)

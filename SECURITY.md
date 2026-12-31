@@ -63,6 +63,8 @@ Useful context if you are assessing risk.
 - With an iPhone connected: the cookies of a site you open on it go to it, that site's only, sealed with the key the two
   share. Not from a private window, and never a password or card. The phone keeps them in WebKit's store, one per profile,
   until it's disconnected. A switch in Settings › iPhone turns this off.
+- With an iPhone connected and you away: a chat's name, its question or how its answer starts, in your own iCloud, sealed with that
+  key, for the iPhone's notification. Apple's own notification only says that a chat needs you or is done.
 - What you type in forms (names, addresses, emails, phone numbers), in a file per profile, to fill the next one.
 - Passwords and cards, in the macOS keychain, one item per profile and kind. When you sign in or pay, what you typed is
   held in memory until you answer the offer to keep it. The code on the back of a card isn't read, only whether it's filled in.

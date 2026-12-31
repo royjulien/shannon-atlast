@@ -79,8 +79,11 @@ final class PhoneDesk {
     @ObservationIgnored private var guestCloud: CloudRoad?
 
     /// Chats that asked or finished and no phone was told about, and what was so before.
-    @ObservationIgnored private var toTell: [UUID: CloudRoad.News] = [:]
+    @ObservationIgnored private var toTell: [UUID: CloudRoad.Kind] = [:]
     @ObservationIgnored private var states: [UUID: ChatState]?
+    /// Waiting for their words since.
+    @ObservationIgnored private var tellingSince: Date?
+    @ObservationIgnored private let glance = PhoneGlance()
 
     func start(_ model: AppModel) {
         self.model = model
@@ -213,11 +216,12 @@ final class PhoneDesk {
 
     private func look() {
         guard let model, !model.launching, !links.isEmpty else { return }
-        let list = model.chatsForPhone()
+        var list = model.chatsForPhone()
+        glance.fill(&list, model, watched: links.values.contains(where: \.isWatched))
         note(list)
         for link in links.values { link.show(list) }
         if !links.values.contains(where: \.wantsFilm) { PhonePlaces.shared.forgetFilms() }
-        tell()
+        tell(list)
     }
 
     // MARK: Telling the phone, once you're away
@@ -250,11 +254,20 @@ final class PhoneDesk {
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 60
     }
 
-    private func tell() {
+    /// Those that ask first, a few at a time: more than that, and you'd open the app anyway.
+    private func tell(_ list: ChatList) {
         guard !toTell.isEmpty, isAway else { return }
-        let news = Set(toTell.values)
-        toTell = [:]
-        for link in links.values where !link.isWatched { news.forEach(link.tell) }
+        let news = list.chats.filter { toTell[$0.id] != nil }
+        // Its words are read a moment later.
+        if news.contains(where: { chat in toTell[chat.id] == .needsYou ? !links.values.contains { $0.canRead(chat.id) } : !glance.hasRead(chat.id) }), Date().timeIntervalSince(tellingSince ?? Date()) < 6 {
+            if tellingSince == nil { tellingSince = Date() }
+            return
+        }
+        let kinds = toTell
+        (toTell, tellingSince) = ([:], nil)
+        for kind in [CloudRoad.Kind.needsYou, .done] {
+            for chat in news.filter({ kinds[$0.id] == kind }).prefix(3) { for link in links.values where !link.isWatched { link.tell(kind, chat, in: list) } }
+        }
     }
 
     // MARK: Keeping them

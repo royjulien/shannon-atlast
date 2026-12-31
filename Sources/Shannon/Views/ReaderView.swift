@@ -469,7 +469,7 @@ struct ReaderView: View {
                         }
                         if feed.following {
                             // What works beside the chat: each of it, or a line for all when you hid them.
-                            if model.showAgentStrip, AgentsCard.shows(agent) {
+                            if model.showAgentStrip, AgentsCard.shows(paneID, model) {
                                 AgentsCard(paneID: paneID, model: model)
                             } else if let summary = agent?.backgroundSummary {
                                 HStack(spacing: 10) {
@@ -643,7 +643,7 @@ struct ReaderView: View {
         return "\(feed?.conversation.turns.count ?? 0)/\(last?.steps.count ?? 0)/\(results)/\(answer)/\(last?.duration != nil)"
             + "/\(waiting.count)/\(model.unsent[paneID]?.count ?? 0)/\(activity != nil)/\(agent?.status.rawValue ?? "")"
             // The cards under it: agents and commands at work, Claude's web tabs.
-            + "/\(model.showAgentStrip && AgentsCard.shows(agent) ? Helper.all(of: agent).count : 0)/\(windowID.map { model.atlast($0).usesTabs(chat: paneID) } ?? false)"
+            + "/\(model.showAgentStrip && AgentsCard.shows(paneID, model) ? Helper.all(in: paneID, model).count : 0)/\(windowID.map { model.atlast($0).usesTabs(chat: paneID) } ?? false)"
     }
 
     /// Once the new size has settled, to the very end: rows that came into view were only estimated until

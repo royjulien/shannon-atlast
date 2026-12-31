@@ -31,7 +31,7 @@ The first time, a card with 5 short steps covers the window. **Continue** goes o
    - **From Safari** brings bookmarks, history and passwords.
    - **Open links here** makes Shannon your browser. More on that below.
 4. **Make it feel like home**. Pick **Light**, **Dark** or **Like my Mac**, and where the tabs go. The window behind the card changes as you pick.
-5. **Know when it needs you**. This shows the circles you'll see beside your chats, and what each one means. Click **Allow** next to each thing you want, then **Send a test** to see a notification. Click **Start using Shannon**.
+5. **Know when it needs you**. This shows the circles you'll see beside your chats, and what each one means. Click **Allow** next to each thing you want. **Send a test** shows you a Mac notification. Click **Start using Shannon**.
 
 ![The first of the 5 first steps](../images/first-steps.webp)
 
@@ -49,7 +49,7 @@ macOS makes every app ask before it does certain things. You can say no to all o
 
 | Permission | What it's for | When it asks |
 | --- | --- | --- |
-| **Notifications** | Tells you when an AI is done or has a question | First steps |
+| **Notifications** | Tells you when an AI is done or has a question, while you can't see [Shannon's circle](../window/menu-bar.md) | First steps |
 | **Files and folders** | Lets your AI work in your Documents and Desktop | First steps |
 | **Microphone** | Calls, voice notes, and talking to your AI | The first time it's needed |
 | **Speech recognition** | Turns what you say into text | The first time it's needed |

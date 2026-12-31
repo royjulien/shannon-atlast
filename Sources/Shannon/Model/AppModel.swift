@@ -39,7 +39,7 @@ final class AppModel {
     private(set) var layout: AppLayout
 
     // Transient UI state (not persisted).
-    /// What's done or needs you in the other windows, and the card that tells it.
+    /// What works, asks and is done in every window, for the circle at the top of the Mac.
     let news = NewsWatch()
     /// What each window shows: the chat, a page, or both.
     var stages: [UUID: WindowStage] = [:]
@@ -1337,7 +1337,7 @@ final class AppModel {
         // A pane beside the one you're typing in, or the chat of the page you're on: its color, or the line
         // over the page, says enough. No banner.
         guard !isInFront(tab.id) else { return nil }
-        // In another window than the one you're in: that one shows it (NewsWatch).
+        // The circle at the top of the Mac says it.
         guard !news.tells(ofWindow: wid) else { return nil }
         // In a split tab, name the pane's own session so you know which one it is.
         return (tab.id, tab.isSplit ? agent.title ?? tab.displayTitle : tab.displayTitle,
@@ -1356,6 +1356,12 @@ final class AppModel {
             self.notifier?.post(.needsInput, tabID: tab, headline: self.question(ofPane: paneID) ?? "\((agent.ai ?? .claude).name) needs you",
                                 title: title, place: place, detail: agent.lastPrompt)
         }
+    }
+
+    /// A command it left running looks stuck. Where the circle can't say so, macOS does.
+    func tellStuck(_ paneID: UUID, _ command: CommandWatch.Stuck) {
+        guard let (wid, tab) = layout.location(ofPane: paneID), !isVisibleToUser(pane: paneID), !news.tells(ofWindow: wid) else { return }
+        notifier?.post(.needsInput, tabID: tab.id, headline: CommandWatch.Stuck.question, title: tab.displayTitle, place: project(ofTab: tab)?.name, detail: command.why)
     }
 
     /// How long after a resumed Claude shows up it's still starting up (loading, and slow
@@ -1589,7 +1595,7 @@ final class AppModel {
     func status(ofPane paneID: UUID, in tab: TerminalTab) -> PaneStatus {
         let agent = agents[paneID]
         if agent?.status == .waiting || AtlastHost.isAsking(chat: paneID) || claudeAsking.contains(paneID)
-            || unsent[paneID] != nil || pagesWaiting[paneID] != nil { return .needsYou }
+            || unsent[paneID] != nil || pagesWaiting[paneID] != nil || (agent?.status == .idle && CommandWatch.shared.stuck[paneID] != nil) { return .needsYou }
         // At work again is what counts, whatever it finished before.
         if agent?.status == .busy, !(attentionPanes.contains(paneID) && isComingBack(paneID)) { return .working }
         if attentionPanes.contains(paneID) { return rang(paneID, in: tab) ? .needsYou : .finished } // bell, or Claude done

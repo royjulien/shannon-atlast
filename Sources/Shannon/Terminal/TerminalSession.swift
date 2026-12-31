@@ -344,8 +344,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// The Claude process last seen here. Gone from the front isn't gone: it may be
     /// suspended or in another tmux window, and then it can still be resumed.
     private var lastAgentPID: pid_t = 0
-    /// What its Claude left running is only servers (KeepAwake).
-    var onlyServes: Bool { lastAgentPID > 0 && ProcessInspector.onlyServes(lastAgentPID) }
+    var claudeProcess: pid_t? { lastAgentPID > 0 ? lastAgentPID : nil }
     var agentStillRunning: Bool { lastAgentPID > 0 && kill(lastAgentPID, 0) == 0 }
 
     var onChange: ((TerminalSession) -> Void)?
@@ -867,7 +866,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             if let v = inherited[key] { env[key] = v }
         }
         #if DEBUG
-        if FirstRunCopy.standIns { env["ZDOTDIR"] = inherited["ZDOTDIR"] }
+        // A test copy with stand-in AIs: its shells find those, never the real ones.
+        if inherited["SHANNON_AI_HOME"] != nil, let own = inherited["ZDOTDIR"] { env["ZDOTDIR"] = own }
         #endif
         env["HOME"] = Self.homeDirectory
         env["USER"] = env["USER"] ?? NSUserName()

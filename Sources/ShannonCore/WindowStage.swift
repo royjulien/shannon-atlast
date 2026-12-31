@@ -142,11 +142,11 @@ public struct WindowStage: Equatable, Sendable, Codable {
 
 /// The one line above the message field: what Claude needs, the most urgent first.
 public enum AttentionKind: Int, Comparable, Sendable {
-    case nothing, done, working, waiting, question
+    case nothing, done, stuck, working, waiting, question
     public static func < (a: AttentionKind, b: AttentionKind) -> Bool { a.rawValue < b.rawValue }
 
-    public static func pick(question: Bool, waiting: Bool, working: Bool, done: Bool) -> AttentionKind {
-        question ? .question : waiting ? .waiting : working ? .working : done ? .done : .nothing
+    public static func pick(question: Bool, waiting: Bool, working: Bool, stuck: Bool = false, done: Bool) -> AttentionKind {
+        question ? .question : waiting ? .waiting : working ? .working : stuck ? .stuck : done ? .done : .nothing
     }
 }
 

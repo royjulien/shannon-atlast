@@ -38,18 +38,16 @@ Blue goes away when you open the chat. If you quit before you read it, it's stil
 
 ## Get told when it's done
 
-When you can't see a chat, Shannon tells you two things with a notification:
+When you can't see a chat, the circle at the top of your Mac tells you two things:
 
-- It's done. This one makes no sound, unless you turn on a soft one: click the bell at the foot of the sidebar, then **Sound off**.
-- It has a question. This one has a sound, and shows the question.
+- It has a question. The question shows beside the circle. Click it to answer right there.
+- It's done. How its answer starts shows for 6 seconds. Then it waits in the list under the circle.
 
-Under it are the chat's name and what you had asked. Click it to go to that chat. A chat has one notification at a time: the new one takes the place of the old.
+It works in every app and every profile. [The circle at the top of your Mac](menu-bar.md) has all it can say, and how to turn on a soft sound.
 
-While you're in another window of Shannon, a card at the foot of its sidebar tells you instead. The bell there lists your last 10. See [The sidebar](sidebar.md).
+When the circle can't be seen, because another app fills the screen, you get a Mac notification instead. Turn those on in **Settings › Permissions**.
 
-You get none for the chat in front of you, nor for a schedule that's done. The number on Shannon's icon in the Dock is how many chats are waiting for you.
-
-No notifications? Turn them on in **Settings › Permissions**.
+You're told nothing about the chat in front of you, nor about a schedule that's done. The number on Shannon's icon in the Dock is how many chats are waiting for you.
 
 ## Name it
 

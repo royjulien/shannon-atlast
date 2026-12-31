@@ -21,7 +21,11 @@ struct ShannonApp: App {
             .preferredColorScheme(look.scheme(link.list?.look))
             .overlay { if lock.covers(phase) { LockView(lock: lock) } }
             // The code, seen with the Camera app. A link in a web page can't take you from your own Mac to another.
-            .onOpenURL { if link.pair == nil || link.isGone { link.connect(to: $0.absoluteString) } }
+            // From the Dynamic Island, to the chat that asks.
+            .onOpenURL { url in
+                if url.host() == "chat" { if link.pair != nil { link.cameFor = .init(state: .needsYou, chat: UUID(uuidString: url.lastPathComponent)) }; return }
+                if link.pair == nil || link.isGone { link.connect(to: url.absoluteString) }
+            }
             .onChange(of: phase, initial: true) { _, phase in
                 lock.phase(phase)
                 link.isActive = phase == .active
@@ -34,6 +38,7 @@ final class Delegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNot
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         SignInShelf.finishForgetting()
+        AnswerIntent.give = { await MacLink.shared.answerFromOutside(.pick(chat: $0, question: $1, option: $2, label: $3)) }
         if MacLink.shared.pair != nil { application.registerForRemoteNotifications() }
         return true
     }
@@ -46,8 +51,24 @@ final class Delegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNot
     /// With the app open, the chats show it already.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([]) }
 
+    /// You opened it, or answered right there.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        MacLink.shared.cameFor = CloudRoad.News(rawValue: response.notification.request.content.categoryIdentifier) == .done ? .done : .needsYou
+        let content = response.notification.request.content, link = MacLink.shared
+        func id(_ key: String) -> UUID? { (content.userInfo[key] as? String).flatMap(UUID.init) }
+        let chat = id("chat")
+        if let chat, let question = id("question") {
+            var what: Order.What?
+            if let written = response as? UNTextInputNotificationResponse {
+                let words = written.userText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !words.isEmpty { what = .answer(chat: chat, question: question, words) }
+            } else if let option = response.actionIdentifier.split(separator: " ").last.flatMap({ Int($0) }), response.actionIdentifier.hasPrefix("pick "), let label = (content.userInfo["labels"] as? [String: String])?[String(option)] {
+                what = .pick(chat: chat, question: question, option: option, label: label)
+            }
+            if let what { Task { await link.answerFromOutside(what); done() }; return }
+        }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            link.cameFor = .init(state: CloudRoad.Kind(rawValue: content.categoryIdentifier) == .done ? .done : .needsYou, chat: chat)
+        }
         done()
     }
 }

@@ -26,27 +26,72 @@ enum ProcessInspector {
         return out
     }
 
-    /// The shells a Claude left running are all servers: each has something in it that listens for connections.
-    /// (Claude Code starts each of its shells with a snapshot of yours; its other children are its tools.)
-    static func onlyServes(_ claude: pid_t) -> Bool {
-        let shells = children(of: claude).filter { arguments(of: $0)?.contains { $0.contains("/shell-snapshots/") } == true }
-        return !shells.isEmpty && shells.allSatisfy { listens($0) }
+    /// The commands a Claude runs or left running: it starts each in a shell with a snapshot of yours. Its other children
+    /// are its tools.
+    static func claudeShells(_ claude: pid_t) -> [pid_t] { children(of: claude).filter(isClaudeShell) }
+
+    static func isClaudeShell(_ pid: pid_t) -> Bool { arguments(of: pid)?.contains { $0.contains("/shell-snapshots/") } == true }
+
+    /// A process and all it started, itself first.
+    static func family(of pid: pid_t, depth: Int = 0) -> [pid_t] {
+        guard pid > 0, depth < 12 else { return [] }
+        return [pid] + children(of: pid).flatMap { family(of: $0, depth: depth + 1) }
+    }
+
+    /// The processor time it has used, in nanoseconds.
+    static func work(of pid: pid_t) -> UInt64 {
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return 0 }
+        // Counted in the processor's own ticks.
+        return UInt64(Double(info.pti_total_user + info.pti_total_system) * Self.tick)
+    }
+    private static let tick: Double = {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return Double(base.numer) / Double(max(1, base.denom))
+    }()
+
+    /// The file it prints to.
+    static func standardOutput(of pid: pid_t) -> String? {
+        var info = vnode_fdinfowithpath()
+        let size = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+        guard proc_pidfdinfo(pid, 1, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { return nil }
+        let path = withUnsafePointer(to: &info.pvip.vip_path) {
+            $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+        }
+        return path.isEmpty ? nil : path
+    }
+
+    /// It listens for connections, or has one: to another computer, or to a program by its address on this Mac (Docker).
+    static func talks(_ pid: pid_t) -> Bool {
+        sockets(of: pid).contains { info in
+            switch Int(info.psi.soi_kind) {
+            case SOCKINFO_TCP: info.psi.soi_proto.pri_tcp.tcpsi_state != Int32(TSI_S_CLOSED)
+            case SOCKINFO_IN: info.psi.soi_proto.pri_in.insi_fport != 0
+            case SOCKINFO_UN: withUnsafeBytes(of: info.psi.soi_proto.pri_un.unsi_caddr.ua_sun.sun_path) { $0.first != 0 }
+            default: false
+            }
+        }
+    }
+
+    private static func sockets(of pid: pid_t) -> [socket_fdinfo] {
+        let bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard bytes > 0 else { return [] }
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(bytes) / MemoryLayout<proc_fdinfo>.stride)
+        let got = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, bytes) }
+        return fds.prefix(max(0, Int(got)) / MemoryLayout<proc_fdinfo>.stride).compactMap { fd in
+            guard fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) else { return nil }
+            var info = socket_fdinfo()
+            let size = Int32(MemoryLayout<socket_fdinfo>.size)
+            return proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size ? info : nil
+        }
     }
 
     /// A process, or one it started, listens on a TCP port.
     static func listens(_ pid: pid_t, depth: Int = 0) -> Bool {
         guard pid > 0, depth < 6 else { return false }
-        let bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-        if bytes > 0 {
-            var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(bytes) / MemoryLayout<proc_fdinfo>.stride)
-            let got = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, bytes) }
-            for fd in fds.prefix(Int(got) / MemoryLayout<proc_fdinfo>.stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
-                var info = socket_fdinfo()
-                let size = Int32(MemoryLayout<socket_fdinfo>.size)
-                guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size else { continue }
-                if info.psi.soi_kind == Int32(SOCKINFO_TCP), info.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) { return true }
-            }
-        }
+        if sockets(of: pid).contains(where: { $0.psi.soi_kind == Int32(SOCKINFO_TCP) && $0.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) }) { return true }
         return children(of: pid).contains { listens($0, depth: depth + 1) }
     }
 

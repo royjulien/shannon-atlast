@@ -31,8 +31,6 @@ struct WindowContentView: View {
         let atlast = model.atlast(windowID)
         layout(atlast)
             .overlay(alignment: .topLeading) { if peeking, narrow, model.tabsOnLeft { peek } }
-            .overlay { ElsewhereCard(windowID: windowID, model: model) }
-            .overlay { NewsListLayer(windowID: windowID, model: model) }
             .overlay(alignment: .top) { ClaudeAccountCard(model: model).padding(.top, 100) }
             .overlay { TourCard(windowID: windowID, model: model) }
             // Under the browser's own sheets: importing from Chrome opens one over it. Away on a page it sent you to,
@@ -236,6 +234,7 @@ struct WindowContentView: View {
     @ViewBuilder private func panelButton(_ room: Room, inset: CGFloat) -> some View {
         let stage = model.stage(windowID), open = room.panel != .none
         HStack(spacing: 8) {
+            BarCapsule(windowID: windowID, model: model)
             if stage.place == nil, !secret {
                 if !open || room.panel == .whole { Rectangle().fill(.look(Look.fieldEdge)).frame(width: 1, height: 16).padding(.leading, 2) }
                 let project = model.panelProject(in: windowID)
@@ -245,10 +244,9 @@ struct WindowContentView: View {
             }
             // At the foot of the sidebar when there is one.
             if !model.tabsOnLeft {
-                ElsewhereTile(windowID: windowID, model: model, box: Look.target)
+                OtherProfileTiles(windowID: windowID, model: model, box: Look.target)
                 StarTile(box: Look.target)
                 UpdateTile(box: Look.target)
-                NewsBell(windowID: windowID, model: model)
                 LookIcon("sliders", "Settings", keys: "⌘,", size: 15) { SettingsPanel.shared.toggle(windowID: windowID, model: model) }
             }
         }

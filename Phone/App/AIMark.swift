@@ -37,8 +37,8 @@ struct ChatCircle: View {
     var runsOn = false
     var size: CGFloat = 16
 
-    init(_ chat: ChatList.Chat, in list: ChatList?, size: CGFloat = 16) {
-        state = chat.state
+    init(_ chat: ChatList.Chat, in list: ChatList?, as now: ChatState? = nil, size: CGFloat = 16) {
+        state = now ?? chat.state
         ai = chat.ai != list?.usualAI && AIMark.knows(chat.ai) ? chat.ai : nil
         runsOn = chat.runsOn == true
         self.size = size

@@ -1,3 +1,4 @@
+import UserNotifications
 import SwiftUI
 
 /// Something you opened in the app: a link from a chat, a page or design it made, a file it wrote.
@@ -333,6 +334,25 @@ final class Tried {
             guard words.count > 1 else { continue }
             if words[1] == "page", words.count > 2 { way.shown = .page(Opened(words[2], chat: words.count > 3 ? UUID(uuidString: words[3]) : way.path.last)) }
             if words[1] == "fold", words.count > 2 { link.folds.toggle(words[2], onMac: link.list?.folds[words[2]] ?? false) }
+            if words[1] == "place", words.count > 2, let place = Place(rawValue: words[2]) { way.home(); way.place = place }
+            if words[1] == "card", words.count > 2 { NotificationCenter.default.post(name: .init("tried.card"), object: UUID(uuidString: words[2])) }
+            if words[1] == "asks", words.count > 2, let id = UUID(uuidString: words[2]) { link.pretend(id, asks: true) }
+            if words[1] == "done", words.count > 2, let id = UUID(uuidString: words[2]) { link.pretend(id, asks: false) }
+            if words[1] == "all" { way.home(); way.showsAll = true }
+            if words[1] == "news", words.count > 2 { NotificationCenter.default.post(name: .init("tried.news"), object: words[2]) }
+            if words[1] == "profile" { UserDefaults.standard.set(words.count > 2 ? words[2] : "", forKey: "profile") }
+            if words[1] == "answer", words.count > 3, let id = UUID(uuidString: words[2]), let question = link.list?.chats.first(where: { $0.id == id })?.question, let option = question.options.first(where: { String($0.id) == words[3] }) {
+                link.give(.pick(chat: id, question: question.id, option: option.id, label: option.label))
+            }
+            if words[1] == "start", words.count > 2 { link.give(.start(project: link.list?.projects.first?.id, profile: nil, ai: "claude", words.dropFirst(2).joined(separator: " "), photos: [])) }
+            // What NewsService makes of iCloud's notification, which doesn't come in the Simulator: in three seconds, for when the app is away.
+            if words[1] == "note", words.count > 3, let id = UUID(uuidString: words[3]), let list = link.list, let chat = list.chats.first(where: { $0.id == id }) {
+                let content = UNMutableNotificationContent()
+                content.categoryIdentifier = (words[2] == "done" ? CloudRoad.Kind.done : .needsYou).rawValue
+                await News(words[2] == "done", chat, in: list).put(in: content, hides: words.count > 4)
+                try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
+            }
+            if words[1] == "back" { way.home() }
             if words[1] == "disconnect" { link.disconnect() }
             if words[1] == "link", words.count > 2, let url = URL(string: words[2]) { _ = way.open(url) }
             if words[1] == "chat", words.count > 2, let id = UUID(uuidString: words[2]) { way.go(to: id) }

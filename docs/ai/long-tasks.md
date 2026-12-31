@@ -39,7 +39,7 @@ What counts as work:
 - A command you started with **Run in terminal**.
 - A Claude chat that wakes itself up later, as with `/loop`.
 
-What doesn't: a chat that waits for your answer, a server that only runs, or a plain terminal. About 2 minutes after the last work ends, your Mac can sleep again.
+What doesn't: a chat that waits for your answer, a server that only runs, a command that [looks stuck](helpers.md), or a plain terminal. About 2 minutes after the last work ends, your Mac can sleep again.
 
 It works on battery too. Two things still put your Mac to sleep: closing the lid, and an empty battery.
 

@@ -33,14 +33,14 @@ enum Helper: Identifiable, Equatable {
     /// The chat itself waits for it.
     var holdsChat: Bool { if case .agent(let a) = self { a.status == .running && !a.background } else { false } }
 
-    /// All of a chat's: agents, tasks no agent has taken yet, commands, workflows and monitors.
-    static func all(of agent: AgentSnapshot?) -> [Helper] {
-        guard let usage = agent?.usage else { return [] }
+    /// All of a chat's: agents, tasks no agent has taken yet, commands (an agent's too), workflows and monitors.
+    @MainActor static func all(in pane: UUID, _ model: AppModel) -> [Helper] {
+        guard let usage = model.agents[pane]?.usage else { return [] }
         // Launched by this Claude, or finished before it: one it resumed over never reports back.
         let agents = usage.subagents.filter { !usage.isStale($0) }
         let planned = usage.savvyFlow.flatMap { $0.isFinished ? nil : $0.planned(started: agents.map(\.description)) } ?? []
         return agents.map(Helper.agent) + planned.map { .planned($0.number, $0.task) }
-            + usage.shells.filter { !usage.isStale($0) }.map(Helper.shell)
+            + usage.shells.filter { !usage.isStale($0) }.map(Helper.shell) + (CommandWatch.shared.unlisted[pane] ?? []).map(Helper.shell)
             + usage.tasks.filter { $0.running && !usage.isStale($0) }.map(Helper.task)
     }
 
@@ -75,8 +75,8 @@ struct AgentsCard: View {
     private static let few = 6
 
     /// Shows while something works or is planned, and until the answer to what they found is in.
-    static func shows(_ agent: AgentSnapshot?) -> Bool {
-        let helpers = Helper.all(of: agent)
+    static func shows(_ pane: UUID, _ model: AppModel) -> Bool {
+        let helpers = Helper.all(in: pane, model), agent = model.agents[pane]
         if helpers.contains(where: { $0.state == .working || $0.state == .planned }) { return true }
         guard agent?.status == .busy, let asked = agent?.usage?.lastPromptAt else { return false }
         return helpers.contains { helper in
@@ -89,7 +89,7 @@ struct AgentsCard: View {
     }
 
     var body: some View {
-        let agent = model.agents[paneID], helpers = Helper.all(of: agent)
+        let agent = model.agents[paneID], helpers = Helper.all(in: paneID, model)
         let flow = agent?.usage?.savvyFlow.flatMap { model.dismissedSavvyFlows[paneID] == $0.title ? nil : $0 }
         // Those at work first, when there are too many to show.
         let shown = all || helpers.count <= Self.few + 1 ? helpers
@@ -144,7 +144,7 @@ struct AgentStrip: View {
     }
 
     var body: some View {
-        let agent = model.agents[paneID], helpers = Helper.all(of: agent)
+        let agent = model.agents[paneID], helpers = Helper.all(in: paneID, model)
         let collapsed = model.collapsedAgentStrips.contains(paneID)
         VStack(spacing: 0) {
             Button { withAnimation(.snappy) { model.toggleAgentStrip(paneID) } } label: {
@@ -190,6 +190,8 @@ struct HelperRow: View {
     let transcriptPath: String?
     var scale: CGFloat = 1
     static let height: CGFloat = 48
+    /// You stopped it, and it isn't gone yet.
+    @State private var stopping = false
 
     @State private var feed: SubagentFeed?
     @State private var output: ShellOutput?
@@ -197,6 +199,23 @@ struct HelperRow: View {
     @State private var open = false
 
     var body: some View {
+        HStack(spacing: 0) {
+            row
+            if case .shell(let shell) = helper, shell.status == .running {
+                LookIcon("stop.fill", "Stop this command", size: 11) { stop(shell) }.disabled(stopping).padding(.trailing, 8)
+            }
+        }
+        .background(.look(Look.on).opacity(hovering && opens ? 1 : 0))
+        .onHover { hovering = $0 }
+    }
+
+    private func stop(_ shell: ClaudeShell) {
+        stopping = true
+        CommandWatch.shared.stop(shell)
+        Task { try? await Task.sleep(for: .seconds(6)); stopping = false }
+    }
+
+    private var row: some View {
         Button { open = true } label: {
             HStack(spacing: 11) {
                 mark.frame(width: 14 * scale)
@@ -210,18 +229,16 @@ struct HelperRow: View {
             }
             .padding(.horizontal, 12)
             .frame(height: Self.height * scale)
-            .background(.look(Look.on).opacity(hovering && opens ? 1 : 0))
             .contentShape(.rect)
         }
         .buttonStyle(.pointer)
         .disabled(!opens)
-        .onHover { hovering = $0 }
         .help(help)
         .accessibilityElement(children: .combine)
         .popover(isPresented: $open, arrowEdge: .top) {
             switch helper {
             case .agent(let agent): if let transcriptPath { SubagentPopover(agent: agent, transcriptPath: transcriptPath) }
-            case .shell(let shell): if let output { ShellPopover(shell: shell, output: output) }
+            case .shell(let shell): if let output { ShellPopover(shell: shell, output: output, stopping: stopping) { stop(shell) } }
             case .task, .planned: EmptyView()
             }
         }
@@ -304,6 +321,8 @@ struct HelperRow: View {
             }
             return agent.status == .failed ? "Failed" : "Done"
         case .shell(let shell):
+            if stopping, shell.status == .running { return "Stopping" }
+            if shell.status == .running, let stuck = CommandWatch.shared.stuck.values.first(where: { $0.shell.id == shell.id }) { return "Looks stuck. Quiet for \(QuietCommands.words(stuck.quiet))" }
             let line = output?.last ?? (shell.description == shell.command ? nil : shell.command)
             let end: String? = switch shell.status {
             case .running, .completed: nil

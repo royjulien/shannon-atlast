@@ -16,6 +16,8 @@ public struct Parcel: Codable, Equatable, Sendable {
 
     /// The pages there are.
     public static let list = "list", talk = "talk", here = "here", places = "places", pictures = "pictures", film = "film", sight = "sight", view = "view", signIns = "signins"
+    /// One for each notification, with an id after it.
+    public static let note = "note-"
     /// The Mac's own: iCloud shows it these again.
     public static let fromMac: Set<String> = [list, talk, places, pictures, film, sight, view, signIns]
 }

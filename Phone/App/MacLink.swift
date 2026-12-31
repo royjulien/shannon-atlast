@@ -42,7 +42,8 @@ final class MacLink {
     /// The chat a new one became.
     private(set) var started: UUID?
     /// From a notification: the chat it was about opens.
-    var cameFor: ChatState?
+    struct Came: Equatable { var state: ChatState, chat: UUID? }
+    var cameFor: Came?
 
     var isActive = false { didSet { if isActive != oldValue { isActive ? wake() : rest() } } }
     /// The chat on screen.
@@ -105,6 +106,7 @@ final class MacLink {
     private func act(_ order: Order) {
         func change(_ chat: UUID, _ state: ChatState, _ change: (inout Talk) -> Void) {
             guard let i = list?.chats.firstIndex(where: { $0.id == chat }) else { return }
+            if list?.chats[i].state != state { list?.chats[i].at = Date() }
             list?.chats[i].state = state
             if state != .needsYou { list?.chats[i].question = nil; list?.chats[i].asks = nil }
             var talk = talks[chat] ?? Talk(chat: chat)
@@ -112,6 +114,8 @@ final class MacLink {
             (talk.doing, talk.since) = state == .working ? ("Thinking", Date()) : (nil, nil)
             change(&talk)
             talks[chat] = talk
+            list?.chats[i].doing = talk.doing
+            if case .said(let words, _) = talk.parts.last?.kind { list?.chats[i].said = AnswerWords.plain([words]) }
         }
         func part(_ kind: Talk.Kind) -> Talk.Part { .init(id: UUID().uuidString, kind) }
         func finish(_ chat: UUID, _ words: String) {
@@ -159,6 +163,18 @@ final class MacLink {
     }
 
     #if DEBUG
+    /// In the example: a chat asks something, or is done.
+    func pretend(_ chat: UUID, asks: Bool) {
+        guard isDemo, let i = list?.chats.firstIndex(where: { $0.id == chat }) else { return }
+        list?.chats[i].at = Date()
+        list?.chats[i].state = asks ? .needsYou : .done
+        if asks {
+            let question = Talk.Question(id: UUID(), title: "Which of the three should I order from?", options: [.init(id: 1, label: "Northfield"), .init(id: 2, label: "Benton Mills")], takesWords: true)
+            list?.chats[i].question = question
+            list?.chats[i].asks = question.title
+        }
+    }
+
     private func grow() {
         guard let chat = Demo.growing else { return }
         // It comes a moment after you open the chat, as from the Mac.
@@ -223,6 +239,7 @@ final class MacLink {
         joining = nil
         pair = new
         Self.shelf.save([new])
+        shareKey()
         UIApplication.shared.registerForRemoteNotifications()
         sayHere()
         if let cloud { Task { try? await cloud.listen(as: .phone); await notify() } }
@@ -246,6 +263,7 @@ final class MacLink {
     }
 
     private func forget() {
+        let wasDemo = isDemo
         end()
         (isConnecting, joining) = (false, nil)
         if !isDemo { Self.shelf.save([]); store.clear() }
@@ -258,6 +276,7 @@ final class MacLink {
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
         (queue, recent, told, newest) = (OrderQueue(), [:], [], Newest())
         (isGone, trouble, started, chat, hereSent, askedAt, headed) = (false, nil, nil, nil, nil, nil, nil)
+        if !wasDemo { shareKey(); showOutside(); UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
     }
 
     // MARK: Being there
@@ -267,8 +286,10 @@ final class MacLink {
         // Back from iOS's question about the Wi-Fi, most often: what was tried before the answer came to nothing.
         if let joining { patience = Self.patience; return begin(joining.pair) }
         guard let pair else { return }
+        shareKey()
         begin(pair)
         sayHere()
+        showOutside()
     }
 
     private func rest() {
@@ -295,12 +316,7 @@ final class MacLink {
     private func begin(_ pair: Pair) {
         end()
         if Self.hasCloud { cloud = CloudRoad(pair: pair.id) }
-        let finder = NearFinder(at: Self.fixed, hello: { [weak self] in self?.hello(pair) }, accepts: { (try? pair.open(ChatList.self, $0, from: .mac)) != nil })
-        finder.onUp = { [weak self] _ in self?.reach = .near; self?.sayHere() }
-        finder.onDown = { [weak self] in if self?.reach == .near { self?.reach = .looking }; self?.headed?.near = nil; self?.askedAt = Date() }
-        finder.onParcel = { [weak self] in self?.got($0, pair) }
-        finder.start()
-        self.finder = finder
+        find(pair)
         askedAt = Date()
         loop = Task { [weak self] in
             var looked = Date.distantPast, joined = false
@@ -309,7 +325,7 @@ final class MacLink {
                 sayHereIfDue()
                 await pushOrders(force: false)
                 // Near, nothing comes by iCloud that isn't here already.
-                if finder.line == nil, Date().timeIntervalSince(looked) > 1.8, Date() > waitsUntil { looked = Date(); await look(pair) }
+                if finder?.line == nil, Date().timeIntervalSince(looked) > 1.8, Date() > waitsUntil { looked = Date(); await look(pair) }
                 watchForSilence()
                 expire()
                 try? await Task.sleep(for: .milliseconds(300))
@@ -342,6 +358,8 @@ final class MacLink {
         if cloud == nil { cloud = CloudRoad(pair: pair.id) }
         await look(pair)
         flush()
+        await IslandKeeper.shared.look(self)
+        await clearNews()
         return list != before
     }
 
@@ -376,6 +394,16 @@ final class MacLink {
         here.sight = sight.asked
         here.signIns = signIns.wanted
         return try? pair.page(Parcel.here, here, from: .phone, number: number)
+    }
+
+    /// Its Mac on the Wi-Fi.
+    private func find(_ pair: Pair) {
+        let finder = NearFinder(at: Self.fixed, hello: { [weak self] in self?.hello(pair) }, accepts: { (try? pair.open(ChatList.self, $0, from: .mac)) != nil })
+        finder.onUp = { [weak self] _ in self?.reach = .near; self?.sayHere() }
+        finder.onDown = { [weak self] in if self?.reach == .near { self?.reach = .looking }; self?.headed?.near = nil; self?.askedAt = Date() }
+        finder.onParcel = { [weak self] in self?.got($0, pair) }
+        finder.start()
+        self.finder = finder
     }
 
     func sayHere() {
@@ -425,7 +453,7 @@ final class MacLink {
             guard let new = try? pair.open(ChatList.self, parcel, from: .mac) else { return }
             if isConnecting { connected(pair) }
             guard newest.takes(parcel.name, parcel.number) else { return }
-            if list != new { list = new; folds.hear(new) }
+            if list != new { list = new; folds.hear(new); showOutside() }
             isGone = false
             // It has read what this phone said last, or nearly: it's awake.
             if finder?.line != nil { reach = .near; askedAt = nil }
@@ -541,7 +569,8 @@ final class MacLink {
 
     // MARK: Orders
 
-    func give(_ what: Order.What) {
+    @discardableResult
+    func give(_ what: Order.What) -> UUID {
         let order = queue.add(what)
         recent[order.id] = order
         switch what {
@@ -559,9 +588,73 @@ final class MacLink {
             showPlaces()
         case .leave: break
         }
-        if isDemo { return act(order) }
+        if isDemo { act(order); return order.id }
         save(orders: true)
         if let line = finder?.line, queue.first?.id == order.id, let pair, let parcel = try? pair.order(order) { headed = (order.id, Date(), nil); line.send(parcel) }
+        showOutside()
+        return order.id
+    }
+
+    /// An answer from a notification or the Dynamic Island, with the app closed: it stays awake until the Mac has it, or
+    /// says that it doesn't.
+    func answerFromOutside(_ what: Order.What) async {
+        guard let pair, let chat = Order(number: 0, what).chat else { return }
+        if cloud == nil, Self.hasCloud { cloud = CloudRoad(pair: pair.id) }
+        let id = give(what), started = Date()
+        var isWaiting: Bool { queue.waiting.contains { $0.id == id } }
+        answering += 1
+        while isWaiting, Date().timeIntervalSince(started) < 20 {
+            // At home the Wi-Fi is quicker, and does without iCloud. Opened meanwhile, the app looks by itself.
+            if finder == nil, !isActive { find(pair) }
+            await pushOrders(force: true)
+            if finder?.line == nil { await look(pair) }
+            for _ in 0..<5 where isWaiting { try? await Task.sleep(for: .milliseconds(300)) }
+        }
+        answering -= 1
+        if answering == 0, !isActive { finder?.stop(); finder = nil; reach = .looking }
+        flush()
+        // Else it goes when the Mac is there again: it waits in the queue.
+        guard !isActive, let problem = problems[chat] else { return }
+        let words = UNMutableNotificationContent()
+        (words.title, words.body, words.userInfo) = ("Your answer wasn’t given", problem, ["chat": chat.uuidString])
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id.uuidString, content: words, trigger: nil))
+    }
+
+    @ObservationIgnored private var answering = 0
+
+    /// What shows outside the app: the Dynamic Island, and the notifications that are over.
+    func showOutside() {
+        guard outside == nil else { outsideAgain = true; return }
+        outside = Task {
+            repeat {
+                outsideAgain = false
+                await IslandKeeper.shared.look(self)
+                await clearNews()
+                try? await Task.sleep(for: .seconds(1))
+            } while outsideAgain
+            outside = nil
+        }
+    }
+    @ObservationIgnored private var outside: Task<Void, Never>?
+    @ObservationIgnored private var outsideAgain = false
+
+    /// Answered or read somewhere else: its notification has nothing more to say.
+    private func clearNews() async {
+        guard let list, !isDemo else { return }
+        let center = UNUserNotificationCenter.current()
+        let over = await center.deliveredNotifications().filter { note in
+            guard let chat = (note.request.content.userInfo["chat"] as? String).flatMap(UUID.init), note.date < Date().addingTimeInterval(-20) else { return false }
+            let state = list.chats.first { $0.id == chat }.map { self.state(of: $0) }
+            return state != .needsYou && state != .done
+        }
+        if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map(\.request.identifier)) }
+    }
+
+    /// For the helper that reads the notifications.
+    func shareKey() {
+        guard !isDemo else { return }
+        let key = pair.map { NewsKey(pair: $0, hides: Lock.shared.isOn) }
+        if NewsKey.load() != key { NewsKey.keep(key) }
     }
 
     /// Not sent yet: taken back.
@@ -596,11 +689,12 @@ final class MacLink {
     @ObservationIgnored @AppStorage("tellsNeedsYou") var tellsNeedsYou = true
     @ObservationIgnored @AppStorage("tellsDone") var tellsDone = true
 
-    /// iCloud sends them, so they come with the app closed. They say no more than this: iCloud can't be told a secret.
+    /// iCloud sends them, so they come with the app closed. They say no more than this, since iCloud can't be told a secret; on this
+    /// iPhone, `NewsService` puts in what it's about.
     func notify() async {
         guard let cloud, pair != nil else { return }
         let allowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
-        var words: [CloudRoad.News: String] = [:]
+        var words: [CloudRoad.Kind: String] = [:]
         if allowed, tellsNeedsYou { words[.needsYou] = "A chat needs you" }
         if allowed, tellsDone { words[.done] = "A chat is done" }
         try? await cloud.subscribe(words)

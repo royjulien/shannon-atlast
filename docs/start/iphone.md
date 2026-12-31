@@ -23,19 +23,21 @@ Want to look around first? Press **See an Example First**. Nothing in it is real
 
 | Place | What's there |
 | --- | --- |
-| **Chats** | All your chats, by project. One that needs you is on top. A yes or no question has its buttons right there |
+| **Chats** | One chat at a time, on a card. Swipe for the next one |
 | **Library** | The pages, designs and docs your chats made. Press one to open or share it |
 | **Videos** | The videos your chats made. Your Mac makes a smaller copy and sends it |
 | **Design** | Say what to draw, and Claude starts on your Mac |
 | **Scheduled** | Your routines: when each runs, how it went, and run, pause or change it |
 
-**Chats** looks like the sidebar on your Mac: the same projects and groups, pinned chats first, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
+A card says what the chat last told you, and what it asks. Answer with the buttons at the foot, or write a line. The chats that need you come first, then those that are done, those at work, and the last ones you were in.
+
+**All chats** at the top left is the whole list. It looks like the sidebar on your Mac: the same projects and groups, pinned chats first, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
 
 Rather have it another way? In the app's settings, **Look** can follow your iPhone or stay light or dark, and **Text and rows sized as on my Mac** can be off.
 
 Press `+` for a new chat. You pick the project and the AI, and you can add photos.
 
-The circle at the top right is your account: how much of your plan is used, which browser profile's chats you see, Claude's plugins, and the app's settings.
+The picture at the top right is your account: how much of your plan is used, which browser profile's chats you see, Claude's plugins, and the app's settings.
 
 If your AI gives you a command to run, like one that starts with `npm`, press **Run on my Mac**. It runs there, and your AI hears how it went.
 
@@ -56,9 +58,16 @@ The 3 dots at the top have **Desktop Size**, **Share** and **Open in Safari**.
 
 ## Get told
 
-In the app's settings, turn on **When a chat needs you** or **When a chat is done**. The notification only says that much. It never shows what's in the chat.
+While you're in the app, a small circle at the top right shows how your chats are doing, as on your Mac. It's yellow with a number when chats need you, blue when one is done and orange while they work. It isn't there when nothing goes on. Press it to answer right there.
 
-You can also have the app ask for Face ID each time you open it.
+For when you're out of the app, press **Turn On Notifications** in its settings. They come once you've been away from your Mac for a minute.
+
+- **A chat needs you**: the notification has its name and its question. Hold it to answer, without opening the app. If the question is too long to show whole, there are no buttons: press it to read the rest first.
+- **A chat is done**: it waits in the list with how the answer starts. It makes no sound and doesn't light the screen.
+
+**In the Dynamic Island** shows how many chats need you or work once you leave the app, also on the Lock Screen. Hold it for the question and its answers. It starts when you leave the app, and iOS decides how often it's brought up to date after that.
+
+With **Ask for Face ID** on, notifications and the Dynamic Island only say that a chat needs you, not which one or what it asks.
 
 ## Who can read it
 

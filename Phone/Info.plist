@@ -32,6 +32,10 @@
 	<string>To show your chats only to you.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To talk to your Mac directly when you’re on the same Wi-Fi. It’s faster than through iCloud.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>ShannonNewsGroup</key>
+	<string>$(AppIdentifierPrefix)com.julienroy.shannon.phone.news</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Jost.ttf</string>

@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.windows = self
         model.notifier = Notifier(model: model)
         model.news.start(model)
+        MenuBarCircle.shared.start(model)
         NSApp.mainMenu = MainMenu.build(target: self)
         Updater.shared.start()
         AtlastHost.setProfileKeeper(model)
@@ -126,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         RoutineBook.shared.start(model)
         KeepAwake.shared.start(model)
+        CommandWatch.shared.start(model)
         PhoneDesk.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
         VideoShelf.shared.start(folder: model.supportFolder)

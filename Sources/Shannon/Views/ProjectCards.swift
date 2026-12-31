@@ -326,6 +326,7 @@ struct ProjectRail: View {
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity)
             }
+            OtherProfileTiles(windowID: windowID, model: model)
             VStack(spacing: 2) {
                 Rectangle().fill(.look(Look.hairline)).frame(width: 28, height: 1).padding(.bottom, 4)
                 ForEach(WindowStage.Place.allCases, id: \.self) { place in
@@ -334,10 +335,8 @@ struct ProjectRail: View {
                     }
                 }
             }
-            ElsewhereTile(windowID: windowID, model: model)
             StarTile()
             UpdateTile()
-            NewsBell(windowID: windowID, model: model)
             SettingsButton(windowID: windowID, model: model).padding(.bottom, 12)
         }
         .padding(.top, floats ? 8 : 4)

@@ -73,6 +73,7 @@ struct WordsField: UIViewRepresentable {
     @Binding var text: String
     let turn: Int
     let name: String
+    var isWriting: Binding<Bool>?
     private static let mostLines: CGFloat = 7
 
     func makeUIView(context: Context) -> Box { let box = Box(); box.renew(context.coordinator); return box }
@@ -119,6 +120,8 @@ struct WordsField: UIViewRepresentable {
         var field: WordsField
         var turn: Int
         init(_ field: WordsField) { self.field = field; turn = field.turn }
+        func textViewDidBeginEditing(_ view: UITextView) { field.isWriting?.wrappedValue = true }
+        func textViewDidEndEditing(_ view: UITextView) { field.isWriting?.wrappedValue = false }
         func textViewDidChange(_ view: UITextView) { field.text = view.written }
     }
 }
