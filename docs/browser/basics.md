@@ -13,13 +13,13 @@ Shannon Atlast has a full browser inside. It works like the one you know, with y
 2. Type a website or a search.
 3. Press `Return`.
 
-A word or a question goes to Google. Something with a dot in it, like `apple.com`, opens as a website. So does `localhost:3000`.
+A website, like `apple.com` or `localhost:3000`, opens. Anything else is a Google search, even with a dot in it, like `node.js`. To open a name on your own network, add a slash: `printer/`.
 
 To change the page you're on, press `⌘L` and type over the address. Shannon finishes the address for you, from the sites you've been to. Press `Return` to take it, or `Esc` to drop what it added.
 
 ## Use the new tab page
 
-Type in the field in the middle. `Return` opens a website or searches for what you typed. `⇧Return` asks Claude instead, in a new chat. Claude only.
+Type in the field in the middle. `Return` opens a website, and searches Google for anything else. `⇧Return` asks Claude instead, in a new chat. Claude only.
 
 Under it are up to 6 of your sites: the ones you pinned, then the ones you visit most. **Closed recently** has the last tabs you closed. **Pick up where you left off** has your last chats.
 

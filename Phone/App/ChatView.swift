@@ -96,6 +96,7 @@ struct ChatView: View {
                     Text("This chat isn’t on your Mac any more.").font(.subheadline).foregroundStyle(Ink.muted).padding(.vertical, 16)
                 } else if question.map({ $0.takesWords }) != false {
                     Composer(link: link, chat: chat, question: question, isWorking: talk?.state == .working || entry?.state == .working, ai: ai, sent: goToEnd)
+                        .id(chat)
                 }
             }
             // One card for the question, its answers and your own words.

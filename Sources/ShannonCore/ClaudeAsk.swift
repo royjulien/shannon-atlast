@@ -50,6 +50,8 @@ public struct ClaudeAsk: Equatable, Sendable {
     }
     /// What it means, under the question, when that isn't the question itself.
     public var meaning: String? { purpose == nil ? reason : nil }
+    /// All there is to say under the question: what it means, then what else its box says.
+    public var about: String? { [meaning, note].compactMap { $0 }.joined(separator: "\n\n").nonEmpty }
     /// What the yes says: the question again when it's short, so the button repeats it.
     public var yes: String {
         if let purpose, purpose.count <= 26 { return purpose }
@@ -105,35 +107,38 @@ public struct ClaudeAsk: Equatable, Sendable {
             return
         }
         // A long question goes over several lines: all of them, up to the empty one above.
-        let paragraphs = Self.paragraphs(clean)
+        let paragraphs = Self.paragraphs(clean.map(Self.unbarred))
         let question = paragraphs.last?.joined(separator: " ") ?? "Claude is asking you something"
         // Its tabs ("← ☐ Color ✔ Submit →") and its box's name aren't words to read.
         let others = paragraphs.dropLast().filter { p in !(p.count == 1 && (p[0].count < 30 || p[0].contains("☐") || p[0].contains("☒"))) }
 
+        // With a place for your own words it's a question of Claude's, also when its answers start with yes and no:
+        // taken for a permission, only its last line was shown.
         let yes = options.first { Self.word($0.label) == "yes" }, no = options.last { Self.word($0.label) == "no" }
-        guard let yes, let no else {
+        guard let yes, let no, options.allSatisfy(\.submits) else {
             (allow, refuse, title, subject, reason, runs) = (nil, nil, question, nil, nil, false)
             note = others.isEmpty ? nil : others.map { $0.joined(separator: " ") }.joined(separator: "\n\n")
             return
         }
-        (allow, refuse, note) = (yes, no, nil)
+        (allow, refuse) = (yes, no)
         let last = clean.last { !$0.isEmpty && !Self.isRule($0) } ?? question
         if let i = clean.firstIndex(where: { $0.lowercased().hasPrefix("bash command") }), let command = Self.command(in: rows[(i + 1)..<first]) {
             (title, subject, runs) = ("Claude wants to run", command, true)
+            note = Self.warnings(under: clean[(i + 1)...])
             // What it's for is over the command's box; a command nobody explained has only the box.
-            let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !"│┃▏▎|".contains($0.prefix(1)) }.joined(separator: " ")
+            let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !(Self.bars + "|").contains($0.prefix(1)) }.joined(separator: " ")
             reason = over.isEmpty || command.hasPrefix(over) || over.hasPrefix(command) ? nil : over
         } else if let m = last.firstMatch(of: /^Do you want to (make this edit to|edit|create|overwrite|write to|read|delete|allow reading from) (.+?)\?$/) {
             let verb = String(m.1)
             // The question has the file's name, the box's second line where it is.
             let name = String(m.2), path = clean.first { $0.contains("/") && ($0 as NSString).lastPathComponent == (name as NSString).lastPathComponent }
             (title, subject) = ("Claude wants to " + (verb == "make this edit to" ? "edit" : verb == "allow reading from" ? "read" : verb), path ?? name)
-            (reason, runs) = (nil, false)
+            (reason, runs, note) = (nil, false, nil)
         } else if clean.contains("Tool use"), let m = clean.compactMap({ $0.firstMatch(of: /^(.+?) - [\w-]+\s*\(/) }).first {
             // "shop - publish_page(…) (MCP)": which app it is. What it does there is in the box.
-            (title, subject, reason, runs) = ("Claude wants to use \(m.1)", nil, nil, false)
+            (title, subject, reason, runs, note) = ("Claude wants to use \(m.1)", nil, nil, false, nil)
         } else {
-            (title, subject, reason, runs) = (last, nil, nil, false)
+            (title, subject, reason, runs, note) = (last, nil, nil, false, nil)
         }
     }
 
@@ -192,6 +197,13 @@ public struct ClaudeAsk: Equatable, Sendable {
         return (yes, no, title, nil, nil, words.joined(separator: "\n\n").nonEmpty, false)
     }
 
+    /// The bars Claude draws down the left of a command or a long question.
+    private static let bars = "│┃▏▎"
+    private static func unbarred(_ line: String) -> String {
+        guard let first = line.first, bars.contains(first) else { return line }
+        return line.dropFirst().trimmingCharacters(in: .whitespaces)
+    }
+
     /// The lines, in blocks set apart by empty ones and rules.
     private static func paragraphs(_ lines: [String]) -> [[String]] {
         lines.split { $0.isEmpty || isRule($0) }.map(Array.init)
@@ -201,13 +213,28 @@ public struct ClaudeAsk: Equatable, Sendable {
     private static func command(in rows: ArraySlice<String>) -> String? {
         let lines = rows.map { $0.trimmingCharacters(in: .whitespaces) }
         if let top = lines.firstIndex(where: isRule), let bottom = lines[(top + 1)...].firstIndex(where: isRule) {
-            let inside = lines[(top + 1)..<bottom].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "│┃▏▎|").union(.whitespaces)) }
+            let inside = lines[(top + 1)..<bottom].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: bars + "|").union(.whitespaces)) }
             let text = inside.filter { !$0.isEmpty }.joined(separator: " ")
             if !text.isEmpty { return text }
         }
         // The last one above the options is the question itself.
         let words = lines.filter { !$0.isEmpty && !isRule($0) }
         return words.count > 1 ? words[0] : nil
+    }
+
+    /// What it says between the command's box and the question: why it asks, and that it stops waiting in a while.
+    private static func warnings(under lines: ArraySlice<String>) -> String? {
+        let rules = lines.indices.filter { isRule(lines[$0]) }
+        guard rules.count >= 2 else { return nil }
+        var blocks: [[String]] = [[]]
+        for line in lines[(rules[1] + 1)...] {
+            let text = line.trimmingCharacters(in: CharacterSet(charactersIn: "│┃▏▎|⚠\u{FE0E}\u{FE0F}").union(.whitespaces))
+            if text.isEmpty || line.hasPrefix("⚠") { blocks.append([]) }
+            if !text.isEmpty { blocks[blocks.count - 1].append(text) }
+        }
+        // The last is the question. That it needs a yes is what the question says.
+        let said = blocks.filter { !$0.isEmpty }.dropLast().map { $0.joined(separator: " ") }.filter { $0 != "This command requires approval" }
+        return said.joined(separator: "\n\n").nonEmpty
     }
 
     private static func word(_ label: String) -> String { label.lowercased().prefix { $0.isLetter }.description }

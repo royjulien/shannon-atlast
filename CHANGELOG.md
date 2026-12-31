@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.50
+
+Fixed:
+
+- What you type in the address bar or a new tab goes to a Google search unless it's a website, like in Chrome. Words with a dot in them, like `node.js`, or an email address were taken for a site and led nowhere.
+- A search with a plus in it, like `c++`, keeps its plus.
+- A question from an AI didn't show in Chat when you had scrolled up in its terminal: an old piece of the terminal stood there instead, as "Claude shows this".
+- A command that's long shows whole in Claude's question, also when it didn't fit in the terminal. And so does what Claude says about it: why it asks, and how long it waits for you.
+- A long question from Claude could show with a bar in front, words stuck together and answers missing, on the Mac and on the iPhone. If its answers began with yes and no, only its last line was there.
+
 ## 0.2.49
 
 New:

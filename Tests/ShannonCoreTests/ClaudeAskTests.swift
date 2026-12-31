@@ -66,6 +66,47 @@ struct ClaudeAskTests {
         #expect(ask.alsoAllow.map(\.number) == [2, 3])
     }
 
+    /// Why it asks, and that it stops waiting: under the command's box, over the question.
+    static let warned = [
+        "────────────────────────────────────────",
+        " Bash command",
+        " Look at the pictures",
+        "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+        " │ X=$(find . -name y) node a.mjs",
+        "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+        "",
+        " │ Claude Code can't be sure it read this command the way the shell will, so",
+        " │ it can't rule out a dangerous removal.",
+        "⚠ Claude Code will automatically block this request in 1:26, to avoid",
+        "holding up an unattended session",
+        "", "",
+        "Do you want to proceed?",
+        "❯ 1. Yes",
+        "  2. No",
+    ]
+
+    @Test func itsWarningsShow() throws {
+        let screen = Self.warned + ["tab to amend · esc to cancel"]
+        let read = AIScreen.read(screen, by: .claude)
+        #expect(read.state == .question && AIScreen.linesLeftOut(screen) == nil)
+        let ask = try #require(ClaudeAsk(rows: Array(screen[read.rows])))
+        #expect(ask.subject == "X=$(find . -name y) node a.mjs" && ask.question == "Look at the pictures?" && ask.isSimple)
+        #expect(ask.note == "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal.\n\nClaude Code will automatically block this request in 1:26, to avoid holding up an unattended session")
+    }
+
+    /// Taller than its terminal, its top is left out, with the command in it.
+    @Test func aQuestionTallerThanItsTerminal() throws {
+        let screen = Array(Self.warned[5...]) + ["↑ 9 more lines", "tab to amend · esc to cancel"]
+        #expect(AIScreen.linesLeftOut(screen) == 9)
+        let read = AIScreen.read(screen, by: .claude)
+        #expect(read.state == .question)
+        let ask = try #require(ClaudeAsk(rows: Array(screen[read.rows])))
+        // Not a card of the app's own, which would leave out that something is missing.
+        #expect(ask.isPermission && !ask.runs && !ask.isSimple)
+        #expect(ask.options.map(\.label) == ["Yes", "No"])
+        #expect(AIScreen.linesLeftOut(["⏺ It says:", "❯ 1. Yes", "↑ 9 more lines", "────────────────────────", "❯ ", "────────────────────────"]) == nil)
+    }
+
     @Test func anEditToAllow() throws {
         let ask = try #require(ClaudeAsk(rows: [
             " Edit file",
@@ -99,6 +140,27 @@ struct ClaudeAskTests {
         // "Northern" isn't a no, nor "Yesterday" a yes.
         let names = try #require(ClaudeAsk(rows: ["Which?", " ❯ 1. Yesterday", "   2. Northern"]))
         #expect(!names.isPermission)
+    }
+
+    /// A long question has a bar down its left, and Claude moves the cursor over some of the gaps instead of writing
+    /// spaces: those cells hold nothing. The phone said "│ There are … │Arethosethevideos…", with one answer of three.
+    @Test func aLongQuestionDrawnWithGaps() throws {
+        func row(_ text: String) -> String { AIScreen.row(text.map { (character: $0 == "_" ? Character("\0") : $0, width: 1) }) }
+        let rows = ["────────────────────────────────────────", " ☐ Videos", "",
+                    "│ There are no video files on GitHub. The only things that play are the demo windows",
+                    "│_Are_those_the_videos_you_want_gone?", "",
+                    "❯ 1. Yes, use images and GIFs", "__ __The demo windows become still pictures.",
+                    "__2._No, keep the demo windows", "_____They_stay as they are.", "__3. Type something.",
+                    "────────────────────────────────────────", "__4. Chat about this", "", "Enter to select · ↑/↓ to navigate · Esc to cancel"].map(row)
+        let screen = AIScreen.read(rows, by: .claude)
+        #expect(screen.state == .question)
+        let ask = try #require(ClaudeAsk(rows: Array(rows[screen.rows])))
+        #expect(ask.title == "There are no video files on GitHub. The only things that play are the demo windows Are those the videos you want gone?")
+        #expect(ask.options.map(\.label) == ["Yes, use images and GIFs", "No, keep the demo windows", "Type something.", "Chat about this"])
+        #expect(ask.details[1] == "The demo windows become still pictures." && ask.details[2] == "They stay as they are.")
+        #expect(ask.ownWords?.number == 3 && ask.isSimple && ask.note == nil)
+        // The second half of a wide character isn't a gap.
+        #expect(AIScreen.row([(character: "你", width: 2), (character: "\0", width: 0), (character: "\0", width: 1), (character: "a", width: 1)]) == "你\0 a")
     }
 
     /// What ChatGPT asks while it goes on working: folded to a line over its field, then opened there.

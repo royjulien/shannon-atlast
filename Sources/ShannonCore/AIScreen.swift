@@ -27,6 +27,13 @@ public struct AIScreen: Equatable, Sendable {
         self.state = state; self.rows = rows; self.keys = keys
     }
 
+    /// A row as text, from its cells. An AI moves the cursor over a gap instead of writing spaces: such a cell holds
+    /// nothing, and read as it is the words stuck together and an answer's row wasn't one. The second half of a wide
+    /// character (width 0) stays, so what's lined up stays so.
+    public static func row(_ cells: some Sequence<(character: Character, width: Int)>) -> String {
+        String(cells.map { $0.character == "\0" && $0.width > 0 ? " " : $0.character })
+    }
+
     /// The most rows of a screen Chat shows.
     static let most = 30
 
@@ -108,6 +115,12 @@ public struct AIScreen: Equatable, Sendable {
             if first == "❯" ? rows[row - 1].contains("──") : ("!#".contains(first) && isRule(rows[row - 1])) { return row }
         }
         return nil
+    }
+
+    /// How many lines at the top of its question didn't fit in its terminal: "↑ 9 more lines", under the answers.
+    public static func linesLeftOut(_ rows: [String]) -> Int? {
+        guard claudeField(rows) == nil, let picked = rows.lastIndex(where: isPicked) else { return nil }
+        return rows[picked...].lazy.compactMap { $0.wholeMatch(of: /\s*↑ (\d{1,4}) more lines?\s*/).flatMap { Int($0.1) } }.first
     }
 
     /// A row that is only a rule, as Claude draws over its boxes.
