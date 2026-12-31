@@ -37,6 +37,8 @@ one safeguard off and must fail:
 - `AIChats-ignores-last`: an answer told only with the end of the turn isn't shown. `AnswersCome`.
 - `AIChats-stop-hits-the-turn-before`: "You stopped it" for a message taken back lands on the turn before.
   `WorkIsWithItsMessage`.
+- `AIChats-done-when-quiet`: a quiet screen ends a turn its file still has open, as before 0.2.55: "ChatGPT is done" again
+  and again during one long task. `NotDoneYet`.
 
 **The tests** hold the code to it: 2,000 made-up conversations, each written in all four apps' formats, must come out as
 Claude's does. Then what only one app does, a test each.
@@ -57,6 +59,7 @@ code before 0.2.36 loses 5 messages there.
 | `UsesLast` | `AIMirror.answer`, from `last_agent_message` |
 | `Step`, `Message`, `Read` | `AIMirror.codex`, `codexItem`, then `Conversation.ingest` |
 | `Quiet` | `OtherAIWatcher.update`: `finishTurn` when the screen is quiet for 1.5 s; `reopen` |
+| `TrustsItsFile` | `AIMirror.isUnderway(since:)` |
 | `TakeBack`, `taken`, `GuardsTakenBack` | `AppModel.interrupt`, `Conversation.takeBackLast` and its `takenBack` |
 
 **Bounds and assumptions.** Three turns, two steps each, three unread lines. Chat takes a message back only after it was

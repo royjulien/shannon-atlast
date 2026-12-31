@@ -35,6 +35,17 @@ The circle at the top right is your account: how much of your plan is used, whic
 
 If your AI gives you a command to run, like one that starts with `npm`, press **Run on my Mac**. It runs there, and your AI hears how it went.
 
+## Open a page or a file
+
+Press a link in a chat, or a page or design in **Library**. It opens right there, in the app. There are two ways to see it, and you switch at the bottom:
+
+- **iPhone**: your phone opens the page itself. You can type in it and sign in.
+- **Mac**: your Mac opens it out of sight, with the sign-ins of your browser profile, and sends your phone a picture of the whole page. You scroll, zoom and press things in it. Typing works on your Mac only.
+
+What your AI made on Claude's site opens from your Mac, because that's where you're signed in. So do a page that runs on your Mac (`localhost`), and a file your chat wrote: a page, a PDF, a picture or a text. Only files in the chat's own folders, or in your Mac's temporary folder, can be opened.
+
+The 3 dots at the top have **Desktop Size**, **Share** and **Open in Safari**.
+
 ## Get told
 
 In the app's settings, turn on **When a chat needs you** or **When a chat is done**. The notification only says that much. It never shows what's in the chat.
@@ -55,6 +66,7 @@ On your Mac, open **Settings › iPhone** and click **Disconnect** beside the ph
 
 - Your Mac has to be on, with Shannon open. **Keep this Mac awake while it's plugged in** is on from the start, and the screen still turns off.
 - It needs iOS 26 or newer. On an iPad it runs as an iPhone app.
-- There's no browser and no terminal on the phone. It's for your chats.
+- It opens what your chats link to, but it's no browser: there's no address bar and no tabs. There's no terminal either.
+- A page from your Mac is a picture. Video and sound don't play in it, and it's slower away from your Wi-Fi.
 - A very long video can't be sent. Watch it on your Mac.
 - A Shannon you [built yourself](../reference/build.md) can't connect an iPhone, because Apple's iCloud only works in a signed app.

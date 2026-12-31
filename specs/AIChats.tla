@@ -14,7 +14,8 @@ CONSTANTS
     OwnTurns,         \* a turn nobody wrote for gets a turn in Chat
     KeepsFinal,       \* what comes after an answer, in the same turn of the app's, gets a turn in Chat
     UsesLast,         \* the answer the app gives with the end of a turn is shown if it never came
-    GuardsTakenBack   \* what the app still says of a message taken back isn't put on the turn before
+    GuardsTakenBack,  \* what the app still says of a message taken back isn't put on the turn before
+    TrustsItsFile     \* a turn its file has open isn't over for a quiet screen, while its app runs
 
 VARIABLES
     now,       \* the true turn going on, 0 before the first
@@ -179,9 +180,12 @@ Read ==
               /\ m' = [m EXCEPT !.open = FALSE, !.begun = FALSE]
     /\ UNCHANGED file
 
-(* The screen says nothing of work for a moment, whether or not it's over: the turn is taken for done.           *)
+(* The screen says nothing of work for a moment, whether or not it's over: the turn is taken for done, unless    *)
+(* its file has it open. An app that quit in the middle (task still TRUE) was closed: AIMirror.isUnderway says    *)
+(* no to a task from before the app was started, or silent for half an hour.                                     *)
 Quiet ==
     /\ m.open /\ unread = <<>>
+    /\ TrustsItsFile => ~(m.task /\ busy)
     /\ m' = [m EXCEPT !.open = FALSE]
     /\ chat' = End(chat, taken)
     /\ UNCHANGED <<file, unread, taken>>
@@ -225,6 +229,9 @@ WorkIsWithItsMessage ==
     \A i \in 1..Last: \A a \in 1..Len(chat[i].steps):
         /\ chat[i].msg # 0 => chat[i].steps[a].t = chat[i].msg
         /\ chat[i].steps[a].t = chat[i].steps[1].t
+
+(* One still going isn't called done: each time it was, you were told "ChatGPT is done".                         *)
+NotDoneYet == [][~(busy /\ unread = <<>> /\ unread' = <<>> /\ m.open /\ ~m'.open)]_vars
 
 (* One that's over doesn't go on spinning.                                                                       *)
 TurnsEnd == [](~busy /\ unread = <<>> => <>(busy \/ unread # <<>> \/ ~m.open))

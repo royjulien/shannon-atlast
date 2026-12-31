@@ -97,6 +97,31 @@ import Testing
         #expect(mirror.model == "gpt-y" && mirror.effort == "low" && out.isEmpty)
     }
 
+    /// A long ChatGPT task that tells you something along the way: its screen stops saying it's working, its file doesn't.
+    @Test func codexIsUnderwayUntilItsFileSaysSo() {
+        var mirror = AIMirror(ai: .openai)
+        func at(_ time: String) -> Date { ISO8601DateFormatter().date(from: "2026-12-31T\(time)Z")! }
+        func says(_ time: String, _ type: String, _ payload: String) {
+            _ = mirror.lines(from: #"{"timestamp":"2026-12-31T\#(time).000Z","type":"\#(type)","payload":{\#(payload)}}"#)
+        }
+        let started = at("14:00:00")
+        #expect(!mirror.isUnderway(since: started, now: at("14:00:01")))
+        says("14:03:52", "event_msg", #""type":"task_started","turn_id":"t1""#)
+        says("14:03:53", "event_msg", #""type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Look through it all"}]}"#)
+        says("15:55:17", "response_item", #""type":"function_call","name":"send_message_to_user_async","call_id":"c1","arguments":"{\"message\":\"Halfway there\"}""#)
+        #expect(mirror.turnOpen && mirror.isUnderway(since: started, now: at("15:55:40")))
+        // The app was opened again on it since: that task was cut short.
+        #expect(!mirror.isUnderway(since: at("15:55:30"), now: at("15:55:40")))
+        // Nothing written for half an hour, and its screen quiet: no telling what became of it.
+        #expect(!mirror.isUnderway(since: started, now: at("16:26:00")))
+        says("15:56:00", "event_msg", #""type":"task_complete","turn_id":"t1","last_agent_message":"All read.""#)
+        #expect(!mirror.turnOpen && !mirror.isUnderway(since: started, now: at("15:56:01")))
+        says("15:57:00", "event_msg", #""type":"task_started","turn_id":"t2""#)
+        #expect(mirror.isUnderway(since: started, now: at("15:57:01")))
+        says("15:57:05", "event_msg", #""type":"turn_aborted","reason":"interrupted""#)
+        #expect(!mirror.isUnderway(since: started, now: at("15:57:06")))
+    }
+
     @Test func geminiFileIsReadAgainAsItGrows() {
         var mirror = AIMirror(ai: .google)
         let first = #"{"sessionId":"g1","messages":[{"id":"1","timestamp":"2026-12-19T10:00:00Z","type":"user","content":"What's in here?"},{"id":"2","timestamp":"2026-12-19T10:00:02Z","type":"gemini","content":"","model":"gemini-x","toolCalls":[{"id":"t1","name":"run_shell_command","args":{"command":"ls"},"status":"executing"}]}]}"#

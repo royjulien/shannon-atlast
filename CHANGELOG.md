@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.55
+
+New:
+
+- Ready for the iPhone app to open pages: press a link in a chat, a page or a design, and it opens in the app. Your Mac can open it for you, with your sign-ins, and send your phone a picture you can scroll and press things in. That also works for a page that runs on your Mac and for a file a chat wrote.
+
+Fixed:
+
+- A long ChatGPT task that told you something along the way was then called done at every pause, with a notification each time, while it was still working. You now hear it once, when it's really done.
+- The sound of a page that makes its own, like a chess board, could stop for good after hours on a busy Mac. Shannon now renews that page's sound from time to time, between two sounds.
+
 ## 0.2.54
 
 New:

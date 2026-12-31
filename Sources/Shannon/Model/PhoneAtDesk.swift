@@ -59,6 +59,8 @@ final class PhoneAtDesk {
     func end() {
         reading?.cancel()
         filming?.work?.cancel()
+        sight?.page?.close()
+        sight = nil
         (changed, left) = (nil, nil)
         line?.end()
         line = nil
@@ -75,6 +77,8 @@ final class PhoneAtDesk {
         nearShown = Shown()
         filming?.sent = nil // it says how much it has
         pictured = [:]
+        sight?.toldNear = nil
+        sight?.viewNear = 0
         new.onParcel = { [weak self] in self?.got($0) }
         new.onEnd = { [weak self, weak new] in
             guard let self, line === new else { return }
@@ -162,6 +166,7 @@ final class PhoneAtDesk {
             if isFresh { heardAt = Date() }
             if said.film != filming?.id { filming?.work?.cancel(); filming = nil }
             if filming?.sent == nil { filming?.sent = said.filmHas ?? 0 }
+            lookOut()
             changed?()
         case .order:
             do {
@@ -302,6 +307,7 @@ final class PhoneAtDesk {
             givePictures()
         }
         film()
+        lookOut()
 
         if let line, !line.isBehind {
             if list != nearShown.list, let page = page(Parcel.list, list) { line.send(page); nearShown.list = list }
@@ -424,6 +430,105 @@ final class PhoneAtDesk {
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
+    }
+
+    // MARK: Pages as the Mac sees them
+
+    /// The page you opened on the phone, what it was told of it by each road, and how many of its pictures went.
+    private struct Seen {
+        let wanted: Sight.Wanted
+        var page: AwayPage?
+        var hand = Sight.Hand()
+        var spot: Sight.Spot?
+        var toldNear: Sight.State?, toldCloud: Sight.State?
+        var viewNear = 0, viewCloud = 0
+    }
+    private var sight: Seen?
+    private var showing = false
+    private var viewInCloud = false
+
+    private func lookOut() {
+        guard isWatched, let wanted = here?.sight else {
+            if sight != nil { sight?.page?.close(); sight = nil }
+            // It takes room in your iCloud.
+            if viewInCloud, !showing, let cloud, let empty = page(Parcel.view, Sight.View.none) {
+                viewInCloud = false
+                Task { try? await cloud.send(empty) }
+            }
+            return
+        }
+        // Turned on its side, or as on a computer: it's opened again, at that width.
+        if sight?.wanted.id != wanted.id || sight?.wanted.width != wanted.width || sight?.wanted.isWide != wanted.isWide {
+            let hand = sight?.wanted.id == wanted.id ? sight?.hand : nil
+            var again = wanted
+            if hand != nil, let now = sight?.page?.state.address, now.hasPrefix("http") { again.address = now }
+            sight?.page?.close()
+            sight = Seen(wanted: wanted, hand: hand ?? .init())
+            Task { [weak self] in
+                guard let self else { return }
+                let page = await open(again)
+                guard sight?.wanted.id == wanted.id, sight?.wanted.width == wanted.width, sight?.wanted.isWide == wanted.isWide, sight?.page == nil else { return page.close() }
+                sight?.page = page
+            }
+        }
+        guard let page = sight?.page else { return }
+        page.isFar = !isNear
+        if let touch = sight?.hand.next(of: wanted.touches, on: page.state.load) {
+            sight?.spot = nil
+            switch touch.what { case .tap(let x, let y): page.take(.tap(x: x, y: y)); case .back: page.take(.back); case .forward: page.take(.forward); case .reload: page.take(.reload) }
+        }
+        if let y = page.spot, sight?.spot == nil, let touch = sight?.hand.done, touch > 0 { sight?.spot = .init(touch: touch, y: y) }
+        var state = Sight.State(id: wanted.id, load: page.state.load)
+        (state.done, state.title, state.address) = (sight?.hand.done ?? 0, page.state.title, page.state.address)
+        (state.isLoading, state.canGoBack, state.canGoForward) = (page.state.isLoading, page.state.canGoBack, page.state.canGoForward)
+        (state.problem, state.isInField, state.place) = (page.state.problem, page.state.isInField, sight?.spot)
+        if let line {
+            if state != sight?.toldNear, let told = self.page(Parcel.sight, state) { line.send(told); sight?.toldNear = state }
+            if !showing, !line.isBusy, let picture = page.picture, page.pictures != sight?.viewNear { show(picture, page.pictures, of: wanted.id) }
+        } else if cloud != nil, !showing, Date() > cloudWaits, state != sight?.toldCloud || (page.picture != nil && page.pictures != sight?.viewCloud) {
+            show(page.pictures != sight?.viewCloud ? page.picture : nil, page.pictures, of: wanted.id, state)
+        }
+    }
+
+    private func show(_ picture: AwayPage.Picture?, _ number: Int, of id: UUID, _ state: Sight.State? = nil) {
+        showing = true
+        let view = picture.map { Sight.View(id: id, load: $0.load, width: $0.width, pieces: $0.pieces.map { .init(height: $0.height, data: $0.data) }) }
+        Task { [weak self] in
+            var parcel: Parcel?
+            if let view { parcel = await self?.seal(Parcel.view, view) }
+            guard let self else { return }
+            defer { showing = false }
+            if let line {
+                guard let parcel else { return }
+                line.send(parcel)
+                if sight?.wanted.id == id { sight?.viewNear = number }
+                return
+            }
+            guard let cloud else { return }
+            do {
+                if let state, let told = page(Parcel.sight, state) { try await cloud.send(told); if sight?.wanted.id == id { sight?.toldCloud = state } }
+                if let parcel { viewInCloud = true; try await cloud.send(parcel); if sight?.wanted.id == id { sight?.viewCloud = number } }
+            } catch { trouble(error) }
+            // The next ones are written over these.
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private func open(_ wanted: Sight.Wanted) async -> AwayPage {
+        let size = CGSize(width: wanted.size.width, height: wanted.size.height)
+        let place = wanted.chat.flatMap { model.layout.location(ofPane: $0) }
+        // Nothing of a private window goes to the phone.
+        if let place, model.atlast(place.windowID).isPrivate { return .none("This page can’t be shown on your phone.") }
+        let project = place.flatMap { model.project(ofTab: $0.tab) }
+        if let url = URL(string: wanted.address), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            let profile = place.flatMap { $0.tab.browserProfile ?? project?.browserProfile ?? model.atlast($0.windowID).homeProfileID }
+            return await .open(url, profile: profile, size: size)
+        }
+        guard let place, let chat = wanted.chat else { return .none("The chat this file is from was closed on your Mac.") }
+        let folders = [model.agents[chat]?.cwd ?? place.tab.pane(chat)?.cwd, project?.folder].compactMap { $0 }, reference = wanted.address
+        let found = await Task.detached { folders.lazy.compactMap { AppModel.resolveFile(reference, in: $0)?.0 }.first }.value
+        guard let found else { return .none("That file isn’t on your Mac anymore.") }
+        return .open(file: found, folders: folders, size: size)
     }
 
     // MARK: The chat it's on

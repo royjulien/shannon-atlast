@@ -1,56 +1,46 @@
 import AVFoundation
 import SwiftUI
 
-/// One thing your chats made, on the whole screen.
+/// A video your chats made, on the whole screen.
 struct ViewerView: View {
     let link: MacLink
-    let shown: Way.Shown
+    let video: Places.Video
     @Environment(Way.self) private var way
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var player = FilmPlayer()
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 CircleButton("Close", "xmark") { dismiss() }
-                Text(title).fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+                Text(video.name).fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
                 share.frame(width: 44, height: 44)
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             Spacer(minLength: 0)
-            switch shown {
-            case .thing(let thing):
-                MadePicture(link: link, key: thing.picture, symbol: thing.kind.symbol).clipShape(.rect(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Ink.line)).padding(.horizontal, 20).frame(maxWidth: 720)
-                    .onTapGesture { openURL(thing.url) }
-            case .video(let video): film(video)
-            }
+            film
             Spacer(minLength: 0)
             VStack(spacing: 10) {
-                if case .thing(let thing) = shown { Button("Open on claude.ai") { openURL(thing.url) }.buttonStyle(WideButton(isMain: true)) }
                 // Its room is there from the start, so the picture stays where it is when the film comes.
-                if case .video = shown {
-                    let isHere = if case .here = link.film.state { true } else { false }
-                    FilmControls(player: player).padding(.bottom, 4).opacity(isHere ? 1 : 0).disabled(!isHere).accessibilityHidden(!isHere)
-                }
+                let isHere = if case .here = link.film.state { true } else { false }
+                FilmControls(player: player).padding(.bottom, 4).opacity(isHere ? 1 : 0).disabled(!isHere).accessibilityHidden(!isHere)
                 from
             }
             .padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 520)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Ink.page.ignoresSafeArea())
-        .onAppear { if case .video(let video) = shown { ask(video) } }
+        .onAppear { ask() }
         .onDisappear { player.stop(); link.film.stop(); link.sayHereSoon() }
         .onChange(of: link.film.state) { _, state in if case .here(let url) = state { player.open(url) } }
     }
 
-    private func ask(_ video: Places.Video) {
+    private func ask() {
         if link.film.open(video.id) { link.sayHereSoon() }
         if case .here(let url) = link.film.state { player.open(url) }
     }
 
-    @ViewBuilder private func film(_ video: Places.Video) -> some View {
+    @ViewBuilder private var film: some View {
         ZStack {
             if case .here = link.film.state { FilmView(player: player.player).onTapGesture { player.toggle() }.accessibilityHidden(true) } else {
                 MadePicture(link: link, key: video.picture, symbol: "film", shape: 16.0 / 9).overlay(.black.opacity(0.45))
@@ -63,7 +53,7 @@ struct ViewerView: View {
                 case .trouble(let words, let canRetry):
                     VStack(spacing: 14) {
                         Text(words).foregroundStyle(.white).multilineTextAlignment(.center)
-                        if canRetry { Button("Try Again") { ask(video) }.fontWeight(.semibold).foregroundStyle(.black).padding(.horizontal, 20).frame(minHeight: 44).background(Capsule().fill(.white)).buttonStyle(.plain) }
+                        if canRetry { Button("Try Again") { ask() }.fontWeight(.semibold).foregroundStyle(.black).padding(.horizontal, 20).frame(minHeight: 44).background(Capsule().fill(.white)).buttonStyle(.plain) }
                     }
                     .padding(24)
                 default: EmptyView()
@@ -73,22 +63,16 @@ struct ViewerView: View {
         .aspectRatio(player.shape ?? 16.0 / 9, contentMode: .fit)
     }
 
-    private var title: String { switch shown { case .thing(let thing): thing.title; case .video(let video): video.name } }
-
     @ViewBuilder private var share: some View {
         let label = Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).background(Circle().fill(Ink.raised))
-        switch shown {
-        case .thing(let thing): ShareLink(item: thing.url) { label }.buttonStyle(.plain).accessibilityLabel("Share")
-        case .video: if case .here(let url) = link.film.state { ShareLink(item: url) { label }.buttonStyle(.plain).accessibilityLabel("Share") }
-        }
+        if case .here(let url) = link.film.state { ShareLink(item: url) { label }.buttonStyle(.plain).accessibilityLabel("Share") }
     }
 
     /// The chat that made it: opens it, if it's still there.
     @ViewBuilder private var from: some View {
-        let (chat, open): (String?, UUID?) = switch shown { case .thing(let thing): (thing.chat, thing.open); case .video(let video): (video.chat, video.open) }
-        if let chat {
+        if let chat = video.chat {
             let words = HStack(spacing: 6) { Text("From").foregroundStyle(Ink.muted); Text(chat).lineLimit(1) }
-            if let open, link.list?.chats.contains(where: { $0.id == open }) == true { Button { way.go(to: open) } label: { words }.buttonStyle(WideButton()) } else { words.font(.subheadline).frame(minHeight: 44) }
+            if let open = video.open, link.list?.chats.contains(where: { $0.id == open }) == true { Button { way.go(to: open) } label: { words }.buttonStyle(WideButton()) } else { words.font(.subheadline).frame(minHeight: 44) }
         }
     }
 }

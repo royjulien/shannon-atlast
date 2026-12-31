@@ -53,7 +53,7 @@ struct YouView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if pictures > 0 { Label(pictures == 1 ? "1 photo" : "\(pictures) photos", systemImage: "photo").font(.subheadline).foregroundStyle(Ink.muted) }
                 if !text.isEmpty {
-                    Text(text).lineLimit(isOpen ? nil : 12).textSelection(.enabled)
+                    Text(MarkdownView.plain(text)).lineLimit(isOpen ? nil : 12).textSelection(.enabled)
                     if text.count > 600 || text.filter({ $0 == "\n" }).count > 11 {
                         Button(isOpen ? "Show less" : "Show all") { withAnimation(.snappy) { isOpen.toggle() } }.font(.subheadline.weight(.semibold)).foregroundStyle(Ink.muted)
                     }
@@ -185,14 +185,51 @@ struct MarkdownView: View {
 
     static func inline(_ text: String) -> AttributedString {
         guard var words = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(text) }
+        var found: [(Range<AttributedString.Index>, URL)] = []
         for run in words.runs {
-            if run.inlinePresentationIntent?.contains(.code) == true { words[run.range].font = .callout.monospaced(); words[run.range].backgroundColor = Ink.raised }
+            let isCode = run.inlinePresentationIntent?.contains(.code) == true, piece = String(words[run.range].characters)
+            if isCode { words[run.range].font = .callout.monospaced(); words[run.range].backgroundColor = Ink.raised }
             if let link = run.link {
-                // A file on the Mac has nowhere to go here.
-                if ["http", "https", "mailto"].contains(link.scheme?.lowercased() ?? "") { words[run.range].underlineStyle = .single } else { words[run.range].link = nil }
-            }
+                words[run.range].link = nil
+                if let link = target(link) { found.append((run.range, link)) }
+            } else if isCode, let file = file(named: piece) { found.append((run.range, file)) } else { found += addresses(in: piece, of: words, from: run.range.lowerBound) }
         }
+        for (range, link) in found { words[range].link = link; words[range].underlineStyle = .single }
         return words
+    }
+
+    /// Your own words: only the addresses in them.
+    static func plain(_ text: String) -> AttributedString {
+        var words = AttributedString(text)
+        for (range, link) in addresses(in: text, of: words, from: words.startIndex) { words[range].link = link; words[range].underlineStyle = .single }
+        return words
+    }
+
+    /// "https://…", "localhost:3000", "claude.ai/settings", written out.
+    private static func addresses(in piece: String, of words: AttributedString, from start: AttributedString.Index) -> [(Range<AttributedString.Index>, URL)] {
+        WebAddress.find(in: piece).compactMap { found in
+            guard let range = Range(found.range, in: piece) else { return nil }
+            let from = words.index(start, offsetByCharacters: piece.distance(from: piece.startIndex, to: range.lowerBound))
+            return (from..<words.index(from, offsetByCharacters: piece.distance(from: range.lowerBound, to: range.upperBound)), found.url)
+        }
+    }
+
+    /// Where a link leads from here: a file is on the Mac, and "claude.ai/settings" is a page too.
+    private static func target(_ link: URL) -> URL? {
+        switch link.scheme?.lowercased() {
+        case "http", "https", "mailto", "tel": link
+        case "file": Opened.file(link.path())
+        case nil:
+            WebAddress.url(whole: link.relativeString) ?? (link.relativeString.hasPrefix("#") ? nil : Opened.file(link.relativeString.removingPercentEncoding ?? link.relativeString))
+        default: nil
+        }
+    }
+
+    /// `report.html`: what can be looked at, not every name in the code.
+    private static func file(named name: String) -> URL? {
+        guard name.count < 300, !name.contains("://"), !name.contains("*"), !name.contains("\n"), !name.hasPrefix("."), name.firstIndex(of: ".") != nil else { return nil }
+        guard let kind = name.split(separator: ".").last?.lowercased(), ["html", "htm", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "md", "txt", "csv"].contains(kind), !name.contains(" ") || name.hasPrefix("/") else { return nil }
+        return Opened.file(name)
     }
 }
 

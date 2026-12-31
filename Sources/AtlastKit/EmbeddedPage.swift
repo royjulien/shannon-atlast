@@ -22,22 +22,23 @@ public final class EmbeddedPage {
     /// else the window's (where you'd sign in). Only whether a sign-in cookie is there is looked at.
     public static func open(_ url: URL, in window: AtlastWindow) async -> EmbeddedPage {
         let browser = window.browser
-        let current = browser.currentProfile
-        var chosen = current
-        if let host = url.host(), let mark = signInCookie[host] {
-            func signedIn(_ profile: Profile) async -> Bool {
-                await profile.dataStore.httpCookieStore.allCookies().contains { cookie in
-                    cookie.name == mark && (cookie.domain == host || cookie.domain.hasSuffix("." + host) || cookie.domain == "." + host)
-                        && (cookie.expiresDate ?? .distantFuture) > .now
-                }
-            }
-            if await !signedIn(current) {
-                for profile in AppState.shared.profiles where profile !== current {
-                    if await signedIn(profile) { chosen = profile; break }
-                }
+        return await EmbeddedPage(url: url, browser: browser, profile: profile(signedInTo: url, first: browser.currentProfile))
+    }
+
+    /// `first` if it's signed in to the page's site, else the first that is, else `first` all the same.
+    static func profile(signedInTo url: URL, first: Profile) async -> Profile {
+        guard let host = url.host(), let mark = signInCookie[host] else { return first }
+        func signedIn(_ profile: Profile) async -> Bool {
+            await profile.dataStore.httpCookieStore.allCookies().contains { cookie in
+                cookie.name == mark && (cookie.domain == host || cookie.domain.hasSuffix("." + host) || cookie.domain == "." + host)
+                    && (cookie.expiresDate ?? .distantFuture) > .now
             }
         }
-        return EmbeddedPage(url: url, browser: browser, profile: chosen)
+        if await signedIn(first) { return first }
+        for profile in AppState.shared.profiles where profile !== first {
+            if await signedIn(profile) { return profile }
+        }
+        return first
     }
 
     /// The cookie a site keeps you signed in with.

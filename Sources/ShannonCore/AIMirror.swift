@@ -52,6 +52,7 @@ public struct AIMirror: Sendable {
     private var askedAhead = false
     /// Its file says where its turns begin and end (Codex), and one has begun.
     private var taskOpen = false
+    private var taskStart: Date?
     /// A turn its file began and nobody wrote for, so far: what it goes on about. It gets a turn of its own with
     /// its first step, which would otherwise go to the turn before and fold its answer in among the steps.
     private var ownTurn: String?
@@ -389,7 +390,7 @@ public struct AIMirror: Sendable {
             case "task_started", "turn_started":
                 // The one before never ended: its app was closed.
                 let lines = endTurn(at: time)
-                (taskOpen, summedUp) = (true, false)
+                (taskOpen, taskStart, summedUp) = (true, time, false)
                 // Your message came just before (as in a chat from an older version): this is what comes of it.
                 if askedAhead { askedAhead = false; return lines }
                 (ownTurn, saidFinal, forAI, forApp) = (byItself, false, [:], [:])
@@ -810,4 +811,13 @@ public struct AIMirror: Sendable {
 
     /// The AI stopped working (its screen no longer says so) with a turn its file left open.
     public mutating func finishTurn(at time: Date = Date()) -> [String] { endTurn(at: time) }
+
+    /// Its file says it's still at it, whatever its screen shows: ChatGPT writes down when each task begins and ends, and
+    /// its screen stops saying "esc to interrupt" for minutes once it has told you something along the way. Taken as done,
+    /// every pause of its long task was another "ChatGPT is done". Not a task from before its app was started (that one was
+    /// cut short, and nothing will end it), nor one it hasn't written about in half an hour.
+    public func isUnderway(since started: Date, now: Date = Date()) -> Bool {
+        guard taskOpen, let taskStart, let lastActivity else { return false }
+        return taskStart >= started && now.timeIntervalSince(lastActivity) < 30 * 60
+    }
 }
