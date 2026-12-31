@@ -9,6 +9,13 @@ New:
 - **Other profiles** at the foot of the sidebar: each profile you have open, and whether it needs you, is done or works.
 - A command your AI left running that has done nothing for 30 minutes: Shannon asks **This looks stuck. Stop it?** It could stay there for days, and keep your Mac awake. You can also stop any command from the list in its chat, and that list now has the commands of Claude's helpers too.
 
+New, with the next version of the iPhone app:
+
+- Your chats one at a time: a card says what the chat last told you and what it asks, with the answers at its foot. Swipe for the next one. **All chats** is still the list you know.
+- The same small circle as on your Mac, at the top of the app. Press it to see what needs you, and answer there.
+- A notification says which chat needs you and what it asks. Hold it to answer. The words are locked with the key only your iPhone and your Mac have.
+- The Dynamic Island and the Lock Screen show how many chats need you or work, with the question and its answers.
+
 Better:
 
 - One thing tells you, not three. The bell with your last 10, the card at the foot of the sidebar and the Mac notification are gone. You get a Mac notification only while the circle can't be seen, as when another app fills the screen.

@@ -131,14 +131,20 @@ private struct OneChat: View {
                 }
                 .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                 Line()
-                HStack {
-                    Button { open(chat) } label: { HStack(spacing: 6) { Text(elsewhere ? "Open this chat in \(profile ?? "its profile")" : "Open this chat").lineLimit(1); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }.frame(minHeight: 48).contentShape(.rect) }
-                    Spacer(minLength: 12)
-                    if news.chats.contains(where: { $0.id != id }) { Button { news.page = .all } label: { Text("Other chats").frame(minHeight: 48).contentShape(.rect) }.fixedSize() }
+                ViewThatFits(in: .horizontal) {
+                    HStack { opener(chat, profile: elsewhere ? profile ?? "its profile" : nil).fixedSize(); Spacer(minLength: 12); others }
+                    VStack(alignment: .leading, spacing: 0) { opener(chat, profile: elsewhere ? profile ?? "its profile" : nil); others }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.muted).buttonStyle(.plain).padding(.horizontal, 18)
             }
         } else { Text("This chat isn’t on your Mac any more.").foregroundStyle(Ink.muted).padding(18).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+
+    private func opener(_ chat: ChatList.Chat, profile: String?) -> some View {
+        Button { open(chat) } label: { HStack(spacing: 6) { Text(profile.map { "Open this chat in \($0)" } ?? "Open this chat"); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }.frame(minHeight: 48).contentShape(.rect) }
+    }
+    @ViewBuilder private var others: some View {
+        if news.chats.contains(where: { $0.id != id }) { Button { news.page = .all } label: { Text("Other chats").frame(minHeight: 48).contentShape(.rect) }.fixedSize() }
     }
 
     private func open(_ chat: ChatList.Chat) { news.page = nil; way.go(to: chat.id) }
