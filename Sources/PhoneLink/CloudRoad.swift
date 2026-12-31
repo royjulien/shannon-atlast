@@ -139,16 +139,16 @@ public actor CloudRoad {
     }
     private var told: [(id: CKRecord.ID, at: Date)] = []
 
-    /// The phone's, as a notification comes: the page that goes with it.
-    public func note(of notification: [AnyHashable: Any]) async throws -> Parcel? {
-        guard let query = CKNotification(fromRemoteNotificationDictionary: notification) as? CKQueryNotification, let news = query.recordID,
-              news.zoneID.zoneName == zone.zoneName, news.recordName.hasPrefix("news-") else { return nil }
-        let note = id(Parcel.note + news.recordName.dropFirst("news-".count))
-        return parcel(try await tried { try await self.database.record(for: note) })
+    /// The phone's, as a notification comes: whose it is, and the page that goes with it.
+    public static func note(of notification: [AnyHashable: Any]) -> (pair: UUID, name: String)? {
+        guard let query = CKNotification(fromRemoteNotificationDictionary: notification) as? CKQueryNotification, let news = query.recordID, news.recordName.hasPrefix("news-"),
+              let pair = UUID(uuidString: String(news.zoneID.zoneName.dropFirst("phone-".count))) else { return nil }
+        return (pair, Parcel.note + news.recordName.dropFirst("news-".count))
     }
-    /// The pair it's for.
-    public static func pair(of notification: [AnyHashable: Any]) -> UUID? {
-        ((CKNotification(fromRemoteNotificationDictionary: notification) as? CKQueryNotification)?.recordID?.zoneID.zoneName).flatMap { UUID(uuidString: String($0.dropFirst("phone-".count))) }
+
+    public func note(_ name: String) async throws -> Parcel? {
+        let note = id(name)
+        return parcel(try await tried { try await self.database.record(for: note) })
     }
 
     /// The phone's: what it wants to be told, in its words.

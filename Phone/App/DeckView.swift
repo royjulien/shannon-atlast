@@ -156,6 +156,7 @@ private struct ChatCard: View {
 
     @ViewBuilder private var words: some View {
         if let said, !said.isEmpty { Text(said).lineSpacing(2).lineLimit(state == .needsYou ? 5 : 9) }
+        else if state != .needsYou, state != .working { Text("Open the chat to read it.").foregroundStyle(Ink.faint) }
         if state == .needsYou {
             VStack(alignment: .leading, spacing: 4) {
                 Text(question?.title ?? chat.asks ?? "It needs you").fontWeight(.semibold).lineLimit(5)

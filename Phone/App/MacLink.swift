@@ -239,6 +239,7 @@ final class MacLink {
         joining = nil
         pair = new
         Self.shelf.save([new])
+        shareKey()
         UIApplication.shared.registerForRemoteNotifications()
         sayHere()
         if let cloud { Task { try? await cloud.listen(as: .phone); await notify() } }
@@ -262,6 +263,7 @@ final class MacLink {
     }
 
     private func forget() {
+        let wasDemo = isDemo
         end()
         (isConnecting, joining) = (false, nil)
         if !isDemo { Self.shelf.save([]); store.clear() }
@@ -274,6 +276,7 @@ final class MacLink {
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
         (queue, recent, told, newest) = (OrderQueue(), [:], [], Newest())
         (isGone, trouble, started, chat, hereSent, askedAt, headed) = (false, nil, nil, nil, nil, nil, nil)
+        if !wasDemo { shareKey(); showOutside(); UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
     }
 
     // MARK: Being there
@@ -283,8 +286,10 @@ final class MacLink {
         // Back from iOS's question about the Wi-Fi, most often: what was tried before the answer came to nothing.
         if let joining { patience = Self.patience; return begin(joining.pair) }
         guard let pair else { return }
+        shareKey()
         begin(pair)
         sayHere()
+        showOutside()
     }
 
     private func rest() {
@@ -358,6 +363,8 @@ final class MacLink {
         if cloud == nil { cloud = CloudRoad(pair: pair.id) }
         await look(pair)
         flush()
+        await IslandKeeper.shared.look(self)
+        await clearNews()
         return list != before
     }
 
@@ -441,7 +448,7 @@ final class MacLink {
             guard let new = try? pair.open(ChatList.self, parcel, from: .mac) else { return }
             if isConnecting { connected(pair) }
             guard newest.takes(parcel.name, parcel.number) else { return }
-            if list != new { list = new; folds.hear(new) }
+            if list != new { list = new; folds.hear(new); showOutside() }
             isGone = false
             // It has read what this phone said last, or nearly: it's awake.
             if finder?.line != nil { reach = .near; askedAt = nil }
@@ -557,7 +564,8 @@ final class MacLink {
 
     // MARK: Orders
 
-    func give(_ what: Order.What) {
+    @discardableResult
+    func give(_ what: Order.What) -> UUID {
         let order = queue.add(what)
         recent[order.id] = order
         switch what {
@@ -575,9 +583,65 @@ final class MacLink {
             showPlaces()
         case .leave: break
         }
-        if isDemo { return act(order) }
+        if isDemo { act(order); return order.id }
         save(orders: true)
         if let line = finder?.line, queue.first?.id == order.id, let pair, let parcel = try? pair.order(order) { headed = (order.id, Date(), nil); line.send(parcel) }
+        showOutside()
+        return order.id
+    }
+
+    /// An answer from a notification or the Dynamic Island, with the app closed: it stays awake until the Mac has it, or
+    /// says that it doesn't.
+    func answerFromOutside(_ what: Order.What) async {
+        guard let pair, let chat = Order(number: 0, what).chat else { return }
+        if cloud == nil, Self.hasCloud { cloud = CloudRoad(pair: pair.id) }
+        let id = give(what)
+        for _ in 0..<12 where queue.waiting.contains(where: { $0.id == id }) {
+            await pushOrders(force: true)
+            await look(pair)
+            if queue.waiting.contains(where: { $0.id == id }) { try? await Task.sleep(for: .seconds(1.5)) }
+        }
+        flush()
+        // Else it goes when the Mac is there again: it waits in the queue.
+        guard !isActive, let problem = problems[chat] else { return }
+        let words = UNMutableNotificationContent()
+        (words.title, words.body, words.userInfo) = ("Your answer wasn’t given", problem, ["chat": chat.uuidString])
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id.uuidString, content: words, trigger: nil))
+    }
+
+    /// What shows outside the app: the Dynamic Island, and the notifications that are over.
+    func showOutside() {
+        guard outside == nil else { outsideAgain = true; return }
+        outside = Task {
+            repeat {
+                outsideAgain = false
+                await IslandKeeper.shared.look(self)
+                await clearNews()
+                try? await Task.sleep(for: .seconds(1))
+            } while outsideAgain
+            outside = nil
+        }
+    }
+    @ObservationIgnored private var outside: Task<Void, Never>?
+    @ObservationIgnored private var outsideAgain = false
+
+    /// Answered or read somewhere else: its notification has nothing more to say.
+    private func clearNews() async {
+        guard let list, !isDemo else { return }
+        let center = UNUserNotificationCenter.current()
+        let over = await center.deliveredNotifications().filter { note in
+            guard let chat = (note.request.content.userInfo["chat"] as? String).flatMap(UUID.init), note.date < Date().addingTimeInterval(-20) else { return false }
+            let state = list.chats.first { $0.id == chat }.map { self.state(of: $0) }
+            return state != .needsYou && state != .done
+        }
+        if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map(\.request.identifier)) }
+    }
+
+    /// For the helper that reads the notifications.
+    func shareKey() {
+        guard !isDemo else { return }
+        let key = pair.map { NewsKey(pair: $0, hides: Lock.shared.isOn) }
+        if NewsKey.load() != key { NewsKey.keep(key) }
     }
 
     /// Not sent yet: taken back.
@@ -612,7 +676,8 @@ final class MacLink {
     @ObservationIgnored @AppStorage("tellsNeedsYou") var tellsNeedsYou = true
     @ObservationIgnored @AppStorage("tellsDone") var tellsDone = true
 
-    /// iCloud sends them, so they come with the app closed. They say no more than this: iCloud can't be told a secret.
+    /// iCloud sends them, so they come with the app closed. They say no more than this, since iCloud can't be told a secret; on this
+    /// iPhone, `NewsService` puts in what it's about.
     func notify() async {
         guard let cloud, pair != nil else { return }
         let allowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized

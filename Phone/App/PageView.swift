@@ -343,6 +343,8 @@ final class Tried {
             if words[1] == "answer", words.count > 3, let id = UUID(uuidString: words[2]), let question = link.list?.chats.first(where: { $0.id == id })?.question, let option = question.options.first(where: { String($0.id) == words[3] }) {
                 link.give(.pick(chat: id, question: question.id, option: option.id, label: option.label))
             }
+            if words[1] == "start", words.count > 2 { link.give(.start(project: link.list?.projects.first?.id, profile: nil, ai: "claude", words.dropFirst(2).joined(separator: " "), photos: [])) }
+            if words[1] == "back" { way.home() }
             if words[1] == "disconnect" { link.disconnect() }
             if words[1] == "link", words.count > 2, let url = URL(string: words[2]) { _ = way.open(url) }
             if words[1] == "chat", words.count > 2, let id = UUID(uuidString: words[2]) { way.go(to: id) }
