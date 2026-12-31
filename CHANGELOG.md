@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.53
+
+Fixed:
+
+- A profile's new window came with a session named "~" that you never started. It now opens on its web tabs, with no session until you start one. The same goes for a window Shannon opens for a link, a web tab, a new session or the settings. A "~" you already have can be closed.
+- The `+` on a group of chats opened a plain terminal, where you had to type `claude` yourself. It now starts a chat with the project's AI, as the project's own `+` does.
+
 ## 0.2.52
 
 Fixed:

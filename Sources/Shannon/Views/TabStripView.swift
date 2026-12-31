@@ -63,7 +63,7 @@ struct TabStripView: View {
                                         .padding(.leading, endsGroupBefore(tab, in: items) ? 10 : 0)
                                         .id(tab.id)
                                     if let g = tab.groupID, let group = window?.group(g), isLastOfGroup(tab, in: items) {
-                                        GroupNewTabButton(group: group) { model.newTab(inGroup: g) }
+                                        GroupNewTabButton(group: group) { model.newSession(inGroup: g) }
                                     }
                                 }
                             }

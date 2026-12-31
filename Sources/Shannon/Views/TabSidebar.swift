@@ -534,7 +534,7 @@ struct GroupRow: View {
             .buttonStyle(.pointer)
             .help(group.isCollapsed ? "Expand group" : "Collapse group")
             Spacer()
-            LookIcon("plus", "New session in this group", size: 12) { model.newTab(inGroup: group.id) }
+            LookIcon("plus", "New session in this group", size: 12) { model.newSession(inGroup: group.id) }
                 .opacity(hovering ? 1 : 0)
         }
         .padding(.top, compact ? 2 : 6)

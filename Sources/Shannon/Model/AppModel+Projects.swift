@@ -205,6 +205,15 @@ extension AppModel {
         if message?.isEmpty == false, let pane { askedAtStart.insert(pane) }
     }
 
+    /// A group's +: as its last session would start one, at the end of the group.
+    func newSession(inGroup groupID: UUID) {
+        guard let windowID = layout.windowID(containingGroup: groupID), let last = window(windowID)?.tabs(in: groupID).last else { return }
+        if window(windowID)?.activeTabID != last.id { update(windowID) { $0.select(last.id) } }
+        newSession(in: windowID)
+        guard let made = window(windowID)?.activeTab, made.id != last.id else { return }
+        update(windowID) { $0.move(tab: made.id, to: .intoGroup(groupID)) }
+    }
+
     /// The project's own way of starting Claude, for a new conversation: not one that picks up an old one
     /// (`-c`, `--resume`), which a message would be added to.
     func freshClaudeLauncher(of project: Project) -> String? {

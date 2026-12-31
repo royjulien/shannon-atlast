@@ -736,7 +736,8 @@ final class DebugChannel {
             let sides: [String: PaneDirection] = ["left": .left, "right": .right, "up": .up, "down": .down]
             if let side = sides[a1] { model.focusPane(inWindow: w, toward: side) } else { model.focusPane(inWindow: w, by: a1 == "prev" ? -1 : 1) }
         case "newTabInGroup":
-            if let g = activeTab?.groupID { model.newTab(inGroup: g) }
+            // newTabInGroup [name]: a group's +; with no name, the active tab's group.
+            if let g = model.layout.windows.flatMap(\.groups.values).first(where: { $0.name == a1 })?.id ?? activeTab?.groupID { model.newSession(inGroup: g) }
         case "sidebar":
             // sidebar [window]: opens or closes the right panel, in the nth window or the one with the keyboard.
             if let w = model.layout.windows[nth: Int(a1)]?.id ?? keyWindowID { model.toggleSidebar(w) }

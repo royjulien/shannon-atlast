@@ -83,7 +83,7 @@ Click the group's name to fold it, or press `⌥⌘C`. Double-click it to change
 
 | Choice | What it does |
 | --- | --- |
-| **New session in it** | Opens a terminal in the group, in the same folder |
+| **New session in it** | Starts a chat in the group, with the project's AI. The `+` beside the group's name does the same |
 | **Ungroup** | Takes the group away. The chats stay |
 | **Move it to a new window** | All of it goes |
 | **Close its sessions** | Closes every chat in it |
