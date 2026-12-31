@@ -56,7 +56,7 @@ public enum AISessionMatch {
     public static func command(_ arguments: [String]) -> String? {
         let programs = AIProvider.allCases.flatMap(\.programs)
         guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "")) }) else { return nil }
-        return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")
+        return arguments[own...].map(ShellWord.quoted).joined(separator: " ")
     }
 
     /// When Codex started the session in a rollout file, from its name (`rollout-2026-12-20T18-58-57-<id>.jsonl`,

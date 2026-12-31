@@ -2,46 +2,53 @@ import AppKit
 import ShannonCore
 import UserNotifications
 
-/// macOS notifications for Claude sessions that need you, plus the Dock badge.
-/// Clicking a notification jumps to its tab.
+/// Tells you of chats that need you while you're elsewhere: a notification, and how many there are on the Dock icon.
 @MainActor
-final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    private weak var model: AppModel?
-    private let center = UNUserNotificationCenter.current()
+final class Notifier: NSObject {
+    /// Goes to a chat, by its tab.
+    private let open: (UUID) -> Void
+    private let mac = UNUserNotificationCenter.current()
 
-    init(model: AppModel) {
-        self.model = model
+    init(open: @escaping (UUID) -> Void) {
+        self.open = open
         super.init()
-        center.delegate = self
+        mac.delegate = self
         // The first time, the welcome asks, with the rest of what Shannon uses (Permissions.swift).
         if UserDefaults.standard.bool(forKey: "featuresShown") { MacPermissions.shared.askNotificationsIfNew() }
     }
 
-    enum Kind { case finished, needsInput }
+    struct News {
+        enum Kind { case finished, needsInput }
+        let kind: Kind
+        /// What it asks, or that it's done.
+        let headline: String
+        let chat: String
+        /// Its project.
+        let place: String?
+        /// What you had asked.
+        let asked: String?
+    }
 
-    /// `headline` is what it asks, or that it's done; `place` the project it's in; `detail` what you had asked.
-    func post(_ kind: Kind, tabID: UUID, headline: String, title: String, place: String?, detail: String?) {
-        let content = UNMutableNotificationContent()
-        content.title = headline
-        content.subtitle = [place, title].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")
-        if let detail, !detail.isEmpty, detail != headline { content.body = String(detail.prefix(180)) }
-        let rings = kind == .finished && NewsSound.isOn
-        content.sound = kind == .needsInput ? .default : rings ? UNNotificationSound(named: .init(NewsSound.file)) : nil
-        DebugLog.write("notify: \(content.title) | \(content.subtitle)")
+    /// A chat has one at a time: this takes the place of its last.
+    func post(_ news: News, tab: UUID) {
+        let note = UNMutableNotificationContent()
+        note.title = news.headline
+        note.subtitle = [news.place, news.chat].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        if let asked = news.asked, asked != news.headline { note.body = String(asked.prefix(180)) }
+        note.threadIdentifier = tab.uuidString
+        let rings = news.kind == .finished && NewsSound.isOn
+        if rings { note.sound = UNNotificationSound(named: .init(NewsSound.file)) } else if news.kind == .needsInput { note.sound = .default }
+        DebugLog.write("notify: \(note.title) | \(note.subtitle)")
         #if DEBUG
         if BackgroundCopy.on { return } // it's tested while you do something else
         #endif
-        content.threadIdentifier = tabID.uuidString
-        content.userInfo = ["tabID": tabID.uuidString]
-        if rings {
+        Task {
             // Not allowed to notify: the sound still comes.
-            center.getNotificationSettings { settings in
-                if settings.authorizationStatus != .authorized { Task { @MainActor in NewsSound.play() } }
-            }
+            if rings, await mac.notificationSettings().authorizationStatus != .authorized { NewsSound.play() }
         }
-        // One notification per tab: a newer one replaces the older.
-        center.add(UNNotificationRequest(identifier: tabID.uuidString, content: content, trigger: nil)) { error in
-            if let error { NSLog("Shannon: notification failed: \(error)") }
+        Task {
+            do { try await mac.add(UNNotificationRequest(identifier: tab.uuidString, content: note, trigger: nil)) }
+            catch { NSLog("Shannon: couldn't notify: \(error)") }
         }
     }
 
@@ -57,48 +64,25 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test", content: content, trigger: nil))
     }
 
-    func clear(tabID: UUID) {
-        center.removeDeliveredNotifications(withIdentifiers: [tabID.uuidString])
-    }
+    /// You've seen the chat: what was said of it goes.
+    func clear(tab: UUID) { mac.removeDeliveredNotifications(withIdentifiers: [tab.uuidString]) }
 
-    func setBadge(_ count: Int) {
-        let label = count > 0 ? "\(count)" : nil
-        if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
-    }
+    private func go(to tab: UUID) { open(tab) }
 
-    // MARK: - UNUserNotificationCenterDelegate
-
-    /// Show banners even while the app is active (we only post for tabs you can't see).
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
-    }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let id = (response.notification.request.content.userInfo["tabID"] as? String).flatMap(UUID.init)
-        await MainActor.run { [weak self] in
-            if let id { self?.model?.reveal(tabID: id) }
-        }
+    /// How many chats need you, on the Dock icon.
+    var badge = 0 {
+        didSet { if badge != oldValue { NSApp.dockTile.badgeLabel = badge == 0 ? nil : String(badge) } }
     }
 }
 
-/// The soft sound when a chat is done, turned on with the bell in the list of news.
-@MainActor
-enum NewsSound {
-    static let key = "newsSound", file = "Done.wav"
-    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
-    private static let sound = Bundle.main.url(forResource: file, withExtension: nil).flatMap { NSSound(contentsOf: $0, byReference: false) }
-    private static var last = Date.distantPast
+extension Notifier: UNUserNotificationCenterDelegate {
+    /// macOS shows none of the app you're in, unless told to. Nothing is said of a chat you have in front of you.
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
 
-    /// Several chats done together ring once. `trying`: you just turned it on.
-    static func play(trying: Bool = false) {
-        guard isOn, trying || Date().timeIntervalSince(last) > 2 else { return }
-        last = Date()
-        DebugLog.write("news sound\(sound == nil ? " missing" : "")")
-        #if DEBUG
-        if BackgroundCopy.on { return } // it's tested while you do something else
-        #endif
-        sound?.stop()
-        sound?.play()
+    /// You clicked one: its identifier is its chat's.
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive clicked: UNNotificationResponse) async {
+        if let tab = UUID(uuidString: clicked.notification.request.identifier) { await go(to: tab) }
     }
 }

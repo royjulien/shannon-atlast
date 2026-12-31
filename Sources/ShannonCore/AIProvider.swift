@@ -124,7 +124,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .google:
             if let model { words += ["-m", model] }
         }
-        return words.map(AgentSessionRef.shellQuote).joined(separator: " ")
+        return words.map(ShellWord.quoted).joined(separator: " ")
     }
 
     /// Changing the model in a running session, as typed in it; nil when it has to start again.

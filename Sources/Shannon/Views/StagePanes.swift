@@ -192,9 +192,9 @@ private struct ChatCard: View {
         let window = model.window(windowID)
         let shape = UnevenRoundedRectangle(cornerRadii: corners, style: .continuous)
         VStack(spacing: 0) {
-            if !model.tabsOnLeft { TabStripView(windowID: windowID, model: model).padding(.horizontal, 8).padding(.trailing, linkRoom).padding(.top, 6) }
+            if !model.tabsOnLeft { SessionStrip(windowID: windowID, model: model).padding(.horizontal, 8).padding(.trailing, linkRoom).padding(.top, 6) }
             if let tab = window?.activeTab, case let pane = tab.focusedPaneID, let recovery = model.recovery(pane) {
-                ResumeBar(recovery: recovery, command: recovery.command(cwd: tab.pane(pane)?.cwd),
+                ResumeBar(recovery: recovery, command: recovery.command(in: tab.pane(pane)?.cwd),
                           resume: { model.resumeAgent(pane) }, dismiss: { model.dismissResume(pane) })
                     .padding(8)
             }
@@ -219,8 +219,8 @@ private struct ChatCard: View {
     /// The terminal paints its own (possibly translucent) background; underneath
     /// it we only add Terminal.app's background blur for "Clear" profiles.
     @ViewBuilder private var terminalBackground: some View {
-        let profile = model.sessions.profile
-        if profile.isTranslucent && profile.blur {
+        let look = model.sessions.look
+        if look.isTranslucent && look.blurs {
             Blur(material: .hudWindow, of: .behindWindow)
         }
     }

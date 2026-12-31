@@ -83,7 +83,7 @@ extension AppModel {
         commandRuns[key]?.state = .opened
         update(wid) {
             $0.updateTab(tab.id) { _ = $0.closePane(runPane) }
-            $0.insert(own, at: .afterTab(tab.id), select: along)
+            $0.insert(own, at: .beside(tab.id, .after), select: along)
         }
         refreshTabTitle(tab.id)
         refreshTabTitle(runPane)

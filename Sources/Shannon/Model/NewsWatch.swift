@@ -147,7 +147,7 @@ final class NewsWatch {
         for item in found where isNews(item) && !log.entries.contains(where: { $0.chat == item.chat }) && log.entries.count < NewsLog.most {
             log.add(item.chat, asking: item.asking, at: nil, current: current)
         }
-        log.keep { model.windowID(containingTab: $0) != nil }
+        log.keep { model.windowID(ofTab: $0) != nil }
         if log != self.log {
             self.log = log
             UserDefaults.standard.set(try? JSONEncoder().encode(log), forKey: "newsLog")

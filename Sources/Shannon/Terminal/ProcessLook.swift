@@ -6,10 +6,10 @@ import ShannonCore
 /// here, in the background, and `TerminalSession` takes the answer (`LookGate` keeps their order).
 struct ProcessLook: Sendable {
     struct Question: Sendable {
-        let shell: pid_t
+        let shell: MacProcess
         let shellPath: String
         /// The tmux pane its client showed when last heard of.
-        let tmuxPane: pid_t?
+        let tmuxPane: MacProcess?
         /// A program looked at lately that is no AI: not looked at again yet.
         let notAI: pid_t?
     }
@@ -21,39 +21,42 @@ struct ProcessLook: Sendable {
     }
 
     let question: Question
-    let cwd: String?
+    /// The folder the shell is in.
+    let folder: String?
     /// The foreground process group, when it isn't the shell's own.
-    let group: pid_t?
+    let group: MacProcess?
     /// What to call it.
     let command: String?
     /// "newest-child ◂ leader args…", or "-zsh".
     let commandLine: String
     let inTmux: Bool
     /// The group an AI would be in: under tmux, its pane's.
-    let agentGroup: pid_t?
+    let agentGroup: MacProcess?
     let agentCommand: String?
-    let claudePID: pid_t
+    /// The Claude in it, or its leader when there's none.
+    let claude: MacProcess?
     let record: ClaudeSessionRecord?
     let otherAI: OtherAI
 
     init(_ question: Question) {
         self.question = question
-        cwd = ProcessInspector.cwd(of: question.shell)
+        folder = question.shell.folder
         // From the shell, not from its pty: the tab may have closed since, and that number be another file's.
-        group = ProcessInspector.terminalForegroundGroup(of: question.shell).flatMap { $0 == question.shell ? nil : $0 }
-        command = group.flatMap(ProcessInspector.commandName)
+        group = question.shell.inFront.flatMap { $0 == question.shell ? nil : $0 }
+        command = group?.title
         commandLine = Self.describe(leader: group, shell: question.shellPath)
-        inTmux = group.flatMap(ProcessInspector.name) == "tmux"
-        agentGroup = inTmux ? question.tmuxPane.map { ProcessInspector.terminalForegroundGroup(of: $0) ?? $0 } : group
+        inTmux = group?.name == "tmux"
+        agentGroup = inTmux ? question.tmuxPane.map { $0.inFront ?? $0 } : group
         guard let agentGroup else {
-            (agentCommand, claudePID, record, otherAI) = (nil, 0, nil, .notLooked)
+            (agentCommand, claude, record, otherAI) = (nil, nil, nil, .notLooked)
             return
         }
-        agentCommand = agentGroup == group ? command : ProcessInspector.commandName(of: agentGroup)
-        claudePID = ClaudeWatcher.claudeProcess(inGroup: agentGroup)
-        record = ClaudeWatcher.sessionRecord(pid: claudePID)
-        otherAI = record != nil || agentGroup == question.notAI ? .notLooked
-            : OtherAIWatcher.process(inGroup: agentGroup).map { .found($0, $1) } ?? .none
+        agentCommand = agentGroup == group ? command : agentGroup.title
+        let claude = ClaudeHome.claude(in: agentGroup)
+        self.claude = claude
+        record = ClaudeHome.record(of: claude)
+        otherAI = record != nil || agentGroup.pid == question.notAI ? .notLooked
+            : OtherAIWatcher.process(in: agentGroup).map { .found($0, $1) } ?? .none
     }
 
     private static let queue = DispatchQueue(label: "Shannon looks", qos: .userInitiated)
@@ -65,15 +68,9 @@ struct ProcessLook: Sendable {
         }
     }
 
-    private static func describe(leader: pid_t?, shell: String) -> String {
-        guard let leader, let args = ProcessInspector.arguments(of: leader) else {
-            return "-" + (shell as NSString).lastPathComponent
-        }
-        var line = args.joined(separator: " ")
-        if line.count > 90 { line = String(line.prefix(89)) + "…" }
-        if let child = ProcessInspector.newestChild(ofLeader: leader), let name = ProcessInspector.commandName(of: child) {
-            return "\(name) ◂ \(line)"
-        }
-        return line
+    private static func describe(leader: MacProcess?, shell: String) -> String {
+        guard let leader, let words = leader.arguments?.joined(separator: " ") else { return "-" + (shell as NSString).lastPathComponent }
+        let helper = leader.newestHelper?.title.map { $0 + " ◂ " } ?? ""
+        return helper + (words.count > 90 ? String(words.prefix(89)) + "…" : words)
     }
 }

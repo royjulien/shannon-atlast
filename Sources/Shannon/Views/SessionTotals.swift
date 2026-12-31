@@ -7,19 +7,19 @@ struct SessionTotals: View {
     let agent: AgentSnapshot
 
     var body: some View {
-        if let usage = agent.usage, usage.totalTokens > 0 {
+        if let usage = agent.usage, usage.tokens.total > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 Text("This session so far").font(Look.labelStrong).foregroundStyle(.look(Look.muted)).padding(.bottom, 2)
-                row("Written by Claude", TokenCount.short(usage.outputTokens), "Its answers and its thinking, in tokens")
-                row("New input", TokenCount.short(usage.inputTokens), "Read for the first time, in tokens")
-                row("Read again", TokenCount.short(usage.cacheReadTokens), "The conversation, reread from the cache on each turn, in tokens")
+                row("Written by Claude", TokenCount.short(usage.tokens.output), "Its answers and its thinking, in tokens")
+                row("New input", TokenCount.short(usage.tokens.input), "Read for the first time, in tokens")
+                row("Read again", TokenCount.short(usage.tokens.cacheRead), "The conversation, reread from the cache on each turn, in tokens")
                 row("Your messages", "\(usage.prompts)", "")
                 if let turn = usage.lastTurnDuration {
                     row("Last answer took", Duration.seconds(turn).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)), "")
                 }
                 if let started = agent.startedAt {
                     // Not the conversation's own start, when an older one was picked up again.
-                    row(agent.resumed ? "Picked up" : "Started", ClipEntry.age(of: started, now: .now), "")
+                    row(agent.resumed ? "Picked up" : "Started", started.ago(), "")
                 }
             }
         }

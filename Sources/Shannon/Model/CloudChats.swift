@@ -106,7 +106,7 @@ final class CloudChats {
         publish(chat)
     }
 
-    private static func isOurs(_ pid: pid_t) -> Bool { ProcessInspector.arguments(of: pid)?.contains("--cloud") == true }
+    private static func isOurs(_ pid: pid_t) -> Bool { MacProcess(pid).arguments?.contains("--cloud") == true }
 
     // MARK: Sending
 

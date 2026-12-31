@@ -49,28 +49,22 @@ struct SidebarPanel: View {
     }
 }
 
-/// QuickLook thumbnail (image, PDF, video frame…), falling back to the Finder icon.
+/// What a file looks like, as Quick Look draws it; until then, or if it can't, its icon in the Finder.
 struct FileThumbnail: View {
     let url: URL
     let maxSize: CGSize
-    @State private var image: NSImage?
-    @Environment(\.displayScale) private var scale
+    @Environment(\.displayScale) private var pixels
+    @State private var drawn: NSImage?
 
     var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-            } else {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().aspectRatio(contentMode: .fit)
-            }
-        }
-        .frame(maxWidth: maxSize.width, maxHeight: maxSize.height)
-        .task(id: url) {
-            let request = QLThumbnailGenerator.Request(fileAt: url, size: maxSize, scale: scale,
-                                                       representationTypes: .thumbnail)
-            if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) {
-                image = rep.nsImage
-            }
-        }
+        Image(nsImage: drawn ?? NSWorkspace.shared.icon(forFile: url.path))
+            .resizable().scaledToFit()
+            .frame(maxWidth: maxSize.width, maxHeight: maxSize.height)
+            .task(id: url) { drawn = await draw() ?? drawn }
+    }
+
+    private func draw() async -> NSImage? {
+        let wanted = QLThumbnailGenerator.Request(fileAt: url, size: maxSize, scale: pixels, representationTypes: .thumbnail)
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: wanted).nsImage
     }
 }

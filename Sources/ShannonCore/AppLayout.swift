@@ -1,143 +1,146 @@
 import Foundation
 
-/// Every window in the app. Owns cross-window moves.
-public struct AppLayout: Codable, Hashable, Sendable {
-    public static let currentVersion = 1
+/// Everything that comes back when Shannon opens again: its windows, those you closed lately, and your projects.
+public struct AppLayout: Hashable, Sendable {
+    /// How many closed windows can be opened again.
+    public static let closedWindowsKept = 10
 
-    /// Windows kept after the user closed them, most recent last, so they can be
-    /// reopened (and closing the last window doesn't throw the layout away).
-    public static let closedWindowLimit = 10
-
-    public var version: Int
     public var windows: [WindowLayout]
-    public var closedWindows: [WindowLayout]
-    /// Projects, in sidebar order. Nil in a layout saved before projects existed (the app
-    /// then makes them from the tabs' folders).
+    /// The last one closed is last.
+    public private(set) var closedWindows: [WindowLayout]
+    /// In the sidebar's order. Nil when saved before there were projects: the app makes them from the chats' folders.
     public var projects: [Project]?
 
-    public init(windows: [WindowLayout] = [], closedWindows: [WindowLayout] = []) {
-        self.version = Self.currentVersion
+    public init(windows: [WindowLayout] = []) {
         self.windows = windows
-        self.closedWindows = closedWindows
+        closedWindows = []
     }
 
-    private enum CodingKeys: String, CodingKey { case version, windows, closedWindows, projects }
+    // MARK: - Finding
 
-    // `closedWindows` is optional so layouts saved before it existed still load.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.version = try c.decode(Int.self, forKey: .version)
-        self.windows = try c.decode([WindowLayout].self, forKey: .windows)
-        self.closedWindows = try c.decodeIfPresent([WindowLayout].self, forKey: .closedWindows) ?? []
-        self.projects = try c.decodeIfPresent([Project].self, forKey: .projects)
+    private func place(of id: UUID) -> Int? { windows.firstIndex { $0.id == id } }
+
+    public func window(_ id: UUID) -> WindowLayout? { place(of: id).map { windows[$0] } }
+
+    /// The window that has a chat or a group.
+    public func window(with thing: Movable) -> WindowLayout? {
+        windows.first {
+            switch thing {
+            case .tab(let id): $0.tab(id) != nil
+            case .group(let id): $0.group(id) != nil
+            }
+        }
     }
 
-    public func project(_ id: UUID) -> Project? { projects?.first { $0.id == id } }
-
-    /// Moves a project next to another in the sidebar's order: before it, or after it.
-    public mutating func moveProject(_ id: UUID, nextTo target: UUID, after: Bool) {
-        guard id != target, var list = projects, let from = list.firstIndex(where: { $0.id == id }) else { return }
-        let project = list.remove(at: from)
-        guard let to = list.firstIndex(where: { $0.id == target }) else { return }
-        list.insert(project, at: after ? to + 1 : to)
-        projects = list
+    /// The window and the chat a pane is in (a chat's own pane has the chat's id).
+    public func location(ofPane pane: UUID) -> (windowID: UUID, tab: TerminalTab)? {
+        windows.lazy.compactMap { window in window.tab(containingPane: pane).map { (window.id, $0) } }.first
     }
 
-    /// Every window, open or closed: for changes to projects.
+    // MARK: - Windows
+
+    public mutating func update(_ window: UUID, _ change: (inout WindowLayout) -> Void) {
+        if let i = place(of: window) { change(&windows[i]) }
+    }
+
+    /// Closed ones too: for what happens to a project.
     public mutating func updateAllWindows(_ change: (inout WindowLayout) -> Void) {
-        for i in windows.indices { change(&windows[i]) }
-        for i in closedWindows.indices { change(&closedWindows[i]) }
+        windows.indices.forEach { change(&windows[$0]) }
+        closedWindows.indices.forEach { change(&closedWindows[$0]) }
     }
 
-    public func windowIndex(_ id: UUID) -> Int? { windows.firstIndex { $0.id == id } }
-    public func window(_ id: UUID) -> WindowLayout? { windows.first { $0.id == id } }
-
-    public func windowID(containingTab tabID: UUID) -> UUID? {
-        windows.first { $0.tab(tabID) != nil }?.id
+    /// Takes a window away. `keep`: you closed it, and may want it back; one without chats has nothing to bring back.
+    public mutating func removeWindow(_ id: UUID, keep: Bool = false) {
+        guard let i = place(of: id) else { return }
+        let gone = windows.remove(at: i)
+        if keep, !gone.isEmpty { closedWindows = (closedWindows + [gone]).suffix(Self.closedWindowsKept) }
     }
 
-    /// The window and tab a pane is in (a tab's own pane has the tab's id).
-    public func location(ofPane paneID: UUID) -> (windowID: UUID, tab: TerminalTab)? {
-        for w in windows { if let t = w.tab(containingPane: paneID) { return (w.id, t) } }
+    /// Opens the window closed last, and says which it is.
+    public mutating func reopenClosedWindow() -> UUID? {
+        guard let window = closedWindows.popLast() else { return nil }
+        windows.append(window)
+        return window.id
+    }
+
+    /// Without the closed windows that have no chats: what's worth writing down.
+    var withoutEmptyClosed: AppLayout {
+        var kept = self
+        kept.closedWindows.removeAll(where: \.isEmpty)
+        return kept
+    }
+
+    // MARK: - From one window to another
+
+    /// Moves a chat or a group, in its window or to another. The window it left, if that has no chats any more: it
+    /// should close.
+    @discardableResult
+    public mutating func move(_ thing: Movable, toWindow target: UUID, at spot: DropSpot) -> UUID? {
+        guard let source = window(with: thing)?.id, place(of: target) != nil else { return nil }
+        guard source == target else { return handOver(thing, from: source, to: target, at: spot) }
+        update(target) {
+            switch thing {
+            case .tab(let id): $0.move(tab: id, to: spot); $0.select(id)
+            case .group(let id): $0.moveGroup(id, to: spot)
+            }
+        }
         return nil
     }
 
-    public func windowID(containingGroup groupID: UUID) -> UUID? {
-        windows.first { $0.group(groupID) != nil }?.id
+    /// Gives a chat or a group a window of its own. Not a window's only chat: it has one.
+    public mutating func detach(_ thing: Movable, frame: WindowFrame? = nil) -> (window: UUID, emptied: UUID?)? {
+        guard let source = window(with: thing) else { return nil }
+        if case .tab = thing, source.tabs.count < 2 { return nil }
+        let new = WindowLayout(frame: frame)
+        windows.append(new)
+        return (new.id, handOver(thing, from: source.id, to: new.id, at: .atEnd))
     }
 
-    public mutating func update(_ windowID: UUID, _ change: (inout WindowLayout) -> Void) {
-        guard let i = windowIndex(windowID) else { return }
-        change(&windows[i])
-    }
-
-    /// Moves a tab anywhere: same window or another. Returns the source window id
-    /// when that window became empty (the caller should close it).
-    @discardableResult
-    public mutating func moveTab(_ tabID: UUID, toWindow dest: UUID, at target: DropTarget) -> UUID? {
-        guard let src = windowID(containingTab: tabID), let di = windowIndex(dest) else { return nil }
-        if src == dest {
-            windows[di].move(tab: tabID, to: target)
-            windows[di].select(tabID)
-            return nil
+    private mutating func handOver(_ thing: Movable, from source: UUID, to target: UUID, at spot: DropSpot) -> UUID? {
+        guard let from = place(of: source), let to = place(of: target) else { return nil }
+        switch thing {
+        case .tab(let id):
+            guard let tab = windows[from].tab(id) else { return nil }
+            windows[from].removeTab(id)
+            windows[to].insert(tab, at: spot)
+        case .group(let id):
+            guard let (group, tabs) = windows[from].takeOut(group: id) else { return nil }
+            windows[to].insert(group, with: tabs, at: spot)
         }
-        guard let si = windowIndex(src), let tab = windows[si].removeTab(tabID) else { return nil }
-        windows[di].insert(tab, at: target, select: true)
-        return windows[si].isEmpty ? src : nil
+        return windows[from].isEmpty ? source : nil
     }
 
-    /// Moves a whole group anywhere. Returns the emptied source window id, if any.
-    @discardableResult
-    public mutating func moveGroup(_ groupID: UUID, toWindow dest: UUID, at target: DropTarget) -> UUID? {
-        guard let src = windowID(containingGroup: groupID), let di = windowIndex(dest) else { return nil }
-        if src == dest {
-            windows[di].moveGroup(groupID, to: target)
-            return nil
-        }
-        guard let si = windowIndex(src), let (g, members) = windows[si].extractGroup(groupID) else { return nil }
-        windows[di].insertGroup(g, tabs: members, at: target, select: true)
-        return windows[si].isEmpty ? src : nil
+    // MARK: - Projects
+
+    public func project(_ id: UUID) -> Project? { projects?.first { $0.id == id } }
+
+    /// Puts a project before another in the sidebar, or after it.
+    public mutating func moveProject(_ id: UUID, nextTo other: UUID, after: Bool) {
+        guard id != other, let moved = project(id), var rest = projects?.filter({ $0.id != id }),
+              let at = rest.firstIndex(where: { $0.id == other }) else { return }
+        rest.insert(moved, at: after ? at + 1 : at)
+        projects = rest
+    }
+}
+
+extension AppLayout: Codable {
+    private enum Key: CodingKey { case version, windows, closedWindows, projects }
+    /// How the file is laid out, for a later Shannon that lays it out otherwise.
+    private static let format = 1
+
+    public init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: Key.self)
+        _ = try saved.decode(Int.self, forKey: .version)
+        windows = try saved.decode([WindowLayout].self, forKey: .windows)
+        closedWindows = try saved.decodeIfPresent([WindowLayout].self, forKey: .closedWindows) ?? [] // not in the oldest files
+        projects = try saved.decodeIfPresent([Project].self, forKey: .projects)
     }
 
-    /// Detaches a tab into a new window (appended to `windows`). Returns the new
-    /// window id and, if the source became empty, its id.
-    public mutating func detachTab(_ tabID: UUID, frame: WindowFrame? = nil) -> (newWindow: UUID, emptied: UUID?)? {
-        guard let src = windowID(containingTab: tabID), let si = windowIndex(src),
-              windows[si].tabs.count > 1,
-              let tab = windows[si].removeTab(tabID) else { return nil }
-        var w = WindowLayout(frame: frame)
-        w.insert(tab, at: .end)
-        windows.append(w)
-        return (w.id, windows[si].isEmpty ? src : nil)
-    }
-
-    /// Detaches a whole group into a new window.
-    public mutating func detachGroup(_ groupID: UUID, frame: WindowFrame? = nil) -> (newWindow: UUID, emptied: UUID?)? {
-        guard let src = windowID(containingGroup: groupID), let si = windowIndex(src),
-              let (g, members) = windows[si].extractGroup(groupID) else { return nil }
-        var w = WindowLayout(frame: frame)
-        w.insertGroup(g, tabs: members, at: .end, select: true)
-        windows.append(w)
-        return (w.id, windows[si].isEmpty ? src : nil)
-    }
-
-    public mutating func removeWindow(_ id: UUID) {
-        windows.removeAll { $0.id == id }
-    }
-
-    /// Removes a window the user closed, keeping it for `reopenClosedWindow()`.
-    public mutating func closeWindow(_ id: UUID) {
-        guard let i = windowIndex(id) else { return }
-        let w = windows.remove(at: i)
-        guard !w.isEmpty else { return }
-        closedWindows.append(w)
-        if closedWindows.count > Self.closedWindowLimit { closedWindows.removeFirst() }
-    }
-
-    /// Brings back the most recently closed window. Returns its id.
-    public mutating func reopenClosedWindow() -> UUID? {
-        guard let w = closedWindows.popLast() else { return nil }
-        windows.append(w)
-        return w.id
+    public func encode(to encoder: Encoder) throws {
+        var out = encoder.container(keyedBy: Key.self)
+        try out.encode(Self.format, forKey: .version)
+        try out.encode(windows, forKey: .windows)
+        try out.encode(closedWindows, forKey: .closedWindows)
+        try out.encodeIfPresent(projects, forKey: .projects)
     }
 }

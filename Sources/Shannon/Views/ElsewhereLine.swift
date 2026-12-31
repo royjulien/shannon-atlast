@@ -26,7 +26,7 @@ extension AppModel {
 
     func go(toChat chat: UUID) {
         news.went(to: chat)
-        reveal(tabID: chat)
+        reveal(chat)
     }
 }
 

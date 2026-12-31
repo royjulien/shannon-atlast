@@ -20,7 +20,7 @@ final class TerminalWindow: NSWindow {
     /// `becomeFirstResponder`), so a clicked pane becomes its tab's focused one.
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let made = super.makeFirstResponder(responder)
-        if made, let term = responder as? ShannonTerminalView { term.onFocus?() }
+        if made, let term = responder as? ShannonTerminalView { term.tell?(.focused) }
         if made, let view = responder as? NSView, let side = Self.side(of: view) { onSide?(side) }
         return made
     }
@@ -181,7 +181,7 @@ final class TerminalWindow: NSWindow {
         if event.type == .leftMouseDown { holdStill(at: event.locationInWindow, pressed: true) }
         watchPressBehind(event)
         if event.type == .keyDown, let term = firstResponder as? ShannonTerminalView,
-           term.handleTextEditingKey(event) { return }
+           term.movesInText(event) { return }
         if event.type == .leftMouseDown { mouseDownAt = event.locationInWindow }
         super.sendEvent(event)
         if event.type == .leftMouseUp {
@@ -223,22 +223,20 @@ extension NSView {
     var upward: some Sequence<NSView> { sequence(first: self) { $0.superview } }
 }
 
-/// One per layout window. Keeps the NSWindow title and frame in sync with the model.
+/// Shows one window of the layout, and tells the model where it is and when it's closed.
 @MainActor
 final class WindowController: NSWindowController, NSWindowDelegate {
     let windowID: UUID
     private let model: AppModel
-    /// Set when the model closes the window (moved-out last tab); skips cleanup.
-    var closingProgrammatically = false
+    /// The window is going. Whether it was closed by you: the model already knows of those it closes itself.
+    private let closed: () -> Bool
     /// The window buttons, where Atlast has them.
     private var buttonPlacer: WindowButtonPlacer?
 
-    init(windowID: UUID, model: AppModel) {
-        self.windowID = windowID
-        self.model = model
-        let frame = model.window(windowID)?.frame.map {
-            NSRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-        } ?? NSRect(x: 0, y: 0, width: 1360, height: 860)
+    init(windowID: UUID, model: AppModel, closed: @escaping () -> Bool) {
+        (self.windowID, self.model, self.closed) = (windowID, model, closed)
+        let kept = model.window(windowID)?.frame.map(NSRect.init)
+        let frame = kept ?? NSRect(x: 0, y: 0, width: 1360, height: 860)
 
         let window = TerminalWindow(contentRect: frame,
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -265,7 +263,7 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.backgroundColor = Theme.chrome
-        if model.sessions.profile.isTranslucent { // only with an imported Terminal.app profile
+        if model.sessions.look.isTranslucent { // only with an imported Terminal.app profile
             window.isOpaque = false
             window.backgroundColor = .clear
         }
@@ -273,51 +271,51 @@ final class WindowController: NSWindowController, NSWindowDelegate {
             .environment(\.openURL, WebBrowser.action))
         window.watchTabRows()
         window.setFrame(frame, display: false)
-        if model.window(windowID)?.frame == nil {
-            // Cascade from the current key window instead of stacking exactly on top.
-            if let key = NSApp.keyWindow {
-                window.setFrameTopLeftPoint(key.cascadeTopLeft(from: NSPoint(x: key.frame.minX, y: key.frame.maxY)))
-            } else {
-                window.center()
-            }
-        }
+        if kept == nil { Self.place(window) }
         super.init(window: window)
         buttonPlacer = WindowButtonPlacer(window: window)
         model.atlast(windowID).attach(to: window)
         window.delegate = self
-        observeTitle()
-        storeFrame()
+        followTitle()
+        keepFrame()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required init?(coder _: NSCoder) { nil }
 
-    /// Re-registers on every change (withObservationTracking fires once).
-    private func observeTitle() {
-        withObservationTracking {
-            updateTitle()
-        } onChange: { [weak self] in
-            DispatchQueue.main.async { self?.observeTitle() }
+    /// A new one: a step down from the one you're in, or in the middle of the screen.
+    private static func place(_ window: NSWindow) {
+        guard let front = NSApp.keyWindow else { return window.center() }
+        let corner = NSPoint(x: front.frame.minX, y: front.frame.maxY)
+        window.setFrameTopLeftPoint(front.cascadeTopLeft(from: corner))
+    }
+
+    /// Its name and folder (the Window menu, Mission Control, a right-click on the title) as its chat's change.
+    private func followTitle() {
+        withObservationTracking(nameWindow) { [weak self] in
+            // Said before the change is made, and only once.
+            DispatchQueue.main.async { self?.followTitle() }
         }
     }
 
-    private func updateTitle() {
-        window?.titleVisibility = .hidden // Atlast's window: no title, the backdrop runs under the buttons
-        guard model.window(windowID) != nil else { return }
-        let title = model.windowName(windowID)
-        if window?.title != title { window?.title = title }
-        if let tab = model.window(windowID)?.activeTab, let cwd = tab.pane(tab.focusedPaneID)?.cwd, window?.representedURL?.path != cwd {
-            window?.representedURL = URL(fileURLWithPath: cwd)
-        }
+    private func nameWindow() {
+        guard let window, let layout = model.window(windowID) else { return }
+        window.titleVisibility = .hidden // Atlast's window: no title, the backdrop runs under the buttons
+        let name = model.windowName(windowID)
+        if window.title != name { window.title = name }
+        let folder = layout.activeTab.flatMap { $0.pane($0.focusedPaneID)?.cwd }
+        if let folder, folder != window.representedURL?.path { window.representedURL = URL(filePath: folder) }
     }
 
-    private func storeFrame() {
-        guard let f = window?.frame else { return }
-        model.setFrame(WindowFrame(x: f.origin.x, y: f.origin.y, width: f.width, height: f.height), for: windowID)
+    private func keepFrame() {
+        if let window { model.setFrame(WindowFrame(window.frame), for: windowID) }
     }
 
-    // MARK: - NSWindowDelegate
+    // MARK: - What AppKit says of it
 
-    func windowDidMove(_ notification: Notification) { storeFrame() }
+    func windowDidMove(_: Notification) { keepFrame() }
+    func windowDidEndLiveResize(_: Notification) { keepFrame() }
+    /// Zoomed, tiled, full screen. While you drag its edge, the end of it is enough.
+    func windowDidResize(_: Notification) { if window?.inLiveResize != true { keepFrame() } }
     func windowDidBecomeKey(_ notification: Notification) {
         // It can come up right under the pointer, on its tabs (one just dropped there): the next press drags the tab.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
@@ -326,10 +324,6 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         }
         model.seen(windowID: windowID, reason: "window key")
         model.windowBecameKey(windowID)
-    }
-    func windowDidEndLiveResize(_ notification: Notification) { storeFrame() }
-    func windowDidResize(_ notification: Notification) {
-        if window?.inLiveResize == false { storeFrame() } // zoom, tiling, full screen
     }
 
     /// Set once you said yes: the window closes for good.
@@ -348,13 +342,11 @@ final class WindowController: NSWindowController, NSWindowDelegate {
         return false
     }
 
-    func windowWillClose(_ notification: Notification) {
-        if !closingProgrammatically, !(NSApp.delegate as? AppDelegate)!.isTerminating {
-            model.windowClosedByUser(windowID)
-        }
+    func windowWillClose(_: Notification) {
+        let quitting = (NSApp.delegate as? AppDelegate)?.isTerminating == true
+        if closed(), !quitting { model.windowClosedByUser(windowID) } // quitting keeps it, to open again
         let window = window as? TerminalWindow
         model.closeAtlast(windowID) { window?.letGo() }
-        if let window { Dialogs.shared.closed(window) }
-        (NSApp.delegate as? AppDelegate)?.controllerDidClose(self)
+        window.map(Dialogs.shared.closed)
     }
 }

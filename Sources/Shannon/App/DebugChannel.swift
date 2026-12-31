@@ -426,7 +426,7 @@ final class DebugChannel {
         case "webTabs?":
             // webTabs? <path>: every window's web tabs, front first, and what's left of a drag.
             var lines = NSApp.orderedWindows.compactMap { $0 as? TerminalWindow }.filter(\.isVisible).map { window in
-                "\(model.layout.windowIndex(window.windowID) ?? -1): \(model.window(window.windowID)?.tabs.count ?? 0) sessions \(model.view(of: window.windowID).rawValue) "
+                "\(model.layout.windows.firstIndex { $0.id == window.windowID } ?? -1): \(model.window(window.windowID)?.tabs.count ?? 0) sessions \(model.view(of: window.windowID).rawValue) "
                     + "\(NSStringFromRect(window.frame)) alpha \(window.alphaValue) saved \(model.window(window.windowID)?.browserTabs ?? "-") "
                     + model.atlast(window.windowID).debugTabs + " title \(window.title)"
             }
@@ -672,7 +672,7 @@ final class DebugChannel {
             if let tab = model.layout.windows[nth: Int(a1)]?.tabs[nth: Int(a2)] { model.select(tab.id) }
         case "inFront":
             // inFront <n>: the nth window (from 0) over this copy's others, as when you click it.
-            if let w = model.layout.windows[nth: Int(a1)] { model.windows?.focusWindow(for: w.id) }
+            if let w = model.layout.windows[nth: Int(a1)] { model.windows?.bringForward(w.id) }
         case "newsPointer":
             // newsPointer <circle|card> <on|off>: the pointer resting there, in the last window. SwiftUI says so only in a
             // window that's in front, which this copy's never is.
@@ -721,7 +721,7 @@ final class DebugChannel {
         case "browse":
             if let w = keyWindowID { model.pick(a1 == "off" ? .chat : a1 == "both" ? .both : .web, in: w) }
         case "newTab":
-            if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
+            if let w = keyWindowID { model.newTab(in: w, besideActive: a1 != "end") }
         case "cloud":
             // cloud claude|openai: a new chat in that AI's cloud.
             if let w = keyWindowID, let ai = AIProvider(rawValue: a1) { model.newCloudSession(with: ai, in: w) }
@@ -1007,13 +1007,13 @@ final class DebugChannel {
             if let w = keyWindowID, let command = model.commands.items[nth: Int(a1)] { model.run(command, inWindow: w) }
         case "restoreClip":
             // Puts history entry N back on the clipboard, as clicking the row does.
-            if let entry = model.clipboard.entries[nth: Int(a1)] { model.clipboard.restore(entry) }
+            if let one = model.copied.all[nth: Int(a1)] { model.copied.copyAgain(one) }
         case "pasteClip":
             // Pastes history entry N (0 = newest) into the active tab: its text, or its files' paths, each with a space after
             // (a picture is saved as a file first).
-            if let t = activeTab, let entry = model.clipboard.entries[nth: Int(a1)] {
-                var text = model.clipboard.files(of: entry).map { AgentSessionRef.shellQuote($0.path) + " " }.joined()
-                if case .text(let copied) = entry.content { text = copied }
+            if let t = activeTab, let one = model.copied.all[nth: Int(a1)] {
+                var text = model.copied.files(of: one).map { ShellWord.quoted($0.path) + " " }.joined()
+                if case .text(let words) = one.thing { text = words }
                 if !text.isEmpty { model.send(text, toPane: t.focusedPaneID, pressReturn: false) }
             }
         case "showSubagent":
@@ -1028,7 +1028,7 @@ final class DebugChannel {
             debugWindows.append(w)
         case "subagentPopover":
             // Opens (N = 0 is the newest) or closes (no N) a subagent's hover popover.
-            let subs = activeTab.flatMap { model.agents[$0.focusedPaneID]?.usage?.subagents } ?? []
+            let subs = activeTab.flatMap { model.agents[$0.focusedPaneID]?.usage?.side.agents } ?? []
             DebugUI.shared.subagentPopover = Int(a1).flatMap { n in subs.reversed().dropFirst(n).first?.id }
         case "activate":
             NSApp.activate()
@@ -1040,7 +1040,7 @@ final class DebugChannel {
             if let w = model.layout.windows[nth: Int(a1)] { model.nsWindow(w.id)?.close() }
         case "select":
             if let w = keyWindowID, let n = Int(a1) {
-                model.update(w) { $0.selectNumber(n) }
+                model.update(w) { $0.select(digit: n) }
                 if let t = model.window(w)?.activeTabID { model.select(t) } // same path as a click
             }
         case "cmdNumber":
@@ -1078,11 +1078,11 @@ final class DebugChannel {
         case "joinPrevGroup":
             // Moves the active tab into the group of the tab left of it.
             guard let w = keyWindowID, let win = model.window(w), let t = win.activeTab,
-                  let i = win.index(of: t.id), i > 0, let g = win.tabs[i - 1].groupID else { return }
-            model.addTab(t.id, toGroup: g)
+                  let i = win.tabs.firstIndex(where: { $0.id == t.id }), i > 0, let g = win.tabs[i - 1].groupID else { return }
+            model.put(t.id, inGroup: g)
         case "toggleGroup":
             // Collapses or expands a group by name, whichever tab is active.
-            if let w = keyWindowID, let g = model.window(w)?.orderedGroups.first(where: { $0.name == a1 }) {
+            if let w = keyWindowID, let g = model.window(w)?.groups.first(where: { $0.name == a1 }) {
                 model.toggleCollapsed(g.id)
             }
         case "collapse":
@@ -1092,7 +1092,7 @@ final class DebugChannel {
         case "renaming":
             model.renamingTabID = activeTab?.id
         case "moveTabToNewWindow":
-            if let t = activeTab { model.moveTabToNewWindow(t.id) }
+            if let t = activeTab { model.openInNewWindow(.tab(t.id)) }
         case "type":
             if let t = activeTab, let s = model.sessions.existing(t.focusedPaneID) {
                 s.view.send(txt: a1.replacingOccurrences(of: "\\n", with: "\r"))
@@ -1115,7 +1115,7 @@ final class DebugChannel {
                          "wantsLayer=\(v.wantsLayer) layer=\(String(describing: v.layer))",
                          "layerBG=\(String(describing: v.layer?.backgroundColor))",
                          "nativeBG=\(v.nativeBackgroundColor) font=\(v.font)",
-                         "shellTitle=\(model.sessions.existing(t.focusedPaneID)?.shellTitle ?? "nil") fg=\(model.sessions.existing(t.focusedPaneID)?.foregroundProcess ?? "nil") fgpid=\(ProcessInspector.foregroundGroup(ptyFD: v.process.childfd) ?? 0)",
+                         "shellTitle=\(model.sessions.existing(t.focusedPaneID)?.title ?? "nil") fg=\(model.sessions.existing(t.focusedPaneID)?.now.program ?? "nil") fgpid=\(Pty.inFront(v.process.childfd)?.pid ?? 0)",
                          "windowOpaque=\(v.window?.isOpaque ?? true) firstResponder=\(v.window?.firstResponder === v)"]
             lines += v.upward.dropFirst().map { "  ancestor \(type(of: $0)) opaque=\($0.isOpaque) layerBG=\(String(describing: $0.layer?.backgroundColor))" }
             write(lines, to: a1)
@@ -1194,9 +1194,9 @@ final class DebugChannel {
             case "terminal":
                 let ref = AgentSessionRef(sessionID: UUID().uuidString, title: "Discount codes in the cart", arguments: ["claude"])
                 model.importing = ([
-                    ImportCandidate(tty: "/dev/ttys901", terminalWindowID: 1, terminalTabIndex: 0, cwd: "/Users/ana/shop", customTitle: nil, kind: .claude(ref: ref, pid: 1, busy: true)),
-                    ImportCandidate(tty: "/dev/ttys902", terminalWindowID: 1, terminalTabIndex: 1, cwd: "/Users/ana/shop", customTitle: "Tests", kind: .shell(runningCommand: "npm")),
-                    ImportCandidate(tty: "/dev/ttys903", terminalWindowID: 2, terminalTabIndex: 0, cwd: "/Users/ana/books", customTitle: nil, kind: .tmux(session: "server")),
+                    TerminalAppTab(tty: "/dev/ttys901", window: 1, index: 1, folder: "/Users/ana/shop", content: .claude(ref, pid: 1, working: true)),
+                    TerminalAppTab(tty: "/dev/ttys902", window: 1, index: 2, folder: "/Users/ana/shop", title: "Tests", content: .shell(running: "npm")),
+                    TerminalAppTab(tty: "/dev/ttys903", window: 2, index: 1, folder: "/Users/ana/books", content: .tmux(session: "server")),
                 ], w)
             default: model.importing = nil; model.editingGroupID = nil
             }
@@ -1352,22 +1352,21 @@ final class DebugChannel {
             }
         case "importScan":
             // Dry run: what an import would do, without touching anything.
-            let text: String
+            var lines: [String] = []
             do {
-                let found = try TerminalAppImport.scan()
-                text = TerminalImportPlan.groups(found).map { g in
-                    "[\(g.name)]\n" + g.members.map { c in
-                        "  \(c.tty) win=\(c.terminalWindowID) sel=\(c.selectedByDefault) title=\(c.tabTitle ?? "-") kind=\(c.kind)"
-                    }.joined(separator: "\n")
-                }.joined(separator: "\n")
-            } catch { text = "error: \(error.localizedDescription)" }
-            write(text, to: a1)
+                for folder in TerminalAppTab.byFolder(try TerminalApp.tabs()) {
+                    lines.append("[\(folder.name)]")
+                    lines += folder.tabs.map { "  \($0.tty) window=\($0.window) picked=\($0.comesByDefault) name=\($0.name ?? "-") \($0.content)" }
+                }
+            } catch { lines = ["error: \(error.localizedDescription)"] }
+            write(lines, to: a1)
         case "importTTYs":
             // Real import, restricted to the given ttys (comma-separated), for tests on throwaway windows.
             let ttys = Set(a1.split(separator: ",").map(String.init))
-            if let w = keyWindowID, let found = try? TerminalAppImport.scan() {
-                TerminalAppImport.perform(found.filter { ttys.contains($0.tty) }, into: w, model: model) { r in
-                    DebugLog.write("import done tabs=\(r.tabs) handedOver=\(r.handedOver) tmux=\(r.tmux) failed=\(r.failed)")
+            if let w = keyWindowID, let tabs = try? TerminalApp.tabs().filter({ ttys.contains($0.tty) }) {
+                Task {
+                    let troubles = await TerminalApp.bring(tabs, to: w, model)
+                    DebugLog.write("import done tabs=\(tabs.count) troubles=\(troubles)")
                 }
             }
         case "update":

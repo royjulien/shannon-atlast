@@ -116,7 +116,7 @@ actor RunFiles {
     func read(_ run: EarlierRun) -> Read {
         let claude = (run.session.ai ?? .claude) == .claude
         let kept = run.transcript.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
-        guard !Task.isCancelled, let path = kept ?? (claude ? ClaudeWatcher.transcript(run.session.sessionID, cwd: run.session.cwd)?.path : nil) else { return Read() }
+        guard !Task.isCancelled, let path = kept ?? (claude ? ClaudeHome.chat(run.session.sessionID, folder: run.session.cwd)?.path : nil) else { return Read() }
         var window = TranscriptWindow(path: path)
         window.loadLatest()
         let rows = QuietChat.rows(window.conversation.turns)

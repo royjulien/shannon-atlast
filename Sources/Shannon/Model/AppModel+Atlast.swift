@@ -189,7 +189,7 @@ extension AppModel {
             }
             return RecentChat(id: tab.id, title: tab.displayTitle, project: project(ofTab: tab)?.name, ring: ring, turning: status == .finished && hasBackgroundWork(pane: tab.focusedPaneID)) { [weak self] in
                 guard let self else { return }
-                if let home = self.windowID(containingTab: tab.id), home != windowID { self.windows?.focusWindow(for: home) }
+                if let home = self.windowID(ofTab: tab.id), home != windowID { self.windows?.bringForward(home) }
                 self.open(tab.id)
             }
         }
@@ -366,7 +366,7 @@ extension AppModel {
 
     /// A page a chat opened while you were elsewhere, shown now that you're on that chat.
     func showWaitingPage(ofChat tabID: UUID) {
-        guard !pagesWaiting.isEmpty, let wid = windowID(containingTab: tabID),
+        guard !pagesWaiting.isEmpty, let wid = windowID(ofTab: tabID),
               let tab = window(wid)?.tab(tabID) else { return }
         for pane in tab.paneIDs {
             guard let page = pagesWaiting.removeValue(forKey: pane) else { continue }
@@ -376,7 +376,7 @@ extension AppModel {
     }
 
     /// The chat a link most likely came from, when the program that opened it is already gone: the working
-    /// Claude that wrote the link, else the pane of the program that ran `open` (SessionRegistry), else the
+    /// Claude that wrote the link, else the pane of the program that ran `open` (Terminals), else the
     /// only Claude working, else the only session running something.
     /// Nil rather than a guess between several.
     func likelyOpener(of url: URL, sender: pid_t = 0) -> UUID? {
@@ -450,13 +450,13 @@ extension AppModel: ProfileKeeper {
         guard let (windowID, tab) = layout.location(ofPane: chat.id) else { return }
         if tab.isSplit { focusPane(chat.id) }
         open(tab.id)
-        windows?.focusWindow(for: windowID)
+        windows?.bringForward(windowID)
     }
 
     /// Its agents count: after it answered, they go on in its tabs. A server it left running doesn't.
     func isWorking(_ caller: ClaudeCaller) -> Bool? {
         guard let pane = sessions.pane(ofProcess: caller.pid), let agent = agents[pane] else { return nil }
-        return agent.status != .idle || (agent.usage?.runningAgents ?? 0) + (agent.usage?.running(.workflow) ?? 0) > 0
+        return agent.status != .idle || agent.usage.map { $0.side.runningAgents + $0.side.running(.workflow) > 0 } == true
     }
 
     func setBrowserProfile(_ profile: String?, project id: UUID) {
@@ -476,7 +476,7 @@ extension AppModel: ProfileKeeper {
         made.view = WindowStage.View.web.rawValue
         mutate { $0.windows.append(made) }
         fill(atlast(made.id))
-        windows?.openWindow(for: made.id)
+        windows?.open(made.id)
         atlast(made.id).focusPage()
     }
 

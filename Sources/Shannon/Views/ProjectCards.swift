@@ -11,7 +11,7 @@ struct ProjectCard: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
     let project: Project
-    let items: [StripItem]
+    let items: [SidebarItem]
     let model: AppModel
     /// In the rail's popover: always open, no fold arrow.
     var alwaysOpen = false
@@ -19,7 +19,7 @@ struct ProjectCard: View {
     @AppStorage(SidebarDensity.key) private var compact = false
 
     var body: some View {
-        let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(project.id))
+        let hinted = model.dragging.spot(in: windowID) == .inProject(project.id)
         let open = alwaysOpen || !project.isCollapsed
         VStack(alignment: .leading, spacing: 0) {
             header(open: open)
@@ -48,7 +48,7 @@ struct ProjectCard: View {
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous)
             .fill(.look(Look.on)).opacity(hinted ? 1 : 0).padding(.top, 8))
         .contentShape(Rectangle())
-        .stripDrop(windowID, model) { _ in .intoProject(project.id) }
+        .takesDrops(in: windowID, model) { _ in .inProject(project.id) }
     }
 
     private func header(open: Bool) -> some View {
@@ -116,11 +116,11 @@ struct ProjectCard: View {
         var tabs: [TerminalTab] = []
     }
 
-    static func blocks(_ items: [StripItem]) -> [Block] {
+    static func blocks(_ items: [SidebarItem]) -> [Block] {
         var out: [Block] = []
         for item in items {
             switch item {
-            case .chip(let g, let count):
+            case .header(let g, let count):
                 out.append(Block(id: g.id, group: g, count: count))
             case .tab(let t):
                 if let g = t.groupID, let last = out.indices.last, out[last].group?.id == g {
@@ -179,16 +179,16 @@ struct LooseTabs: View {
     @Environment(\.interfaceScale) private var scale
     @AppStorage(SidebarDensity.key) private var compact = false
     let windowID: UUID
-    let items: [StripItem]
+    let items: [SidebarItem]
     let model: AppModel
 
     var body: some View {
-        let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
+        let hinted = model.dragging.spot(in: windowID) == .inProject(nil)
         VStack(spacing: 0) {
             // Named, as a project's are: under the last project they'd read as its own.
             if !items.isEmpty { SidebarHeading(title: "Other sessions", compact: compact) }
             StripRows(windowID: windowID, items: items, model: model)
-            if model.currentDrag != nil, items.isEmpty {
+            if model.dragging.thing != nil, items.isEmpty {
                 Text("Drop here to take it out of its project")
                     .font(.system(size: 12 * scale))
                     .foregroundStyle(.look(hinted ? Look.text : Look.faint))
@@ -198,7 +198,7 @@ struct LooseTabs: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).opacity(hinted ? 1 : 0))
         .contentShape(Rectangle())
-        .stripDrop(windowID, model) { _ in .intoProject(nil) }
+        .takesDrops(in: windowID, model) { _ in .inProject(nil) }
     }
 }
 
@@ -225,7 +225,7 @@ struct ProjectRail: View {
         guard inside else { return }
         hoverSerial += 1
         let serial = hoverSerial
-        guard model.currentDrag == nil, model.projectDrag == nil else { return }
+        guard model.dragging.thing == nil, model.projectDrag == nil else { return }
         // From one tile to the next while a list is open: at once. The first one waits a blink, so the pointer
         // passing over the rail on its way somewhere else doesn't flash lists open.
         let switching = shown != nil || showLoose
@@ -319,7 +319,7 @@ struct ProjectRail: View {
                             .draggableProject(project.id, model: model)
                             .projectDropZone(project.id, model: model, gap: 3)
                     }
-                    if !others.isEmpty || model.currentDrag != nil {
+                    if !others.isEmpty || model.dragging.thing != nil {
                         looseTile(others, active: active.map { tab in others.contains { if case .tab(let t) = $0 { t.id == tab.id } else { false } } } ?? false)
                     }
                 }
@@ -375,7 +375,7 @@ struct ProjectRail: View {
     }
 
     private func tile(_ project: Project, active: Bool) -> some View {
-        let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(project.id))
+        let hinted = model.dragging.spot(in: windowID) == .inProject(project.id)
         let tabs = model.shownTabs(inProject: project.id, in: windowID)
         let words = "\(project.name), \(tabs.count) session\(tabs.count == 1 ? "" : "s")"
         // Not a Button: a button keeps the mouse to itself while it's down, so the tile could never be
@@ -394,7 +394,7 @@ struct ProjectRail: View {
                  arrowEdge: .trailing) {
             ScrollView(.vertical, showsIndicators: false) {
                 ProjectCard(windowID: windowID, project: project,
-                            items: model.window(windowID)?.stripItems(inProject: project.id) ?? [],
+                            items: model.window(windowID)?.items(inProject: project.id) ?? [],
                             model: model, alwaysOpen: true)
                     .padding(8)
             }
@@ -404,12 +404,12 @@ struct ProjectRail: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
-        .stripDrop(windowID, model) { _ in .intoProject(project.id) }
+        .takesDrops(in: windowID, model) { _ in .inProject(project.id) }
         .contextMenu { ProjectMenu(windowID: windowID, project: project, model: model) }
     }
 
-    private func looseTile(_ items: [StripItem], active: Bool) -> some View {
-        let hinted = model.activeDropHint == DropHint(windowID: windowID, target: .intoProject(nil))
+    private func looseTile(_ items: [SidebarItem], active: Bool) -> some View {
+        let hinted = model.dragging.spot(in: windowID) == .inProject(nil)
         let tabs = items.compactMap { if case .tab(let tab) = $0 { tab } else { nil } }
         let words = "\(tabs.count) session\(tabs.count == 1 ? "" : "s") in no project"
         return Button { go(tabs) { showLoose.toggle() } } label: {
@@ -429,7 +429,7 @@ struct ProjectRail: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(.look(Look.card))
         }
-        .stripDrop(windowID, model) { _ in .intoProject(nil) }
+        .takesDrops(in: windowID, model) { _ in .inProject(nil) }
     }
 }
 
@@ -497,7 +497,7 @@ extension View {
         if enabled {
             onDrag {
                 model.beginProjectDrag(id)
-                return NSItemProvider(item: id.uuidString as NSString, typeIdentifier: UTType.shannonProject.identifier)
+                return NSItemProvider(shannon: .shannonProject, id)
             }
         } else {
             self

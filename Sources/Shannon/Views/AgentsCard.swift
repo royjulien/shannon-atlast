@@ -25,7 +25,7 @@ enum Helper: Identifiable, Equatable {
         switch self {
         case .agent(let a): a.status == .running ? .working : a.status == .failed ? .failed : .done
         case .shell(let s): s.status == .running ? .working : s.status == .failed ? .failed : .done
-        case .task(let t): t.running ? .working : .done
+        case .task(let t): t.isRunning ? .working : .done
         case .planned: .planned
         }
     }
@@ -36,12 +36,13 @@ enum Helper: Identifiable, Equatable {
     /// All of a chat's: agents, tasks no agent has taken yet, commands, workflows and monitors.
     static func all(of agent: AgentSnapshot?) -> [Helper] {
         guard let usage = agent?.usage else { return [] }
+        let side = usage.side
         // Launched by this Claude, or finished before it: one it resumed over never reports back.
-        let agents = usage.subagents.filter { !usage.isStale($0) }
+        let agents = side.agents.filter { !side.isStale($0) }
         let planned = usage.savvyFlow.flatMap { $0.isFinished ? nil : $0.planned(started: agents.map(\.description)) } ?? []
         return agents.map(Helper.agent) + planned.map { .planned($0.number, $0.task) }
-            + usage.shells.filter { !usage.isStale($0) }.map(Helper.shell)
-            + usage.tasks.filter { $0.running && !usage.isStale($0) }.map(Helper.task)
+            + side.shells.filter { !side.isStale($0) }.map(Helper.shell)
+            + side.tasks.filter { $0.isRunning && !side.isStale($0) }.map(Helper.task)
     }
 
     /// "3 agents", "2 agents and 1 command".
@@ -191,7 +192,7 @@ struct HelperRow: View {
     var scale: CGFloat = 1
     static let height: CGFloat = 48
 
-    @State private var feed: SubagentFeed?
+    @State private var feed: AgentSteps?
     @State private var output: ShellOutput?
     @State private var hovering = false
     @State private var open = false
@@ -227,11 +228,11 @@ struct HelperRow: View {
         }
         // Follows its own file once a second while it works, for "what now", and once more when it ends.
         .task(id: "\(helper.state)\(outputFile ?? "")") {
-            if feed == nil, case .agent(let agent) = helper, let transcriptPath { feed = SubagentFeed(transcriptPath: transcriptPath, toolUseID: agent.id) }
+            if feed == nil, case .agent(let agent) = helper, let transcriptPath { feed = AgentSteps(of: agent.id, startedIn: transcriptPath) }
             if case .shell(let shell) = helper, output == nil || output?.path != shell.outputFile { output = ShellOutput(path: shell.outputFile) }
             guard feed != nil || output != nil else { return }
             repeat {
-                feed?.poll()
+                feed?.read()
                 output?.poll()
                 try? await Task.sleep(for: .seconds(1))
             } while !Task.isCancelled && helper.state == .working
@@ -293,11 +294,11 @@ struct HelperRow: View {
         switch helper {
         case .agent(let agent):
             if agent.status == .running {
-                if let step = feed?.activity.step { return [step.note, step.total > 0 ? "step \(step.done) of \(step.total)" : nil].compactMap { $0 }.joined(separator: ", ") }
-                for case .tool(_, let name, let summary, _, _) in (feed?.activity.entries ?? []).reversed() { return StepWords.doing(tool: name, summary) }
+                if let step = feed?.done.step { return [step.note, step.total > 0 ? "step \(step.done) of \(step.total)" : nil].compactMap { $0 }.joined(separator: ", ") }
+                for case .tool(let use) in (feed?.done.entries ?? []).reversed() { return StepWords.doing(tool: use.name, use.summary) }
                 return agent.resumedAt != nil ? "Going on" : "Starting"
             }
-            for case .text(let text) in (feed?.activity.entries ?? []).reversed() {
+            for case .text(let text) in (feed?.done.entries ?? []).reversed() {
                 if let line = text.split(whereSeparator: \.isNewline).lazy.map({ String(MarkdownView.inline(String($0)).characters).trimmingCharacters(in: CharacterSet(charactersIn: "#*- ")) }).first(where: { !$0.isEmpty }) {
                     return agent.status == .failed ? "Failed: " + line : line
                 }

@@ -2,79 +2,86 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// Lists what was found in Terminal.app, grouped by folder, with checkboxes.
+/// The tabs open in Terminal, folder by folder, to pick those that come over.
 struct ImportSheet: View {
-    let candidates: [ImportCandidate]
-    let onImport: ([ImportCandidate]) -> Void
-    let onCancel: () -> Void
-    @State private var selected: Set<String>
+    let tabs: [TerminalAppTab]
+    /// With the ones you picked; nil: none, after all.
+    let done: ([TerminalAppTab]?) -> Void
+    @State private var picked: Set<TerminalAppTab.ID>
 
-    init(candidates: [ImportCandidate], onImport: @escaping ([ImportCandidate]) -> Void, onCancel: @escaping () -> Void) {
-        self.candidates = candidates
-        self.onImport = onImport
-        self.onCancel = onCancel
-        _selected = State(initialValue: Set(candidates.filter(\.selectedByDefault).map(\.id)))
+    init(_ tabs: [TerminalAppTab], done: @escaping ([TerminalAppTab]?) -> Void) {
+        (self.tabs, self.done) = (tabs, done)
+        picked = Set(tabs.lazy.filter(\.comesByDefault).map(\.id))
     }
 
+    private var allPicked: Bool { picked.count == tabs.count }
+
     var body: some View {
-        DialogFrame("Bring your Terminal tabs over", width: 560, close: onCancel) {
+        DialogFrame("Bring your Terminal tabs over", width: 560, close: { done(nil) }) {
             Text("Each one opens here in the same folder. A Claude session stops in Terminal and goes on here.")
                 .font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(TerminalImportPlan.groups(candidates), id: \.name) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(group.name).font(Look.bodyStrong).foregroundStyle(.look(Look.muted))
-                            SettingsRows(group.members.map(\.id)) { id in if let c = group.members.first(where: { $0.id == id }) { row(c) } }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 360)
-            .fixedSize(horizontal: false, vertical: true)
+            ScrollView { folders }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 360)
+                .fixedSize(horizontal: false, vertical: true)
         } leading: {
-            Button(selected.count == candidates.count ? "Pick none" : "Pick all") {
-                selected = selected.count == candidates.count ? [] : Set(candidates.map(\.id))
-            }
-            .buttonStyle(.look(.quiet))
+            Button(allPicked ? "Pick none" : "Pick all") { picked = allPicked ? [] : Set(tabs.map(\.id)) }.buttonStyle(.look(.quiet))
         } buttons: {
-            Button("Cancel", action: onCancel).buttonStyle(.look)
-            Button("Bring \(selected.count) over") { onImport(candidates.filter { selected.contains($0.id) }) }
-                .buttonStyle(.look(.main))
-                .disabled(selected.isEmpty)
+            Button("Cancel") { done(nil) }.buttonStyle(.look)
+            Button("Bring \(picked.count) over") { done(tabs.filter { picked.contains($0.id) }) }.buttonStyle(.look(.main)).disabled(picked.isEmpty)
         }
     }
 
-    private func row(_ c: ImportCandidate) -> some View {
-        Toggle(isOn: Binding(get: { selected.contains(c.id) },
-                             set: { if $0 { selected.insert(c.id) } else { selected.remove(c.id) } })) {
+    private var folders: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(TerminalAppTab.byFolder(tabs), id: \.name) { folder in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(folder.name).font(Look.bodyStrong).foregroundStyle(.look(Look.muted))
+                    SettingsRows(folder.tabs.map(\.id)) { id in
+                        folder.tabs.first { $0.id == id }.map { ImportRow(tab: $0, picked: $picked[contains: id]) }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ImportRow: View {
+    let tab: TerminalAppTab
+    @Binding var picked: Bool
+
+    var body: some View {
+        Toggle(isOn: $picked) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(label(c)).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
-                Text(detail(c)).font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
+                Text(name).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1)
+                Text(whatHappens).font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
             }
         }
         .toggleStyle(LookCheckStyle())
     }
 
-    private func label(_ c: ImportCandidate) -> String {
-        switch c.kind {
-        case .claude(let ref, _, _): ref.title ?? "Claude Code"
-        case .tmux(let session): session
-        case .shell: c.tabTitle ?? c.folderName
-        }
+    private var name: String {
+        if case .claude(let chat, _, _) = tab.content { return chat.title ?? "Claude Code" }
+        return tab.name ?? tab.folderName
     }
 
-    private func detail(_ c: ImportCandidate) -> String {
-        let place = c.cwd.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? c.tty
-        switch c.kind {
-        case .claude(_, _, let busy):
-            return (busy ? "Claude is working now. Bringing it over stops that. In " : "A Claude session, in ") + place
-        case .tmux: return "tmux, in " + place
-        case .shell(let cmd):
-            if let cmd, !cmd.isEmpty { return "A new terminal here, in \(place). “\(cmd)” stays in Terminal" }
-            return "A new terminal, in " + place
+    private var whatHappens: String {
+        let place = tab.folder.map(Folder.short) ?? tab.tty
+        return switch tab.content {
+        case .claude(_, _, working: true): "Claude is working now. Bringing it over stops that. In \(place)"
+        case .claude: "A Claude session, in \(place)"
+        case .tmux: "tmux, in \(place)"
+        case .shell(let running?) where !running.isEmpty: "A new terminal here, in \(place). “\(running)” stays in Terminal"
+        case .shell: "A new terminal, in \(place)"
         }
+    }
+}
+
+private extension Set {
+    /// Whether something is in it, as a switch can be bound to.
+    subscript(contains one: Element) -> Bool {
+        get { contains(one) }
+        set { if newValue { insert(one) } else { remove(one) } }
     }
 }

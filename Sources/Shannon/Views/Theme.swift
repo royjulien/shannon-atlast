@@ -162,11 +162,11 @@ extension ButtonStyle where Self == PointerButtonStyle {
     static var pointer: PointerButtonStyle { PointerButtonStyle() }
 }
 
-extension TerminalProfile {
+extension TerminalLook {
     /// The default look: dark grey and near-white text, or white and near-black, a block
     /// cursor in your accent, and an ANSI palette that keeps Claude Code's grey and dim
     /// text readable in either.
-    static var smart: TerminalProfile {
+    static var own: TerminalLook {
         let dark: [UInt32] = [
             0x4A525E, 0xFF7B72, 0x7EE787, 0xE3B341, 0x79C0FF, 0xD2A8FF, 0x76E3EA, 0xC9D1D9, // normal
             0x9AA4B2, 0xFFA198, 0xA6F3B4, 0xF2CC60, 0xA5D6FF, 0xE2C5FF, 0xB3F0FF, 0xFFFFFF, // bright
@@ -175,14 +175,13 @@ extension TerminalProfile {
             0x24292F, 0xCF222E, 0x116329, 0x7D4E00, 0x0969DA, 0x8250DF, 0x1B7C83, 0x6E7781, // normal
             0x57606A, 0xA40E26, 0x1A7F37, 0x633C01, 0x218BFF, 0x6639BA, 0x3192AA, 0x8C959F, // bright
         ]
-        return TerminalProfile(
+        return TerminalLook(
             font: NSFont(name: "SFMono-Regular", size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular),
             background: Theme.terminal,
             text: Theme.text,
             selection: .mode(dark: 0x45403B, light: 0xDDD0C2),
             cursor: Theme.accent,
-            ansi: zip(dark, light).map { NSColor.mode(dark: $0, light: $1) },
-            blur: false, optionAsMeta: false)
+            palette: zip(dark, light).map { NSColor.mode(dark: $0, light: $1) })
     }
 }
 

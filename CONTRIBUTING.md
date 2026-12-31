@@ -71,7 +71,7 @@ Design constraints worth knowing before you change things:
    `ShannonCore` and test it there. The app layer should be plumbing.
 2. **Tabs of a group stay contiguous.** `WindowLayout` enforces it after every
    operation, and `violations()` plus the fuzz test check it. Keep both passing.
-3. **Terminal views outlive SwiftUI.** `SessionRegistry` owns each tab's SwiftTerm
+3. **Terminal views outlive SwiftUI.** `Terminals` owns each tab's SwiftTerm
    view, and `TerminalContainer` only re-parents it. Never put a terminal view inside
    a SwiftUI `if`/`else`: SwiftUI would destroy the shell.
 4. **Never read the middle of a transcript.** They reach tens of megabytes. Read

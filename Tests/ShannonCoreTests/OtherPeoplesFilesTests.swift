@@ -181,10 +181,10 @@ import Testing
 
     @Test func aFolderIsTrustedOnceYouSaidSo() {
         let json = Data(#"{"projects":{"/a/yes":{"hasTrustDialogAccepted":true},"/a/no":{"hasTrustDialogAccepted":false}}}"#.utf8)
-        #expect(ClaudeUsage.isTrusted(claudeJSON: json, folder: "/a/yes"))
-        #expect(ClaudeUsage.isTrusted(claudeJSON: json, folder: "/a/yes/deep/er"))
-        #expect(!ClaudeUsage.isTrusted(claudeJSON: json, folder: "/a/no"))
-        #expect(!ClaudeUsage.isTrusted(claudeJSON: json, folder: "/a/yesterday"))
-        #expect(!ClaudeUsage.isTrusted(claudeJSON: Data(), folder: "/a/yes"))
+        #expect(ClaudeFiles.isTrusted(claudeJSON: json, folder: "/a/yes"))
+        #expect(ClaudeFiles.isTrusted(claudeJSON: json, folder: "/a/yes/deep/er"))
+        #expect(!ClaudeFiles.isTrusted(claudeJSON: json, folder: "/a/no"))
+        #expect(!ClaudeFiles.isTrusted(claudeJSON: json, folder: "/a/yesterday"))
+        #expect(!ClaudeFiles.isTrusted(claudeJSON: Data(), folder: "/a/yes"))
     }
 }

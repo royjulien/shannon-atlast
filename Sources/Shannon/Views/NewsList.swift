@@ -131,7 +131,7 @@ private struct NewsList: View {
 
     private var groups: Groups {
         // A window that's closed has its chats put away.
-        let there = model.news.log.entries.compactMap { entry in model.windowID(containingTab: entry.chat).map { (entry, $0) } }.filter { model.windows?.isOpen($0.1) != false }
+        let there = model.news.log.entries.compactMap { entry in model.windowID(ofTab: entry.chat).map { (entry, $0) } }.filter { model.windows?.isOpen($0.1) != false }
         let homes = Dictionary(there.map { ($0.0.chat, $0.1) }) { a, _ in a }
         return NewsLog.grouped(there.map(\.0)) { tab($0).map { model.status(ofTab: $0) } == .needsYou }
             profile: { homes[$0.chat].map { model.atlast($0).homeProfileID } ?? "" }
@@ -139,7 +139,7 @@ private struct NewsList: View {
     }
 
     private func tab(_ entry: NewsLog.Entry) -> TerminalTab? {
-        model.windowID(containingTab: entry.chat).flatMap { model.window($0)?.tab(entry.chat) }
+        model.windowID(ofTab: entry.chat).flatMap { model.window($0)?.tab(entry.chat) }
     }
 
     /// Of all of it, and down to the last row that shows before you scroll.
@@ -163,7 +163,7 @@ private struct NewsList: View {
     }
 
     private func profile(_ id: String) -> some View {
-        let window = model.news.log.entries.lazy.compactMap { model.windowID(containingTab: $0.chat) }.first { model.atlast($0).homeProfileID == id }
+        let window = model.news.log.entries.lazy.compactMap { model.windowID(ofTab: $0.chat) }.first { model.atlast($0).homeProfileID == id }
         return HStack(spacing: 8) {
             if let window {
                 model.atlast(window).homeProfileBadge(18)

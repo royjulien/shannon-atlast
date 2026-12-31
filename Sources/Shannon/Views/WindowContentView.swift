@@ -47,7 +47,7 @@ struct WindowContentView: View {
             .overlay { if model.searching == windowID { SearchPalette(windowID: windowID, model: model) } }
             .overlay { if model.editingProject?.windowID == windowID, let id = model.editingProject?.id { ProjectDialog(projectID: id, model: model) } }
             .overlay { if let e = RoutineBook.shared.editing, e.windowID == windowID { RoutineDialog(routine: e.routine, model: model).id(e.routine.id) } }
-            .overlay { if let importing = model.importing, importing.windowID == windowID { importDialog(importing.candidates) } }
+            .overlay { if let importing = model.importing, importing.window == windowID { importDialog(importing.tabs) } }
             .overlay { PopLayer() }
             .overlay { DialogLayer() }
             .overlay {
@@ -82,16 +82,17 @@ struct WindowContentView: View {
 
     private struct Shown: Equatable { var tab, pane: UUID?; var view: WindowStage.View; var side: WindowStage.Side; var page: UUID? }
 
-    private func importDialog(_ candidates: [ImportCandidate]) -> some View {
+    private func importDialog(_ tabs: [TerminalAppTab]) -> some View {
         ZStack {
             Color.look(Look.dim).contentShape(.rect).onTapGesture {}.background(EscapeKey { model.importing = nil })
-            ImportSheet(candidates: candidates, onImport: { chosen in
+            ImportSheet(tabs) { picked in
                 model.importing = nil
-                TerminalAppImport.perform(chosen, into: windowID, model: model) { report in
-                    guard !report.failed.isEmpty else { return }
-                    Task { await Dialogs.shared.tell("\(report.tabs) brought over, with some problems", report.failed.joined(separator: "\n"), in: model.nsWindow(windowID)) }
+                guard let picked else { return }
+                Task {
+                    let troubles = await TerminalApp.bring(picked, to: windowID, model)
+                    if !troubles.isEmpty { await Dialogs.shared.tell("\(picked.count) brought over, with some problems", troubles.joined(separator: "\n"), in: model.nsWindow(windowID)) }
                 }
-            }, onCancel: { model.importing = nil })
+            }
         }
         .ignoresSafeArea()
     }
@@ -472,63 +473,49 @@ struct PageLines: View {
     }
 }
 
-/// Offered after a restart when Claude Code, or a tmux session, was running in this session.
+/// What ran in a session before Shannon was closed, or before its AI stopped, and the button that brings it back.
 struct ResumeBar: View {
     let recovery: TabRecovery
-    /// What the button types, shown as its tooltip.
+    /// What the button types: shown with the pointer on it.
     let command: String
     let resume: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
+        let (message, action) = words
         HStack(spacing: 10) {
-            Image(systemName: recovery.agent == nil ? "square.stack.3d.up" : "arrow.counterclockwise")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.look(Look.muted))
-            Text(message)
-                .font(Look.body)
-                .foregroundStyle(.look(Look.text))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            Button("Not now", action: dismiss).buttonStyle(.look(.plain, height: 28))
-            Button(buttonTitle, action: resume)
-                .buttonStyle(.look(.main, height: 28))
-                .help(command)
+            Image(systemName: recovery.agent == nil ? "square.stack.3d.up" : "arrow.counterclockwise").font(.system(size: 12, weight: .medium)).foregroundStyle(.look(Look.muted))
+            Text(message).font(Look.body).foregroundStyle(.look(Look.text)).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                Button("Not now", action: dismiss).buttonStyle(.look(.plain, height: 28))
+                Button(action, action: resume).buttonStyle(.look(.main, height: 28)).help(command)
+            }
+            .fixedSize()
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
+        .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6))
         .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.raised)))
+        .background(.look(Look.raised), in: .rect(cornerRadius: Look.medium, style: .continuous))
     }
 
-    private func quoted(_ s: String?) -> String { s.map { "“\($0)”" } ?? "" }
-
-    private var name: String { (recovery.agent?.ai ?? .claude).name }
-    private var claude: String { "\(name) session \(quoted(recovery.agent?.title))" }
-
-    private var message: String {
-        switch recovery {
-        case .resume(let agent) where agent.startsAfresh:
-            agent.ended == true ? "\(name) stopped, before you’d said anything to it." : "\(name) was running here, before you’d said anything to it."
-        case .resume(let agent) where agent.ended == true:
-            agent.title.map { "\(name) stopped. “\($0)” is saved." } ?? "\(name) stopped. Your conversation is saved."
-        case .resume:
-            "\(claude) was running here."
-        case .reattach(let t, let agent):
-            agent == nil ? "tmux session \(quoted(t.session)) is still running."
-                : "tmux session \(quoted(t.session)) is still running, with the \(claude) inside."
-        case .recreate(let t, let agent):
-            agent == nil ? "tmux session \(quoted(t.session)) was attached here and has ended."
-                : "\(claude) was running here in tmux \(quoted(t.session)), which has ended."
-        }
-    }
-
-    private var buttonTitle: String {
-        switch recovery {
-        case .resume(let agent): agent.startsAfresh ? "Start \(name)" : agent.ended == true ? "Continue" : "Resume"
-        case .reattach: "Reattach"
-        case .recreate(_, let agent): agent == nil ? "Recreate" : "Resume in tmux"
+    /// What happened, and what the button says.
+    private var words: (String, String) {
+        func quoted(_ words: String?) -> String { words.map { "“\($0)”" } ?? "" }
+        let agent = recovery.agent, ai = (agent?.ai ?? .claude).name, chat = "\(ai) session \(quoted(agent?.title))"
+        switch recovery.tmux {
+        case .running(let tmux):
+            let still = "tmux session \(quoted(tmux.session)) is still running"
+            return (agent == nil ? still + "." : still + ", with the \(chat) inside.", "Reattach")
+        case .gone(let tmux):
+            if agent == nil { return ("tmux session \(quoted(tmux.session)) was attached here and has ended.", "Recreate") }
+            return ("\(chat) was running here in tmux \(quoted(tmux.session)), which has ended.", "Resume in tmux")
+        case nil:
+            let ended = agent?.ended == true
+            if agent?.startsAfresh == true {
+                return ("\(ai) \(ended ? "stopped" : "was running here"), before you’d said anything to it.", "Start \(ai)")
+            }
+            if ended { return ("\(ai) stopped. \(agent?.title.map { quoted($0) } ?? "Your conversation") is saved.", "Continue") }
+            return ("\(chat) was running here.", "Resume")
         }
     }
 }

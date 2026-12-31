@@ -4,7 +4,7 @@ import AtlastKit
 import ShannonCore
 
 /// Hosts the active tab's terminal views, one per pane. The views themselves live
-/// in the SessionRegistry; this container only reparents and lays them out, so
+/// in the Terminals; this container only reparents and lays them out, so
 /// shells and scrollback survive tab switches and moves between windows.
 struct TerminalContainer: NSViewRepresentable {
     let tab: TerminalTab?
@@ -13,12 +13,12 @@ struct TerminalContainer: NSViewRepresentable {
     func makeNSView(context: Context) -> ContainerView { ContainerView() }
 
     func updateNSView(_ container: ContainerView, context: Context) {
-        container.marginColor = model.sessions.profile.background
+        container.marginColor = model.sessions.look.background
         guard let tab else { container.show(nil); return }
         let views = Dictionary(uniqueKeysWithValues: tab.panes.map { pane in
             (pane.id, model.sessions.session(for: pane.id, cwd: pane.cwd).view as NSView)
         })
-        let tabID = tab.id, windowID = model.windowID(containingTab: tab.id)
+        let tabID = tab.id, windowID = model.windowID(ofTab: tab.id)
         container.onRatio = { [weak model] path, ratio in model?.setPaneRatio(ratio, at: path, inTab: tabID) }
         container.makeHeader = { paneID in NSHostingView(rootView: PaneHeader(paneID: paneID, model: model)) }
         container.makeAgentStrip = { paneID in NSHostingView(rootView: AgentStrip(paneID: paneID, model: model)) }

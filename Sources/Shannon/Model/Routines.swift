@@ -115,7 +115,7 @@ extension AppModel {
             tab.projectID = id
             if let launcher = freshClaudeLauncher(of: project) { command = launcher }
         } else {
-            tab = TerminalTab(cwd: TerminalSession.homeDirectory)
+            tab = TerminalTab(cwd: LoginShell.home)
         }
         tab.customTitle = routine.name
         tab.routineID = routine.id
@@ -140,8 +140,8 @@ extension AppModel {
         } ?? newWindow(profile: profile(of: routine))
         if windows?.isOpen(windowID) == false { windows?.openBehind(windowID) } // behind what you're doing
         update(windowID) { window in
-            if let id = routine.projectID { window.insert(made, at: .intoProject(id), select: false) }
-            else { _ = window.addTab(made, nextToActive: false, select: false) }
+            if let id = routine.projectID { window.insert(made, at: .inProject(id), select: false) }
+            else { _ = window.add(made, besideActive: false, select: false) }
         }
         askedAtStart.insert(made.focusedPaneID)
         enter(Self.start(command, with: routine.prompt), in: made.focusedPaneID)
@@ -165,7 +165,7 @@ extension AppModel {
     /// Goes to a chat, in whichever window it is.
     func goTo(chat tabID: UUID) {
         open(tabID)
-        if let home = windowID(containingTab: tabID) { windows?.focusWindow(for: home) }
+        if let home = windowID(ofTab: tabID) { windows?.bringForward(home) }
     }
 
     /// One session per routine: its earlier runs' conversations go above the latest one's, and their sessions close.
@@ -182,7 +182,7 @@ extension AppModel {
         updateTab(latest.id) { $0.earlierRuns = EarlierRun.kept(before + ($0.earlierRuns ?? [])) }
         for run in done {
             // The one its window was left on: still this routine's session, so its latest run.
-            if let home = windowID(containingTab: run.id), window(home)?.activeTabID == run.id, window(home)?.tab(latest.id) != nil {
+            if let home = windowID(ofTab: run.id), window(home)?.activeTabID == run.id, window(home)?.tab(latest.id) != nil {
                 update(home) { $0.select(latest.id) }
             }
             closeTab(run.id)
@@ -199,7 +199,7 @@ extension AppModel {
         return run.paneIDs.allSatisfy { pane in
             let draft = readerDrafts[pane]
             return draft?.text.isEmpty != false && draft?.files.isEmpty != false && draft?.pending.isEmpty != false
-                && agents[pane]?.status != .busy && (agents[pane]?.usage).map { $0.runningAgents + $0.running(.workflow) == 0 } != false
+                && agents[pane]?.status != .busy && (agents[pane]?.usage).map { $0.side.runningAgents + $0.side.running(.workflow) == 0 } != false
         }
     }
 
@@ -227,7 +227,7 @@ extension AppModel {
 
     /// The runs a session goes with, when it's a routine's, hidden or not.
     func listedRuns(with tab: TerminalTab) -> RoutineRuns? {
-        guard tab.routineID != nil, let home = windowID(containingTab: tab.id) else { return nil }
+        guard tab.routineID != nil, let home = windowID(ofTab: tab.id) else { return nil }
         return listedRuns(inProject: tab.projectID, in: home, hiddenToo: true).first { $0.all.contains { $0.id == tab.id } }
     }
 
@@ -250,7 +250,7 @@ extension AppModel {
 
     /// The × of a routine's folded row: the row goes, not only its latest run.
     func requestClose(_ runs: RoutineRuns) {
-        guard let home = windowID(containingTab: runs.latest.id) else { return }
+        guard let home = windowID(ofTab: runs.latest.id) else { return }
         requestClose(runs.all, in: home, title: runs.earlier.isEmpty ? "Close “\(runs.latest.displayTitle)”?" : "Close \(runs.all.count) runs of “\(runs.latest.displayTitle)”?")
     }
 
@@ -380,10 +380,10 @@ extension AppModel {
             if agents[pane] == nil { resumeAgent(pane) } // it stopped there: it goes on there
             if tab.isSplit { focusPane(pane) }
             open(tab.id)
-            if home != windowID { windows?.focusWindow(for: home) }
+            if home != windowID { windows?.bringForward(home) }
             return tab.id
         }
-        let cwd = folder ?? TerminalSession.homeDirectory
+        let cwd = folder ?? LoginShell.home
         guard FileManager.default.fileExists(atPath: cwd) else {
             Task { await Dialogs.shared.tell("That chat’s folder isn’t there anymore", Folder.short(cwd), in: nsWindow(windowID)) }
             return nil
@@ -392,7 +392,7 @@ extension AppModel {
         let project = Project.holding(folder: cwd, in: projects)
         tab.projectID = project?.id
         let made = tab
-        update(windowID) { $0.insert(made, at: project.map { .intoProject($0.id) } ?? .end) }
+        update(windowID) { $0.insert(made, at: project.map { .inProject($0.id) } ?? .atEnd) }
         showNewChat(in: windowID)
         let pane = made.focusedPaneID
         updatePane(pane) { $0.agentSession = session; $0.ai = session.ai }
@@ -404,10 +404,10 @@ extension AppModel {
 
     /// A command to finish in a terminal of its own, where it can ask you things.
     func runInNewSession(_ command: String, in windowID: UUID) {
-        var tab = TerminalTab(cwd: TerminalSession.homeDirectory)
+        var tab = TerminalTab(cwd: LoginShell.home)
         tab.customTitle = command.split(separator: " ").prefix(4).joined(separator: " ")
         let made = tab
-        update(windowID) { _ = $0.addTab(made, nextToActive: false) }
+        update(windowID) { _ = $0.add(made, besideActive: false) }
         showNewChat(in: windowID)
         enter(command, in: made.focusedPaneID)
     }

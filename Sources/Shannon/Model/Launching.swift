@@ -31,7 +31,7 @@ extension AppModel {
 
     /// A chat still waiting its turn, picked: it resumes now.
     func resumeNow(_ tabID: UUID) {
-        guard !resumingLater.isEmpty, let wid = windowID(containingTab: tabID),
+        guard !resumingLater.isEmpty, let wid = windowID(ofTab: tabID),
               let tab = window(wid)?.tab(tabID) else { return }
         for pane in tab.paneIDs where resumingLater.contains(pane) {
             resumingLater.removeAll { $0 == pane }

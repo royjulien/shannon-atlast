@@ -122,12 +122,12 @@ private struct AddList: View {
             LookMenuRow("One of your commands", symbol: "bolt") { next } action: { page = .commands }
         case .copied:
             back("Something you copied")
-            let entries = model.clipboard.entries
-            if entries.isEmpty { words("Nothing yet. What you copy anywhere shows up here.") }
+            let copied = model.copied.all
+            if copied.isEmpty { words("Nothing yet. What you copy anywhere shows up here.") }
             else {
-                list { ForEach(entries) { entry in CopiedRow(entry: entry, room: room, history: model.clipboard) { pick(entry) } } }
+                list { ForEach(copied) { one in CopiedRow(one: one, room: room, model: model) { pick(one) } } }
                 LookRule()
-                Button("Forget these") { model.clipboard.clear() }.buttonStyle(.look(.quiet, height: 28)).padding(.horizontal, 2).padding(.bottom, 2)
+                Button("Forget these") { model.copied.forgetAll() }.buttonStyle(.look(.quiet, height: 28)).padding(.horizontal, 2).padding(.bottom, 2)
             }
         case .commands:
             back("Your commands")
@@ -166,39 +166,39 @@ private struct AddList: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func pick(_ entry: ClipEntry) {
+    private func pick(_ one: Copied) {
         close()
-        if case .text(let text) = entry.content { insert(text) } else { attach(model.clipboard.files(of: entry)) }
+        if case .text(let text) = one.thing { insert(text) } else { attach(model.copied.files(of: one)) }
     }
 }
 
 /// Something you copied: its first line or its picture, when and where.
 private struct CopiedRow: View {
-    let entry: ClipEntry
+    let one: Copied
     let room: Int
-    let history: ClipboardHistory
+    let model: AppModel
     let pick: () -> Void
 
     var body: some View {
-        LookMenuRow(title, detail: [ClipEntry.age(of: entry.date, now: .now), entry.source].compactMap { $0 }.joined(separator: ", "), height: 48) {
-            if let picture = entry.thumbnail {
+        LookMenuRow(title, detail: [one.when.ago(), one.from].compactMap { $0 }.joined(separator: ", "), height: 48) {
+            if let picture = one.preview {
                 Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill).frame(width: 28, height: 28)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            } else if case .files = entry.content { LookMenuSymbol("doc") }
+            } else if case .files = one.thing { LookMenuSymbol("doc") }
         } action: { pick() }
             .disabled(!isText && room == 0)
             .contextMenu {
-                Button("Copy It Again") { history.restore(entry) }
-                Button("Forget It") { history.remove(entry) }
+                Button("Copy It Again") { model.copied.copyAgain(one) }
+                Button("Forget It") { model.copied.forget(one) }
             }
     }
 
-    private var isText: Bool { if case .text = entry.content { true } else { false } }
+    private var isText: Bool { if case .text = one.thing { true } else { false } }
 
     private var title: String {
-        switch entry.content {
+        switch one.thing {
         case .text(let text): text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first.map { String($0.prefix(120)) } ?? ""
-        case .image: "A picture"
+        case .picture: "A picture"
         case .files(let urls): urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
         }
     }
