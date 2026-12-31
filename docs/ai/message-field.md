@@ -87,7 +87,7 @@ When Claude is done, you may see a gray line in the empty box. It's what Claude 
 You don't have to wait. Type the next message and press `⏎`. It shows as **In the queue**.
 
 - Claude reads it as soon as it can, often in the middle of its work.
-- ChatGPT, Grok and Gemini get it when their answer is done. Shannon keeps your messages and hands them over in order.
+- Codex, Grok and Gemini get it when their answer is done. Shannon keeps your messages and hands them over in order.
 
 If your AI asks you something, your message waits until you answer that. It's never taken as the answer by mistake.
 

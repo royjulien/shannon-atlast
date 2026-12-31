@@ -39,7 +39,7 @@ It can read what was changed, because the files are the same. If the job is on a
 
 ## Step 4: Go back later
 
-When your limit starts over, click your first chat. It remembers everything up to where it stopped. Tell it what happened since: `ChatGPT went on with this. Read HANDOFF.md again and check its work.`
+When your limit starts over, click your first chat. It remembers everything up to where it stopped. Tell it what happened since: `Codex went on with this. Read HANDOFF.md again and check its work.`
 
 ## Before you switch, look at this
 

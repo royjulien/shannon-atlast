@@ -62,12 +62,12 @@ If it wants a code, there's a **Code** field. Your Mac offers the code you just 
 
 If you enter the code in the page itself, your AI notices and goes on. See [Signing in](../web-for-ai/signing-in.md).
 
-## ChatGPT, Grok and Gemini
+## Codex, Grok and Gemini
 
 Their questions show in the chat, with the answers as buttons.
 
 - Click an answer, or use `↑` `↓` and `⏎`. Letters you type stay in the message field, as a message for later.
-- ChatGPT can also ask while it goes on working. Click an answer, type your own in **Something else**, or click **Skip**. If it finishes first, the question goes away.
+- Codex can also ask while it goes on working. Click an answer, type your own in **Something else**, or click **Skip**. If it finishes first, the question goes away.
 - Some of their screens show as their terminal draws them, with a button for each key you can press.
 - If Shannon doesn't know a screen, you see **Answer in the terminal**. The chat comes back when you've answered.
 

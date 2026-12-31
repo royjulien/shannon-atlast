@@ -11,7 +11,7 @@ $| = 1;
 
 my $me = (split m{/}, $0)[-1];
 my $home = $ENV{SHANNON_AI_HOME} // (split m{/bin/[^/]*$}, $0)[0];
-my %name = (claude => 'Claude', codex => 'ChatGPT', grok => 'Grok', gemini => 'Gemini');
+my %name = (claude => 'Claude', codex => 'Codex', grok => 'Grok', gemini => 'Gemini');
 my $mark = "$home/signed-in/$me";
 my $args = join ' ', @ARGV;
 

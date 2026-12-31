@@ -12,7 +12,7 @@ This page uses 2 stores called Shop and Harbor Café. Any site works.
 
 - 2 accounts on the same site.
 - A folder on your Mac for each one. An empty folder is fine.
-- Claude, ChatGPT or Grok. Gemini can't use the browser yet.
+- Claude, Codex or Grok. Gemini can't use the browser yet.
 
 ## Step 1: Make a profile for each account
 

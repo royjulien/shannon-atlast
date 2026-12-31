@@ -46,7 +46,7 @@ import Testing
     @Test func aCommandToAllow() throws {
         let ask = try #require(asked(command))
         #expect(ask.isPermission && ask.runs && ask.isSimple)
-        #expect(ask.title == "ChatGPT wants to run" && ask.subject == "echo hello world")
+        #expect(ask.title == "Codex wants to run" && ask.subject == "echo hello world")
         #expect(ask.reason == "this is a test reason such as one that would be produced by the model\nEnvironment: remote")
         #expect(ask.allow?.number == 1 && ask.refuse?.number == 2)
         #expect(ask.options.map(\.label) == ["Yes, proceed", "No, and tell Codex what to do differently"])
@@ -319,7 +319,7 @@ import Testing
         let screen = ["› make me an offer, José 42", "", "  Local  ⌃x b cycle", "", "  gpt-6.3 high · ~/shop", "", ""]
         #expect(MissedMessage.masked(screen) == ["› aaaa aa aa aaaaa, aaaa 00", "", "  Local  ⌃a a cycle", "", "  aaa-0.0 aaaa · ~/aaaa"])
         let line = MissedMessage.line(.openai, version: "1", returns: 3, pasted: 0, taken: 9, screen: ["› a"], at: Date(timeIntervalSince1970: 0))
-        #expect(line == "1970-01-01T00:00:00Z Shannon 1, ChatGPT: taken after 9 s, 3 more returns\n  | › a\n")
+        #expect(line == "1970-01-01T00:00:00Z Shannon 1, Codex: taken after 9 s, 3 more returns\n  | › a\n")
     }
 
     @Test func itUpdates() {
@@ -342,10 +342,10 @@ import Testing
         let npm = ["npm error code EACCES", "npm error syscall mkdir", "npm error path /opt/homebrew/lib",
                    "npm error [Error: EACCES: permission denied, mkdir '/opt/homebrew/lib'] {", "npm error A complete log of this run can be found in: /x"]
         #expect(AIProvider.openai.updateFailure(onScreen: shell + npm + failed)
-            == .init("ChatGPT couldn’t update: EACCES: permission denied, mkdir '/opt/homebrew/lib'", isError: true))
+            == .init("Codex couldn’t update: EACCES: permission denied, mkdir '/opt/homebrew/lib'", isError: true))
         #expect(AIProvider.openai.updateFailure(onScreen: shell + ["curl: (6) Could not resolve host: chatgpt.com", ""] + failed)?.text
-            == "ChatGPT couldn’t update: Could not resolve host: chatgpt.com")
-        #expect(AIProvider.openai.updateFailure(onScreen: shell + failed)?.text == "ChatGPT couldn’t update")
+            == "Codex couldn’t update: Could not resolve host: chatgpt.com")
+        #expect(AIProvider.openai.updateFailure(onScreen: shell + failed)?.text == "Codex couldn’t update")
         // It worked, or it never tried.
         #expect(AIProvider.openai.updateFailure(onScreen: shell + ["🎉 Update ran successfully! Please restart Codex.", "me@mac ~ %"]) == nil)
         #expect(AIProvider.openai.updateFailure(onScreen: ["me@mac ~ %"]) == nil)

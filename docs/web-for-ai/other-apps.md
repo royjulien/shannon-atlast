@@ -48,7 +48,7 @@ The part after `--` is the program your app has to start. Put that in the app's 
 command = "/Applications/Shannon.app/Contents/MacOS/atlast-mcp"
 ```
 
-ChatGPT in a Shannon chat doesn't need this. Shannon gives it the browser each time.
+Codex in a Shannon chat doesn't need this. Shannon gives it the browser each time.
 
 ![Turn it on for Claude's own app](../images/other-apps.webp)
 

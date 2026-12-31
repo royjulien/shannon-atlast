@@ -3,7 +3,7 @@ title: Read a chat
 description: What you see in a chat: your messages, the answers, what your AI did, and what you can click.
 ---
 
-A chat shows what you asked, what your AI answered, and what it did to get there. It works the same for Claude, ChatGPT, Grok and Gemini.
+A chat shows what you asked, what your AI answered, and what it did to get there. It works the same for Claude, Codex, Grok and Gemini.
 
 ![One question and its answer](../images/chat.webp)
 

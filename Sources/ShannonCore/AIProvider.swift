@@ -12,7 +12,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
     public var name: String {
         switch self {
         case .claude: "Claude"
-        case .openai: "ChatGPT"
+        case .openai: "Codex"
         case .grok: "Grok"
         case .google: "Gemini"
         }

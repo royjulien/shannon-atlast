@@ -20,7 +20,7 @@ enum FirstRunCopy {
             case .new: "Nothing Yet"
             case .signedOut: "Claude, Not Signed In"
             case .claude: "Claude, Ready"
-            case .chatgpt: "Only ChatGPT, Ready"
+            case .chatgpt: "Only Codex, Ready"
             case .everything: "Every AI, Ready"
             case .mine: "My Own AIs (For Real)"
             }

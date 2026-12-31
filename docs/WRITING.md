@@ -4,7 +4,7 @@ For anyone, person or AI, who adds a page.
 
 **Words.** A fifth grader should get it. Short sentences, one idea each. Say what the reader does and what happens then. No "simply", "seamless", "powerful", "leverage". No em dashes. American spelling. Numbers as digits.
 
-**Names.** The app is Shannon Atlast on the first line of a page that needs it, then Shannon. The browser is "the browser" or "Shannon's browser", never "Atlast". Say "your AI" when it's true for all of them. Say Claude, ChatGPT, Grok or Gemini when it's only true for that one, and say so out loud: "Claude only."
+**Names.** The app is Shannon Atlast on the first line of a page that needs it, then Shannon. The browser is "the browser" or "Shannon's browser", never "Atlast". Say "your AI" when it's true for all of them. Say Claude, Codex, Grok or Gemini when it's only true for that one, and say so out loud: "Claude only."
 
 **Bold is what's on the screen.** `**Kept together**` must be the exact words in the app, capitals included. `node site/build/check-docs.mjs` looks each one up in the app's code and fails if it isn't there. Paths are written `**Settings › General**`. Never use bold for stress.
 

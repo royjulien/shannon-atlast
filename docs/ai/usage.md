@@ -42,7 +42,7 @@ Click **Connected tools**, **Memory files** or **Skills** to see which one takes
 
 Asking for this costs nothing.
 
-The list is made for Claude. For ChatGPT, Grok and Gemini, look only at the percent, and take it as a guess: Shannon doesn't know how much their models can hold.
+The list is made for Claude. For Codex, Grok and Gemini, look only at the percent, and take it as a guess: Shannon doesn't know how much their models can hold.
 
 ### This session so far
 
@@ -76,9 +76,9 @@ If paid credits are off, your AI stops at the limit and nothing extra is charged
 
 ### Which AIs show it
 
-Claude and ChatGPT, signed in with a plan. Grok and Gemini don't tell. With a key there's no limit to show: you pay for what you use.
+Claude and Codex, signed in with a plan. Grok and Gemini don't tell. With a key there's no limit to show: you pay for what you use.
 
-Shannon asks Claude's app for the numbers after an answer, about every 5 minutes during a long one, and about every 15 minutes while Shannon is in front. That sends no message and costs nothing. ChatGPT's numbers come with its answers.
+Shannon asks Claude's app for the numbers after an answer, about every 5 minutes during a long one, and about every 15 minutes while Shannon is in front. That sends no message and costs nothing. Codex's numbers come with its answers.
 
 To hide the line, go to **Settings › Chat** and turn off **Show how much of your plan is used**.
 

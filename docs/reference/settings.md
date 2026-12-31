@@ -73,7 +73,7 @@ The screen still turns off. Closing the lid still puts the Mac to sleep, whateve
 | **Answer Claude’s questions in Chat** | On | Off shows its questions in the terminal |
 | **Show agents** | On | Lists Claude's helpers under the session that started them |
 | **Copy what I select** | On | Text you select in Chat is copied at once |
-| **Show how much of your plan is used** | On | A line under the message field, for Claude and ChatGPT. It also says whether you pay when you go past your plan |
+| **Show how much of your plan is used** | On | A line under the message field, for Claude and Codex. It also says whether you pay when you go past your plan |
 | **Height of the lower pane** | 30% | 20%, 30%, 40% or 50% of the window, for a terminal that opens below |
 
 ## Commands
@@ -92,7 +92,7 @@ Right-click a command to **Run** it, **Type Without Running**, **Edit…**, **Mo
 
 ### Your AIs
 
-One line for each AI: Claude, ChatGPT, Grok and Gemini. The button is the next step to take.
+One line for each AI: Claude, Codex, Grok and Gemini. The button is the next step to take.
 
 | Button | What it does |
 | --- | --- |

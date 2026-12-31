@@ -10,7 +10,7 @@ You need Shannon ([install it](install.md) first), a Claude or ChatGPT plan, and
 ## Step 1: Sign in to your AI
 
 1. Open Shannon. The first step asks **Which AI do you use?** Pick yours.
-2. It says **Not installed**? Click **Install**. That's the AI's own app, the one your chats run on. It takes about a minute.
+2. There is an **Install** button? Click it. That's the AI's own app, the one your chats run on. It takes about a minute.
 3. Click **Sign in**. The AI's page opens inside Shannon. Sign in there, and approve.
 4. The page closes by itself, and you're back at the steps. Your AI says **Ready**.
 5. Click **Continue** to go through the other steps, then **Start using Shannon**. Your first chat starts right after.
@@ -112,7 +112,7 @@ You only see the tabs of the profile you're in. To see the other AI's tabs, clic
 
 ## Good to know
 
-- Gemini can chat, but it can't use the browser yet. For this page, use Claude, ChatGPT or Grok.
+- Gemini can chat, but it can't use the browser yet. For this page, use Claude, Codex or Grok.
 - Every chat at work uses up some of your plan. [Usage](../ai/usage.md) shows how much is left.
 - Two chats can also work in the same project. They share its account.
 

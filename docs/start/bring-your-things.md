@@ -90,5 +90,5 @@ The Claude app can use Shannon's browser, though, with the accounts you're signe
 ## Good to know
 
 - Only the Mac's own Terminal has a list to pick from. Tabs of iTerm and other terminals can't be brought over in one go.
-- ChatGPT, Grok and Gemini chats in Terminal count as another program: you get a new terminal in the folder, and the chat stays behind.
+- Codex, Grok and Gemini chats in Terminal count as another program: you get a new terminal in the folder, and the chat stays behind.
 - Bringing the same Chrome profile over again refreshes it. You don't get it twice. Terminal tabs you bring over again do come in twice.

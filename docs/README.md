@@ -29,7 +29,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 
 ## Your AIs
 
-- [Which AI](ai/which-ai.md): Claude, ChatGPT, Grok and Gemini: what each one needs, how to add it, and what works with which.
+- [Which AI](ai/which-ai.md): Claude, Codex, Grok and Gemini: what each one needs, how to add it, and what works with which.
 - [Read a chat](ai/chat.md): What you see in a chat: your messages, the answers, what your AI did, and what you can click.
 - [Write a message](ai/message-field.md): Send text, files and pictures, use shortcuts with / and @, talk, queue the next message, or stop.
 - [Run a command for your AI](ai/run-commands.md): When your AI gives you a command, one click runs it and tells your AI how it went.
@@ -39,7 +39,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 - [Agents and commands at work](ai/helpers.md): See what Claude started on the side, look inside each one, and know when it’s all done.
 - [The terminal under a chat](ai/terminal.md): Every chat has a real terminal behind it. Switch to it, open plain ones, find text, use tmux.
 - [Long tasks](ai/long-tasks.md): Let your AI work through the night, quit without losing your chats, and pick up where you were.
-- [Work in the cloud](ai/cloud.md): Run a Claude or ChatGPT chat on its maker’s computers instead of your Mac.
+- [Work in the cloud](ai/cloud.md): Run a Claude or Codex chat on its maker’s computers instead of your Mac.
 
 ## The browser
 

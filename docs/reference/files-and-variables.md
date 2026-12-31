@@ -47,7 +47,7 @@ Passwords and cards are in your keychain. In the app Keychain Access, their name
 
 | Folder | What it holds |
 | --- | --- |
-| `~/Library/Caches/Shannon/` | Copies of your ChatGPT, Grok and Gemini chats, so Chat can show them |
+| `~/Library/Caches/Shannon/` | Copies of your Codex, Grok and Gemini chats, so Chat can show them |
 | `~/Library/Logs/Shannon/` | What Shannon was doing when it froze. The last 10 are kept |
 | `~/Library/Logs/Shannon/runs/` | What happened when you pressed **Run** on a command in Chat. The last 50 are kept |
 
@@ -77,7 +77,7 @@ Shannon shows your chats by reading the files your AIs write. It never changes a
 | AI | What Shannon reads |
 | --- | --- |
 | Claude | `~/.claude/projects/` (your chats), `~/.claude/sessions/` (what each one is doing), `~/.claude/settings.json` (the effort you picked), your commands and skills, and `~/.claude.json` |
-| ChatGPT | `~/.codex/sessions/`, `~/.codex/archived_sessions/`, `~/.codex/config.toml` and the list of models |
+| Codex | `~/.codex/sessions/`, `~/.codex/archived_sessions/`, `~/.codex/config.toml` and the list of models |
 | Grok | `~/.grok/sessions/` and the list of models |
 | Gemini | `~/.gemini/tmp/` (your chats) and `~/.gemini/settings.json` |
 
@@ -92,7 +92,7 @@ If your AI is on your Mac and Shannon says it isn't, compare with this list:
 - `~/.local/bin`, `~/.npm-global/bin` and `~/.bun/bin`
 - `/opt/homebrew/bin` and `/usr/local/bin`
 - `~/.claude/local` for Claude and `~/.grok/bin` for Grok
-- the versions of Node that `nvm` installed, for ChatGPT, Grok and Gemini
+- the versions of Node that `nvm` installed, for Codex, Grok and Gemini
 
 ## Variables
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.60
+
+- ChatGPT is called **Codex** everywhere in Shannon, as OpenAI calls the app that runs in your chats. Nothing else changes: you still sign in with your ChatGPT plan, and your chats stay where they are. Search finds them by either name.
+
 ## 0.2.59
 
 For the iPhone app:

@@ -3,7 +3,7 @@ title: Run a command for your AI
 description: When your AI gives you a command, one click runs it and tells your AI how it went.
 ---
 
-Your AI sometimes says "run this in your terminal". You don't have to copy anything. Click **Run in terminal**, and your AI hears how it went. This works with Claude, ChatGPT, Grok and Gemini.
+Your AI sometimes says "run this in your terminal". You don't have to copy anything. Click **Run in terminal**, and your AI hears how it went. This works with Claude, Codex, Grok and Gemini.
 
 ![The command runs under the chat](../images/run.webp)
 
@@ -31,7 +31,7 @@ In a chat with another AI, it has that AI's name.
 
 ## When the command starts an AI
 
-Some commands open Claude, ChatGPT or another AI that waits for you to write. That doesn't end by itself, so it becomes a chat of its own, right after this one in the sidebar, and the terminal under the chat closes. The command then says **Opened as its own chat**. Click **Show** to go there. If you were typing in the terminal, you go there right away.
+Some commands open Claude, Codex or another AI that waits for you to write. That doesn't end by itself, so it becomes a chat of its own, right after this one in the sidebar, and the terminal under the chat closes. The command then says **Opened as its own chat**. Click **Show** to go there. If you were typing in the terminal, you go there right away.
 
 ## What your AI gets
 

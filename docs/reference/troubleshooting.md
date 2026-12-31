@@ -43,7 +43,7 @@ Claude signs you out after about 4 weeks.
 | --- | --- |
 | **That didn’t go through. Try again.** | Press **Sign in** again, and finish in the page that opens. Don't close it before it says you're done |
 | **Claude Code didn’t start. Try again.** | Open a terminal with `⌥⌘T`, type `claude`, and see what it says |
-| **Sign-in didn’t finish. Try again, or use an API key.** | For ChatGPT and Grok. Press **Try again**, or use **Use an API Key…** in the `⋯` menu |
+| **Sign-in didn’t finish. Try again, or use an API key.** | For Codex and Grok. Press **Try again**, or use **Use an API Key…** in the `⋯` menu |
 
 Google no longer lets personal accounts use Gemini CLI. Press **Add a key**, or paste a key in the card the chat shows and click **Use this key**.
 
@@ -68,7 +68,7 @@ If a chat looks wrong in Chat, press `⇧⌘R` to see it in the terminal. The te
 
 ### Your message isn't answered
 
-ChatGPT, Grok and Gemini read a message after they finish what they're doing. It waits, and goes by itself. If the AI asks you something, it waits until you've answered that.
+Codex, Grok and Gemini read a message after they finish what they're doing. It waits, and goes by itself. If the AI asks you something, it waits until you've answered that.
 
 Is there a line about a limit? Your plan is used up for now. See [Usage](../ai/usage.md).
 
@@ -200,7 +200,7 @@ If the row says **Didn’t run**, point at it for the reason:
 | --- | --- |
 | **Its project was removed. Pick another one.** | Click the routine and pick a project |
 | "The folder of Shop isn’t there anymore." | Put the folder back, or pick another project |
-| "ChatGPT isn’t signed in. Sign in from Settings › AI." | Sign in there |
+| "Codex isn’t signed in. Sign in from Settings › AI." | Sign in there |
 
 ### `⌃←` changes the desktop instead of moving a session
 
