@@ -51,17 +51,25 @@ struct WideButton: ButtonStyle {
 struct VoiceRing: UIViewRepresentable {
     enum Mode: Hashable, Sendable { case working, needsYou, done, background, quiet, secret, loading }
     let mode: Mode
+    /// Something still runs beside the chat; an AI's mark sits inside.
+    var turning = false, hollow = false
 
     init(mode: Mode) { self.mode = mode }
-    init(_ state: ChatState) {
+    init(_ state: ChatState, turning: Bool = false, hollow: Bool = false) {
+        (self.turning, self.hollow) = (turning, hollow)
         mode = switch state { case .quiet: .quiet; case .background: .background; case .working: .working; case .done: .done; case .needsYou: .needsYou }
     }
 
     func makeUIView(context: Context) -> RingView { RingView() }
-    func updateUIView(_ view: RingView, context: Context) { view.mode = mode }
+    func updateUIView(_ view: RingView, context: Context) { view.show(mode, turning: turning, hollow: hollow) }
 
     final class RingView: UIView {
-        var mode = Mode.quiet { didSet { if mode != oldValue { draw(force: true) } } }
+        private var mode = Mode.quiet, turning = false, hollow = false
+        func show(_ mode: Mode, turning: Bool, hollow: Bool) {
+            guard (mode, turning, hollow) != (self.mode, self.turning, self.hollow) else { return }
+            (self.mode, self.turning, self.hollow) = (mode, turning, hollow)
+            draw(force: true)
+        }
         private let root = CALayer()
         private var drawn = CGSize.zero
 
@@ -88,7 +96,7 @@ struct VoiceRing: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             root.frame = bounds
-            VoiceRingDrawing(mode: mode, dark: traitCollection.userInterfaceStyle == .dark).draw(on: root, in: bounds, scale: traitCollection.displayScale)
+            VoiceRingDrawing(mode: mode, turning: turning, hollow: hollow, dark: traitCollection.userInterfaceStyle == .dark).draw(on: root, in: bounds, scale: traitCollection.displayScale)
             CATransaction.commit()
         }
     }

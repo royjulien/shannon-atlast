@@ -106,13 +106,14 @@ struct ChatView: View {
             .frame(maxWidth: 720)
             .animation(.snappy(duration: 0.25), value: question?.id)
         }
+        .sizedAsOnMac(link.list?.look)
         .background(Ink.page.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     HStack(spacing: 7) {
-                        VoiceRing(entry?.state ?? .quiet).frame(width: 14, height: 14)
+                        if let entry { ChatCircle(entry, in: link.list, size: 14) } else { ChatCircle(.quiet, size: 14) }
                         Text(entry?.title ?? "Chat").font(.subheadline.weight(.semibold)).lineLimit(1)
                     }
                     if let project {
