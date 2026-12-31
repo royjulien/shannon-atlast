@@ -547,7 +547,7 @@ final class PhoneAtDesk {
         let options = ask.options.filter(\.submits).map { option in
             Talk.Option(id: option.number, label: option.label, detail: ask.details[option.number], isMain: option.number == ask.allow?.number)
         }
-        return Asked(id: id, source: .screen(ask), shown: .init(id: id, title: ask.question, more: [ask.meaning, ask.note].compactMap { $0 }.joined(separator: "\n\n").nilIfEmpty,
+        return Asked(id: id, source: .screen(ask), shown: .init(id: id, title: ask.question, more: ask.about,
                                                                  code: (box.map { String($0.prefix(8000)) } ?? ask.subject)?.nilIfEmpty, options: options, takesWords: ask.takesWords))
     }
 }

@@ -47,14 +47,16 @@ extension AppModel {
     /// Whether it was still there to pick.
     @discardableResult
     func pick(_ option: DialogOption, from current: Int, seen: ClaudeAsk?, in paneID: UUID) async -> Bool {
-        guard let session = sessions.existing(paneID), lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return false }
+        guard let session = sessions.existing(paneID) else { return false }
+        await session.drawn()
+        guard lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return false }
         func options() -> [DialogOption] {
-            guard let open = session.openDialog(waiting: true) else { return [] }
+            guard let open = session.openDialog(waiting: true, now: true) else { return [] }
             return DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
         }
         let now = options()
         guard now.contains(where: { $0.number == option.number && $0.label == option.label }) else { return false }
-        if let seen, let open = session.openDialog(waiting: true)?.ask, !open.isSame(as: seen) { return false }
+        if let seen, let open = session.openDialog(waiting: true, now: true)?.ask, !open.isSame(as: seen) { return false }
         lastPick[paneID] = Date()
         if let key = option.key { // it has its own letter: no mark to move
             typedAnswers[paneID] = nil
@@ -73,6 +75,7 @@ extension AppModel {
             try? await Task.sleep(for: .milliseconds(60))
             if options().first(where: \.selected)?.number == option.number { break }
         }
+        await session.drawn()
         guard let on = options().first(where: \.selected), on.number == option.number else { return false }
         guard option.submits else { return true }
         guard on.label == option.label else { return false }
@@ -83,7 +86,7 @@ extension AppModel {
 
     /// A key its dialog names ("esc skip"), clicked. Not once the dialog is gone: the key would do something else.
     func press(_ key: KeyHint, seen: TerminalSession.OpenDialog, in paneID: UUID) {
-        guard let session = sessions.existing(paneID), let open = session.openDialog(waiting: true), open.keys.contains(key),
+        guard let session = sessions.existing(paneID), let open = session.openDialog(waiting: true, now: true), open.keys.contains(key),
               open.ask?.title == seen.ask?.title, lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return }
         lastPick[paneID] = Date()
         if key.leaves { typedAnswers[paneID] = nil }

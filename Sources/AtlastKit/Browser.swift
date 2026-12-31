@@ -131,20 +131,35 @@ enum Atlast {
     })();
     """
 
-    /// What the user typed as an address: a full URL or a bare host; nil if it's words to search for.
+    /// What the user typed as an address: a full URL or a site's name; nil if it's words to search for, as in Chrome.
     static func address(from text: String) -> URL? {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return nil }
-        if let url = URL(string: input), let scheme = url.scheme?.lowercased(),
-           ["http", "https", "file", "about"].contains(scheme) {
+        if let colon = input.firstIndex(of: ":"), ["http", "https", "file", "about"].contains(input[..<colon].lowercased()),
+           !input[input.index(after: colon)...].hasPrefix(" "), let url = URL(string: input) {
             return url
         }
-        let isLocal = input.hasPrefix("localhost") || input.hasPrefix("127.0.0.1")
-        if !input.contains(" "), input.contains(".") || isLocal,
-           let url = URL(string: (isLocal ? "http://" : "https://") + input) {
-            return url
-        }
-        return nil
+        guard !input.contains(where: \.isWhitespace) else { return nil }
+        let site = input.prefix { !"/?#".contains($0) }, rest = input[site.endIndex...]
+        // "ana@shop.com" is a person, not a site.
+        guard !site.contains("@") else { return nil }
+        let split = site.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        let name = split[0].lowercased(), port = split.count > 1 ? Int(split[1]) : nil
+        guard split.count == 1 || port.map({ (1...65535).contains($0) }) == true else { return nil }
+        let labels = (name.hasSuffix(".") ? String(name.dropLast()) : name).split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard !labels.contains(""), let last = labels.last else { return nil }
+        let isMachine = labels.count == 4 && labels.allSatisfy { UInt8($0) != nil }
+        let isNear = name == "localhost" || last == "localhost" || isMachine
+        let isNumber = labels.allSatisfy { $0.allSatisfy(\.isNumber) }
+        guard isNear || !isNumber else { return nil }
+        guard let url = URL(string: (isNear || (port != nil && labels.count == 1) ? "http://" : "https://") + input) else { return nil }
+        if isNear { return url }
+        // A machine's name with a port ("nas:5000"), or a name you end with a slash ("intranet/"), is one too.
+        if port.map({ $0 >= 80 }) == true || rest == "/" { return url }
+        guard labels.count > 1 else { return nil }
+        // The ending as the web writes it: "рф" is "xn--p1ai".
+        let ending = URLComponents(url: url, resolvingAgainstBaseURL: false)?.encodedHost?.lowercased().split(separator: ".").last.map(String.init) ?? last
+        return Endings.all.contains(ending) || Endings.near.contains(ending) ? url : nil
     }
 
     static func isAddress(_ text: String) -> Bool { address(from: text) != nil }
@@ -156,6 +171,8 @@ enum Atlast {
         if let address = address(from: input) { return address }
         var search = URLComponents(string: "https://www.google.com/search")!
         search.queryItems = [URLQueryItem(name: "q", value: input)]
+        // A plus left as it is means a space there: "c++" would search for "c".
+        search.percentEncodedQuery = search.percentEncodedQuery?.replacing("+", with: "%2B")
         return search.url
     }
 

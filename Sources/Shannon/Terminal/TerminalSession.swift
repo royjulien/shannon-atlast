@@ -138,6 +138,18 @@ final class ShannonTerminalView: LocalProcessTerminalView {
 
     /// How many times something was drawn: the same number, the same screen.
     private(set) var writes = 0
+    private var lastWrite = Date.distantPast
+    /// In the middle of drawing: a screen comes in pieces, and between two of them it's half of one.
+    var isDrawing: Bool { drawing || getTerminal().synchronizedOutputActive }
+    private var drawing = false
+    /// Over once nothing has come for a moment. Looked at in turn on the main queue, not by the clock alone: after
+    /// a second of other work the next piece is there, and not drawn yet.
+    private func settle() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            if Date().timeIntervalSince(lastWrite) < 0.05 { settle() } else { drawing = false }
+        }
+    }
 
     /// Drawn by Shannon itself, not by what runs here.
     func show(_ text: String) {
@@ -164,6 +176,8 @@ final class ShannonTerminalView: LocalProcessTerminalView {
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
         writes += 1
+        lastWrite = Date()
+        if !drawing { drawing = true; settle() }
         #if DEBUG
         if Self.logsOutput {
             let lf = slice.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
@@ -421,12 +435,13 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// was typed there: the grey suggestion Claude offers, read off the screen.
     /// How many "[Image #N]" Claude Code's input box holds: a pasted image's path becomes one
     /// once Claude has read the file. Nil when the box isn't on screen.
-    /// The screen as text, top to bottom. Read again only once something was drawn, or it was scrolled or resized:
-    /// every chat's is looked at each second, and most are still.
+    /// The screen as text, top to bottom. Read again only once something was drawn, or it was resized:
+    /// every chat's is looked at each second, and most are still. Always the program's own screen, wherever you've
+    /// scrolled to.
     func screenRows() -> [String] {
-        let t = view.getTerminal(), now = [view.writes, t.cols, t.rows, t.getTopVisibleRow()]
+        let t = view.getTerminal(), now = [view.writes, t.cols, t.rows]
         if let screen, screen.of == now { return screen.rows }
-        let rows = (0..<t.rows).map { t.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+        let rows = t.liveLines().map { $0?.translateToString(trimRight: true) ?? "" }
         screen = (now, rows)
         return rows
     }
@@ -523,10 +538,27 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// The AI's open dialog: a question, a panel (pickers, `/btw`), or anything else that stands where its
     /// message field should be. Nil while the field shows. `waiting`: it says it waits for you (or you must
     /// not write to it now), so whatever is there counts at once; else it must have been there a moment.
-    func openDialog(waiting: Bool) -> OpenDialog? {
+    ///
+    /// While the screen is being drawn it's what it was just before: Claude counts down in some of its questions and
+    /// draws them again every second, and half a question was shown as "Claude shows this". `now`: as it is this
+    /// moment, to answer it.
+    func openDialog(waiting: Bool, now: Bool = false) -> OpenDialog? {
+        if !now, let last = lastDialog, last.waiting == waiting, view.isDrawing, Date().timeIntervalSince(last.at) < 1.5 { return last.dialog }
+        let dialog = readDialog(waiting: waiting)
+        if !now || !view.isDrawing { lastDialog = (dialog, waiting, Date()) }
+        return dialog
+    }
+    private var lastDialog: (dialog: OpenDialog?, waiting: Bool, at: Date)?
+
+    /// Once its screen is whole, or after a moment.
+    func drawn() async {
+        for _ in 0..<30 where view.isDrawing { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    private func readDialog(waiting: Bool) -> OpenDialog? {
         let ai = agent?.ai ?? .claude
         let t = view.getTerminal()
-        let lines = (0..<t.rows).map { t.getLine(row: $0) }
+        let lines = t.liveLines()
         let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
         let screen = read(text, by: ai)
         let updating = screen.state == .other && ai.isUpdating(onScreen: text)
@@ -554,7 +586,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     func lastSaid(to sent: String?, before conversation: [String]) -> OpenDialog? {
         let ai = agent?.ai ?? .claude
         let t = view.getTerminal()
-        let lines = (0..<t.rows).map { t.getLine(row: $0) }
+        let lines = t.liveLines()
         let text = lines.map { $0?.translateToString(trimRight: true) ?? "" }
         guard let rows = AIScreen.said(text, by: ai, sent: sent), !AIScreen.repeats(Array(text[rows]), conversation) else { return nil }
         return OpenDialog(ai: ai, rows: rows.map { lines[$0].map(Self.attributed) ?? AttributedString() }, text: Array(text[rows]), keys: [], isOther: true)
@@ -567,6 +599,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let ai = now.ai ?? .claude
         let rows = screenRows()
         noteFoldedQuestions(&agent, rows, ai)
+        makeRoom(rows, ai)
         let screen = read(rows, by: ai)
         // Working, Claude redraws its whole screen: a moment without its box says nothing. Nor that it has had one:
         // opening an earlier chat, it says it works before it draws anything.
@@ -578,6 +611,16 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             agent?.status = .waiting
             agent?.waitingFor = ai == .claude ? nil : ai.question(onScreen: rows)
         }
+    }
+
+    /// Claude leaves out the top of a question taller than its terminal ("↑ 9 more lines"): what it wants to run.
+    /// While nobody looks at that terminal it gets the rows it lacks, and Claude draws all of it. Shown again,
+    /// the terminal takes the size of its place.
+    private func makeRoom(_ rows: [String], _ ai: AIProvider) {
+        guard ai == .claude, let missing = AIScreen.linesLeftOut(rows), view.isHidden || view.superview == nil, rows.count > 0 else { return }
+        let wanted = min(rows.count + missing + 2, 160)
+        guard wanted > rows.count else { return }
+        view.setFrameSize(NSSize(width: view.frame.width, height: (view.frame.height / CGFloat(rows.count) * CGFloat(wanted)).rounded(.up)))
     }
 
     /// Whether Chat may open the questions ChatGPT folds away while it works: you read this chat there, and

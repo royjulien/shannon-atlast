@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.50
+
+Fixed:
+
+- What you type in the address bar or a new tab goes to a Google search unless it's a website, like in Chrome. Words with a dot in them, like `node.js`, or an email address were taken for a site and led nowhere.
+- A search with a plus in it, like `c++`, keeps its plus.
+
 ## 0.2.49
 
 New:

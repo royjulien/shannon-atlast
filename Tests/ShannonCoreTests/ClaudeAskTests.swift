@@ -66,6 +66,47 @@ struct ClaudeAskTests {
         #expect(ask.alsoAllow.map(\.number) == [2, 3])
     }
 
+    /// Why it asks, and that it stops waiting: under the command's box, over the question.
+    static let warned = [
+        "────────────────────────────────────────",
+        " Bash command",
+        " Look at the pictures",
+        "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+        " │ X=$(find . -name y) node a.mjs",
+        "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+        "",
+        " │ Claude Code can't be sure it read this command the way the shell will, so",
+        " │ it can't rule out a dangerous removal.",
+        "⚠ Claude Code will automatically block this request in 1:26, to avoid",
+        "holding up an unattended session",
+        "", "",
+        "Do you want to proceed?",
+        "❯ 1. Yes",
+        "  2. No",
+    ]
+
+    @Test func itsWarningsShow() throws {
+        let screen = Self.warned + ["tab to amend · esc to cancel"]
+        let read = AIScreen.read(screen, by: .claude)
+        #expect(read.state == .question && AIScreen.linesLeftOut(screen) == nil)
+        let ask = try #require(ClaudeAsk(rows: Array(screen[read.rows])))
+        #expect(ask.subject == "X=$(find . -name y) node a.mjs" && ask.question == "Look at the pictures?" && ask.isSimple)
+        #expect(ask.note == "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal.\n\nClaude Code will automatically block this request in 1:26, to avoid holding up an unattended session")
+    }
+
+    /// Taller than its terminal, its top is left out, with the command in it.
+    @Test func aQuestionTallerThanItsTerminal() throws {
+        let screen = Array(Self.warned[5...]) + ["↑ 9 more lines", "tab to amend · esc to cancel"]
+        #expect(AIScreen.linesLeftOut(screen) == 9)
+        let read = AIScreen.read(screen, by: .claude)
+        #expect(read.state == .question)
+        let ask = try #require(ClaudeAsk(rows: Array(screen[read.rows])))
+        // Not a card of the app's own, which would leave out that something is missing.
+        #expect(ask.isPermission && !ask.runs && !ask.isSimple)
+        #expect(ask.options.map(\.label) == ["Yes", "No"])
+        #expect(AIScreen.linesLeftOut(["⏺ It says:", "❯ 1. Yes", "↑ 9 more lines", "────────────────────────", "❯ ", "────────────────────────"]) == nil)
+    }
+
     @Test func anEditToAllow() throws {
         let ask = try #require(ClaudeAsk(rows: [
             " Edit file",

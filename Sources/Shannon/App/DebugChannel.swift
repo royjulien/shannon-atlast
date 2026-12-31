@@ -922,8 +922,29 @@ final class DebugChannel {
         case "screen":
             // screen <path>: the active pane's visible rows, as text.
             guard let t = activeTab, let term = model.sessions.existing(t.focusedPaneID)?.view.getTerminal() else { return }
-            let rows = (0..<term.rows).map { term.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }
+            let rows = term.liveLines().map { $0?.translateToString(trimRight: true) ?? "" }
             write(rows, to: a1)
+        case "scrollTerminal":
+            // scrollTerminal <window> <tab> <lines>: that terminal, up that far, as with the wheel.
+            guard let pane = model.layout.windows[nth: Int(a1)]?.tabs[nth: Int(a2)]?.focusedPaneID, let view = model.sessions.existing(pane)?.view else { return }
+            view.scrollUp(lines: Int(args[nth: 3] ?? "") ?? 0)
+        case "watchDialog":
+            // watchDialog <window> <tab> <seconds>: what the chat reads of that terminal's question while the app is
+            // busy with other things, and what it would read without waiting for the drawing to end. Counts in the log.
+            guard let pane = model.layout.windows[nth: Int(a1)]?.tabs[nth: Int(a2)]?.focusedPaneID, let session = model.sessions.existing(pane) else { return }
+            Task { @MainActor in
+                @MainActor func kind(_ d: TerminalSession.OpenDialog?) -> String { d.map { $0.isOther ? "half" : $0.simpleAsk != nil ? "card" : "drawn" } ?? "none" }
+                var read: [String: Int] = [:], raw: [String: Int] = [:]
+                let began = Date()
+                while Date().timeIntervalSince(began) < Double(args[nth: 3] ?? "") ?? 5 {
+                    raw[kind(session.openDialog(waiting: true, now: true)), default: 0] += 1
+                    read[kind(session.openDialog(waiting: true)), default: 0] += 1
+                    if Int.random(in: 0..<4) == 0 { usleep(.random(in: 20_000...250_000)) }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                let t = session.view.getTerminal()
+                DebugLog.write("watchDialog read \(read) raw \(raw) view at \(t.getTopVisibleRow()) live \(t.liveTop - t.buffer.totalLinesTrimmed) rows \(t.rows)")
+            }
         case "pickDialog":
             // pickDialog <n>: as a click on option n of the AI's dialog in the chat.
             guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID),

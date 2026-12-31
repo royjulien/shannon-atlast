@@ -110,6 +110,12 @@ public struct AIScreen: Equatable, Sendable {
         return nil
     }
 
+    /// How many lines at the top of its question didn't fit in its terminal: "↑ 9 more lines", under the answers.
+    public static func linesLeftOut(_ rows: [String]) -> Int? {
+        guard claudeField(rows) == nil, let picked = rows.lastIndex(where: isPicked) else { return nil }
+        return rows[picked...].lazy.compactMap { $0.wholeMatch(of: /\s*↑ (\d{1,4}) more lines?\s*/).flatMap { Int($0.1) } }.first
+    }
+
     /// A row that is only a rule, as Claude draws over its boxes.
     static func isRule(_ line: String) -> Bool {
         let t = line.trimmingCharacters(in: .whitespaces)

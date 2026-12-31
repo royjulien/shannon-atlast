@@ -50,6 +50,8 @@ public struct ClaudeAsk: Equatable, Sendable {
     }
     /// What it means, under the question, when that isn't the question itself.
     public var meaning: String? { purpose == nil ? reason : nil }
+    /// All there is to say under the question: what it means, then what else its box says.
+    public var about: String? { [meaning, note].compactMap { $0 }.joined(separator: "\n\n").nonEmpty }
     /// What the yes says: the question again when it's short, so the button repeats it.
     public var yes: String {
         if let purpose, purpose.count <= 26 { return purpose }
@@ -116,10 +118,11 @@ public struct ClaudeAsk: Equatable, Sendable {
             note = others.isEmpty ? nil : others.map { $0.joined(separator: " ") }.joined(separator: "\n\n")
             return
         }
-        (allow, refuse, note) = (yes, no, nil)
+        (allow, refuse) = (yes, no)
         let last = clean.last { !$0.isEmpty && !Self.isRule($0) } ?? question
         if let i = clean.firstIndex(where: { $0.lowercased().hasPrefix("bash command") }), let command = Self.command(in: rows[(i + 1)..<first]) {
             (title, subject, runs) = ("Claude wants to run", command, true)
+            note = Self.warnings(under: clean[(i + 1)...])
             // What it's for is over the command's box; a command nobody explained has only the box.
             let over = clean[(i + 1)...].drop { $0.isEmpty }.prefix { !$0.isEmpty && !Self.isRule($0) && !"│┃▏▎|".contains($0.prefix(1)) }.joined(separator: " ")
             reason = over.isEmpty || command.hasPrefix(over) || over.hasPrefix(command) ? nil : over
@@ -128,12 +131,12 @@ public struct ClaudeAsk: Equatable, Sendable {
             // The question has the file's name, the box's second line where it is.
             let name = String(m.2), path = clean.first { $0.contains("/") && ($0 as NSString).lastPathComponent == (name as NSString).lastPathComponent }
             (title, subject) = ("Claude wants to " + (verb == "make this edit to" ? "edit" : verb == "allow reading from" ? "read" : verb), path ?? name)
-            (reason, runs) = (nil, false)
+            (reason, runs, note) = (nil, false, nil)
         } else if clean.contains("Tool use"), let m = clean.compactMap({ $0.firstMatch(of: /^(.+?) - [\w-]+\s*\(/) }).first {
             // "shop - publish_page(…) (MCP)": which app it is. What it does there is in the box.
-            (title, subject, reason, runs) = ("Claude wants to use \(m.1)", nil, nil, false)
+            (title, subject, reason, runs, note) = ("Claude wants to use \(m.1)", nil, nil, false, nil)
         } else {
-            (title, subject, reason, runs) = (last, nil, nil, false)
+            (title, subject, reason, runs, note) = (last, nil, nil, false, nil)
         }
     }
 
@@ -208,6 +211,21 @@ public struct ClaudeAsk: Equatable, Sendable {
         // The last one above the options is the question itself.
         let words = lines.filter { !$0.isEmpty && !isRule($0) }
         return words.count > 1 ? words[0] : nil
+    }
+
+    /// What it says between the command's box and the question: why it asks, and that it stops waiting in a while.
+    private static func warnings(under lines: ArraySlice<String>) -> String? {
+        let rules = lines.indices.filter { isRule(lines[$0]) }
+        guard rules.count >= 2 else { return nil }
+        var blocks: [[String]] = [[]]
+        for line in lines[(rules[1] + 1)...] {
+            let text = line.trimmingCharacters(in: CharacterSet(charactersIn: "│┃▏▎|⚠\u{FE0E}\u{FE0F}").union(.whitespaces))
+            if text.isEmpty || line.hasPrefix("⚠") { blocks.append([]) }
+            if !text.isEmpty { blocks[blocks.count - 1].append(text) }
+        }
+        // The last is the question. That it needs a yes is what the question says.
+        let said = blocks.filter { !$0.isEmpty }.dropLast().map { $0.joined(separator: " ") }.filter { $0 != "This command requires approval" }
+        return said.joined(separator: "\n\n").nonEmpty
     }
 
     private static func word(_ label: String) -> String { label.lowercased().prefix { $0.isLetter }.description }
