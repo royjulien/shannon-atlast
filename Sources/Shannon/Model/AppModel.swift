@@ -231,9 +231,9 @@ final class AppModel {
     /// In a second window of a profile, for web tabs alone (one dragged out), it starts closed, and opening it
     /// there is for that window.
     private var panelOfPages: [UUID: Bool] = [:]
-    private func isAside(_ windowID: UUID) -> Bool {
+    private func isAside(_ windowID: UUID, changed: [UUID: Bool]) -> Bool {
         guard window(windowID)?.isEmpty == true else { return false }
-        if panelOfPages[windowID] != nil { return true }
+        if changed[windowID] != nil { return true }
         let profile = atlast(windowID).homeProfileID
         return layout.windows.contains { $0.id != windowID && (atlastWindows[$0.id]?.homeProfileID ?? $0.browserProfile) == profile }
     }
@@ -248,13 +248,13 @@ final class AppModel {
 
     func isSidebarOpen(_ windowID: UUID) -> Bool {
         if panelGaveWay.contains(windowID) { return false }
-        if isAside(windowID) { return panelOfPages[windowID] ?? false }
+        if isAside(windowID, changed: panelOfPages) { return panelOfPages[windowID] ?? false }
         return panelByProfile[atlast(windowID).homeProfileID] ?? panelBefore
     }
 
     func setSidebar(_ windowID: UUID, open: Bool) {
         panelHasRoom(in: windowID)
-        if isAside(windowID) { panelOfPages[windowID] = open; return }
+        if isAside(windowID, changed: panelOfPages) { panelOfPages[windowID] = open; return }
         panelByProfile[atlast(windowID).homeProfileID] = open
         UserDefaults.standard.set(panelByProfile, forKey: "rightPanelByProfile")
     }
@@ -265,16 +265,16 @@ final class AppModel {
     /// profile's window leaves the others as they were.
     private var railByProfile = UserDefaults.standard.dictionary(forKey: "sidebarRailByProfile") as? [String: Bool] ?? [:]
 
-    /// In a window of web tabs alone it starts folded, and opening it there is for that window.
+    /// In a second window of a profile, for web tabs alone, it starts folded, and opening it there is for that window.
     private var railOfPages: [UUID: Bool] = [:]
 
     func isRail(_ windowID: UUID) -> Bool {
-        if window(windowID)?.isEmpty == true { return railOfPages[windowID] ?? true }
+        if isAside(windowID, changed: railOfPages) { return railOfPages[windowID] ?? true }
         return railByProfile[atlast(windowID).homeProfileID] ?? false
     }
 
     func setRail(_ windowID: UUID, _ rail: Bool) {
-        if window(windowID)?.isEmpty == true { railOfPages[windowID] = rail; return }
+        if isAside(windowID, changed: railOfPages) { railOfPages[windowID] = rail; return }
         railByProfile[atlast(windowID).homeProfileID] = rail
         UserDefaults.standard.set(railByProfile, forKey: "sidebarRailByProfile")
     }
@@ -806,6 +806,16 @@ final class AppModel {
         return w.id
     }
 
+    /// A window with no session until you start one: for a page, a profile, or a chat that's about to be made in it.
+    @discardableResult
+    func emptyWindow(_ view: WindowStage.View? = nil) -> UUID {
+        var made = WindowLayout()
+        made.view = view?.rawValue
+        mutate { $0.windows.append(made) }
+        windows?.openWindow(for: made.id)
+        return made.id
+    }
+
     /// The user closed a window: kill its sessions and keep it for Reopen Closed Window.
     func windowClosedByUser(_ windowID: UUID) {
         guard let w = window(windowID) else { return }
@@ -842,14 +852,6 @@ final class AppModel {
         let cwd = window(windowID)?.activeTab.flatMap(currentDirectory(of:))
         update(windowID) { $0.addTab(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), nextToActive: nextToActive) }
         showNewChat(in: windowID)
-    }
-
-    /// New tab at the end of a group, starting in the folder of the group's last tab.
-    func newTab(inGroup groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        let cwd = window(wid)?.tabs(in: groupID).last.flatMap(currentDirectory(of:))
-        update(wid) { $0.insert(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), at: .intoGroup(groupID)) }
-        showNewChat(in: wid)
     }
 
     func select(_ tabID: UUID) {

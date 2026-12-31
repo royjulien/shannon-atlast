@@ -122,7 +122,7 @@ struct GroupEditor: View {
             }
             .padding(10)
             LookRule()
-            LookMenuRow("New session in it", symbol: "plus") { model.editingGroupID = nil; model.newTab(inGroup: group.id) }
+            LookMenuRow("New session in it", symbol: "plus") { model.editingGroupID = nil; model.newSession(inGroup: group.id) }
             LookMenuRow("Ungroup", symbol: "rectangle.dashed") { model.editingGroupID = nil; model.ungroup(group.id) }
             LookMenuRow("Move it to a new window", symbol: "macwindow.badge.plus") { model.editingGroupID = nil; model.moveGroupToNewWindow(group.id) }
             LookMenuRow("Close its sessions", symbol: "xmark") { model.editingGroupID = nil; model.closeGroup(group.id) }

@@ -482,9 +482,5 @@ extension AppModel: ProfileKeeper {
     }
 
     /// A window of its own for a browser profile, showing the page.
-    func openProfileWindow() -> AtlastWindow? {
-        let id = newWindow()
-        pick(.web, in: id)
-        return atlast(id)
-    }
+    func openProfileWindow() -> AtlastWindow? { atlast(emptyWindow(.web)) }
 }
