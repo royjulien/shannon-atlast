@@ -18,6 +18,7 @@ struct HomeView: View {
                 .navigationDestination(for: UUID.self) { ChatView(link: link, chat: $0).environment(way) }
         }
         .environment(way)
+        .environment(\.openURL, OpenURLAction { way.open($0) })
         .sheet(item: $way.sheet) { sheet in
             Group {
                 switch sheet {
@@ -28,7 +29,18 @@ struct HomeView: View {
             }
             .environment(way).foregroundStyle(Ink.text).tint(Ink.text)
         }
-        .fullScreenCover(item: $way.shown) { ViewerView(link: link, shown: $0).environment(way).foregroundStyle(Ink.text).tint(Ink.text) }
+        .fullScreenCover(item: $way.shown) { shown in
+            Group {
+                switch shown {
+                case .page(let page): PageView(link: link, opened: page)
+                case .video(let video): ViewerView(link: link, video: video)
+                }
+            }
+            // The next one starts anew, also when it takes this one's place.
+            .id(shown.id)
+            .environment(way).foregroundStyle(Ink.text).tint(Ink.text)
+        }
+        .onChange(of: way.shown?.id) { leavePage() }
         .onChange(of: way.path) { _, path in link.chat = path.last }
         .onChange(of: way.looksAt) { _, place in link.place = place }
         .onChange(of: way.place) { _, place in been.insert(place) }
@@ -42,7 +54,15 @@ struct HomeView: View {
         .onChange(of: link.cameFor, initial: true) { openWhatYouCameFor() }
         #if DEBUG
         .task { Demo.go(way, link) }
+        .task { await Tried.follow(way) }
         #endif
+    }
+
+    /// Not by the page itself as it goes: the next one is there before it's gone, and lost its own.
+    private func leavePage() {
+        if case .page = way.shown { return }
+        link.sight.close()
+        link.sayHereSoon()
     }
 
     /// The notification can't say which chat: when there's only one it can be, that one opens.

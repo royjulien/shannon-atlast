@@ -3,17 +3,21 @@ import WebKit
 /// The sounds a page makes itself, note by note: a chess move, a game, a ping. (A film or a song is a video or audio
 /// element, and none of this is about those.)
 ///
-/// WebKit puts a page to sleep once it has been out of sight for a while (8 minutes at most), but leaves its sound output running. The
-/// output goes on asking for sound the page can't make. Awake again, the page makes all of what was asked at once, far
-/// more than the 3 seconds the output can hold; the output looks for the first of it, long gone, and finds nothing, ever
-/// again. The page still plays its sounds and WebKit still says so, yet nothing is heard until the tab is closed: even
-/// loading the page again keeps the same dead output.
+/// WebKit hands them to an output in another process, which never catches up: whenever the page is late, it stays that much
+/// behind, and it can hold 2 seconds. Once a page has been late for 2 seconds in all, the output looks for sound that's
+/// long gone, for ever. The page still plays its sounds and WebKit still says so, yet nothing is heard until the tab is
+/// closed: even loading the page again keeps the same dead output. Two things make a page late:
 ///
-/// So a page whose sound output runs isn't put to sleep. Chrome doesn't either. specs/TabSound.tla is the whole of it.
+/// - It sleeps. WebKit puts a page to sleep once it has been out of sight for a while (8 minutes at most), with its output
+///   running. So a page whose output runs isn't put to sleep. Chrome doesn't either.
+/// - The Mac is busy: a few thousandths of a second at a time, for hours. (Chess, 2026-12-31, in a tab open for 15 hours.)
+///   So a page gets a new output every hour, in a moment of silence. Not more often: WebKit never lets go of the old one
+///   while the page's process lives (its thread holds on to it), about a megabyte each time.
 ///
-/// Never touch the page's outputs themselves. From 0.2.41 to 0.2.46 a page also got a new output now and then, by asking
-/// for another number of speakers (`destination.channelCount`) and back. In WebKit that alone can cut a page's sound off:
-/// what it plays through a volume that was silent just then is never heard again, nor ends. Chess went quiet that way.
+/// A new one is made by asking for another number of speakers (`destination.channelCount`), then for the first again. In
+/// WebKit that alone leaves nothing connected to the output until something is connected to it anew (AudioSummingJunction
+/// takes over a list that's only filled then): so something is, at once. From 0.2.41 to 0.2.46 nothing was, and chess went
+/// quiet that way. specs/TabSound.tla is the whole of it.
 @MainActor
 final class GameSounds: NSObject, WKScriptMessageHandler {
     static let shared = GameSounds()
@@ -26,8 +30,10 @@ final class GameSounds: NSObject, WKScriptMessageHandler {
     }
 
     /// The frames whose sound output runs, for each page that has any.
-    private final class Page: NSObject { var frames: Set<String> = [] }
+    private final class Page: NSObject { var frames: [String: WKFrameInfo] = [:] }
     private let pages = NSMapTable<WKWebView, Page>.weakToStrongObjects()
+    /// When each process's output was last made. The next page there can be handed the last one's.
+    private var made: [Int32: Date] = [:]
 
     static func areOn(in webView: WKWebView) -> Bool {
         shared.pages.object(forKey: webView)?.frames.isEmpty == false
@@ -39,10 +45,11 @@ final class GameSounds: NSObject, WKScriptMessageHandler {
             let frame = String(words[0]), page = pages.object(forKey: webView) ?? Page()
             switch words[1] {
             case "on":
-                page.frames.insert(frame)
+                page.frames[frame] = message.frameInfo
                 pages.setObject(page, forKey: webView)
                 keepAwake(webView, message.frameInfo)
-            case "off": page.frames.remove(frame)
+                keepLooking()
+            case "off": page.frames[frame] = nil
             default: break
             }
         }
@@ -56,6 +63,40 @@ final class GameSounds: NSObject, WKScriptMessageHandler {
     /// Out of sight it's still slowed down like any other: only never stopped.
     private func keepAwake(_ webView: WKWebView, _ frame: WKFrameInfo) {
         webView.callAsyncJavaScript("await atlastSoundsRun", arguments: [:], in: frame, in: Self.world) { _ in }
+    }
+
+    /// How old an output gets before it's made again, in silence; and one that's never silent, whatever it plays.
+    static let old: TimeInterval = 3600, oldest: TimeInterval = 3 * 3600
+
+    static func needsNewOutput(age: TimeInterval, isPlaying: Bool) -> Bool { age > (isPlaying ? oldest : old) }
+
+    private var looking: Task<Void, Never>?
+    /// While any output runs.
+    private func keepLooking() {
+        guard looking == nil else { return }
+        looking = Task { [weak self] in
+            while let self, self.renew() { try? await Task.sleep(for: .seconds(10)) }
+            self?.looking = nil
+        }
+    }
+
+    /// Tabs that share a process (one opened from the other) share its output too: any left on the old one would keep it
+    /// for all. False when no output runs.
+    private func renew() -> Bool {
+        let running = pages.keyEnumerator().compactMap { $0 as? WKWebView }.compactMap { view in
+            pages.object(forKey: view).flatMap { $0.frames.isEmpty ? nil : (view: view, frames: $0.frames.values) }
+        }
+        for (process, sharing) in Dictionary(grouping: running, by: { $0.view.webProcess }) {
+            guard let since = made[process] else { made[process] = .now; continue }
+            guard Self.needsNewOutput(age: -since.timeIntervalSinceNow, isPlaying: sharing.contains { $0.view.isPlayingSound }) else { continue }
+            made[process] = .now
+            for (view, frames) in sharing {
+                for frame in frames { view.evaluateJavaScript("dispatchEvent(new Event('atlastsoundsnew'))", in: frame, in: Self.world) { _ in } }
+            }
+        }
+        // A number is used again for another process only after a very long time.
+        made = made.filter { -$0.value.timeIntervalSinceNow < 2 * Self.oldest }
+        return !running.isEmpty
     }
 
     /// Says when the page's outputs start and stop.
@@ -73,14 +114,15 @@ final class GameSounds: NSObject, WKScriptMessageHandler {
     })();
     """
 
-    /// The page's side: whether any sound output it makes runs. It only looks.
+    /// The page's side: whether any sound output it makes runs, and new ones for all of them at once, as they share one.
     static let pageScript = """
     (() => {
-      const all = new Set();
+      const all = new Set(), later = window.setTimeout.bind(window);
       let on = false;
+      const each = run => { for (const ref of all) { const c = ref.deref(); if (!c || c.state === 'closed') all.delete(ref); else run(c); } };
       const look = () => {
         let now = false;
-        for (const ref of all) { const c = ref.deref(); if (!c || c.state === 'closed') all.delete(ref); else if (c.state === 'running') now = true; }
+        each(c => { if (c.state === 'running') now = true; });
         if (now !== on) { on = now; dispatchEvent(new Event(on ? 'atlastsoundson' : 'atlastsoundsoff')); }
       };
       const watched = new Map(); // its older name may be the very same thing
@@ -99,8 +141,40 @@ final class GameSounds: NSObject, WKScriptMessageHandler {
         watched.set(Own, Watched);
         try { Own.prototype.constructor = Watched; } catch {}
       }
+      // Another number of speakers, and something connected anew in the same breath, or all of it stays cut off.
+      const ask = (c, count) => {
+        const joint = c.createGain();
+        try { c.destination.channelCount = count; } finally { joint.connect(c.destination); joint.disconnect(); }
+      };
+      // WebKit only lets go of the old output if that one asks for sound once more after everyone left it, before it
+      // stops: else it stays, and is what everyone gets back. Making another output just before keeps it from stopping
+      // for long enough. That one is never heard: it has a rate of its own, and never runs.
+      let rate = 0;
+      const delay = () => {
+        const [Own] = watched.keys(), c = new Own({ sampleRate: 40000 + ++rate });
+        c.suspend().catch(() => {});
+        c.createGain();
+        later(() => c.close().catch(() => {}), 1000);
+      };
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        const back = [];
+        each(c => {
+          const was = c.destination.channelCount, other = was === 1 ? 2 : 1;
+          try { ask(c, other); back.push([c, was, other]); } catch {}
+        });
+        later(() => { for (const [c, was, other] of back) { try { if (c.destination.channelCount === other) ask(c, was); } catch {} } }, 200);
+      };
+      addEventListener('atlastsoundsnew', () => { if (on) try { delay(); port2.postMessage(0); } catch {} });
     })();
     """
+}
+
+extension WKWebView {
+    fileprivate var webProcess: Int32 { responds(to: NSSelectorFromString("_webProcessIdentifier")) ? (value(forKey: "_webProcessIdentifier") as? Int32) ?? 0 : 0 }
+
+    /// It's making sound, as WebKit sees it.
+    fileprivate var isPlayingSound: Bool { responds(to: NSSelectorFromString("_isPlayingAudio")) && (value(forKey: "_isPlayingAudio") as? Bool) ?? false }
 }
 
 #if DEBUG

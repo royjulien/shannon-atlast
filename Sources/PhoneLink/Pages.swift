@@ -193,6 +193,8 @@ public struct Here: Codable, Equatable, Sendable {
     public var place: String?
     /// The pictures it would like, and the video, of which it has so many pieces.
     public var pictures: [String]?, film: String?, filmHas: Int?
+    /// The page it would like to see as the Mac sees it.
+    public var sight: Sight.Wanted?
     public var version: Int? = phoneLinkVersion
     public init(isOpen: Bool, chat: UUID? = nil, earlier: Int = 0, phone: String, at: Date = Date()) {
         self.isOpen = isOpen; self.chat = chat; self.earlier = earlier; self.phone = phone; self.at = at
@@ -202,5 +204,5 @@ public struct Here: Codable, Equatable, Sendable {
 /// Where you are on the phone, beside the chats.
 public enum Place: String, CaseIterable, Sendable { case chats, library, videos, design, scheduled, account, plugins }
 
-/// Goes up when an end learns something the other should know about.
-public let phoneLinkVersion = 1
+/// Goes up when an end learns something the other should know about. 2: the Mac shows pages (`Sight`).
+public let phoneLinkVersion = 2

@@ -90,10 +90,11 @@ final class OtherAIWatcher {
         if working { quietSince = nil }
         else if !catchingUp, reading.mirror.turnOpen || reading.mirror.hasPending {
             // Its screen says it's done: a turn its file never closes (Grok, Gemini) ends here, a moment later.
+            let ends = reading.mirror.turnOpen && !reading.mirror.isUnderway(since: started)
             if quietSince == nil { quietSince = Date() }
             if let quiet = quietSince, Date().timeIntervalSince(quiet) > 1.5,
-               Date().timeIntervalSince(reading.mirror.lastActivity ?? .distantPast) > 1.5 {
-                reading.write(reading.mirror.turnOpen ? reading.mirror.finishTurn() : reading.mirror.flush(at: Date()), to: mirrorURL)
+               Date().timeIntervalSince(reading.mirror.lastActivity ?? .distantPast) > 1.5, ends || reading.mirror.hasPending {
+                reading.write(ends ? reading.mirror.finishTurn() : reading.mirror.flush(at: Date()), to: mirrorURL)
             }
         }
         var status: AgentStatus = working || reading.mirror.turnOpen ? .busy : .idle

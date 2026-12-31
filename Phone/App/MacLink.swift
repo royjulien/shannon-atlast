@@ -56,6 +56,7 @@ final class MacLink {
     @ObservationIgnored private var said: Places?
     let pictures = PictureShelf()
     let film = FilmReel()
+    let sight = MacSight()
 
     @ObservationIgnored private var queue = OrderQueue()
     /// Done or on their way, to say what came of them.
@@ -247,6 +248,8 @@ final class MacLink {
         if !isDemo { Self.shelf.save([]); store.clear() }
         pictures.clear()
         film.clear()
+        sight.close()
+        if !isDemo { WebPage.forgetEverything(); PageView.forgetChoices() }
         (isDemo, places, said, wishes, place) = (false, nil, nil, [], .chats)
         (pair, list, talks, sent, problems, answered) = (nil, nil, [:], [], [:], [])
         (queue, recent, told, newest) = (OrderQueue(), [:], [], Newest())
@@ -358,10 +361,11 @@ final class MacLink {
         here.place = place.rawValue
         here.pictures = pictures.wanted
         if let wanted = film.wanted { (here.film, here.filmHas) = (wanted.video, wanted.has) }
+        here.sight = sight.asked
         return try? pair.page(Parcel.here, here, from: .phone, number: number)
     }
 
-    private func sayHere() {
+    func sayHere() {
         guard let pair, !isDemo, let parcel = here(pair) else { return }
         if let line = finder?.line { line.send(parcel) } else if let cloud { keepAwake { try? await cloud.send(parcel) } }
     }
@@ -424,6 +428,11 @@ final class MacLink {
             if pictures.take(new) { sayHereSoon() }
         case Parcel.film:
             film.take { try? pair.open(Film.self, parcel, from: .mac) }
+        case Parcel.sight:
+            guard newest.takes(parcel.name, parcel.number), let new = try? pair.open(Sight.State.self, parcel, from: .mac) else { return }
+            sight.take(new)
+        case Parcel.view:
+            sight.take(parcel.number) { try? pair.open(Sight.View.self, parcel, from: .mac) }
         case Parcel.talk:
             guard newest.takes(parcel.name, parcel.number), let new = try? pair.open(Talk.self, parcel, from: .mac) else { return }
             talks[new.chat] = new

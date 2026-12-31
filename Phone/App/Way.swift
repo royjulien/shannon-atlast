@@ -8,8 +8,9 @@ final class Way {
         var id: Self { self }
     }
     enum Shown: Identifiable {
-        case thing(Places.Thing), video(Places.Video)
-        var id: String { switch self { case .thing(let thing): "thing" + thing.id; case .video(let video): "video" + video.id } }
+        case page(Opened), video(Places.Video)
+        var id: String { switch self { case .page(let page): "page" + page.id.uuidString; case .video(let video): "video" + video.id } }
+        static func thing(_ thing: Places.Thing) -> Shown { .page(Opened(thing)) }
     }
 
     var place = Place.chats
@@ -23,6 +24,13 @@ final class Way {
     func go(to chat: UUID) {
         (sheet, shown, searches) = (nil, nil, false)
         path = [chat]
+    }
+
+    /// A link you pressed: a page opens here, in the app. Mail and the like are for iOS.
+    func open(_ url: URL) -> OpenURLAction.Result {
+        guard let page = Opened(link: url, chat: path.last) else { return .systemAction }
+        shown = .page(page)
+        return .handled
     }
 
     /// What the Mac should look at again for you.

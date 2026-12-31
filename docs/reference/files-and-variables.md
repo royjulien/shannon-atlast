@@ -83,7 +83,7 @@ Shannon shows your chats by reading the files your AIs write. It never changes a
 
 It looks for commands and skills in your project's own `.claude` folder too.
 
-Shannon writes in one of them: it adds its browser to Claude Code's list of tools, in `~/.claude.json`. For Claude's own app, it does so in `~/Library/Application Support/Claude/claude_desktop_config.json`, after you turn that on. See [Other apps](../web-for-ai/other-apps.md).
+Shannon writes in two of them. With a key you gave it for Gemini, it notes in `~/.gemini/settings.json` that Gemini signs in with a key, unless you chose something else there. And it adds its browser to Claude Code's list of tools, in `~/.claude.json`. For Claude's own app, it does so in `~/Library/Application Support/Claude/claude_desktop_config.json`, after you turn that on. See [Other apps](../web-for-ai/other-apps.md).
 
 ### Where it looks for an AI's app
 

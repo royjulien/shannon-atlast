@@ -37,4 +37,54 @@ import Testing
         let back = try JSONDecoder().decode(TerminalTab.self, from: JSONEncoder().encode(tab))
         #expect(back.pane(back.id)?.ai == .grok)
     }
+
+    /// Gemini as Shannon installs it, with a key: its own folder goes first on the PATH, in front of the program.
+    @Test(arguments: ["zsh", "bash"]) func anAIShannonInstalledStartsWithItsKey(shell: String) throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "key runner \(UUID().uuidString)"), bin = home.appending(path: "ai/bin")
+        defer { try? FileManager.default.removeItem(at: home) }
+        for folder in [bin, home.appending(path: "keys")] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        func put(_ text: String, _ path: String) throws {
+            FileManager.default.createFile(atPath: home.appending(path: path).path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o755])
+        }
+        try put(AIProvider.keyRunner(keys: home.appending(path: "keys").path), "ai-run")
+        try put("export GEMINI_API_KEY='made-up'\n", "keys/google.env")
+        try put("#!/usr/bin/env helper\n", "ai/bin/gemini")
+        try put("#!/bin/sh\nshift\necho \"$GEMINI_API_KEY|$*\"\n", "ai/bin/helper")
+        func run(_ command: String) throws -> String {
+            let process = Process(), out = Pipe()
+            (process.executableURL, process.arguments) = (URL(fileURLWithPath: "/bin/\(shell)"), shell == "zsh" ? ["-fc", command] : ["-c", command])
+            process.standardOutput = out
+            try process.run()
+            let said = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return String(decoding: said, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let runner = "'\(home.path)/ai-run' google ", program = "'\(bin.path)/gemini'"
+        #expect(try run(runner + "PATH='\(bin.path)':\"$PATH\" " + program + " -i 'two words'") == "made-up|-i two words")
+        // One of yours, with nothing in front.
+        #expect(try run("PATH='\(bin.path)':\"$PATH\"; " + runner + program + " --resume x") == "made-up|--resume x")
+    }
+
+    @Test func geminiIsToldItHasAKey() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "gemini-\(UUID().uuidString)"), file = home.appending(path: ".gemini/settings.json")
+        defer { try? FileManager.default.removeItem(at: home) }
+        func choice() -> String? {
+            ((((try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any])?["security"] as? [String: Any])
+                .flatMap { $0["auth"] as? [String: Any] }?["selectedType"] as? String
+        }
+        #expect(AIProvider.geminiUsesItsKey(home: home) && choice() == "gemini-api-key")
+        #expect(!AIProvider.geminiUsesItsKey(home: home)) // once
+        let mine = "{\n  \"mcpServers\": { \"b\": {}, \"a\": {} }\n}\n"
+        try Data(mine.utf8).write(to: file)
+        #expect(AIProvider.geminiUsesItsKey(home: home) && choice() == "gemini-api-key")
+        #expect(try String(contentsOf: file, encoding: .utf8).hasSuffix(String(mine.dropFirst())))
+        try Data("{}".utf8).write(to: file)
+        #expect(AIProvider.geminiUsesItsKey(home: home) && choice() == "gemini-api-key")
+        // Another choice of yours, or a file with a comment in it, stays as it is.
+        for kept in [#"{"security": {"auth": {"selectedType": "vertex-ai"}}}"#, "{ // mine\n}"] {
+            try Data(kept.utf8).write(to: file)
+            #expect(!AIProvider.geminiUsesItsKey(home: home))
+            #expect(try String(contentsOf: file, encoding: .utf8) == kept)
+        }
+    }
 }
