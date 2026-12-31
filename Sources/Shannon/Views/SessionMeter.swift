@@ -58,9 +58,9 @@ extension AppModel {
     func modelName(ofPane paneID: UUID, reported: String?) -> String? {
         let agent = agents[paneID]
         if let cloud = cloud(paneID) { return cloud.ai.name }
-        if let ai = ai(ofPane: paneID), ai != .claude { return otherModel(ofPane: paneID, ai: ai)?.name ?? agent?.usage?.model ?? ai.name }
+        if let ai = ai(ofPane: paneID), ai != .claude { return otherModel(ofPane: paneID, ai: ai)?.name ?? agent?.model ?? ai.name }
         if let picked = pickedClaudeModel(ofPane: paneID) { return ModelChoice.name(of: picked) }
-        return reported ?? agent?.usage?.model.map(ModelName.pretty)
+        return reported ?? agent?.usage?.model.map(ModelName.pretty) ?? agent?.starts?.model.map(ModelChoice.name)
     }
 }
 
@@ -162,7 +162,7 @@ struct SessionCard: View {
         let accounts = AIAccounts.shared
         line
         if ai == .claude {
-            let now = model.pickedClaudeModel(ofPane: paneID) ?? info?.model ?? model.agents[paneID]?.usage?.model
+            let now = model.pickedClaudeModel(ofPane: paneID) ?? info?.model ?? model.agents[paneID]?.model
             let options = ModelChoice.options(including: now)
             row("Model", value: model.modelName(ofPane: paneID, reported: info?.model) ?? "Claude’s own choice") {
                 ForEach(options, id: \.id) { option in
@@ -309,7 +309,7 @@ struct SessionNotices: View {
         let mode = model.queuedPermission[paneID] == nil ? (model.permission(ofPane: paneID, ai: ai) ?? permissionMode) : permissionMode
         let risky = ai.permissions.first { $0.id == mode }?.risky == true
         let note = mode == "plan" ? "Plan mode: \(ai.name) changes nothing yet" : risky ? "\(ai.name) never asks before acting" : nil
-        let modelName = ai == .claude ? model.pickedClaudeModel(ofPane: paneID) ?? agent?.usage?.model : agent?.usage?.model
+        let modelName = ai == .claude ? model.pickedClaudeModel(ofPane: paneID) ?? agent?.model : agent?.model
         HStack(spacing: 14) {
             if let note { Text(note).foregroundStyle(.look(risky ? Look.danger : Look.muted)).id(note) }
             Spacer(minLength: 0)

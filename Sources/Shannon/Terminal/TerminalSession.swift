@@ -604,6 +604,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         // opening an earlier chat, it says it works before it draws anything.
         let state = now.status == .busy && screen.state == .other ? .blank : screen.state
         covered.note(state, rows[screen.rows])
+        if ai == .claude { agent?.starts = claude.starts(now, rows: rows, fieldIsUp: screen.state == .field) }
         guard now.status == .idle else { return }
         if state == .other, ai.isUpdating(onScreen: rows) { agent?.status = .busy; return }
         if state == .question || (state == .other && covered.waits()) {

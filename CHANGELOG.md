@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.51
+
+Fixed:
+
+- A new chat shows its model and effort from the start, not only after the first answer. Also after `/clear`, and when you change them in the terminal before you write anything.
+- A new ChatGPT, Grok or Gemini chat started with a model of your choice said your default one until its first answer.
+
 ## 0.2.50
 
 Fixed:

@@ -45,10 +45,22 @@ enum ModelChoice {
 
     /// The effort Claude Code saved for `model`, for a chat that hasn't answered yet.
     @MainActor static func savedEffort(model: String) -> String? {
+        savedSettings().flatMap { ClaudeModels.savedEffort(settingsJSON: $0, model: model) }
+    }
+
+    /// What Claude answers with when its screen doesn't say: as it was started, else as its settings have it.
+    @MainActor static func asked(arguments: [String]) -> ModelInUse? {
+        var asked = ModelInUse.asked(.claude, arguments: arguments) ?? ModelInUse()
+        asked.model = (asked.model ?? savedSettings().flatMap(ClaudeModels.savedModel))
+            .map { ClaudeModels.version(of: $0, in: options(including: nil)) }
+        return asked.model == nil ? nil : asked
+    }
+
+    @MainActor private static func savedSettings() -> Data? {
         if settings.map({ $0.read.timeIntervalSinceNow < -5 }) ?? true {
             settings = (.now, try? Data(contentsOf: ClaudeWatcher.claudeDir.appendingPathComponent("settings.json")))
         }
-        return settings?.data.flatMap { ClaudeModels.savedEffort(settingsJSON: $0, model: model) }
+        return settings?.data
     }
 
     /// Claude Code's settings, read again at most every five seconds: the message field asks at each change of a chat.
@@ -72,7 +84,7 @@ extension AppModel {
         if let queued = queuedPick[paneID]?.effort { return queued }
         let usage = agents[paneID]?.usage
         if let picked = pickedEffort[paneID], (usage?.lastReplyAt ?? .distantPast) < picked.at { return picked.level }
-        return reported ?? usage?.effort
+        return reported ?? agents[paneID]?.effort
     }
 
     /// The model you just picked, until Claude's next reply names the model itself.
