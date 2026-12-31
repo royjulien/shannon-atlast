@@ -80,12 +80,7 @@ struct LibraryView: View {
     private func open(_ address: String) {
         guard let url = URL(string: address) else { return }
         browser.library = nil
-        let target: Browser
-        if browser.currentProfile.home !== profile {
-            browser.showProfile(profile)
-            target = browser.window(showing: profile) ?? browser
-        } else { target = browser }
-        target.open(url)
+        browser.go(to: profile).open(url)
     }
 
     // MARK: The lists

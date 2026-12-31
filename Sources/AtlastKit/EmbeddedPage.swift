@@ -53,10 +53,10 @@ public final class EmbeddedPage {
 
     /// Into the browser's tabs, shown there.
     public func moveToTabs() {
-        guard let browser, !moved else { return }
+        guard !moved, let browser = browser?.go(to: profile) else { return }
         moved = true
-        if browser.currentProfile.home !== profile.home { browser.switchProfile(profile.home, remember: false) }
         tab.delegate?.profile = browser.currentProfile
+        tab.delegate?.home = browser
         browser.insert(tab, in: browser.currentProfile, select: true)
         browser.onShowPage?()
     }
