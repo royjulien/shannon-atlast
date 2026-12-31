@@ -149,9 +149,16 @@ final class PhoneAtDesk {
         changed?()
     }
 
-    func tell(_ news: CloudRoad.News) {
+    /// Its question is on its screen by now.
+    func canRead(_ chat: UUID) -> Bool { question(of: chat) != nil }
+
+    /// `chat`: as it is in the list now.
+    func tell(_ kind: CloudRoad.Kind, _ chat: ChatList.Chat, in list: ChatList) {
         guard let cloud else { return }
-        Task { do { try await cloud.tell(news) } catch { DebugLog.write("phone: iCloud didn't take the news: \(error)") } }
+        var chat = chat
+        if kind == .needsYou, let asked = question(of: chat.id) { (chat.question, chat.asks) = (Self.short(asked), asked.title) }
+        guard let note = page(Parcel.note + UUID().uuidString, News(kind == .done, chat, in: list)) else { return }
+        Task { do { try await cloud.tell(kind, note) } catch { DebugLog.write("phone: iCloud didn't take the news: \(error)") } }
     }
 
     // MARK: What it says
@@ -324,7 +331,7 @@ final class PhoneAtDesk {
 
     /// A question the list has room for: all of it, or none.
     private static func short(_ question: Talk.Question) -> Talk.Question? {
-        guard !question.onMac, !question.options.isEmpty, (question.code?.count ?? 0) + (question.more?.count ?? 0) <= 600 else { return nil }
+        guard !question.onMac, !question.options.isEmpty || question.takesWords, (question.code?.count ?? 0) + (question.more?.count ?? 0) <= 600 else { return nil }
         return question
     }
 

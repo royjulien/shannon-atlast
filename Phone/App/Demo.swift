@@ -7,7 +7,7 @@ enum Demo {
     /// What everyone in the example answers.
     static let answer = "This is an example, so nothing runs. With your own Mac connected, the work happens there and the answer shows here."
 
-    static let ids: [String: UUID] = ["asks": id(1), "done": id(2), "working": id(3), "orders": id(4), "receipts": id(5), "tables": id(6), "flights": id(7), "letter": id(8), "choice": id(9), "long": id(10), "run": id(11)]
+    static let ids: [String: UUID] = ["asks": id(1), "done": id(2), "working": id(3), "orders": id(4), "receipts": id(5), "tables": id(6), "flights": id(7), "letter": id(8), "choice": id(9), "long": id(10), "run": id(11), "day": id(12)]
     private static func id(_ n: Int) -> UUID { UUID(uuidString: "00000000-0000-0000-0000-0000000000" + String(format: "%02d", n))! }
     private static let shop = id(21), cafe = id(22), home = id(23)
     private static let pictures: [String: String] = ["example-gift": "gift", "example-sale": "sale", "example-sheet": "sheet", "example-menu": "menu", "example-doc": "doc", "example-trip": "trip",
@@ -23,7 +23,7 @@ enum Demo {
         let pair = try! Reception(mac: "Ana’s MacBook Air").invite.accept(phone: "iPhone").pair
         var list = ChatList()
         list.mac = pair.name
-        list.profiles = [.init(id: "work", name: "Work"), .init(id: "personal", name: "Personal")]
+        list.profiles = [.init(id: "work", name: "Work", color: 0x6B4E9B), .init(id: "personal", name: "Personal", color: 0x8C3F63)]
         list.projects = [.init(id: shop, name: "Shop", dark: 0xD9743F, light: 0xD9743F, profiles: ["work"]), .init(id: cafe, name: "Harbor Café", dark: 0x3F86C9, light: 0x3F86C9, profiles: ["work"]),
                          .init(id: home, name: "Home", dark: 0x5E9C62, light: 0x5E9C62, profiles: ["personal"])]
         list.ais = [.init(id: "claude", name: "Claude"), .init(id: "openai", name: "ChatGPT"), .init(id: "grok", name: "Grok"), .init(id: "google", name: "Gemini")]
@@ -38,6 +38,9 @@ enum Demo {
             chat("flights", "Flights to Lisbon", home, .quiet, ai: "google"), chat("letter", "Letter to the landlord", home, .quiet),
         ]
         list.chats[0].question = live
+        let day = Talk.Question(id: UUID(), title: "Which day should the new menu start?", options: [.init(id: 1, label: "Friday"), .init(id: 2, label: "Saturday"), .init(id: 3, label: "Monday")], takesWords: true)
+        list.chats.insert(chat("day", "A new menu for the café", cafe, .needsYou, asks: day.title), at: 4)
+        list.chats[4].question = day
         var run = chat("run", "Morning orders", shop, .done, scheduled: true)
         run.isUnlisted = true
         list.chats.append(run)
@@ -94,6 +97,7 @@ enum Demo {
             talk("done", .done, [you("Make a page for gift cards, in the style of the shop."), .work("Worked for 4 minutes", steps: [.init("Looked at the shop’s pages"), .init("Made the page"), .init("Tried it at phone size")]),
                                  .said("The page is ready. People pick an amount, write a note and choose the day it’s sent.\n\nTo see it on your Mac:\n\n```bash\nnpm run dev\n```", commands: [command]),
                                  .files([.init(name: "gift-cards.tsx", added: 121, removed: 0), .init(name: "menu.tsx", added: 19, removed: 8), .init(name: "prices.ts", added: 8, removed: 4)]), .end("Took 4 min 10 s")]) { $0.things = [places.things[0]] },
+            talk("day", .needsYou, [you("Make a new menu for January. Four soups, and the cakes we have."), said("The menu is ready to print. It has the four soups and six cakes, with the new prices.")]) { $0.question = day },
             talk("orders", .quiet, [you("Save every order in a file at the end of the day."), said("Done. Each evening at 8 the day’s orders go into **Orders**, one file a month.")]),
             talk("receipts", .background, [you("Add up the receipts of November."), said("They come to **$2,318.40**, over 41 receipts. I’m still reading three photos that came out dark.")]),
             talk("tables", .quiet, [you("Who’s coming on Saturday?"), said("Nine tables, 31 people. The window table is for the Ortega family at 7:30.")]),
@@ -102,6 +106,15 @@ enum Demo {
             talk("run", .done, [you("Read the orders from yesterday and tell me what sold, what ran out, and who’s still waiting."), said("**17 orders**, $1,204 in all. The blue scarf ran out. Two people are still waiting for their candles.")]),
         ]
         var talks = Dictionary(uniqueKeysWithValues: all.map { ($0.chat, $0) })
+        // As the Mac would say them.
+        let since: [String: TimeInterval] = ["asks": 40, "day": 26 * 60, "done": 3 * 3600, "working": 74, "receipts": 5 * 3600, "orders": 2 * 86400, "tables": 2 * 86400, "flights": 3 * 86400, "letter": 4 * 86400]
+        for (name, ago) in since {
+            guard let i = list.chats.firstIndex(where: { $0.id == ids[name] }), let talk = talks[ids[name]!] else { continue }
+            list.chats[i].at = now.addingTimeInterval(-ago)
+            list.chats[i].doing = talk.doing
+            list.chats[i].said = talk.parts.lazy.reversed().compactMap { if case .said(let text, _) = $0.kind { AnswerWords.plain([text])?.shortened(to: 320) } else { nil } }.first
+            list.chats[i].picture = places.things.first { $0.open == ids[name] }?.picture
+        }
         #if DEBUG
         if screen == "choice" {
             list.chats.append(chat("choice", "Pick a map for the Lisbon page", home, .needsYou, ai: "openai", asks: "Which map style do you prefer?"))
@@ -130,6 +143,7 @@ enum Demo {
         case "new": way.sheet = .new(project: nil)
         case "account": way.sheet = .account
         case "routine": way.sheet = (link.places?.schedules.first?.id).map { .schedule($0) }
+        case "all": way.showsAll = true
         case "search": way.searches = true
         case "viewer": way.shown = (link.places?.things.first).map { .thing($0) }
         case "film": way.shown = (link.places?.videos.first).map { .video($0) }

@@ -119,12 +119,16 @@ public actor CloudRoad {
 
     // MARK: News, which iCloud tells the phone about by itself
 
-    public enum News: String, CaseIterable, Sendable { case needsYou, done }
+    public enum Kind: String, CaseIterable, Sendable { case needsYou, done }
 
-    /// The Mac's: a chat needs you, or is done. It says no more than that, since iCloud's notification can't be sealed.
-    public func tell(_ news: News, at now: Date = Date()) async throws {
-        let record = CKRecord(recordType: Name.news, recordID: id("news-" + UUID().uuidString))
-        record[Name.kind] = news.rawValue
+    /// The Mac's: a chat needs you, or is done. iCloud's notification says no more than that, since it can't be sealed:
+    /// what it's about is in a page of its own beside it, which only the phone can read.
+    public func tell(_ kind: Kind, _ note: Parcel, at now: Date = Date()) async throws {
+        let record = CKRecord(recordType: Name.news, recordID: id("news-" + note.name.dropFirst(Parcel.note.count)))
+        record[Name.kind] = kind.rawValue
+        // First: the notification comes as soon as the other one is there.
+        try await send(note)
+        told.append((id(note.name), now))
         try await save([record])
         told.append((record.recordID, now))
         // The notification has long been shown.
@@ -135,10 +139,22 @@ public actor CloudRoad {
     }
     private var told: [(id: CKRecord.ID, at: Date)] = []
 
+    /// The phone's, as a notification comes: the page that goes with it.
+    public func note(of notification: [AnyHashable: Any]) async throws -> Parcel? {
+        guard let query = CKNotification(fromRemoteNotificationDictionary: notification) as? CKQueryNotification, let news = query.recordID,
+              news.zoneID.zoneName == zone.zoneName, news.recordName.hasPrefix("news-") else { return nil }
+        let note = id(Parcel.note + news.recordName.dropFirst("news-".count))
+        return parcel(try await tried { try await self.database.record(for: note) })
+    }
+    /// The pair it's for.
+    public static func pair(of notification: [AnyHashable: Any]) -> UUID? {
+        ((CKNotification(fromRemoteNotificationDictionary: notification) as? CKQueryNotification)?.recordID?.zoneID.zoneName).flatMap { UUID(uuidString: String($0.dropFirst("phone-".count))) }
+    }
+
     /// The phone's: what it wants to be told, in its words.
-    public func subscribe(_ words: [News: String]) async throws {
+    public func subscribe(_ words: [Kind: String]) async throws {
         var wanted: [CKSubscription] = [], unwanted: [CKSubscription.ID] = []
-        for news in News.allCases {
+        for news in Kind.allCases {
             let id = "\(news.rawValue)-\(pair.uuidString)"
             guard let text = words[news] else { unwanted.append(id); continue }
             let subscription = CKQuerySubscription(recordType: Name.news, predicate: NSPredicate(format: "%K == %@", Name.kind, news.rawValue),
@@ -146,7 +162,9 @@ public actor CloudRoad {
             subscription.zoneID = zone
             let shown = CKSubscription.NotificationInfo()
             shown.alertBody = text
-            shown.soundName = "default"
+            // One that's done can wait: no sound.
+            if news == .needsYou { shown.soundName = "default" }
+            shown.shouldSendMutableContent = true // the iPhone puts the question in it (`NewsService`)
             shown.category = news.rawValue
             subscription.notificationInfo = shown
             wanted.append(subscription)

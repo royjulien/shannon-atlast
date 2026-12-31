@@ -1602,7 +1602,7 @@ final class DebugChannel {
             }
             do { try await cloud.subscribe([.needsYou: "A chat needs you", .done: "A chat is done"]); did("subscribed") } catch { did("subscribe: \(error)") }
             do { try await cloud.listen(as: .phone); did("listens") } catch { did("listen: \(error)") }
-            do { try await cloud.tell(.done); did("told") } catch { did("tell: \(error)") }
+            do { try await cloud.tell(.done, pair.page(Parcel.note + UUID().uuidString, News(chat: chat.id, title: "A test", place: "", isDone: true), from: .mac, number: numbers.next())); did("told") } catch { did("tell: \(error)") }
             PhoneDesk.shared.remove(pair.id)
             _ = await until("gone") { false }
         } catch { did("\(error)") }

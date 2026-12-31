@@ -333,6 +333,16 @@ final class Tried {
             guard words.count > 1 else { continue }
             if words[1] == "page", words.count > 2 { way.shown = .page(Opened(words[2], chat: words.count > 3 ? UUID(uuidString: words[3]) : way.path.last)) }
             if words[1] == "fold", words.count > 2 { link.folds.toggle(words[2], onMac: link.list?.folds[words[2]] ?? false) }
+            if words[1] == "place", words.count > 2, let place = Place(rawValue: words[2]) { way.home(); way.place = place }
+            if words[1] == "card", words.count > 2 { NotificationCenter.default.post(name: .init("tried.card"), object: UUID(uuidString: words[2])) }
+            if words[1] == "asks", words.count > 2, let id = UUID(uuidString: words[2]) { link.pretend(id, asks: true) }
+            if words[1] == "done", words.count > 2, let id = UUID(uuidString: words[2]) { link.pretend(id, asks: false) }
+            if words[1] == "all" { way.home(); way.showsAll = true }
+            if words[1] == "news", words.count > 2 { NotificationCenter.default.post(name: .init("tried.news"), object: words[2]) }
+            if words[1] == "profile" { UserDefaults.standard.set(words.count > 2 ? words[2] : "", forKey: "profile") }
+            if words[1] == "answer", words.count > 3, let id = UUID(uuidString: words[2]), let question = link.list?.chats.first(where: { $0.id == id })?.question, let option = question.options.first(where: { String($0.id) == words[3] }) {
+                link.give(.pick(chat: id, question: question.id, option: option.id, label: option.label))
+            }
             if words[1] == "disconnect" { link.disconnect() }
             if words[1] == "link", words.count > 2, let url = URL(string: words[2]) { _ = way.open(url) }
             if words[1] == "chat", words.count > 2, let id = UUID(uuidString: words[2]) { way.go(to: id) }

@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeView: View {
     @Bindable var link: MacLink
     @State private var way = Way()
+    @State private var news = NewsWatch()
     /// Kept as you left them.
     @State private var been: Set<Place> = [.chats]
     @AppStorage("profile") private var profile = ""
@@ -17,8 +18,10 @@ struct HomeView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: UUID.self) { ChatView(link: link, chat: $0).environment(way) }
         }
-        .environment(way)
+        .overlay { NewsOver(link: link, news: news) }
+        .environment(way).environment(news)
         .environment(\.openURL, OpenURLAction { way.open($0) })
+        .onChange(of: sight, initial: true) { _, sight in news.look(link, sight) }
         .sheet(item: $way.sheet) { sheet in
             Group {
                 switch sheet {
@@ -55,7 +58,15 @@ struct HomeView: View {
         #if DEBUG
         .task { Demo.go(way, link) }
         .task { await Tried.follow(way, link) }
+        .onReceive(NotificationCenter.default.publisher(for: .init("tried.news"))) { note in
+            let what = note.object as? String ?? ""
+            if what == "open" { news.open() } else { news.page = what == "close" ? nil : UUID(uuidString: what).map { .chat($0) } ?? .all }
+        }
         #endif
+    }
+
+    private var sight: NewsWatch.Sight {
+        .init(chats: link.newsStates, visible: way.visible, picked: list.profiles.contains { $0.id == profile } ? profile : "", isOpen: news.page != nil)
     }
 
     /// Not by the page itself as it goes: the next one is there before it's gone, and lost its own.
@@ -65,12 +76,16 @@ struct HomeView: View {
         link.sayHereSoon()
     }
 
-    /// The notification can't say which chat: when there's only one it can be, that one opens.
+    /// One from an older Shannon can't say which chat: when there's only one it can be, that one opens.
     private func openWhatYouCameFor() {
-        guard let state = link.cameFor, link.reach == .near || link.reach == .far else { return }
+        guard let came = link.cameFor else { return }
+        // One that says which chat it was opens at once.
+        if let chat = came.chat, list.chats.contains(where: { $0.id == chat }) { link.cameFor = nil; news.page = nil; way.go(to: chat); return }
+        guard link.reach == .near || link.reach == .far else { return }
         link.cameFor = nil
+        let state = came.state
         let those = list.chats.filter { $0.state == state && $0.isUnlisted != true }
-        if those.count == 1 { way.go(to: those[0].id) } else if !those.isEmpty { (way.path, way.sheet, way.shown, way.searches, way.place) = ([], nil, nil, false, .chats); profile = "" }
+        if those.count == 1 { way.go(to: those[0].id) } else if !those.isEmpty { way.home(); profile = "" }
     }
 
     @ViewBuilder private var content: some View {
@@ -97,8 +112,9 @@ struct HomeView: View {
                     view(of: place).opacity(place == way.place ? 1 : 0).allowsHitTesting(place == way.place).accessibilityHidden(place != way.place)
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { PlaceBar(link: link) }
-            .ignoresSafeArea(.keyboard, edges: way.place == .design ? [] : .bottom)
+            .safeAreaInset(edge: .top, spacing: 0) { TopRow(link: link, news: news) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !way.isWriting { PlaceBar(link: link) } }
+            .ignoresSafeArea(.keyboard, edges: way.place == .design || way.place == .chats ? [] : .bottom)
         }
     }
 
@@ -113,6 +129,60 @@ struct HomeView: View {
     }
 }
 
+/// On every screen: the way to all chats, the circle, and you.
+private struct TopRow: View {
+    let link: MacLink, news: NewsWatch
+    @Environment(Way.self) private var way
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        let isTelling = news.words != nil && NewsCircle.isShown(news.face)
+        HStack(spacing: 8) {
+            if way.place == .chats {
+                Button { withAnimation(.snappy(duration: 0.2)) { way.showsAll.toggle() } } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: way.showsAll ? "chevron.left" : "list.bullet").font(.system(size: 16, weight: .semibold)).frame(width: 20)
+                        // The question needs the room.
+                        if !isTelling { Text(way.showsAll ? "Chats" : "All chats").fontWeight(.medium).lineLimit(1) }
+                    }
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel(way.showsAll ? "Back to the cards" : "All chats").layoutPriority(isTelling ? 1 : 0)
+            }
+            Spacer(minLength: 0)
+            if NewsCircle.isShown(news.face) { NewsCircle(link: link, news: news).transition(.opacity) }
+            Button { way.sheet = .account } label: { Face(link: link, size: 36).frame(width: 44, height: 44).contentShape(.circle) }.buttonStyle(.plain).padding(.trailing, -4)
+                .accessibilityLabel("Your account").layoutPriority(1)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 4)
+        .frame(maxWidth: 720).frame(maxWidth: .infinity)
+        .background(Ink.page.ignoresSafeArea(edges: .top))
+        .animation(isStill ? .easeOut(duration: 0.15) : .snappy(duration: 0.3), value: news.face)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
+/// What's under the circle, over the screen you're on.
+private struct NewsOver: View {
+    let link: MacLink, news: NewsWatch
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        GeometryReader { space in
+            ZStack(alignment: .top) {
+                if let page = news.page {
+                    Color.black.opacity(0.55).ignoresSafeArea().contentShape(.rect).onTapGesture { news.page = nil }.accessibilityLabel("Close").accessibilityAddTraits(.isButton).transition(.opacity)
+                    NewsPanel(link: link, news: news, page: page, room: max(120, space.size.height - 64))
+                        .frame(maxWidth: 480).padding(.horizontal, 10).padding(.top, 50)
+                        .transition(isStill ? .opacity : .scale(scale: 0.96, anchor: .topTrailing).combined(with: .opacity))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .animation(.easeOut(duration: 0.18), value: news.page)
+    }
+}
+
 /// The same places as in the Mac's sidebar, and New Chat beside them.
 private struct PlaceBar: View {
     let link: MacLink
@@ -124,12 +194,9 @@ private struct PlaceBar: View {
             HStack(spacing: 0) {
                 ForEach(Place.bar, id: \.self) { place in
                     let isHere = way.place == place
-                    Button { withAnimation(.snappy(duration: 0.2)) { way.place = place } } label: {
+                    Button { withAnimation(.snappy(duration: 0.2)) { if isHere, place == .chats { way.showsAll = false }; way.place = place } } label: {
                         VStack(spacing: 3) {
                             Image(systemName: place.symbol).font(.system(size: 20, weight: .medium)).frame(height: 24)
-                                .overlay(alignment: .topTrailing) {
-                                    if place == .chats, !isHere, needsYou { VoiceRing(.needsYou).frame(width: 13, height: 13).offset(x: 7, y: -3) }
-                                }
                             Text(place.name).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity).frame(height: 54)
@@ -138,7 +205,7 @@ private struct PlaceBar: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(place == .chats && needsYou ? "Chats, one needs you" : place.name)
+                    .accessibilityLabel(place.name)
                     .accessibilityAddTraits(isHere ? .isSelected : [])
                     .accessibilityShowsLargeContentViewer { Label(place.name, systemImage: place.symbol) }
                 }
@@ -161,8 +228,6 @@ private struct PlaceBar: View {
         .background(LinearGradient(stops: [.init(color: Ink.page.opacity(0), location: 0), .init(color: Ink.page, location: 0.5)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
         .dynamicTypeSize(...DynamicTypeSize.large)
     }
-
-    private var needsYou: Bool { link.list?.chats.contains { $0.state == .needsYou } == true }
 }
 
 /// A place's page: its name in the brand's letters, and what's in it.
@@ -183,12 +248,10 @@ struct PlacePage<Beside: View, Content: View>: View {
                 if let about { Text(about).font(.subheadline).foregroundStyle(Ink.muted).padding(.top, 2) }
                 content
             }
-            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
+            .padding(.horizontal, 20).padding(.top, 2).padding(.bottom, 24)
             .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        // Nothing is read behind the clock.
-        .overlay(alignment: .top) { Ink.page.frame(height: 0).background(Ink.page.ignoresSafeArea(edges: .top)) }
     }
 }
 

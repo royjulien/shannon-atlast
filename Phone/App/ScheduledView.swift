@@ -7,7 +7,7 @@ struct ScheduledPlace: View {
     private var all: [Places.Schedule] { link.places?.schedules ?? [] }
 
     var body: some View {
-        PlacePage("Scheduled", about: "What your AIs do on a schedule.") {
+        PlacePage("Scheduled") { SearchButton() } content: {
             let shown = all.filter { !$0.isHidden }, hidden = all.filter(\.isHidden)
             if !shown.isEmpty { rows(shown).padding(.top, 20) }
             if !hidden.isEmpty {
@@ -59,7 +59,7 @@ extension Places.Schedule {
     }
 
     var tone: Color {
-        switch state { case .needsYou: Ink.needsYou; case .working: Ink.work; case .done: Ink.done; case .background: Ink.running; case .quiet: problem == nil ? Ink.muted : Ink.danger }
+        state == .quiet && problem != nil ? Ink.danger : Ink.muted // its circle has the color
     }
 }
 

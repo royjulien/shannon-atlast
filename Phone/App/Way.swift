@@ -18,6 +18,12 @@ final class Way {
     var sheet: Sheet?
     var shown: Shown?
     var searches = false
+    /// Every chat in a list, in place of the cards.
+    var showsAll = false
+    /// The card you're on.
+    var card: UUID?
+    /// In a card's field: the bar makes room for the keyboard.
+    var isWriting = false
     /// Deeper in the account's sheet.
     var showsPlugins = false
 
@@ -25,6 +31,12 @@ final class Way {
         (sheet, shown, searches) = (nil, nil, false)
         path = [chat]
     }
+
+    /// Back to the cards.
+    func home() { (path, sheet, shown, searches, showsAll, place) = ([], nil, nil, false, false, .chats) }
+
+    /// The chat in front of you.
+    var visible: UUID? { shown != nil || sheet != nil || searches ? nil : path.last ?? (place == .chats && !showsAll ? card : nil) }
 
     /// A link you pressed: a page opens here, in the app. Mail and the like are for iOS.
     func open(_ url: URL) -> OpenURLAction.Result {

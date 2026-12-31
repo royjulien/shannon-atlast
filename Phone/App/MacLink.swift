@@ -42,7 +42,8 @@ final class MacLink {
     /// The chat a new one became.
     private(set) var started: UUID?
     /// From a notification: the chat it was about opens.
-    var cameFor: ChatState?
+    struct Came: Equatable { var state: ChatState, chat: UUID? }
+    var cameFor: Came?
 
     var isActive = false { didSet { if isActive != oldValue { isActive ? wake() : rest() } } }
     /// The chat on screen.
@@ -105,6 +106,7 @@ final class MacLink {
     private func act(_ order: Order) {
         func change(_ chat: UUID, _ state: ChatState, _ change: (inout Talk) -> Void) {
             guard let i = list?.chats.firstIndex(where: { $0.id == chat }) else { return }
+            if list?.chats[i].state != state { list?.chats[i].at = Date() }
             list?.chats[i].state = state
             if state != .needsYou { list?.chats[i].question = nil; list?.chats[i].asks = nil }
             var talk = talks[chat] ?? Talk(chat: chat)
@@ -112,6 +114,8 @@ final class MacLink {
             (talk.doing, talk.since) = state == .working ? ("Thinking", Date()) : (nil, nil)
             change(&talk)
             talks[chat] = talk
+            list?.chats[i].doing = talk.doing
+            if case .said(let words, _) = talk.parts.last?.kind { list?.chats[i].said = AnswerWords.plain([words]) }
         }
         func part(_ kind: Talk.Kind) -> Talk.Part { .init(id: UUID().uuidString, kind) }
         func finish(_ chat: UUID, _ words: String) {
@@ -159,6 +163,18 @@ final class MacLink {
     }
 
     #if DEBUG
+    /// In the example: a chat asks something, or is done.
+    func pretend(_ chat: UUID, asks: Bool) {
+        guard isDemo, let i = list?.chats.firstIndex(where: { $0.id == chat }) else { return }
+        list?.chats[i].at = Date()
+        list?.chats[i].state = asks ? .needsYou : .done
+        if asks {
+            let question = Talk.Question(id: UUID(), title: "Which of the three should I order from?", options: [.init(id: 1, label: "Northfield"), .init(id: 2, label: "Benton Mills")], takesWords: true)
+            list?.chats[i].question = question
+            list?.chats[i].asks = question.title
+        }
+    }
+
     private func grow() {
         guard let chat = Demo.growing else { return }
         // It comes a moment after you open the chat, as from the Mac.
@@ -600,7 +616,7 @@ final class MacLink {
     func notify() async {
         guard let cloud, pair != nil else { return }
         let allowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
-        var words: [CloudRoad.News: String] = [:]
+        var words: [CloudRoad.Kind: String] = [:]
         if allowed, tellsNeedsYou { words[.needsYou] = "A chat needs you" }
         if allowed, tellsDone { words[.done] = "A chat is done" }
         try? await cloud.subscribe(words)

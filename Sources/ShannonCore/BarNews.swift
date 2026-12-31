@@ -156,7 +156,15 @@ public struct BarNews: Equatable, Sendable {
 
 /// What a chat answered, for a line or two: its first sentence, then the rest, without the marks it's written with.
 public enum AnswerWords {
-    public static func split(_ answer: [String]) -> (title: String, rest: String?)? {
+    /// All its words, a paragraph on each line.
+    public static func plain(_ answer: [String]) -> String? {
+        var all = lines(answer)
+        // "To see it:", and what it announced isn't words.
+        while all.last?.hasSuffix(":") == true { all.removeLast() }
+        return all.isEmpty ? nil : all.joined(separator: "\n")
+    }
+
+    private static func lines(_ answer: [String]) -> [String] {
         var lines: [String] = []
         for block in answer.flatMap(MarkdownBlock.parse) {
             switch block {
@@ -165,7 +173,11 @@ public enum AnswerWords {
             case .code, .table, .rule: break
             }
         }
-        lines = lines.filter { !$0.isEmpty }
+        return lines.filter { !$0.isEmpty }
+    }
+
+    public static func split(_ answer: [String]) -> (title: String, rest: String?)? {
+        let lines = lines(answer)
         guard let first = lines.first else { return nil }
         var title = first, rest = Array(lines.dropFirst())
         if let end = first.firstRange(of: /[.!?]["”’)]?\s+(?=[\p{Lu}\d“"])/) {

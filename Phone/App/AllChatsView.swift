@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Every chat on the Mac: those that need you first, then by project, as in its sidebar.
-struct ChatsPlace: View {
+/// Every chat on the Mac, by project, as in its sidebar.
+struct AllChatsView: View {
     let link: MacLink
     @Environment(Way.self) private var way
     @AppStorage("profile") private var profile = ""
@@ -12,37 +12,14 @@ struct ChatsPlace: View {
     private var list: ChatList { link.list ?? ChatList() }
     /// The one picked, if the Mac still has it.
     private var shown: String? { list.profiles.contains { $0.id == profile } && list.profiles.count > 1 ? profile : nil }
-    private var chats: [ChatList.Chat] { list.chats.filter { $0.isUnlisted != true && (shown == nil || $0.profile == shown) } }
+    private var chats: [ChatList.Chat] { list.chats(in: profile) }
 
     var body: some View {
-        PlacePage("Chats") {
-            Button { way.sheet = .account } label: { Face(link: link, size: 34).frame(width: 44, height: 44).contentShape(.circle) }.buttonStyle(.plain).padding(.trailing, -5)
-                .accessibilityLabel("Your account")
-        } content: {
-            Button { withAnimation(.snappy(duration: 0.2)) { way.searches = true } } label: {
-                HStack(spacing: 10) { Image(systemName: "magnifyingglass"); Text("Search"); Spacer() }
-                    .foregroundStyle(Ink.muted).padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised)).contentShape(.rect)
-            }
-            .buttonStyle(.plain).padding(.top, 10)
-            if link.isDemo, !isPictured { ExampleCard(link: link).padding(.top, 20) }
-            ReachCard(link: link).padding(.top, link.reach == .silent ? 20 : 0)
-            ForEach(homeless, id: \.self) { chat in ProblemCard(text: link.problems[chat] ?? "") { link.dismissProblem(chat) }.padding(.top, 12) }
-            ForEach(link.sent.filter { $0.chat == nil || ($0.again != nil && isGone($0.chat)) }) { StartingRow(link: link, new: $0).padding(.top, 14) }
-            if !asking.isEmpty { heading("Needs you").padding(.top, size.above) }
-            VStack(spacing: size.isCompact ? 8 : 12) {
-                ForEach(asking) { chat in AskingCard(link: link, chat: chat, size: size, project: list.projects.first { $0.id == chat.project }?.name) }
-            }
-            if chats.isEmpty, link.sent.isEmpty {
-                VStack(spacing: 10) {
-                    Text("No chats yet").font(Ink.title(24))
-                    Text("Start one here, and your Mac gets to work.").foregroundStyle(Ink.muted).multilineTextAlignment(.center)
-                    Button("New Chat") { way.sheet = .new(project: nil) }.buttonStyle(WideButton(isMain: true)).frame(maxWidth: 260).padding(.top, 10)
-                }
-                .frame(maxWidth: .infinity).padding(.top, 90)
-            }
+        PlacePage("All chats") { SearchButton() } content: {
+            VStack(spacing: 0) { ChatsNotes(link: link).padding(.horizontal, -20) }.padding(.top, 6)
+            if chats.isEmpty { Text("No chats yet").foregroundStyle(Ink.muted).padding(.top, 20) }
             ForEach(list.projects.filter { shown == nil || $0.profiles.contains(shown ?? "") }) { section($0) }
-            let others = rest.filter { !$0.isRun && !isKnown($0.project) }, runs = rest.filter { $0.isRun && !isKnown($0.project) }
+            let others = chats.filter { !$0.isRun && !isKnown($0.project) }, runs = chats.filter { $0.isRun && !isKnown($0.project) }
             if !others.isEmpty || !runs.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     if !list.projects.isEmpty, !others.isEmpty { heading("Other chats") }
@@ -52,24 +29,14 @@ struct ChatsPlace: View {
                 .padding(.top, list.projects.isEmpty ? 14 : size.above)
             }
         }
-        .animation(.snappy(duration: 0.2), value: rest.map(\.id))
+        .animation(.snappy(duration: 0.2), value: chats.map(\.id))
         .animation(.snappy(duration: 0.2), value: link.folds.all)
         .animation(.snappy(duration: 0.2), value: size)
     }
 
-    private var asking: [ChatList.Chat] { chats.filter { $0.state == .needsYou } }
-
-    /// What went wrong with a new chat, or one that isn't on the Mac any more: there's no other place to say it.
-    private var homeless: [UUID?] {
-        let schedules = Set((link.places?.schedules ?? []).map(\.id))
-        return link.problems.keys.filter { id in isGone(id) && !(id.map(schedules.contains) ?? false) }.sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
-    }
-    private func isGone(_ chat: UUID?) -> Bool { chat == nil || !list.chats.contains { $0.id == chat } }
-
     // MARK: As in the Mac's sidebar
 
     private var size: RowSize { RowSize(list.look, follows: sizedAsMac, unit: unit) }
-    private var rest: [ChatList.Chat] { chats.filter { $0.state != .needsYou } }
     private func isKnown(_ project: UUID?) -> Bool { list.projects.contains { $0.id == project } }
     private func isFolded(_ key: String, _ mac: Bool?) -> Bool { link.folds.all.isFolded(key, onMac: mac ?? false) }
     private func toggle(_ key: String, _ mac: Bool?) { link.folds.toggle(key, onMac: mac ?? false) }
@@ -80,7 +47,7 @@ struct ChatsPlace: View {
     }
 
     private func section(_ project: ChatList.Project) -> some View {
-        let its = rest.filter { $0.project == project.id }, key = project.id.uuidString, folded = isFolded(key, project.isFolded)
+        let its = chats.filter { $0.project == project.id }, key = project.id.uuidString, folded = isFolded(key, project.isFolded)
         // Folded, it still says when one of its chats works or is done.
         let state = ChatState.together(its.map(\.state))
         return VStack(alignment: .leading, spacing: 0) {
@@ -165,7 +132,7 @@ struct ChatsPlace: View {
     }
 
     private func row(_ chat: ChatList.Chat) -> some View {
-        Button { way.path = [chat.id] } label: { ChatRow(chat: chat, list: list, size: size) }.buttonStyle(.plain)
+        Button { way.path = [chat.id] } label: { ChatRow(link: link, chat: chat, list: list, size: size) }.buttonStyle(.plain)
     }
 }
 
@@ -181,16 +148,17 @@ private struct Fold: View {
 }
 
 private struct ChatRow: View {
-    let chat: ChatList.Chat, list: ChatList, size: RowSize
+    let link: MacLink, chat: ChatList.Chat, list: ChatList, size: RowSize
 
     var body: some View {
         HStack(spacing: size.circle * 0.8) {
-            ChatCircle(chat, in: list, size: size.circle)
+            ChatCircle(chat, in: list, as: link.state(of: chat), size: size.circle)
             HStack(spacing: 7) {
-                Text(chat.title).font(.system(size: size.text, weight: chat.state == .done ? .semibold : .regular)).lineLimit(1)
+                Text(chat.title).font(.system(size: size.text, weight: chat.state == .done || chat.state == .needsYou ? .semibold : .regular)).lineLimit(1)
                 if chat.isPinned == true { Image(systemName: "pin").font(.system(size: size.small * 0.8, weight: .medium)).foregroundStyle(Ink.faint) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let at = chat.at { TimelineView(.everyMinute) { Text(at.short($0.date)) }.font(.system(size: size.small)).foregroundStyle(Ink.faint).fixedSize() }
         }
         .frame(minHeight: size.row)
         .contentShape(.rect)
@@ -199,69 +167,8 @@ private struct ChatRow: View {
     }
 }
 
-/// A chat that waits for you, with its answer at hand when all of the question fits here.
-private struct AskingCard: View {
-    let link: MacLink
-    let chat: ChatList.Chat, size: RowSize
-    let project: String?
-    @Environment(Way.self) private var way
-
-    private var question: Talk.Question? { chat.question.flatMap { link.answered.contains($0.id) ? nil : $0 } }
-    /// At work again from the moment you answered.
-    private var asking: ChatList.Chat { var now = chat; if isAnswered { now.state = .working }; return now }
-    private var isAnswered: Bool { chat.question.map { link.answered.contains($0.id) } == true }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button { way.path = [chat.id] } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    ChatCircle(asking, in: link.list, size: size.circle * 1.1).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(chat.title).font(.system(size: size.text, weight: .semibold)).lineLimit(2)
-                        Text(question?.title ?? chat.asks ?? "It needs you").font(.system(size: size.small)).foregroundStyle(Ink.muted).lineLimit(3)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .multilineTextAlignment(.leading).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityHint("Opens the chat")
-            if let question, let answers = QuickAnswers(question) {
-                if let code = question.code { CodeText(code, wraps: true, on: Ink.page) }
-                HStack(spacing: 8) {
-                    if let no = answers.no { Button("No") { pick(question, no) }.buttonStyle(WideButton(height: 44)) }
-                    Button(answers.word) { pick(question, answers.yes) }.buttonStyle(WideButton(isMain: true, height: 44))
-                }
-            }
-        }
-        .padding(size.isCompact ? 12 : 16)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.needsBox))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Ink.needsEdge))
-    }
-
-    private func pick(_ question: Talk.Question, _ option: Talk.Option) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        link.give(.pick(chat: chat.id, question: question.id, option: option.id, label: option.label))
-    }
-}
-
-/// Yes and no, for a question you can see all of. Anything longer, or another kind, is answered in its chat.
-struct QuickAnswers {
-    let yes: Talk.Option, word: String, no: Talk.Option?
-
-    init?(_ question: Talk.Question) {
-        guard !question.onMac, question.more == nil, question.title.count <= 120, let yes = question.options.first(where: \.isMain) else { return nil }
-        if let code = question.code, code.count > 160 || code.filter({ $0 == "\n" }).count > 3 { return nil }
-        self.yes = yes
-        word = yes.label.count <= 20 ? yes.label : "Yes"
-        no = question.options.last { !$0.isMain && Self.isNo($0.label) }
-        if no == nil, question.options.count > 1 { return nil }
-    }
-
-    static func isNo(_ label: String) -> Bool { label == "No" || label.hasPrefix("No,") || label.hasPrefix("Don’t") || label.hasPrefix("Don't") }
-}
-
 /// A new chat on its way to the Mac, or one that didn't make it.
-private struct StartingRow: View {
+struct StartingRow: View {
     let link: MacLink
     let new: MacLink.Sent
 
@@ -285,15 +192,24 @@ private struct StartingRow: View {
     }
 }
 
-/// Your picture's place: the first letter of your name, as on the Mac.
+/// Yours: the profile you're in, or the first letter of your name, as on the Mac.
 struct Face: View {
     let link: MacLink
     let size: CGFloat
+    @AppStorage("profile") private var profile = ""
+
     var body: some View {
-        let letter = (link.places?.person.first ?? link.pair?.name.first).map { String($0).uppercased() } ?? "S"
-        Text(letter).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white).frame(width: size, height: size).background(Circle().fill(Ink.pair(0x6B4E9B, 0x6B4E9B)))
-            .accessibilityHidden(true)
+        if let list = link.list, list.profiles.count > 1, list.profiles.contains(where: { $0.id == profile }) { ProfilePicture(link: link, profile: profile, size: size) } else {
+            let letter = (link.places?.person.first ?? link.pair?.name.first).map { String($0).uppercased() } ?? "S"
+            Text(letter).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white).frame(width: size, height: size).background(Circle().fill(Ink.pair(0x6B4E9B, 0x6B4E9B)))
+                .accessibilityHidden(true)
+        }
     }
+}
+
+struct SearchButton: View {
+    @Environment(Way.self) private var way
+    var body: some View { CircleButton("Search", "magnifyingglass") { withAnimation(.snappy(duration: 0.2)) { way.searches = true } } }
 }
 
 enum AIName {
@@ -323,7 +239,7 @@ struct ReachCard: View {
 }
 
 /// For the pictures in the App Store: the example as it is with your own Mac.
-private var isPictured: Bool {
+var isPictured: Bool {
     #if DEBUG
     ProcessInfo.processInfo.environment["SHANNON_PICTURED"] != nil
     #else
@@ -331,7 +247,7 @@ private var isPictured: Bool {
     #endif
 }
 
-private struct ExampleCard: View {
+struct ExampleCard: View {
     let link: MacLink
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

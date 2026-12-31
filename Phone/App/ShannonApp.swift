@@ -47,7 +47,7 @@ final class Delegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNot
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([]) }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        MacLink.shared.cameFor = CloudRoad.News(rawValue: response.notification.request.content.categoryIdentifier) == .done ? .done : .needsYou
+        MacLink.shared.cameFor = .init(state: CloudRoad.Kind(rawValue: response.notification.request.content.categoryIdentifier) == .done ? .done : .needsYou, chat: nil)
         done()
     }
 }

@@ -10,7 +10,7 @@ enum Ink {
     static let text = pair(0xF3F1EF, 0x1A1715), muted = pair(0xADA69F, 0x5C554E), faint = pair(0x968F88, 0x6B645D)
     /// The button that matters, and its words.
     static let main = text, mainInk = pair(0x0B0A09, 0xFFFFFF)
-    static let needsYou = pair(0xF2C14E, 0x8A5A00), needsBox = pair(0x231C0B, 0xFFF6DF), needsEdge = pair(0x4A3B14, 0xE8D5A3)
+    static let needsYou = pair(0xF2C14E, 0x8A5A00)
     static let done = pair(0x5B9FE6, 0x0A5FC0), running = pair(0x4FD1A5, 0x0F7D62), danger = pair(0xFF8F86, 0xB3261E), work = pair(0xF08A5D, 0xB5502E)
 
     static func pair(_ dark: UInt32, _ light: UInt32) -> Color {

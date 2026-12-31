@@ -64,7 +64,7 @@ struct AccountView: View {
 
     private func pick(_ name: String, _ id: String) -> some View {
         Button { profile = id } label: {
-            HStack { Text(name).frame(maxWidth: .infinity, alignment: .leading); if picked == id { Image(systemName: "checkmark").fontWeight(.semibold) } }.boxRow()
+            HStack(spacing: 14) { if !id.isEmpty { ProfilePicture(link: link, profile: id, size: 26) }; Text(name).frame(maxWidth: .infinity, alignment: .leading); if picked == id { Image(systemName: "checkmark").fontWeight(.semibold) } }.boxRow()
         }
         .buttonStyle(.plain).accessibilityAddTraits(picked == id ? .isSelected : [])
     }

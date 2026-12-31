@@ -24,8 +24,9 @@ final class PhonePlaces {
     /// Something was changed from the phone: it sees that at once.
     func changed() { madeAt = .distantPast }
 
-    func places(_ model: AppModel) -> Places {
-        if let made, Date().timeIntervalSince(madeAt) < 2 { return made }
+    /// `fresh`: someone looks at them. Else the last ones will do.
+    func places(_ model: AppModel, fresh: Bool = true) -> Places {
+        if let made, !fresh || Date().timeIntervalSince(madeAt) < 2 { return made }
         let new = make(model)
         (made, madeAt) = (new, Date())
         return new
@@ -169,7 +170,9 @@ final class PhonePlaces {
         let places = places(model)
         var all: [String: Data] = [:]
         for key in keys.prefix(Pictures.most) {
-            if key.hasPrefix("video-"), let video = videos[String(key.dropFirst("video-".count))] {
+            if key.hasPrefix(Self.ofProfile) {
+                all[key] = AtlastHost.profilePictures.first { Self.key(ofProfile: $0.id, $0.picture) == key }.flatMap { Self.jpeg($0.picture) } ?? Data()
+            } else if key.hasPrefix("video-"), let video = videos[String(key.dropFirst("video-".count))] {
                 let about = await VideoPictures.shared.about(video)
                 if let seconds = about.seconds { lengths[Self.id(of: video)] = seconds }
                 all[key] = about.picture.flatMap(Self.jpeg) ?? Data()
@@ -180,10 +183,25 @@ final class PhonePlaces {
         return Pictures(all)
     }
 
+    private static let ofProfile = "profile-"
+    /// A new picture is another one.
+    static func key(ofProfile id: String, _ picture: NSImage) -> String { ofProfile + short("\(id) \(picture.tiffRepresentation?.count ?? 0)") }
+    /// The profiles with a picture, and what the phone asks it by. Worked out once for each picture.
+    func pictureKeys() -> [String: String] {
+        Dictionary(uniqueKeysWithValues: AtlastHost.profilePictures.map { one in
+            if let had = profileKeys[one.id], had.picture === one.picture { return (one.id, had.key) }
+            let key = Self.key(ofProfile: one.id, one.picture)
+            profileKeys[one.id] = (one.picture, key)
+            return (one.id, key)
+        })
+    }
+
     private static func jpeg(_ image: NSImage) -> Data? {
         guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         return NSBitmapImageRep(cgImage: picture).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
     }
+
+    private var profileKeys: [String: (picture: NSImage, key: String)] = [:]
 
     /// How long the first ones run, for their list.
     private func measure() {

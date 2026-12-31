@@ -48,7 +48,8 @@ extension AppModel {
         // In the sidebar's order, whichever window lists it first.
         let places = Dictionary(projects.enumerated().map { ($1.id, $0) }) { a, _ in a }
         list.projects.sort { places[$0.id] ?? 0 < places[$1.id] ?? 0 }
-        list.profiles = order.map { .init(id: $0, name: profiles[$0] ?? "") }
+        let pictures = PhonePlaces.shared.pictureKeys()
+        list.profiles = order.map { .init(id: $0, name: profiles[$0] ?? "", color: AtlastHost.profileColor($0), picture: pictures[$0]) }
         // A dictionary has no order of its own, and a list that differs is sent again.
         list.groups = groups.sorted { $0.id.uuidString < $1.id.uuidString }
         list.isScheduledFolded = !isScheduledOpen(nil)

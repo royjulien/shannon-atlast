@@ -203,4 +203,9 @@ struct QuietCommandsTests {
         #expect(found?.description == "Search the notes" && found?.command == "rg foo" && found?.outputFile == "/tmp/x/tasks/b7.output" && found?.taskID == "b7")
         #expect(CommandLineWords.shell("b8", in: Data(lines.utf8)) == nil)
     }
+
+    @Test func plainWordsForACard() {
+        #expect(AnswerWords.plain(["The **page** is ready.\n\n- One\n- Two\n\nTo see it:\n\n```bash\nnpm run dev\n```"]) == "The page is ready.\nOne\nTwo")
+        #expect(AnswerWords.plain(["```\nls\n```"]) == nil)
+    }
 }

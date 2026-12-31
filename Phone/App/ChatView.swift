@@ -6,6 +6,7 @@ struct ChatView: View {
     let chat: UUID
     /// The latest is in sight and stays there as more comes, until you scroll away from it.
     @Environment(Way.self) private var way
+    @Environment(NewsWatch.self) private var news
     @State private var follows = true
     /// By your finger.
     @State private var isScrolling = false
@@ -101,7 +102,7 @@ struct ChatView: View {
             }
             // One card for the question, its answers and your own words.
             .padding(.bottom, question?.takesWords == false ? 16 : question == nil ? 0 : 6)
-            .background { if question != nil { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Ink.needsBox).strokeBorder(Ink.needsEdge) } }
+            .background { if question != nil { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Ink.card).strokeBorder(Ink.line) } }
             .padding(.horizontal, 10).padding(.bottom, 8)
             .frame(maxWidth: 720)
             .animation(.snappy(duration: 0.25), value: question?.id)
@@ -113,7 +114,7 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     HStack(spacing: 7) {
-                        if let entry { ChatCircle(entry, in: link.list, size: 14) } else { ChatCircle(.quiet, size: 14) }
+                        if let entry { ChatCircle(entry, in: link.list, as: link.state(of: entry), size: 14) } else { ChatCircle(.quiet, size: 14) }
                         Text(entry?.title ?? "Chat").font(.subheadline.weight(.semibold)).lineLimit(1)
                     }
                     if let project {
@@ -126,6 +127,7 @@ struct ChatView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([entry?.title, entry?.state.words, project?.name].compactMap { $0 }.joined(separator: ", "))
             }
+            if NewsCircle.isShown(news.face) { ToolbarItem(placement: .topBarTrailing) { NewsCircle(link: link, news: news, isSmall: true) } }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     if let answer { Button("Copy Last Answer", systemImage: "doc.on.doc") { UIPasteboard.general.string = answer } }
@@ -202,10 +204,7 @@ struct QuestionView: View {
             // Long ones scroll, so its buttons and the field stay in reach.
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        VoiceRing(.needsYou).frame(width: 18, height: 18).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
-                        Text(question.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(question.title).font(.headline).fixedSize(horizontal: false, vertical: true)
                     if let more = question.more { Text(more).font(.subheadline).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true) }
                     if let code = question.code { CodeText(code, wraps: !code.contains("\n"), on: Ink.page) }
                     if question.onMac { Text("Answer this one on your Mac.").font(.subheadline).foregroundStyle(Ink.muted) }
