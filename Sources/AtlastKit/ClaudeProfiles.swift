@@ -74,7 +74,9 @@ public struct ClaudeChat: Identifiable, Hashable, Sendable {
     public let id: UUID
     public let title: String
     public let project: String?
-    public init(id: UUID, title: String, project: String?) { self.id = id; self.title = title; self.project = project }
+    /// The AI in it.
+    public let ai: WebAI?
+    public init(id: UUID, title: String, project: String?, ai: WebAI? = nil) { self.id = id; self.title = title; self.project = project; self.ai = ai }
 }
 
 /// The chat that opened a page for you (a sign-in, a link it ran `open` on), and the way back to what
@@ -162,8 +164,8 @@ extension Session {
         }
         guard let bound else { return try await choose(suggested: wanted) }
         let once = "Allow for this session", always = "Always allow for “\(rules.name)”", no = "Don’t allow"
-        let answer = await ask("Let Claude use “\(wanted.name)” too?",
-                               detail: "“\(rules.name)” uses “\(bound.name)”. Claude could act as “\(wanted.name)” wherever it’s signed in.",
+        let answer = await ask("Let \(who) use “\(wanted.name)” too?",
+                               detail: "“\(rules.name)” uses “\(bound.name)”. \(who) could act as “\(wanted.name)” wherever it’s signed in.",
                                choices: kept ? [once, always, no] : [once, no], permission: true)
         switch answer {
         case once: approvedProfiles.insert(wanted.id)
@@ -184,8 +186,8 @@ extension Session {
             }
             let rules = self.rules
             let answer = await self.ask("Which browser profile should “\(rules.name)” use?",
-                                        detail: (suggested.map { "Claude suggests “\($0.name)”. " } ?? "")
-                                            + "Claude’s tabs open signed in as this profile from now on.",
+                                        detail: (suggested.map { "\(self.who) suggests “\($0.name)”. " } ?? "")
+                                            + "\(self.who)’s tabs open signed in as this profile from now on.",
                                         choices: profiles.map(\.name), profiles: profiles, permission: true)
             guard let picked = profiles.first(where: { $0.id == answer }) else {
                 throw ProfileRefusal(message: "The user didn't choose a browser profile for “\(rules.name)”, so no tab was opened. Ask them which one to use.")

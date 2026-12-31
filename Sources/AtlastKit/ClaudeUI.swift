@@ -58,19 +58,19 @@ private struct ClaudeGroup: View {
         let watching = browser.seen == session.id || tabs.contains { $0.id == browser.focusedClaudeTabID }
         HStack(spacing: 4) {
             Button { listed = false; browser.see(session) } label: {
-                HStack(spacing: 9) {
-                    VoiceRing(mode: session.ring).frame(width: 14, height: 14)
+                HStack(spacing: session.ai == nil ? 9 : 5) {
+                    AIRing(session: session)
                     HStack(spacing: 3) { ForEach(Self.sites(tabs, most: room == .oneSite ? 1 : 3)) { Favicon(url: $0.address, title: $0.displayTitle) } }
                     Text("\(tabs.count)").font(Look.bodyStrong.monospacedDigit()).foregroundStyle(.look(Look.text))
                 }
-                .padding(.leading, 10)
+                .padding(.leading, session.ai == nil ? 10 : 4)
                 .padding(.trailing, buttons ? 6 : 12)
                 .frame(height: height)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .accessibilityLabel("Claude’s \(tabs.count) tab\(tabs.count == 1 ? "" : "s"), \(session.title)")
+            .accessibilityLabel("\(session.who)’s \(tabs.count) tab\(tabs.count == 1 ? "" : "s"), \(session.title)")
             if buttons {
                 Button("Keep") { browser.keepTabs(of: session) }.buttonStyle(GroupButton()).help("Make them your own tabs")
                 Button("Close") { browser.closeClaudeTabs(of: session) }.buttonStyle(GroupButton()).help("Close the tabs of “\(session.title)”")
@@ -128,7 +128,11 @@ private struct ClaudeTabList: View {
     var body: some View {
         let tabs = browser.claudeTabs(of: session)
         VStack(alignment: .leading, spacing: 0) {
-            Text(session.title).font(Look.labelStrong).foregroundStyle(.look(Look.faint)).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
+            HStack(spacing: 7) {
+                AIMarkView(ai: session.ai, size: 13)
+                Text(session.ai.map { "\($0.name): \(session.title)" } ?? session.title).font(Look.labelStrong).foregroundStyle(.look(Look.faint)).lineLimit(1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
             ScrollView {
                 VStack(spacing: 0) { ForEach(tabs) { ClaudeTabRow(tab: $0, session: session, done: done) } }
             }
@@ -206,6 +210,6 @@ struct ClaudeTabsMenu: View {
         if session.paused || !session.isDone { Button(session.paused ? "Go On" : "Pause") { session.paused.toggle() } }
         Divider()
         Button("Keep Tabs") { browser.keepTabs(of: session) }
-        Button(session.isDone ? "Close Tabs" : "Close Tabs, Even While Claude Works") { browser.closeClaudeTabs(of: session) }
+        Button(session.isDone ? "Close Tabs" : "Close Tabs, Even While \(session.who) Works") { browser.closeClaudeTabs(of: session) }
     }
 }

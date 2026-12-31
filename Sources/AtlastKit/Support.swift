@@ -57,33 +57,36 @@ enum Offscreen {
     static func release(_ webView: WKWebView) {
         claudeViews.remove(ObjectIdentifier(webView))
         rest(webView)
-        resting.remove(ObjectIdentifier(webView))
+        resting[ObjectIdentifier(webView)] = nil
     }
 
     /// One of Claude's tabs while its chat is idle: it stops running as if on screen, as your own tabs do out of
     /// sight (no animation frames, timers slowed, then suspended), until Claude uses the browser again. Awake,
     /// a dashboard or video in a tab Claude was done with kept a whole CPU core busy for nothing.
-    static func rest(_ webView: WKWebView) {
-        resting.insert(ObjectIdentifier(webView))
+    /// `suspended` false: slowed only, so an upload or a report it left going there still gets done.
+    static func rest(_ webView: WKWebView, suspended: Bool = true) {
+        resting[ObjectIdentifier(webView)] = suspended
         // Out of the window that keeps it going, as your own tabs leave the screen; unless you're looking at it.
         if isParked(webView) { webView.removeFromSuperview() }
         setAwake(webView, false)
         let preferences = webView.configuration.preferences
-        preferences.inactiveSchedulingPolicy = .suspend
+        preferences.inactiveSchedulingPolicy = suspended ? .suspend : .throttle
         for key in slowing { preferences.setPrivate(key, true) }
     }
     private static let slowing = ["hiddenPageDOMTimerThrottlingEnabled", "pageVisibilityBasedProcessSuppressionEnabled"]
 
     /// Back to work: Claude is using the browser again.
     static func wake(_ webView: WKWebView) {
-        resting.remove(ObjectIdentifier(webView))
+        resting[ObjectIdentifier(webView)] = nil
         keepAwake(webView.configuration.preferences)
         setAwake(webView, true)
         if webView.superview == nil { park(webView) }
     }
 
-    private static var resting = Set<ObjectIdentifier>()
-    static func isResting(_ webView: WKWebView) -> Bool { resting.contains(ObjectIdentifier(webView)) }
+    /// Those that rest, and whether they're suspended.
+    private static var resting: [ObjectIdentifier: Bool] = [:]
+    static func isResting(_ webView: WKWebView) -> Bool { resting[ObjectIdentifier(webView)] != nil }
+    static func isSuspended(_ webView: WKWebView) -> Bool { resting[ObjectIdentifier(webView)] == true }
 
     /// Claude's tabs run as if on screen even when nobody is looking: the page sees itself as visible
     /// (document.visibilityState, requestAnimationFrame, full-speed timers), so sites that wait for a
@@ -101,7 +104,7 @@ enum Offscreen {
     /// Called when a web view leaves the screen.
     static func stash(_ webView: WKWebView) {
         let id = ObjectIdentifier(webView)
-        if claudeViews.contains(id), !resting.contains(id) { park(webView) } else { webView.removeFromSuperview() }
+        if claudeViews.contains(id), resting[id] == nil { park(webView) } else { webView.removeFromSuperview() }
     }
 
     private static let window: NSWindow = {

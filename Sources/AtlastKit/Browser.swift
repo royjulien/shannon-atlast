@@ -251,6 +251,8 @@ final class BrowserTab: Identifiable {
     var canGoForward = false
     /// Short id Claude uses for its own tabs (t1, t2…).
     var claudeRef: String?
+    /// When its AI last did anything in it (`TabRest`).
+    @ObservationIgnored var lastUsed = Date.now
     /// What Claude last did in it, and when: beside its name while Claude goes on in another.
     private(set) var claudeDid: (line: String, at: Date)?
     func claude(did line: String) { claudeDid = (line, .now) }
@@ -571,6 +573,8 @@ final class AppState {
     /// Shannon: a new session with this as its first message.
     @ObservationIgnored var askClaude: ((String, Browser) -> Void)?
     @ObservationIgnored var askedName: () -> String = { "Claude" }
+    /// Shannon: an AI's own mark, by its id, this big.
+    @ObservationIgnored var markOfAI: ((String, CGFloat) -> AnyView?)?
     /// Shannon: the chats to go back to from a new tab.
     @ObservationIgnored var pickUp: ((Browser) -> [RecentChat])?
     /// Shannon: what to do with a picture of this page, if it wants one.
@@ -912,11 +916,12 @@ final class Browser {
     }
 
     /// How many of Claude's tabs your other profiles have.
-    var claudeElsewhere: [(profile: Profile, count: Int)] {
-        let home = currentProfile.home, all = sessions.flatMap(\.tabs)
+    var claudeElsewhere: [(profile: Profile, count: Int, who: [Session])] {
+        let home = currentProfile.home
         return profiles.compactMap { profile in
-            let count = profile === home ? 0 : all.count { $0.profile === profile }
-            return count > 0 ? (profile, count) : nil
+            guard profile !== home else { return nil }
+            let who = sessions.filter { $0.tabs.contains { $0.profile === profile } }
+            return who.isEmpty ? nil : (profile, who.flatMap(\.tabs).count { $0.profile === profile }, who)
         }
     }
 

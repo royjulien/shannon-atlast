@@ -32,20 +32,27 @@ final class ClaudeServer {
 
     /// How long a chat is idle before its tabs rest: soon after its turn ends in Shannon, where that's known;
     /// for a Claude elsewhere, which says only when it uses the browser, after a longer quiet.
-    static var restAfter: (turnOver: TimeInterval, quiet: TimeInterval) {
+    static var restAfter: (turnOver: TimeInterval, quiet: TimeInterval, unused: TimeInterval) {
         #if DEBUG
-        if let test = ProcessInfo.processInfo.environment["SHANNON_TAB_REST"].flatMap(Double.init) { return (test, test) }
+        if let test = ProcessInfo.processInfo.environment["SHANNON_TAB_REST"].flatMap(Double.init) { return (test, test, test) }
         #endif
-        return (120, 600)
+        return (120, 600, 180)
     }
 
     private func restIdleTabs() {
         guard let browser else { return }
-        for session in browser.sessions where !session.resting && !session.tabs.isEmpty && session.isDone {
+        for session in browser.sessions where !session.tabs.isEmpty {
             let wait = session.caller != nil ? Self.restAfter.turnOver : Self.restAfter.quiet
-            guard Date.now.timeIntervalSince(session.lastCall) > wait else { continue }
-            session.resting = true
-            session.tabs.forEach { Offscreen.rest($0.webView) }
+            let over = session.isDone && Date.now.timeIntervalSince(session.lastCall) > wait
+            for tab in session.tabs {
+                switch TabRest.of(over: over, calling: session.calls > 0 ? session.busySince : nil, used: tab.lastUsed, loading: tab.isLoading,
+                                  asked: session.question != nil, now: .now, unusedFor: Self.restAfter.unused) {
+                case .awake: break
+                // Not one you're watching.
+                case .slowed: if !Offscreen.isResting(tab.webView), Offscreen.isParked(tab.webView) { Offscreen.rest(tab.webView, suspended: false) }
+                case .suspended: if !Offscreen.isSuspended(tab.webView) { Offscreen.rest(tab.webView) }
+                }
+            }
         }
     }
 

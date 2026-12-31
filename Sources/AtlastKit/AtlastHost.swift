@@ -50,6 +50,9 @@ public enum AtlastHost {
         AppState.shared.askClaude = { text, browser in ask(text, AtlastWindow(existing: browser)) }
     }
 
+    /// Shannon: draws an AI's own mark (`WebAI.id`), this big.
+    public static func onMark(_ mark: @escaping (String, CGFloat) -> AnyView?) { AppState.shared.markOfAI = mark }
+
     /// Shannon: the chats a new tab offers to go back to, in the window that asks.
     public static func onPickUp(_ list: @escaping (AtlastWindow) -> [RecentChat]) {
         AppState.shared.pickUp = { list(AtlastWindow(existing: $0)) }
