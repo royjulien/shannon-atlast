@@ -135,8 +135,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate()
     }
 
-    /// Coming back to the app counts as seeing the front tab of the key window.
-    func applicationDidBecomeActive(_ notification: Notification) {
+    /// Back from another app: the chat in front of you is one you've seen.
+    func applicationDidBecomeActive(_: Notification) {
         if let id = keyWindowID { model.seen(windowID: id, reason: "app activated") }
     }
 
@@ -145,10 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { DebugLog.write("phone: iCloud can wake this Mac") }
     func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { DebugLog.write("phone: iCloud can't wake this Mac: \(error.localizedDescription)") }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { model.newWindow() }
+    /// With no window it stays, in the Dock; a click there opens one.
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows any: Bool) -> Bool {
+        if !any { model.newWindow() }
         return true
     }
 
@@ -356,7 +356,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func newSession(_ sender: Any?) { model.newSession(in: keyWindowID ?? model.newWindow()) }
 
     @objc func newTab(_ sender: Any?) {
-        if let id = keyWindowID { model.newTab(in: id) } else { model.newWindow() }
+        guard let id = keyWindowID else { model.newWindow(); return }
+        model.newTab(in: id)
     }
 
     @objc func newWindow(_ sender: Any?) {
@@ -364,11 +365,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         model.newWindow(cwd: cwd)
     }
 
-    @objc func reopenClosedWindow(_ sender: Any?) { model.reopenClosedWindow() }
-
-    @objc func resumeAllSessions(_ sender: Any?) { model.resumeAll() }
-
     @objc func toggleResumeOnLaunch(_ sender: Any?) { model.resumeOnLaunch.toggle() }
+    @objc func resumeAllSessions(_ sender: Any?) { model.resumeAll() }
+    @objc func reopenClosedWindow(_ sender: Any?) { model.reopenClosedWindow() }
 
     static let repoURL = URL(string: "https://github.com/royjulien/shannon-atlast")!
 
@@ -530,9 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         model.sessions.setFontSize(step.map { model.sessions.fontSize + $0 })
     }
 
-    @objc func toggleSidebar(_ sender: Any?) {
-        if let id = keyWindowID { model.toggleSidebar(id) }
-    }
+    @objc func toggleSidebar(_ sender: Any?) { keyWindowID.map(model.toggleSidebar) }
 
     @objc func clearScrollback(_ sender: Any?) {
         showSession()
@@ -602,12 +599,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(toggleQuitWarning(_:)):
             item.state = QuitWatch.warns ? .on : .off
             return true
-        case #selector(removeActiveTabFromGroup(_:)), #selector(toggleActiveGroup(_:)):
-            return tab?.groupID != nil
-        case #selector(moveTabToNewWindow(_:)):
-            return (wid.flatMap { model.window($0)?.tabs.count } ?? 0) > 1
-        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)), #selector(selectTabByNumber(_:)):
+        case #selector(selectTabByNumber(_:)), #selector(selectPreviousTab(_:)), #selector(selectNextTab(_:)):
             return wid != nil
+        case #selector(toggleActiveGroup(_:)), #selector(removeActiveTabFromGroup(_:)):
+            return tab?.groupID != nil
+        case #selector(moveTabToNewWindow(_:)): // alone in its window, it has one
+            return wid.flatMap(model.window).map { $0.tabs.count > 1 } == true
         default:
             return true
         }

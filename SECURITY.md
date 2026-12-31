@@ -1,21 +1,13 @@
-# Security Policy
+# Security
 
-## Supported versions
+If you found a way to make Shannon do something it shouldn't, please tell us before you tell everyone:
+[write to us privately on GitHub](https://github.com/royjulien/shannon-atlast/security/advisories/new). Say which
+version, what you did, and what came of it. You'll have an answer within a few days. Fixes go in the next release, and
+only the newest one gets them: Shannon updates itself.
 
-Only the latest release is supported.
+## What it reads, writes and runs
 
-## Reporting a vulnerability
-
-Please report privately rather than opening a public issue:
-
-- GitHub: [private vulnerability reporting](https://github.com/royjulien/shannon-atlast/security/advisories/new)
-
-Expect an acknowledgement within a few days. Please include what you did, what
-happened, and what you expected.
-
-## What Shannon touches
-
-Useful context if you are assessing risk.
+All of it, so you can judge for yourself.
 
 **It reads:**
 - When you import a Chrome profile, and only after macOS asks you for Chrome's key: that profile's
@@ -29,10 +21,9 @@ Useful context if you are assessing risk.
   skipped; at most 60,000; never your home folder), listed in the background when Chat
   shows that session, and again at most once a minute, so file names in Claude's
   answers can be opened. Kept in memory only.
-- Claude Code's per-process session files (`<claude-config>/sessions/<pid>.json`) and
-  the transcripts of sessions running in its own tabs
-  (`<claude-config>/projects/…/<session-id>.jsonl`). That data is personal: it holds
-  your folder paths and your prompts. It is only read, never modified. Each transcript is read once
+- What Claude Code keeps about the chats in Shannon's tabs: how each is doing (`<claude-config>/sessions/<pid>.json`), and
+  the conversation itself (`<claude-config>/projects/…/<session-id>.jsonl`), with all you wrote in it. Shannon never
+  changes these files. Each transcript is read once
   in full to total its token usage. Pointing at a subagent reads its transcript (`<session>/subagents/agent-<id>.jsonl`) while the popover is open.
 - The chats of the other AIs that run in its tabs: Codex's (`~/.codex/sessions/`, `archived_sessions/`, `config.toml` and
   its list of models), Grok's (`~/.grok/sessions/` and its list of models) and Gemini's (`~/.gemini/tmp/` and `settings.json`).
@@ -44,15 +35,12 @@ Useful context if you are assessing risk.
   skipped without being parsed. Nothing is sent anywhere.
 - Claude Code's `~/.claude.json`, only each project's `lastModelUsage`, to tell whether a
   folder last used the 1M-context model, at most once a minute per Claude tab, and whether you told Claude you trust the folder.
-- Terminal.app's preferences (`com.apple.Terminal`), to copy your default profile's
-  font and colors.
-- Process information for processes in its own tabs, and, during an import, in
-  Terminal.app's tabs: working folder, command line and foreground process group,
-  via `libproc`, `sysctl` and `ps`.
-- The general clipboard (text, images and Finder file references), polled every 0.4 s for the clipboard history, and the
-  name of the frontmost app at the time of a copy. It's kept in memory (last 50
-  entries). Files copied in Finder are read only to draw a Quick Look thumbnail. Copies with the nspasteboard.org concealed or
-  transient markers are skipped.
+- The look of your default profile in macOS's Terminal (`com.apple.Terminal`): its font and its colors.
+- What macOS says of the processes in its tabs, and of those in Terminal's when you bring tabs over: which one has the
+  keyboard, its command, its folder, the files it has open (`libproc`, `sysctl`).
+- The clipboard, looked at every 0.4 s for the list of what you copied: text, pictures and files from the Finder, with
+  the app that was in front. The last 50 are kept, in memory only. What a password manager marks as secret or passing
+  is left out, and a file is opened only to draw its preview.
 - While the right panel or the changes page is open: the names of the project's files, and the text of those that
   changed or that you click. It's shown to you and kept nowhere.
 
@@ -78,11 +66,9 @@ Useful context if you are assessing risk.
   server named `atlast` (`claude mcp add --scope user`, or the same entry in `~/.claude.json`, after saving a
   copy as `.claude.json.atlast-backup`), and updates the path if the app moves. The same entry goes into
   Claude desktop's settings only when you turn that on in Settings.
-- Its layout file, `~/Library/Application Support/Shannon/layout.json`: window
-  frames, group names and colors, tab names, working folders, and the id, title and
-  command-line flags and folder of Claude sessions so they can be resumed, and the
-  name (and `-L`/`-S` socket) of the tmux session a tab was attached to, and your
-  projects (name, folder, color, launcher commands).
+- `~/Library/Application Support/Shannon/layout.json`, to open again as you left it: where the windows are, your groups
+  and projects (with their folders and launcher commands), and for each tab its name, its folder, the chat it had (its id, its title,
+  the options it was started with) and the tmux session it was in.
 - The font-size preference, whether the sidebar is open, whether the left sidebar is a
   rail and whether Needs you first is on, in its own user defaults.
 - The clipboard, when you click a clipboard history entry or copy something, and when a program in a terminal asks to (OSC 52). A
@@ -131,14 +117,11 @@ Useful context if you are assessing risk.
   and phone numbers. What you paste or send is cleaned of the control characters a terminal would take for keys.
 - A project's launcher command, typed into a new tab's shell in the project's folder,
   only when you click that launcher.
-- `claude --resume <id> [original flags]`, typed into a tab's shell, only when you press
-  **Resume** or during an import you started.
-- `tmux list-clients -F …`, at most once a second while a tmux client is
-  in front of a tab, to learn which pane it shows; `tmux has-session` once for a tab
-  whose saved tmux session it offers to re-attach.
-- `tmux attach`, or `tmux new-session` + `tmux send-keys` (with the resume command)
-  + `tmux attach`, typed into a tab's shell, only when you press **Reattach** or
-  **Resume in tmux**.
+- `claude --resume <id>` with the options the chat had, typed in the tab's shell when you press **Resume**, when sessions
+  resume on launch, or for a tab you bring over from Terminal.
+- For tmux: `tmux list-clients` while a tab has tmux in front, once a second at most, for the pane it shows; `tmux
+  has-session` when a tab had a session, to see if it's still there. **Reattach** types `tmux attach` in the tab, and
+  **Resume in tmux** the commands that make the session again (`new-session`, `send-keys`, `attach`).
 - `claude -p --no-session-persistence --output-format json /context` in a Claude
   session's folder, only if you told Claude you trust it, at most every 10 minutes per folder, for the left sidebar's Context
   panel. `/context` is a local command: it sends no prompt and leaves no session behind,
@@ -149,9 +132,8 @@ Useful context if you are assessing risk.
 - `claude -p --model haiku --no-session-persistence …`, with no tools, when you press **Write It for Me** on a new pull request:
   through your own Claude Code, and counted toward your usage: the names of the changed files, up to about
   60,000 characters of the changes, and your commits' messages. The text of files whose names usually hold passwords or keys is left out.
-- During an import, and only for the tabs you checked: AppleScript that lists
-  Terminal.app's tabs and types `/exit` into the Claude sessions being handed over,
-  and `tmux detach-client` for tmux clients being moved.
+- To bring tabs over from Terminal: AppleScript, which macOS asks you to allow, to list them. Then, in those you picked
+  and no others, `/exit` typed to a Claude that goes on here, or `tmux detach-client`.
 
 **It never:**
 - sends analytics or crash reports, or contacts a server of ours: there isn't one;
@@ -179,16 +161,13 @@ text meant to mislead an AI (prompt injection): keep sensitive accounts in a pro
 - Its programs run apart from the app, with a limit on memory, and can be stopped.
 - Camera, microphone and location are asked each time in its tabs, whatever you allowed that site in yours.
 
-## Things we already think about
+## What it's careful with
 
-- The resume command is built from the recorded argv. Session-selecting flags and
-  positional prompts are dropped, and every argument is shell-quoted
-  (`AgentSessionRef.resumeCommand`, unit-tested).
-- Claude sessions that are working are unchecked by default in the import sheet, so
-  a hand-over never interrupts a running turn by accident.
-- The development remote-control channel (`DebugChannel`) is compiled only into
-  DEBUG builds, and even there it needs `SHANNON_DEBUG=1`. Release builds do
-  not contain it.
+- Words that go to a shell are quoted, one by one (`ShellWord`, with tests). A resumed chat never asks its first message
+  again (`AgentSessionRef.resumeCommand`).
+- A Claude that's working isn't picked by itself when you bring tabs over: moving it would stop it.
+- The commands that let a script use the app (`DebugChannel`) aren't in the app you download, only in debug builds
+  started with `SHANNON_DEBUG=1`.
 - Release builds use the hardened runtime, with four entitlements:
   `com.apple.security.automation.apple-events`, for the Terminal.app import, and camera, microphone and
   location, for websites you allow to use them.

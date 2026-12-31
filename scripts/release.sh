@@ -12,9 +12,10 @@
 # copy somewhere safe: without it, no update can ever reach the copies already out there).
 # Override with SHANNON_SIGN_IDENTITY / NOTARY_PROFILE / SPARKLE_KEY.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-VERSION="$(cat VERSION)"
+fail() { echo "$1" >&2; exit 1; }
+read -r VERSION < VERSION
 IDENTITY="${SHANNON_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}"
 PROFILE="${NOTARY_PROFILE:-shannon-notary}"
 REPO="royjulien/shannon-atlast"
@@ -23,16 +24,15 @@ ED_PUBLIC="RlG69xXDGEgTTvQ05bfvrIqzaIsefKWxdy/lQ3ZzT20="   # its private half: s
 SPARKLE_KEY="${SPARKLE_KEY:-signing/sparkle_ed25519.key}"
 SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
 PUBLISH=0; [[ "${1:-}" == --publish ]] && PUBLISH=1
-DIST="dist"
-APP="$DIST/Shannon.app"   # not the repo-root bundle a dev instance may be running from
-DMG="$DIST/Shannon-$VERSION.dmg"
+DIST=dist   # apart from the Shannon.app of bundle.sh, which may be open
+APP="$DIST/Shannon.app" DMG="$DIST/Shannon-$VERSION.dmg"
 
-[[ -n "$IDENTITY" ]] || { echo "No Developer ID Application identity found" >&2; exit 1; }
-grep -qE "^## ${VERSION//./\\.}( |$)" CHANGELOG.md || { echo "CHANGELOG.md has no ## $VERSION entry" >&2; exit 1; }
+[[ -n "$IDENTITY" ]] || fail "No Developer ID Application certificate in the keychain"
+grep -qE "^## ${VERSION//./\\.}( |$)" CHANGELOG.md || fail "CHANGELOG.md has no ## $VERSION entry"
 # iCloud for the chats on your iPhone comes in a Developer ID profile (developer.apple.com, Profiles).
 CLOUD_PROFILE="${SHANNON_PROFILE:-signing/Shannon.provisionprofile}"
-[[ -f "$CLOUD_PROFILE" ]] || { echo "No Developer ID profile at $CLOUD_PROFILE" >&2; exit 1; }
-[[ -f "$SPARKLE_KEY" ]] || { echo "No update signing key at $SPARKLE_KEY" >&2; exit 1; }
+[[ -f "$CLOUD_PROFILE" ]] || fail "No Developer ID profile at $CLOUD_PROFILE"
+[[ -f "$SPARKLE_KEY" ]] || fail "No update signing key at $SPARKLE_KEY"
 
 echo "==> tests"
 # The native build system, as in bundle.sh: the default one needs Xcode's Metal Toolchain for SwiftTerm's shaders.
@@ -58,31 +58,32 @@ ATLAST_SHIM_BINARY=.build/atlast-mcp-universal SHANNON_APP="$APP" SHANNON_BINARY
     SPARKLE_FRAMEWORK=.build/rel-arm64/release/Sparkle.framework SHANNON_FEED_URL="$FEED_URL" SHANNON_ED_KEY="$ED_PUBLIC" \
     scripts/bundle.sh --release
 codesign --verify --strict --deep --verbose=1 "$APP"
-codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q "iCloud.com.julienroy.shannon" || { echo "Signed without iCloud" >&2; exit 1; }
+codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q "iCloud.com.julienroy.shannon" || fail "Signed without iCloud"
 
-echo "==> notarize app"
-mkdir -p "$DIST"
-ZIP="$DIST/Shannon-$VERSION.zip"
-rm -f "$ZIP" && ditto -c -k --keepParent "$APP" "$ZIP"
-xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait
-xcrun stapler staple "$APP"
+# Apple looks at what it's sent, and its answer is fastened to what's given to people: the app, then the disk image, so
+# that each opens without a warning even on a Mac that's offline.
+notarized() {   # <what is sent> <what the answer goes on>
+    xcrun notarytool submit --wait --keychain-profile "$PROFILE" "$1"
+    xcrun stapler staple "$2"
+}
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 
-echo "==> DMG"
-STAGE="$(mktemp -d)"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "Shannon $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
-rm -rf "$STAGE"
-codesign --force --sign "$IDENTITY" --timestamp "$DMG"
-xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
-xcrun stapler staple "$DMG"
+echo "==> notarized app"
+ditto -c -k --keepParent "$APP" "$WORK/app.zip"   # it takes no bare .app
+notarized "$WORK/app.zip" "$APP"
+spctl --assess --verbose=2 --type execute "$APP"
 
-echo "==> Gatekeeper"
-spctl --assess --type execute --verbose=2 "$APP"
-spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
-rm -f "$ZIP"
-(cd "$DIST" && shasum -a 256 "$(basename "$DMG")") | tee "$DMG.sha256"   # bare filename so `shasum -c` works after download
+echo "==> notarized disk image"
+mkdir "$WORK/disk"
+ditto "$APP" "$WORK/disk/Shannon.app"
+ln -s /Applications "$WORK/disk/Applications"
+hdiutil create "$DMG" -ov -format UDZO -volname "Shannon $VERSION" -srcfolder "$WORK/disk" >/dev/null
+codesign --sign "$IDENTITY" --timestamp --force "$DMG"
+notarized "$DMG" "$DMG"
+spctl --assess --verbose=2 --type open --context context:primary-signature "$DMG"
+# With the file's name alone: `shasum -c` is run where it was downloaded.
+(cd "$DIST"; shasum -a 256 "${DMG##*/}" | tee "${DMG##*/}.sha256")
 
 echo "==> update feed"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"

@@ -37,17 +37,14 @@ struct SessionTotals: View {
     }
 }
 
+/// Tokens as they're said: "260", "4.2k", "277k", "23.9M".
 enum TokenCount {
-    /// 260 → "260", 4_200 → "4.2k", 276_633 → "277k", 23_875_323 → "23.9M".
-    static func short(_ n: Int) -> String {
-        switch n {
-        case ..<1_000: return "\(n)"
-        case ..<10_000: return String(format: "%.1fk", Double(n) / 1_000)
-        case ..<1_000_000: return "\(Int((Double(n) / 1_000).rounded()))k"
-        default:
-            let m = Double(n) / 1_000_000
-            return m == m.rounded() ? "\(Int(m))M" : String(format: "%.1fM", m)
-        }
+    static func short(_ tokens: Int) -> String {
+        if tokens < 1000 { return String(tokens) }
+        let (amount, unit) = tokens < 1_000_000 ? (Double(tokens) / 1e3, "k") : (Double(tokens) / 1e6, "M")
+        // A decimal says something of a few thousand, or of millions that aren't round.
+        let whole = unit == "k" ? tokens >= 10_000 : amount == amount.rounded()
+        return (whole ? String(Int(amount.rounded())) : String(format: "%.1f", amount)) + unit
     }
 }
 

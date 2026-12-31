@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Sends a command to a Shannon launched with SHANNON_DEBUG=1.
-# Targets the instance named by $SHANNON_DEBUG_ID (default "dev"; test-run.sh uses "test").
-# Usage: scripts/debug.sh <command> [args...]   (see Sources/Shannon/App/DebugChannel.swift)
+# Has a copy of Shannon started with SHANNON_DEBUG=1 do something: scripts/debug.sh <command> [its words...]
+# The commands are in Sources/Shannon/App/DebugChannel.swift. SHANNON_DEBUG_ID says which copy: "dev" (dev-run.sh) unless
+# told otherwise, "test" for test-run.sh's.
 set -euo pipefail
-payload="$(printf '%s\x1f' "$@")"
-payload="${payload%$'\x1f'}"
-swift -e "import Foundation; DistributedNotificationCenter.default().postNotificationName(.init(\"com.julienroy.shannon.debug.${SHANNON_DEBUG_ID:-dev}\"), object: CommandLine.arguments[1], userInfo: nil, deliverImmediately: true)" "$payload"
+exec swift - "com.julienroy.shannon.debug.${SHANNON_DEBUG_ID:-dev}" "$@" <<'SWIFT'
+import Foundation
+let words = CommandLine.arguments.dropFirst()
+// In one text, as that's all a notification between apps carries, with a character nobody types in between.
+DistributedNotificationCenter.default().postNotificationName(.init(words.first!), object: words.dropFirst().joined(separator: "\u{1F}"), deliverImmediately: true)
+SWIFT
