@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.62
+
+New:
+
+- **Settings › Sound**: pick the sound you hear when a chat is done or needs you. There are 21, from a small bell to two soft taps on a drum. Click one to hear it and use it. Nothing changes until you pick: the two notes stay, and the sound is off until you turn it on.
+
 ## 0.2.61
 
 New:
