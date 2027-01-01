@@ -11,9 +11,9 @@ Most of the time there's nothing to do. Its tabs share the sign-ins of the proje
 
 You can tell from anywhere:
 
-- the chat's circle turns yellow
-- its question shows above the message field, even when you're on a web page or in another chat
-- if you're in another app, your Mac tells you
+- the chat's circle turns yellow, and the chat moves up under **Needs you** in the sidebar
+- its question shows in that chat, above the message field, or over the page it's about
+- if you're in another profile's window or another app, [the circle at the top of your Mac](../window/menu-bar.md) shows the question
 
 The question comes with buttons:
 

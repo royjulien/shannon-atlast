@@ -41,7 +41,18 @@ Press `Esc`, or click anywhere else, to close it.
 
 ## See your other profiles in the sidebar
 
-With windows open in more than one profile, **Other profiles** is at the foot of the sidebar. Each has its picture, and one word: needs you, done, or working. Click one to go to its window. At most 4 show, and those that need you come first.
+With windows open in more than one profile, **Other profiles** is at the foot of the sidebar. Each has its picture, and one word: needs you, done, or working. At most 4 show, and those that need you come first.
+
+To answer and stay in your chat:
+
+1. Rest the pointer on a picture. A small panel opens beside it, with that profile's chats only. If one chat asks something, you see its question. Otherwise you see the list: what asks, what's done and what works.
+2. Click an answer, or type your own.
+
+The panel closes when the pointer leaves. If you clicked in it, it stays until you answer, press `Esc`, or click somewhere else. Nothing opens when that profile has nothing to say. With the keyboard on a picture, `→` opens the panel and `Esc` closes it.
+
+Click the picture to go to that profile instead. You land on the chat that needs you or is done, if there is one.
+
+The picture pulses softly when there's a new question, until you've looked. With the sidebar folded, the pictures are at its foot. With your chats in a row at the top, they're in the window's top row.
 
 ## When the circle can't be seen
 
