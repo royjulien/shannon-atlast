@@ -674,7 +674,7 @@ final class DebugChannel {
             // inFront <n>: the nth window (from 0) over this copy's others, as when you click it.
             if let w = model.layout.windows[nth: Int(a1)] { model.windows?.focusWindow(for: w.id) }
         case "bar":
-            // bar <toggle|away|here|full|window|hidden|shown|real <seconds> <path>|png>: a click on the circle; as in another app and back; as in
+            // bar <toggle|away|here|full|window|hidden|shown|real <seconds> <path>|click <x> <y>|whole <png>|png>: a click on the circle; as in another app and back; as in
             // full screen and back; as with the circle out of sight and back; the real one, at the top of your Mac for that long; what's under it, drawn.
             switch a1 {
             case "toggle": MenuBarCircle.shared.debugToggle()
@@ -682,6 +682,12 @@ final class DebugChannel {
             case "full", "window": model.news.pretendFull = a1 == "full"
             case "real": MenuBarCircle.shared.debugReal(for: Double(a2) ?? 2) { write($0, to: args.last ?? "") }
             case "hidden", "shown": MenuBarCircle.shared.pretendHidden = a1 == "hidden"
+            case "whole": composite((MenuBarCircle.shared.debugWindows + [debugWindow].compactMap { $0 }), options: 1 << 0, to: a2)
+            case "click":
+                // bar click <x> <y>: in what's open, from its top left.
+                if let panel = MenuBarCircle.shared.debugWindows.last, let x = Double(a2), let y = Double(args[nth: 3] ?? "") {
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { post(mouse(type, at: NSPoint(x: x, y: panel.frame.height - y), in: panel)) }
+                }
             default: composite(MenuBarCircle.shared.debugWindows.reversed(), options: 1 << 0, to: a1)
             }
         case "stuckAhead":
@@ -847,6 +853,7 @@ final class DebugChannel {
                 }
                 DebugUI.shared.pointer = window.convertPoint(toScreen: place)
                 window.contentView.map(tell)
+                ProfilePeek.shared.debugMoved()
                 let until = Date.now.addingTimeInterval(args[nth: 3].flatMap(Double.init) ?? 0)
                 Task {
                     while Date.now < until { try? await Task.sleep(for: .milliseconds(15)); window.contentView.map(tell) }

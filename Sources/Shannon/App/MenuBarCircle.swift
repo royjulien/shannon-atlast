@@ -9,9 +9,12 @@ final class MenuBarCircle {
     static let shared = MenuBarCircle()
 
     /// What's open under it: one chat, or all of them.
-    enum Page: Equatable { case chat(UUID), all }
+    enum Page: Equatable { case chat(UUID), all, profile(String) }
     private(set) var page: Page?
     var isOpen: Bool { page != nil }
+    /// It opened from that profile's picture in a window, and has only its chats; nil: from the circle.
+    private(set) var profile: String?
+    @ObservationIgnored private var spot: ProfilePeek.Spot?
 
     @ObservationIgnored private var item: NSStatusItem?
     @ObservationIgnored private var panel: KeyPanel?
@@ -81,12 +84,32 @@ final class MenuBarCircle {
 
     /// `anchor`: on the screen, where the circle is.
     func toggle(from anchor: NSRect) {
-        if isOpen { return close() }
+        if isOpen, profile == nil { return close() }
+        close()
         guard let model else { return }
         self.anchor = anchor
         let news = model.news, asking = news.chats.filter { $0.state == .asking }
         // The one it tells now, or the only one that asks; else all there is.
         page = news.face.telling.map { .chat($0.chat) } ?? (asking.count == 1 ? .chat(asking[0].id) : .all)
+        putUp(from: anchor, model, keyboard: true)
+    }
+
+    /// The same for one profile, beside its picture or under it. The keyboard stays where it is, unless it opened it.
+    func peek(_ spot: ProfilePeek.Spot, at anchor: NSRect, keyboard: Bool) -> Bool {
+        close()
+        guard let model else { return false }
+        let chats = model.news.chats.filter { $0.profile == spot.profile }, asking = chats.filter { $0.state == .asking }
+        guard !chats.isEmpty else { return false }
+        self.anchor = anchor
+        self.spot = spot
+        profile = spot.profile
+        page = asking.count == 1 ? .chat(asking[0].id) : chats.count == 1 && chats[0].state == .done ? .chat(chats[0].id) : .profile(spot.profile)
+        putUp(from: anchor, model, keyboard: keyboard)
+        return true
+    }
+
+    private func putUp(from anchor: NSRect, _ model: AppModel, keyboard: Bool) {
+        let news = model.news
         let panel = KeyPanel(contentRect: NSRect(x: anchor.midX, y: anchor.minY, width: 10, height: 10), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
@@ -98,17 +121,18 @@ final class MenuBarCircle {
         panel.title = "Shannon’s chats"
         panel.onCancel = { [weak self] in self?.close() }
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
-        let room = (screen?.visibleFrame.height ?? 800) - 40
-        let host = NSHostingView(rootView: BarPanel(model: model, room: room) { [weak self] in self?.place($0, on: screen) })
+        let room = min((screen?.visibleFrame.height ?? 800) - 40, profile == nil ? .infinity : 560)
+        let host = FirstClick(rootView: BarPanel(model: model, room: room) { [weak self] in self?.place($0, on: screen) })
         host.sizingOptions = []
         panel.contentView = host
         self.panel = panel
         place(host.fittingSize, on: screen)
         // Shannon stays behind the app you're in: only this takes the keyboard.
         #if DEBUG
-        if BackgroundCopy.on { panel.orderFront(nil) } else { panel.makeKeyAndOrderFront(nil) } // never a test's
+        panel.takesKeys = !BackgroundCopy.on
+        if BackgroundCopy.on || !keyboard { panel.orderFront(nil) } else { panel.makeKeyAndOrderFront(nil) } // never a test's
         #else
-        panel.makeKeyAndOrderFront(nil)
+        if keyboard { panel.makeKeyAndOrderFront(nil) } else { panel.orderFront(nil) }
         #endif
         watch()
         news.look() // you're looking at it
@@ -118,6 +142,7 @@ final class MenuBarCircle {
     private func place(_ size: CGSize, on screen: NSScreen?) {
         guard let panel, size.width > 1, size.height > 1 else { return }
         let bounds = screen?.frame ?? anchor, width = size.width.rounded(.up), height = size.height.rounded(.up)
+        if let spot { return place(panel, beside: spot, width, height, in: screen?.visibleFrame ?? bounds) }
         let x = min(max((anchor.midX - width / 2).rounded(), bounds.minX + 8), bounds.maxX - width - 8)
         let frame = NSRect(x: x, y: (anchor.minY - 6 - height).rounded(), width: width, height: height)
         guard frame != panel.frame else { return }
@@ -125,7 +150,24 @@ final class MenuBarCircle {
         DispatchQueue.main.async { panel.invalidateShadow() }
     }
 
-    func showAll() { if isOpen { page = .all } }
+    /// Beside its picture, with their feet in line, and up from there; or under it, with their right edges in line.
+    private func place(_ panel: NSPanel, beside spot: ProfilePeek.Spot, _ width: CGFloat, _ height: CGFloat, in bounds: NSRect) {
+        var x = anchor.maxX - width, y = anchor.minY - 6 - height
+        if !spot.under {
+            x = anchor.maxX + spot.margin + 6
+            if x + width > bounds.maxX - 8 { x = anchor.minX - spot.margin - 6 - width }
+            y = anchor.minY
+        }
+        let frame = NSRect(x: max(bounds.minX + 8, min(x, bounds.maxX - width - 8)).rounded(), y: max(bounds.minY + 8, min(y, bounds.maxY - height - 8)).rounded(), width: width, height: height)
+        guard frame != panel.frame else { return }
+        panel.setFrame(frame, display: true)
+        DispatchQueue.main.async { panel.invalidateShadow() }
+    }
+
+    /// Where it is on the screen.
+    var frame: NSRect? { panel?.frame }
+
+    func showAll() { if isOpen { page = profile.map(Page.profile) ?? .all; ProfilePeek.shared.moved() } }
     func show(_ chat: UUID) { if isOpen { page = .chat(chat) } }
 
     func close() {
@@ -134,9 +176,15 @@ final class MenuBarCircle {
         watches = []
         if let moved { NSWorkspace.shared.notificationCenter.removeObserver(moved) }
         moved = nil
+        // You were writing in it: back to the window it's from.
+        let back = spot.flatMap { panel.isKeyWindow ? model?.nsWindow($0.window) : nil }
         self.panel = nil
         page = nil
+        profile = nil
+        spot = nil
         panel.orderOut(nil)
+        if NSApp.isActive { back?.makeKey() }
+        ProfilePeek.shared.closed()
         model?.news.look()
     }
 
@@ -157,7 +205,8 @@ final class MenuBarCircle {
     }
 
     private func clicked(in window: NSWindow?) {
-        guard let panel, window !== panel, window?.parent !== panel, !anchor.contains(NSEvent.mouseLocation) else { return }
+        if let panel, window === panel { return ProfilePeek.shared.hold() }
+        guard let panel, window?.parent !== panel, !anchor.contains(NSEvent.mouseLocation) else { return }
         close()
     }
 
@@ -189,6 +238,11 @@ final class MenuBarCircle {
     }
     var debugWindows: [NSWindow] { [standIn, panel].compactMap { $0 } }
     #endif
+}
+
+/// Open by hovering, it isn't the window you type in: the first click in it counts all the same.
+private final class FirstClick<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The button under it takes the click.

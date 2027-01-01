@@ -16,6 +16,8 @@ final class NewsWatch {
         let id: String, window: UUID, state: BarNews.State?
         /// The one that needs you or is done: where a click takes you.
         var chat: UUID?
+        /// It asks something you haven't looked at yet.
+        var isNew = false
     }
     private(set) var neighbors: [Neighbor] = []
     /// The profile you're in, or were in last.
@@ -131,7 +133,7 @@ final class NewsWatch {
         if home == nil { home = states.last?.profile }
 
         let first = rules.news.isEmpty && since.isEmpty
-        let again = rules.look(items, from: .init(front: front, visible: visible, isOpen: MenuBarCircle.shared.isOpen), at: ProcessInfo.processInfo.systemUptime)
+        let again = rules.look(items, from: .init(front: front, visible: visible, isOpen: MenuBarCircle.shared.isOpen && MenuBarCircle.shared.profile == nil, profile: MenuBarCircle.shared.profile), at: ProcessInfo.processInfo.systemUptime)
         for item in rules.fresh { since[item] = Date() }
         if !first { since = since.filter { items.contains($0.key) } }
         let chats = rules.news.map { BarNews.Chat(id: $0.chat, window: $0.window, profile: $0.profile, state: $0.asking ? .asking : .done, since: since[$0]) } + working
@@ -146,6 +148,7 @@ final class NewsWatch {
                 if let new = state.state, neighbors[i].state.map({ new > $0 }) ?? true { neighbors[i] = Neighbor(id: state.profile, window: state.window, state: new, chat: rules.chat(in: state.window)) }
             } else { neighbors.append(Neighbor(id: state.profile, window: state.window, state: state.state, chat: rules.chat(in: state.window))) }
         }
+        for i in neighbors.indices { neighbors[i].isNew = rules.unseen.contains { $0.asking && $0.profile == neighbors[i].id } }
         if neighbors != self.neighbors { self.neighbors = neighbors }
 
         let face = rules.face(working: working.count, home: home)

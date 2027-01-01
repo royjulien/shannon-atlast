@@ -18,6 +18,7 @@ struct BarPanel: View {
             switch MenuBarCircle.shared.page ?? page ?? .all {
             case .chat(let id): OneChat(id: id, model: model, room: room).id(id).frame(width: 384)
             case .all: AllChats(model: model, room: room).frame(width: 416)
+            case .profile(let id): OneProfile(id: id, model: model, room: room).id(id).frame(width: 416)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -44,7 +45,7 @@ private struct OneChat: View {
 
     var body: some View {
         let chat = model.news.chat(id), window = model.windowID(containingTab: id), tab = window.flatMap { model.window($0)?.tab(id) }
-        let elsewhere = window.map { model.atlast($0).homeProfileID }.flatMap { $0 == model.news.home ? nil : $0 }
+        let elsewhere = window.map { model.atlast($0).homeProfileID }.flatMap { $0 == model.news.home && MenuBarCircle.shared.profile == nil ? nil : $0 }
         let sent = answered.map { $0.ask == ask?.id || chat?.state != .asking } == true && chat?.state != .done
         let ring: VoiceRing.Mode = sent ? (answered?.said == .stopped ? .quiet : .working) : chat?.state.mode ?? .quiet
         VStack(alignment: .leading, spacing: 0) {
@@ -81,7 +82,10 @@ private struct OneChat: View {
                     }
                 }
                 Spacer(minLength: 8)
-                if model.news.chats.contains(where: { $0.id != id }) { Button("All chats") { MenuBarCircle.shared.showAll() }.fixedSize() }
+                let peeks = MenuBarCircle.shared.profile
+                if model.news.chats.contains(where: { $0.id != id && (peeks == nil || $0.profile == peeks) }) {
+                    Button(peeks == nil ? "All chats" : "All in \(window.map { model.atlast($0).homeProfileName } ?? "")") { MenuBarCircle.shared.showAll() }.lineLimit(1)
+                }
             }
             .buttonStyle(.look(.quiet, height: 28))
             .padding(.horizontal, 6)
@@ -184,6 +188,7 @@ private struct AskParts: View {
 
     private func note(_ said: ChatAsk.Said) {
         guard let tab = model.layout.location(ofPane: ask.pane)?.tab.id else { return }
+        ProfilePeek.shared.answered()
         model.news.answered(tab, ask.id, said == .sent ? "Sent" : said == .stopped ? "Stopped" : "It goes on")
         done(said)
     }
@@ -302,6 +307,25 @@ private struct AllChats: View {
     }
 }
 
+/// From a profile's picture: that one's chats, and no other's.
+private struct OneProfile: View {
+    let id: String
+    let model: AppModel
+    let room: CGFloat
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        let group = BarNews.grouped(model.news.chats.filter { $0.profile == id }).first
+        ScrollView(.vertical) {
+            VStack(spacing: 0) { if let group { ProfileChats(group: group, model: model) } }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(height, room))
+        .onChange(of: group == nil, initial: true) { _, none in if none { MenuBarCircle.shared.close() } }
+    }
+}
+
 /// A profile, the way there, and its chats.
 private struct ProfileChats: View {
     let group: BarNews.Group
@@ -314,7 +338,7 @@ private struct ProfileChats: View {
                 RingPicture(profile: group.id, ring: group.state.mode, size: 28)
                 Text(AtlastHost.profileName(group.id) ?? model.atlast(window).homeProfileName).font(Look.bodyStrong).foregroundStyle(.look(Look.text)).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                if group.id == model.news.home, model.news.inShannon {
+                if group.id == model.news.home, model.news.inShannon, MenuBarCircle.shared.profile == nil {
                     Text("You’re here").font(Look.label).foregroundStyle(.look(Look.muted)).padding(.trailing, 10)
                 } else {
                     Button("Open") {

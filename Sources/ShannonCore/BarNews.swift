@@ -22,7 +22,9 @@ public struct BarNews: Equatable, Sendable {
         public var visible: Set<UUID>
         /// What's under the circle is open: it has all there is.
         public var isOpen: Bool
-        public init(front: UUID? = nil, visible: Set<UUID> = [], isOpen: Bool = false) { self.front = front; self.visible = visible; self.isOpen = isOpen }
+        /// The profile whose own panel is open, from its picture: it has all there is of that one.
+        public var profile: String?
+        public init(front: UUID? = nil, visible: Set<UUID> = [], isOpen: Bool = false, profile: String? = nil) { self.front = front; self.visible = visible; self.isOpen = isOpen; self.profile = profile }
     }
 
     /// How long the words are there.
@@ -53,7 +55,7 @@ public struct BarNews: Equatable, Sendable {
         last = time
         news = new.reversed() + news.filter(now.contains)
         fresh = first ? [] : new
-        func sees(_ item: Item) -> Bool { place.isOpen || place.visible.contains(item.chat) }
+        func sees(_ item: Item) -> Bool { place.isOpen || place.visible.contains(item.chat) || place.profile == item.profile }
         // In its window, the sidebar has it.
         unseen = unseen.intersection(now).union(new).filter { !sees($0) && $0.window != place.front }
         // There, only a question is worth words at the top of the Mac.
