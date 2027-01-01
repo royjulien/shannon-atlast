@@ -378,7 +378,7 @@ import Testing
     """#)
     private static func rows(_ screen: String) -> [String] { screen.components(separatedBy: "\n") }
 
-    private func ask(_ screen: [String]) -> ClaudeAsk? {
+    private func asked(_ screen: [String]) -> ClaudeAsk? {
         let read = AIScreen.read(screen, by: .antigravity)
         return read.state == .question ? ClaudeAsk(rows: Array(screen[read.rows]), by: .antigravity) : nil
     }
@@ -446,7 +446,7 @@ import Testing
         let trust = try #require(AntigravityTrust(rows: shown))
         #expect(trust.folder == "/work/a-long-folder-name-that-goes-on/over-two-lines/shop")
         #expect(trust.yes.label == "Yes, I trust this folder" && trust.current == trust.yes.number)
-        let ask = try #require(ask(Self.trust))
+        let ask = try #require(asked(Self.trust))
         #expect(ask.title == AntigravityTrust.asks && !ask.isPermission && !ask.takesWords && ask.details.isEmpty)
         #expect(ask.options.map(\.label) == ["Yes, I trust this folder", "No, exit"])
         #expect(AntigravityTrust(rows: Self.command) == nil)
@@ -455,14 +455,14 @@ import Testing
     // MARK: Its questions
 
     @Test func oneAnswer() throws {
-        let ask = try #require(ask(Self.question))
+        let ask = try #require(asked(Self.question))
         #expect(ask.title == "Which color do you want?" && !ask.picksSeveral && !ask.isPermission)
         #expect(ask.options.filter(\.submits).map(\.label) == ["Blue", "Green", "Red"] && ask.ownWords?.number == 4)
         #expect(AIScreen.read(Self.question, by: .antigravity).keys.contains { $0.label == "Skip" && $0.leaves })
     }
 
     @Test func severalAnswers() throws {
-        let ask = try #require(ask(Self.several)), third = try #require(self.ask(Self.severalThird))
+        let ask = try #require(asked(Self.several)), third = try #require(asked(Self.severalThird))
         #expect(ask.title == "Which sizes should the shop sell this winter, given that the big ones take twice the room in the store?")
         #expect(ask.picksSeveral && ask.options.map(\.ticked) == [true, false, false, nil] && ask.current == 1)
         #expect(third.options.map(\.ticked) == [true, false, true, nil] && third.current == 3)
@@ -476,10 +476,10 @@ import Testing
     }
 
     @Test func aCommandAndATool() throws {
-        let command = try #require(ask(Self.command))
+        let command = try #require(asked(Self.command))
         #expect(command.isPermission && command.runs && command.subject == "touch made.txt" && command.allow?.number == 1 && command.refuse?.number == 4)
         #expect(command.alsoAllow.map(\.number) == [2, 3] && command.alsoAllow[1].label.hasSuffix(", from now on"))
-        let tool = try #require(ask(Self.tool))
+        let tool = try #require(asked(Self.tool))
         #expect(tool.question == "Antigravity wants to use the browser" && tool.subject == "tabs_list" && tool.isPlain && tool.yes == "Yes, do it")
         #expect(tool.allow?.number == 1 && tool.alsoAllow.map(\.label) == ["Yes, and always allow this tool in this conversation", "Yes, and always allow this tool, from now on"])
     }
