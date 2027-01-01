@@ -209,3 +209,22 @@ struct QuietCommandsTests {
         #expect(AnswerWords.plain(["```\nls\n```"]) == nil)
     }
 }
+
+@Suite struct WhereANewsLeadsTests {
+    private let here = UUID(), work = UUID()
+    private func item(_ chat: UUID, _ asking: Bool, _ window: UUID) -> BarNews.Item { .init(chat: chat, window: window, profile: window == here ? "me" : "work", asking: asking) }
+
+    /// A profile that says "needs you" leads to the chat that does, not to the one its window was left on.
+    @Test func aProfileLeadsToTheChatThatAsks() {
+        var news = BarNews()
+        let done = UUID(), asks = UUID(), later = UUID()
+        news.look([item(asks, true, work)], from: .init(front: here), at: 0)
+        news.look([item(asks, true, work), item(done, false, work)], from: .init(front: here), at: 1)
+        #expect(news.chat(in: work) == asks)
+        news.look([item(asks, true, work), item(done, false, work), item(later, true, work)], from: .init(front: here), at: 2)
+        #expect(news.chat(in: work) == later)
+        news.look([item(done, false, work)], from: .init(front: here), at: 3)
+        #expect(news.chat(in: work) == done)
+        #expect(news.chat(in: here) == nil)
+    }
+}

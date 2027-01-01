@@ -316,7 +316,11 @@ private struct ProfileChats: View {
                 if group.id == model.news.home, model.news.inShannon {
                     Text("You’re here").font(Look.label).foregroundStyle(.look(Look.muted)).padding(.trailing, 10)
                 } else {
-                    Button("Open") { MenuBarCircle.shared.close(); model.go(toWindow: window) }.buttonStyle(.look(.quiet, height: 28))
+                    Button("Open") {
+                        MenuBarCircle.shared.close()
+                        // What its picture's ring says: the chat that needs you, or the one that's done.
+                        if let chat = (group.chats(.asking) + group.chats(.done)).first { model.go(toChat: chat.id) } else { model.go(toWindow: window) }
+                    }.buttonStyle(.look(.quiet, height: 28))
                 }
             }
             .padding(.leading, 12).padding(.trailing, 6)

@@ -134,7 +134,7 @@ struct OtherProfiles: View {
 
         var body: some View {
             let name = AtlastHost.profileName(neighbor.id) ?? model.atlast(neighbor.window).homeProfileName
-            Button { model.go(toWindow: neighbor.window) } label: {
+            Button { model.go(to: neighbor) } label: {
                 HStack(spacing: 8 * scale) {
                     RingPicture(profile: neighbor.id, ring: neighbor.state?.mode, size: 24 * scale)
                     Text(name).font(.system(size: 13 * scale)).foregroundStyle(.look(Look.text)).lineLimit(1)
@@ -167,7 +167,7 @@ struct OtherProfileTiles: View {
     var body: some View {
         ForEach(OtherProfiles.shown(model, besides: windowID).filter { $0.state != nil }) { neighbor in
             let name = AtlastHost.profileName(neighbor.id) ?? ""
-            Button { model.go(toWindow: neighbor.window) } label: {
+            Button { model.go(to: neighbor) } label: {
                 RingPicture(profile: neighbor.id, ring: neighbor.state?.mode, size: box < 32 ? 24 : 28).frame(width: box, height: box).contentShape(.rect)
             }
             .buttonStyle(.pointer)
