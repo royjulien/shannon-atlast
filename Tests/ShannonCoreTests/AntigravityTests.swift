@@ -387,7 +387,7 @@ import Testing
 
     @Test func colorsAreTheTerminalsOwn() {
         #expect(AntigravityStart(onScreen: Self.colors) == .colors)
-        #expect(ask(Self.colors) == nil)
+        #expect(asked(Self.colors) == nil)
     }
 
     @Test func itsTermsAreReadWhole() throws {
@@ -396,7 +396,7 @@ import Testing
             #expect(terms.warning.hasPrefix("AI coding agents are known") && terms.warning.hasSuffix("taken by the agent."))
             #expect(terms.statement == "Yes, I agree to help improve Antigravity CLI by allowing Google to collect and use my Interactions data, subject to the Google Antigravity CLI Terms of Service and Google Privacy Policy. I understand I can choose to opt out later whenever I want via my settings.")
             #expect(!terms.shares && terms.choices.map(\.sharing) == [false, true])
-            #expect(ask(screen) == nil) // never a list to pick from
+            #expect(asked(screen) == nil) // never a list to pick from
             #expect(AIProvider.antigravity.question(onScreen: screen) == AntigravityStart.asks)
         }
         // As Chat gets it: the box alone.
@@ -467,12 +467,12 @@ import Testing
         #expect(ask.picksSeveral && ask.options.map(\.ticked) == [true, false, false, nil] && ask.current == 1)
         #expect(third.options.map(\.ticked) == [true, false, true, nil] && third.current == 3)
         #expect(ask.isSame(as: third)) // what's ticked doesn't make it another question
-        #expect(self.ask(Self.onWriteIn)?.ownWords?.number == self.ask(Self.onWriteIn)?.current)
+        #expect(asked(Self.onWriteIn)?.ownWords?.number == asked(Self.onWriteIn)?.current)
     }
 
     @Test func itsPlaceForYourWords() {
         #expect(AIScreen.antigravityWrites(Self.writing) && !AIScreen.antigravityWrites(Self.onWriteIn))
-        #expect(ask(Self.writing)?.options.count == 4)
+        #expect(asked(Self.writing)?.options.count == 4)
     }
 
     @Test func aCommandAndATool() throws {
