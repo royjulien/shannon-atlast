@@ -40,7 +40,7 @@ If Claude wants to know first whether you trust the folder, start a chat on this
 ## Good to know
 
 - You need to be signed in with your plan. A key doesn't open the cloud.
-- Grok and Gemini have no **Cloud** here.
+- Grok and Antigravity have no **Cloud** here.
 - Codex takes images with a message, and no other files. Claude takes files on its page only.
 - Quit Shannon while Codex works in the cloud, and the answer is there when you open it again. If your Mac sleeps or loses its connection, the chat says so: ask Codex how far it is.
 - Shannon can't see when Claude is done in the cloud, so it can't tell you.

@@ -44,7 +44,7 @@ A plugin can run commands on your Mac. Only add a marketplace from people you tr
 ## Good to know
 
 - These are Claude Code's own plugins. One you add here also works in Claude Code in any other terminal, and the other way around.
-- Codex, Grok and Gemini don't use them.
+- Codex, Grok and Antigravity don't use them.
 - If a project turned a plugin on, you can't change it here. Use `/plugin` in a chat of that project.
 - Plugins that come with Claude Code itself aren't listed.
 - The list shows the first 30. Search to find the others.

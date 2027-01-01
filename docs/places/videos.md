@@ -3,7 +3,7 @@ title: Videos
 description: Every video your chats made, by project or by chat. Play one, drag it out, or go back to the chat that made it.
 ---
 
-Ask an AI for a video and it ends up in some folder. After a few chats, nobody knows where. Videos finds them all and shows them in one place. It works with Claude, Codex, Grok and Gemini.
+Ask an AI for a video and it ends up in some folder. After a few chats, nobody knows where. Videos finds them all and shows them in one place. It works with Claude, Codex, Grok and Antigravity.
 
 ## Open Videos
 

@@ -21,9 +21,11 @@ Shannon Atlast has no account, no ads and no tracking. There's no Shannon server
 | Your iPhone is connected and you're away from its Wi-Fi *(next version)* | Apple, in your own iCloud | Your chats, locked with a key that only your iPhone and your Mac have |
 | A chat needs you or is done, and your iPhone wants to know *(next version)* | Apple, in your own iCloud | That one needs you or is done. Its name and its question go beside it, locked with that same key |
 | You open Settings, until the iPhone app is in the App Store *(next version)* | Apple | A question if it's there yet in your country |
-| You press **Install** for an AI | The maker of that AI. For Gemini, also nodejs.org and npm | A download |
+| You press **Install** for an AI | The maker of that AI. For Gemini CLI, also nodejs.org and npm | A download |
 
 The first line is the big one. What you tell an AI goes to its maker, as it does in the AI's own app. Your plan and your settings there decide what they do with it.
+
+Antigravity asks you about this the first time: **Can Google use your chats to improve Antigravity?** Shannon shows you Google's own words and picks nothing for you *(next version)*. See [its first start](../ai/questions.md#antigravitys-first-start).
 
 ### Text that goes to Claude without you typing it
 
@@ -79,7 +81,7 @@ Everything stays on your Mac, and what your iPhone shows is a copy.
 | Cookies and sign-ins | macOS's own store for web pages, one per profile |
 | History, bookmarks, open tabs, form entries | Files in your Library folder |
 | Your windows, projects and the names of your chats | A file in your Library folder |
-| Your chats | In the AI's own files. Shannon only reads them. For Codex, Grok and Gemini it keeps a copy, to show them faster |
+| Your chats | In the AI's own files. Shannon only reads them. For Codex, Grok, Antigravity and Gemini it keeps a copy, to show them faster |
 | An API key you added | A file only you can read. It isn't in the keychain |
 | Messages you wrote and didn't send | A file in your Library folder. The last 30 from closed chats stay in it |
 | What you copied | In memory: the last 50 things. Gone when you quit |
@@ -103,8 +105,9 @@ Go to **Settings › Privacy**, pick a profile, and press **Clear**. See [Settin
 You may want to know, before you let an app do this much:
 
 - It opens a terminal with your own shell for each chat, and starts your AI's app in it.
-- It reads the chats of Claude Code, Codex, Grok and Gemini on your Mac, to show them. It never changes them.
+- It reads the chats of Claude Code, Codex, Grok, Antigravity and Gemini on your Mac, to show them. It never changes them.
 - It adds its browser to Claude Code's settings when it opens, under the name `atlast`. It copies your `~/.claude.json` first if it has to write in it itself.
+- It adds it to Antigravity's settings too, under the same name, once you add Antigravity in **Settings › AI** *(next version)*.
 - It runs your [routines](../places/scheduled.md) on time, while it's open.
 - It runs `git` and GitHub's `gh` while the right panel is open, to show your changes. They only look, until you press a button there. It also runs `gh` before it asks you for a star.
 - It copies from Chrome only when you ask, and macOS asks you for Chrome's key first. Chrome's own files are never changed. In a profile that came from Chrome, Shannon also lists the sites Chrome has passwords for.
