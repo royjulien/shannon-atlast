@@ -5,7 +5,7 @@ description: Your AI opens its own tabs in Shannon's browser. Watch it work, tak
 
 Your AI in Shannon Atlast has a browser: the same one you use. It opens its own tabs, clicks, types and reads, while you go on in yours. You can watch it, stop it, or take a page over whenever you want.
 
-Claude, Codex and Grok can do this. Gemini can't yet.
+Claude, Codex, Grok and Antigravity can all do this.
 
 ## Ask it to use the web
 
@@ -19,7 +19,7 @@ The first time in a project, it asks which of your browser profiles to use. That
 
 ## See its tabs
 
-Your AI's tabs sit to the right of your own tabs, in one button per chat: a circle, the icons of the sites and a number. The logo in the circle says which AI it is: Claude, Codex or Grok. The circle is orange while it works and blue when it's done.
+Your AI's tabs sit to the right of your own tabs, in one button per chat: a circle, the icons of the sites and a number. The logo in the circle says which AI it is: Claude, Codex, Grok or Antigravity. The circle is orange while it works and blue when it's done.
 
 - Point at the button. You get a list of its tabs, and what it does in each one.
 - Click the button. All its tabs show at once, as small live pictures. Click one to watch it. **Back to your page** takes you back.
@@ -92,7 +92,7 @@ It must ask you:
 - before it opens a file from your Mac that isn't in its project
 - before it adds a job that runs again and again
 
-It's also told to come to you for sign-ins, codes, captchas, payments and unclear choices. Claude may ask before it uses the browser too, depending on the mode the chat is in: see [Questions](../ai/questions.md).
+It's also told to come to you for sign-ins, codes, captchas, payments and unclear choices. Claude may ask before it uses the browser too, depending on the mode the chat is in. Antigravity asks before each new kind of step, like a click or a picture of the page, until you pick the answer that always allows it. See [Questions](../ai/questions.md).
 
 ## Good to know
 

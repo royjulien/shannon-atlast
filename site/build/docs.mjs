@@ -250,7 +250,7 @@ es('build/docs.css', 'public/docs/docs.css')
 es('build/docs.client.js', 'public/docs/docs.js')
 
 const line1 = p => `- [${p.title}](${HOME}docs/${p.md}): ${p.about}`
-fs.writeFileSync('public/llms.txt', `# Shannon Atlast\n\n> A free Mac app: a chat and terminal for Claude, ChatGPT, Grok and Gemini, with a full browser with profiles built in. Each project browses signed in to its own accounts.\n\n${ahead ? `These pages describe the next version. What ${released}, today's download, can't do yet is marked (next version).\n\n` : ''}Everything in one file: ${HOME}llms-full.txt\n\n` + plan.groups.map(g => `## ${g.title}\n\n${pages.filter(p => p.group === g.title).map(line1).join('\n')}`).join('\n\n') + '\n')
+fs.writeFileSync('public/llms.txt', `# Shannon Atlast\n\n> A free Mac app: a chat and terminal for Claude, Codex, Grok and Antigravity, with a full browser with profiles built in. Each project browses signed in to its own accounts.\n\n${ahead ? `These pages describe the next version. What ${released}, today's download, can't do yet is marked (next version).\n\n` : ''}Everything in one file: ${HOME}llms-full.txt\n\n` + plan.groups.map(g => `## ${g.title}\n\n${pages.filter(p => p.group === g.title).map(line1).join('\n')}`).join('\n\n') + '\n')
 fs.writeFileSync('public/llms-full.txt', pages.filter(p => !p.home).map(p => fs.readFileSync(path.join(to, p.md), 'utf8').trim()).join('\n\n---\n\n') + '\n')
 fs.writeFileSync('public/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['', ...pages.map(p => 'docs/' + p.dir)].map(u => `<url><loc>${HOME}${u}</loc></url>`).join('\n')}\n</urlset>\n`)
 // A page that isn't there. It can be asked for at any depth, so its links start from the top.

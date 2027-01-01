@@ -37,8 +37,8 @@ It's built on Safari's engine. If a site works in Safari, it should work here.
 | What you can't do | Instead |
 | --- | --- |
 | Use 2 accounts of the same AI | One sign-in for each AI. Accounts on websites are another thing: have as many as you like, with [profiles](../browser/profiles.md) |
-| Sign in to Gemini with a personal Google account | Use a key from aistudio.google.com |
-| Let Gemini use the browser | Use Claude, Codex or Grok for work on the web |
+| See how much of your plan is left in a Grok or Antigravity chat | Look in their own apps, or on their sites |
+| Use Gemini CLI with a personal Google account | Use Antigravity. Google moved those accounts there |
 | Move a chat from one AI to another | Start the other AI in the same project and [tell it where you were](../recipes/switch-at-the-limit.md) |
 | Reopen a chat you closed, with a button | `claude --resume` in a terminal gets a Claude chat back: see [Sessions](../window/sessions.md#close-one-and-find-it-back) |
 | Change a message that waits its turn, or take it back | Send another one that says what changed |

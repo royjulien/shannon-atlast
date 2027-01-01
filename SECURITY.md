@@ -35,7 +35,8 @@ Useful context if you are assessing risk.
   your folder paths and your prompts. It is only read, never modified. Each transcript is read once
   in full to total its token usage. Pointing at a subagent reads its transcript (`<session>/subagents/agent-<id>.jsonl`) while the popover is open.
 - The chats of the other AIs that run in its tabs: Codex's (`~/.codex/sessions/`, `archived_sessions/`, `config.toml` and
-  its list of models), Grok's (`~/.grok/sessions/` and its list of models) and Gemini's (`~/.gemini/tmp/` and `settings.json`).
+  its list of models), Grok's (`~/.grok/sessions/` and its list of models), Antigravity's (`~/.gemini/antigravity-cli/`, and
+  `~/.gemini/config/mcp_config.json` for whether Shannon's browser is in it) and Gemini's (`~/.gemini/tmp/` and `settings.json`).
   Only read, never modified.
 - For Library, Design and Scheduled: every Claude Code transcript under `<claude-config>/projects/`, read in the
   background when one of those opens (only what was added since the last time). Shannon keeps only the calls
@@ -70,7 +71,7 @@ Useful context if you are assessing risk.
   held in memory until you answer the offer to keep it. The code on the back of a card isn't read, only whether it's filled in.
 - An API key you add in Settings › AI, in `~/Library/Application Support/Shannon/keys/`, a file only your account can read.
   It isn't in the keychain: the shell that starts the AI reads it from there.
-- Copies of your ChatGPT, Grok and Gemini chats, in `~/Library/Caches/Shannon/`, so Chat can show them.
+- Copies of your Codex, Grok, Antigravity and Gemini chats, in `~/Library/Caches/Shannon/`, so Chat can show them.
 - What the app was doing when it froze, in `~/Library/Logs/Shannon/`, the last 10 kept. It's sent to nobody.
 - The list of ad servers, `adservers.txt`, in the browser's folder.
 - `load-failures.log` in the same folder: for a page that didn't load, the site's name, the error and the time;
@@ -83,6 +84,9 @@ Useful context if you are assessing risk.
   server named `atlast` (`claude mcp add --scope user`, or the same entry in `~/.claude.json`, after saving a
   copy as `.claude.json.atlast-backup`), and updates the path if the app moves. The same entry goes into
   Claude desktop's settings only when you turn that on in Settings.
+- **Antigravity's tools**, once you add Antigravity in Settings › AI: the same `atlast` entry in `~/.gemini/config/mcp_config.json`, with
+  Antigravity's own command (`agy mcp add`). **Stop Using It Here** removes it (`agy mcp remove`).
+- What your AIs asked each other in linked chats, and the answers, in `linked.json` next to the layout file.
 - Its layout file, `~/Library/Application Support/Shannon/layout.json`: window
   frames, group names and colors, tab names, working folders, and the id, title and
   command-line flags and folder of Claude sessions so they can be resumed, and the
@@ -128,7 +132,8 @@ Useful context if you are assessing risk.
   `. <script>` is typed into a terminal below Claude. When it ends (or is still running
   after 20 s), Shannon types into that Claude session how it went, with the output and
   the log's path, and presses Return.
-- When you press **Install** for an AI: its maker's own installer or download. Codex and Grok come from their makers; Gemini
+- When you press **Install** for an AI: its maker's own installer or download. Codex, Grok and Antigravity come from their makers (Antigravity's file is
+  checked against the SHA-512 sum Google gives for it); Gemini
   needs Node.js, from nodejs.org, and comes from npm. They go in `~/Library/Application Support/Shannon/ai/` or where the
   installer puts them.
 - The app a file or link belongs to, when you click its name in a chat or a terminal. Shannon asks first for apps, for files that
@@ -149,7 +154,7 @@ Useful context if you are assessing risk.
   panel. `/context` is a local command: it sends no prompt and leaves no session behind,
   though Claude starts your MCP servers to count their tools.
 - `claude -p … /usage`, now and then while a Claude chat is on screen, for the line that shows how much of your plan is used.
-  `/usage` is a local command too: no message is sent. Settings › Chat turns the line off. For ChatGPT the numbers come from
+  `/usage` is a local command too: no message is sent. Settings › Chat turns the line off. For Codex the numbers come from
   Codex's own chat files.
 - `claude -p --model haiku --no-session-persistence …`, with no tools, when you press **Write It for Me** on a new pull request:
   through your own Claude Code, and counted toward your usage: the names of the changed files, up to about

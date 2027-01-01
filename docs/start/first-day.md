@@ -5,7 +5,7 @@ description: From opening the app to two AIs working at the same time, each sign
 
 At the end of this page, two AIs work for you at the same time. One is signed in to your personal account, the other to your work account, and they never mix.
 
-You need Shannon ([install it](install.md) first), a Claude or ChatGPT plan, and one website where you have two accounts. This page uses Gmail. Any site works.
+You need Shannon ([install it](install.md) first), an AI you already use, like Claude or Codex, and one website where you have two accounts. This page uses Gmail. Any site works.
 
 ## Step 1: Sign in to your AI
 
@@ -112,7 +112,7 @@ You only see the tabs of the profile you're in. To see the other AI's tabs, clic
 
 ## Good to know
 
-- Gemini can chat, but it can't use the browser yet. For this page, use Claude, Codex or Grok.
+- Antigravity asks before each thing it does in the browser, until you tell it to always allow that. Claude and Codex ask less.
 - Every chat at work uses up some of your plan. [Usage](../ai/usage.md) shows how much is left.
 - Two chats can also work in the same project. They share its account.
 

@@ -92,17 +92,18 @@ Right-click a command to **Run** it, **Type Without Running**, **Edit…**, **Mo
 
 ### Your AIs
 
-One line for each AI: Claude, Codex, Grok and Gemini. The button is the next step to take.
+One line for each AI: Claude, Codex, Grok and Antigravity. The button is the next step to take.
 
 | Button | What it does |
 | --- | --- |
 | **Install** | Puts the AI's own app on your Mac |
 | **Sign in** | Opens its sign-in page in Shannon's browser |
-| **Add a key** | Gemini only. It works with an API key |
 | **Use it here** | The AI is on your Mac already. This adds it to Shannon |
 | **Ready** | Nothing to do |
 
-The `⋯` menu has **Sign In Again**, **Use an API Key…**, **Remove the API Key**, **Sign Out** and **Stop Using It Here**. You only see the ones that fit. See [Which AI](../ai/which-ai.md).
+The `⋯` menu has **Sign In Again**, **Use an API Key…**, **Remove the API Key**, **Sign Out** and **Stop Using It Here**. You only see the ones that fit.
+
+Gemini has a line too if you already use it, with **Add a key**. See [Which AI](../ai/which-ai.md#gemini).
 
 ### New sessions
 

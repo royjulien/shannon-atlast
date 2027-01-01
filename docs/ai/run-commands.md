@@ -3,7 +3,7 @@ title: Run a command for your AI
 description: When your AI gives you a command, one click runs it and tells your AI how it went.
 ---
 
-Your AI sometimes says "run this in your terminal". You don't have to copy anything. Click **Run in terminal**, and your AI hears how it went. This works with Claude, Codex, Grok and Gemini.
+Your AI sometimes says "run this in your terminal". You don't have to copy anything. Click **Run in terminal**, and your AI hears how it went. This works with Claude, Codex, Grok and Antigravity.
 
 ![The command runs under the chat](../images/run.webp)
 
