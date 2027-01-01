@@ -111,6 +111,7 @@ private struct OneChat: View {
         case .sent: profile.map { "Sent. \(name) goes on in \($0). You stay here." } ?? "Sent. \(name) goes on."
         case .stopped: "Stopped. \(name) hears about it."
         case .kept: "OK. It goes on."
+        case .notStarted: "OK. It didn’t start."
         }
         return Text(words).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
     }

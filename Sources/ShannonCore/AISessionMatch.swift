@@ -4,6 +4,11 @@ import Foundation
 /// how it was started, when, and in which folder. Two of one AI in one folder must never share a file:
 /// the chat would show the other conversation, and its model and effort.
 public enum AISessionMatch {
+    /// Whether a file an AI has open can say which conversation is its own: a session's text, or Antigravity's database of one.
+    public static func mayBeSession(_ path: String) -> Bool {
+        path.hasSuffix(".jsonl") || path.hasSuffix(".json") || (path.hasSuffix(".db") && path.contains("/.gemini/antigravity-cli/conversations/"))
+    }
+
     /// The session a command line resumes, by id: `codex resume <id>`, `grok -r <id>`, `gemini --resume <id>`.
     /// Nil for a new session, or one resumed without an id (`codex resume --last`, a picker).
     public static func resumed(_ ai: AIProvider, arguments: [String]) -> String? {
@@ -57,7 +62,7 @@ public enum AISessionMatch {
     /// what comes before the AI's own program is left out.)
     public static func command(_ arguments: [String]) -> String? {
         // (Started again by its name: the folder has its version in it, gone after an update.)
-        if let own = arguments.first, AIProvider.isAntigravity(own) { return (["agy"] + arguments.dropFirst()).map(AgentSessionRef.shellQuote).joined(separator: " ") }
+        if let own = arguments.first, own == "antigravity" || AIProvider.isAntigravity(own) { return (["agy"] + arguments.dropFirst()).map(AgentSessionRef.shellQuote).joined(separator: " ") }
         let programs = AIProvider.allCases.flatMap(\.programs)
         guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "")) }) else { return nil }
         return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")

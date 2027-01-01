@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ShannonCore
 
 /// libproc helpers to learn what a shell is doing without shell integration.
 enum ProcessInspector {
@@ -20,7 +21,7 @@ enum ProcessInspector {
                 let path = withUnsafePointer(to: &info.pvip.vip_path) {
                     $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
                 }
-                if path.hasSuffix(".jsonl") || path.hasSuffix(".json") { out.insert(path) }
+                if AISessionMatch.mayBeSession(path) { out.insert(path) }
             }
         }
         return out
@@ -124,6 +125,13 @@ enum ProcessInspector {
         return started.isEmpty ? name : started
     }
 
+    /// The file a process runs, as the kernel knows it: `arguments` has only its name.
+    static func executable(of pid: pid_t) -> String? {
+        var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard pid > 0, proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
+        return String(cString: buf)
+    }
+
     /// Process group currently in the foreground of the pty (the running command).
     static func foregroundGroup(ptyFD: Int32) -> pid_t? {
         guard ptyFD >= 0 else { return nil }
@@ -200,7 +208,7 @@ enum ProcessInspector {
         let pgid = getpgid(leader)
         // Newest by start time, not by pid: pids wrap around.
         return pids.prefix(Int(n))
-            .filter { $0 > 0 && getpgid($0) == pgid }
+            .filter { $0 > 0 && getpgid($0) == pgid && name(of: $0) != "atlast-mcp" } // ours, for the browser: not what it does
             .compactMap { pid in startTime(of: pid).map { (pid, $0) } }
             .max { $0.1 < $1.1 }?.0
     }

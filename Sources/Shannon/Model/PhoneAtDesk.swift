@@ -245,7 +245,9 @@ final class PhoneAtDesk {
                     return problem(Self.gone)
                 }
             case .stuck(let command): if option == 0 { CommandWatch.shared.stop(command) } else { CommandWatch.shared.keepWaiting(for: command) }
+            case .screen(let ask?) where ask.title == AntigravityTrust.asks && option == -1: model.putOff[chat] = ask.title
             case .screen(let ask):
+                let label = ask?.title == AntigravityTrust.asks ? ask?.options.first { $0.number == option }?.label : label
                 guard let ask, let picked = ask.options.first(where: { $0.number == option && $0.label == label }),
                       await model.pick(picked, from: ask.current, seen: ask, in: chat) else {
                     questions[chat]?.answeredAt = nil
@@ -722,6 +724,9 @@ final class PhoneAtDesk {
         guard let ask = open.ask else {
             let text = open.text.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             return Asked(id: id, source: .screen(nil), shown: .init(id: id, title: "\(open.ai.name) is asking something", code: String(text.prefix(4000)), onMac: true))
+        }
+        if ask.title == AntigravityTrust.asks, let yes = ask.options.first(where: { $0.label.hasPrefix("Yes") }) {
+            return Asked(id: id, source: .screen(ask), shown: .init(id: id, title: ask.title, more: ask.note, options: [.init(id: yes.number, label: AntigravityTrust.yesWords), .init(id: -1, label: AntigravityTrust.noWords)]))
         }
         // Several fit: from here you write them.
         if ask.picksSeveral {

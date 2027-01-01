@@ -86,20 +86,21 @@ final class OtherAIWatcher {
         if let plan = reading.mirror.plan { PlanWatch.shared.note(which, plan) }
         // Working, as its screen says ("esc to interrupt"), or with a turn its file hasn't closed yet.
         let rows = screen()
-        let working = Self.working(rows, ai)
+        let working = Self.working(rows, ai), ask = ai.flatMap { Self.asking($0, rows) }
         if working { quietSince = nil }
         else if !catchingUp, reading.mirror.turnOpen || reading.mirror.hasPending {
             // Its screen says it's done: a turn its file never closes (Grok, Gemini) ends here, a moment later.
-            let ends = reading.mirror.turnOpen && !reading.mirror.isUnderway(since: started)
+            // One that waits for your answer isn't done.
+            let ends = ask == nil && reading.mirror.turnOpen && !reading.mirror.isUnderway(since: started)
             if quietSince == nil { quietSince = Date() }
             if let quiet = quietSince, Date().timeIntervalSince(quiet) > 1.5,
                Date().timeIntervalSince(reading.mirror.lastActivity ?? .distantPast) > 1.5, ends || reading.mirror.hasPending {
-                reading.write(ends ? reading.mirror.finishTurn() : reading.mirror.flush(at: Date()), to: mirrorURL)
+                reading.write(ends ? reading.mirror.finishTurn(stopped: ai == .antigravity && AIScreen.antigravityStopped(rows)) : reading.mirror.flush(at: Date()), to: mirrorURL)
             }
         }
         var status: AgentStatus = working || reading.mirror.turnOpen ? .busy : .idle
         var waitingFor: String?
-        if let ai, let ask = Self.asking(ai, rows) { status = .waiting; waitingFor = ask }
+        if let ask { status = .waiting; waitingFor = ask }
         var notices = ai.map { AIScreen.notices(rows, by: $0) } ?? []
         // In the conversation, once there is one; before that, Chat shows them on their own.
         let talking = mirrorURL != nil && reading.prompts > 0
@@ -184,7 +185,9 @@ final class OtherAIWatcher {
     nonisolated static func process(inGroup pgid: pid_t) -> (pid_t, AIProvider)? {
         for candidate in [pgid] + ProcessInspector.children(of: pgid) {
             let args = ProcessInspector.arguments(of: candidate) ?? []
-            if let program = args.first, AIProvider.isAntigravity(program) { return (candidate, .antigravity) }
+            if args.first == "antigravity", ProcessInspector.executable(of: candidate).map(AIProvider.isAntigravity) == true {
+                return (candidate, .antigravity)
+            }
             let line = args.prefix(3).map { ($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "") }.joined(separator: " ")
             if let ai = AIProvider.of(command: line), ai != .claude { return (candidate, ai) }
         }

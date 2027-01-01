@@ -304,7 +304,7 @@ struct ReaderView: View {
                     SeveralBox(ask: ask, words: model.typedAnswer(to: ask, in: paneID), leave: Self.leave(dialog, ask), press: { press($0, dialog) },
                                tick: { model.tick($0, seen: ask, in: paneID) }) { model.sendTicked(ask, in: paneID); focusRequest += 1 }
                 } else if let dialog, let ask = simpleAsk {
-                    if ask.isPermission, ask.runs { CommandBox(ask: ask) { pick($0, from: ask.current) } }
+                    if ask.isPlain { CommandBox(ask: ask) { pick($0, from: ask.current) } }
                     else { ChoiceBox(ask: ask, words: model.typedAnswer(to: ask, in: paneID), leave: Self.leave(dialog, ask), press: { press($0, dialog) },
                                    send: { model.sendTypedAnswer(to: ask, in: paneID); focusRequest += 1 }) { pick($0, from: ask.current) } }
                 } else if let dialog {

@@ -87,7 +87,7 @@ extension AIMirror {
     /// "A1: Green\nA2: Today", as Claude Code writes your answers.
     static func antigravityAnswers(_ output: String, to asked: [String]) -> String {
         let answers = output.split(separator: "\n").reduce(into: [(Int, String)]()) { list, line in
-            if let m = line.wholeMatch(of: /A(\d+): (.*)/), let n = Int(m.1) { list.append((n, String(m.2))) } else if !list.isEmpty { list[list.count - 1].1 += "\n" + line }
+            if let m = line.wholeMatch(of: /A(\d+): (.*)/), let n = Int(m.1) { list.append((n, m.2 == "User Skipped" ? "Skipped" : String(m.2))) } else if !list.isEmpty { list[list.count - 1].1 += "\n" + line }
         }
         let said = answers.compactMap { n, answer in asked.indices.contains(n - 1) ? "\"\(asked[n - 1])\"=\"\(answer)\"" : nil }
         return said.isEmpty ? output : said.joined(separator: ", ")

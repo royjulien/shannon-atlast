@@ -827,7 +827,9 @@ public struct AIMirror: Sendable {
     // MARK: Turns its file doesn't end
 
     /// The AI stopped working (its screen no longer says so) with a turn its file left open.
-    public mutating func finishTurn(at time: Date = Date()) -> [String] { gaveUp(at: time) + endTurn(at: time) }
+    public mutating func finishTurn(at time: Date = Date(), stopped: Bool = false) -> [String] {
+        stopped && turnOpen ? [stoppedLine(at: time)] + endTurn(at: time) : gaveUp(at: time) + endTurn(at: time)
+    }
 
     /// Its file says it's still at it, whatever its screen shows: ChatGPT writes down when each task begins and ends, and
     /// its screen stops saying "esc to interrupt" for minutes once it has told you something along the way. Taken as done,

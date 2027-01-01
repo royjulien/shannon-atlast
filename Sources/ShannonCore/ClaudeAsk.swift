@@ -23,6 +23,10 @@ public struct ClaudeAsk: Equatable, Sendable {
     public let current: Int
 
     public var isPermission: Bool { allow != nil && refuse != nil }
+    /// Another AI asks to use a tool (Shannon's browser, another app), `subject`.
+    public var usesTool: Bool { fromAnother && isPermission && !runs && subject != nil }
+    /// A yes or no said in full here: a command, or a tool.
+    public var isPlain: Bool { isPermission && (runs || usesTool) }
     /// Several can be ticked, then sent together.
     public var picksSeveral: Bool { options.contains { $0.ticked != nil } }
     /// The other ways to say yes: not asking again, another mode.
@@ -45,6 +49,7 @@ public struct ClaudeAsk: Equatable, Sendable {
         guard isPermission else { return title }
         if let purpose { return purpose + "?" }
         guard let subject, let wants = title.range(of: " wants to ") else { return title }
+        if usesTool { return title }
         // A command nobody explained: its own first word says little, so it's shown under the question instead.
         if runs { return title[..<wants.lowerBound] + " wants to run a command" }
         let verb = title[wants.upperBound...]
@@ -57,7 +62,7 @@ public struct ClaudeAsk: Equatable, Sendable {
     /// What the yes says: the question again when it's short, so the button repeats it.
     public var yes: String {
         if let purpose, purpose.count <= 26 { return purpose }
-        guard purpose == nil, !runs, let wants = title.range(of: " wants to "), subject != nil else { return "Yes, do it" }
+        guard purpose == nil, !isPlain, let wants = title.range(of: " wants to "), subject != nil else { return "Yes, do it" }
         let verb = title[wants.upperBound...]
         return verb.count > 12 ? "Yes, do it" : "\(verb.prefix(1).uppercased())\(verb.dropFirst()) it"
     }
@@ -229,6 +234,11 @@ public struct ClaudeAsk: Equatable, Sendable {
             let command = ([String(asked[from].dropFirst("Requesting permission for:".count))] + asked[(from + 1)..<max(from + 1, to)]).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             let over = blocks[..<i].map { $0.joined(separator: " ") }.joined(separator: "\n\n").nonEmpty
             if !command.isEmpty { return (yes, no, "\(ai.name) wants to run", command, over, nil, true) }
+        }
+        // "atlast/tabs_list", and whether it may: whose tool it is, then which.
+        if yes != nil, no != nil, blocks.count > 1, blocks.last == ["Allow calling this tool?"], let m = blocks[blocks.count - 2].joined().wholeMatch(of: /([^\/\s]+)\/(\S+)/) {
+            let over = blocks.dropLast(2).map { $0.joined(separator: " ") }.joined(separator: "\n\n").nonEmpty
+            return (yes, no, "\(ai.name) wants to use " + (m.1 == "atlast" ? "the browser" : String(m.1)), String(m.2), over, nil, false)
         }
         var title = "\(ai.name) is asking you something"
         // A question is the first thing in its box; what it needs a yes for comes before it asks.

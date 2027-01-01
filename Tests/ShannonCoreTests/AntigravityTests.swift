@@ -480,8 +480,8 @@ import Testing
         #expect(command.isPermission && command.runs && command.subject == "touch made.txt" && command.allow?.number == 1 && command.refuse?.number == 4)
         #expect(command.alsoAllow.map(\.number) == [2, 3] && command.alsoAllow[1].label.hasSuffix(", from now on"))
         let tool = try #require(ask(Self.tool))
-        #expect(tool.title == "Allow calling this tool?" && tool.note == "atlast/tabs_list" && tool.isPermission)
-        #expect(tool.allow?.number == 1 && tool.alsoAllow.map(\.number) == [2, 3])
+        #expect(tool.question == "Antigravity wants to use the browser" && tool.subject == "tabs_list" && tool.isPlain && tool.yes == "Yes, do it")
+        #expect(tool.allow?.number == 1 && tool.alsoAllow.map(\.label) == ["Yes, and always allow this tool in this conversation", "Yes, and always allow this tool, from now on"])
     }
 
     @Test func itsField() {
@@ -489,6 +489,16 @@ import Testing
         #expect(AIScreen.read(Self.typing, by: .antigravity).state == .field) // what completes a command is no question
         #expect(AIScreen.read(Self.models, by: .antigravity).state == .question)
         #expect(AIProvider.antigravity.permissionOnScreen(Self.field) == "default")
+    }
+
+    /// Only its screen says you stopped it: Chat says so in the turn, not once more over the message field.
+    @Test func stopped() {
+        let rule = String(repeating: "─", count: 110)
+        let screen = ["> SLOW please", "", "  ⎿  Interrupted · What should Antigravity CLI do instead?", "", rule, ">", rule, "? for shortcuts                     Gemini 4 Neon · high"]
+        #expect(AIScreen.antigravityStopped(screen) && !AIScreen.antigravityStopped(Self.field) && AIScreen.said(screen, by: .antigravity) == nil)
+        var mirror = AIMirror(ai: .antigravity)
+        _ = mirror.lines(from: step(0, "USER_INPUT", ##""content":"<USER_REQUEST>\nhi\n</USER_REQUEST>""##, source: "USER_EXPLICIT"))
+        #expect(mirror.finishTurn(at: Date(), stopped: true).first?.contains("[Request interrupted by user]") == true)
     }
 
     // MARK: Its files
@@ -537,6 +547,13 @@ import Testing
         #expect(PastChatIndex.antigravityFolder(#"["file:///work/my%20shop","file:///work/two"]"#) == "/work/my shop")
     }
 
+    /// Of the files it has open, only a conversation's database says which one is its own.
+    @Test func itsOpenFiles() {
+        let folder = "/Users/ana/.gemini/antigravity-cli/"
+        #expect(AISessionMatch.mayBeSession(folder + "conversations/8b2d.db") && !AISessionMatch.mayBeSession(folder + "conversation_summaries.db"))
+        #expect(!AISessionMatch.mayBeSession(folder + "conversations/8b2d.db-wal") && !AISessionMatch.mayBeSession("/Users/ana/shop/orders.db"))
+    }
+
     // MARK: How it's started
 
     @Test func itsCommands() {
@@ -546,7 +563,7 @@ import Testing
         #expect(AIProvider.antigravity.switchCommand(model: "gemini-4-neon", effort: "low") == "/model gemini-4-neon-low")
         let program = "/opt/homebrew/Caskroom/antigravity-cli/1.6.4/antigravity"
         #expect(AIProvider.of(command: program + " -i hi") == .antigravity && AIProvider.of(command: "/Applications/Antigravity.app/Contents/MacOS/antigravity") == nil)
-        #expect(AISessionMatch.command([program, "--model", "gemini-4-neon"]) == "agy --model gemini-4-neon")
+        #expect(AISessionMatch.command([program, "--model", "gemini-4-neon"]) == "agy --model gemini-4-neon" && AISessionMatch.command(["antigravity", "--conversation", "8b2d"]) == "agy --conversation 8b2d")
         #expect(AIProvider.named("Google") == .antigravity && AIProvider.named("gemini") == .google)
     }
 }

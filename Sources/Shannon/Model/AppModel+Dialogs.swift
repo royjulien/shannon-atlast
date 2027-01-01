@@ -279,6 +279,12 @@ extension AppModel {
         return sessions.existing(paneID)?.openDialog(waiting: true)?.ask
     }
 
+    /// What Antigravity asks the first time it starts.
+    func terms(in paneID: UUID) -> AntigravityStart.Terms? {
+        guard agents[paneID]?.status == .waiting, agents[paneID]?.ai == .antigravity else { return nil }
+        return sessions.existing(paneID)?.openDialog(waiting: true)?.terms
+    }
+
     /// What a session waits for you to answer, in a line; nil while its question isn't on its screen yet.
     func question(in tab: TerminalTab) -> String? {
         for pane in tab.paneIDs { if let asked = question(ofPane: pane) { return asked } }
@@ -288,6 +294,7 @@ extension AppModel {
     func question(ofPane pane: UUID) -> String? {
         if let asked = AtlastHost.questions.first(where: { $0.chat == pane }) { return asked.text }
         if let ask = ask(in: pane) { return ask.question }
+        if let terms = terms(in: pane) { return terms.question }
         if unsent[pane] != nil { return "\((agents[pane]?.ai ?? .claude).name) didn’t get your message" }
         if pagesWaiting[pane] != nil { return "Has a page waiting for you" }
         if CommandWatch.shared.stuck[pane] != nil { return CommandWatch.Stuck.question }

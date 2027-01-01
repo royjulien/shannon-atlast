@@ -75,7 +75,9 @@ final class AppModel {
     /// Questions you folded to one line, in every window, until you open them again.
     var foldedQuestions: Set<UUID> = []
     /// What an AI asks before it starts, that you left for later, by pane.
-    var putOff: [UUID: String] = [:]
+    var putOff: [UUID: String] = [:] {
+        didSet { for pane in putOff.keys where oldValue[pane] == nil { clearAttention(pane: pane, reason: "left for later") } }
+    }
     /// Panes where the keys for an answer are on their way.
     @ObservationIgnored var startAnswered: Set<UUID> = []
 

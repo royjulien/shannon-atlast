@@ -17,27 +17,37 @@ struct AntigravityTermsCard: View {
         } else {
             AskCard(question: "Before Antigravity starts", detail: AntigravityStart.Terms.risks) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Button(showsWarning ? "Hide Google’s warning" : "Read Google’s warning") { showsWarning.toggle() }.buttonStyle(.look(.quiet, height: 28)).padding(.leading, -8)
-                    if showsWarning { quote(terms.warning) }
-                    if let statement = terms.statement {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(AntigravityStart.asks).font(Look.bodyStrong).foregroundStyle(.look(Look.text))
-                            quote("What you’d agree to, in Google’s words: “\(statement)”")
+                    Group {
+                        Button(showsWarning ? "Hide Google’s warning" : "Read Google’s warning") { showsWarning.toggle() }.buttonStyle(.look(.quiet, height: 28)).padding(.leading, -8)
+                        if showsWarning { quote(terms.warning) }
+                        if let statement = terms.statement {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(AntigravityStart.asks).font(Look.bodyStrong).foregroundStyle(.look(Look.text))
+                                quote("What you’d agree to, in Google’s words: “\(statement)”")
+                            }
                         }
+                    }
+                    .padding(.leading, 34) // under the words, past the circle
+                    if terms.statement != nil {
                         HStack(spacing: 8) { ForEach(terms.choices, id: \.label) { choice in AnswerButton(choice.label) { answer(choice.sharing) } } }
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(alignment: .center, spacing: 12) {
-                        Text(.init("\(terms.statement == nil ? "Starting means you agree" : "Both start Antigravity, and mean you agree") to Google’s [Terms of Service](\(AntigravityStart.Terms.termsPage)) and [Privacy Policy](\(AntigravityStart.Terms.privacyPage))."))
+                        Text(LocalizedStringKey(agreeing))
                             .font(Look.label).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Button("Not now") { later = true }.buttonStyle(.look(.quiet, height: 28))
                         if terms.statement == nil { Button("Start Antigravity") { answer(false) }.buttonStyle(.look(.main)) }
                     }
+                    .padding(.leading, 34)
                 }
-                .padding(.leading, 34) // under the words, past the circle
             }
         }
+    }
+
+    private var agreeing: String {
+        (terms.statement == nil ? "Starting means you agree" : "Both start Antigravity, and mean you agree")
+            + " to Google’s [Terms of Service](\(AntigravityStart.Terms.termsPage)) and [Privacy Policy](\(AntigravityStart.Terms.privacyPage))."
     }
 
     private func quote(_ text: String) -> some View {
@@ -59,10 +69,10 @@ struct AntigravityTrustCard: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text((trust.folder as NSString).abbreviatingWithTildeInPath).font(Look.code).foregroundStyle(.look(Look.muted)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) { AnswerButton("Yes, I trust it", action: yes); AnswerButton("No, don’t start") { later = true } }
+                        .padding(.leading, 34).padding(.top, -6)
+                    HStack(spacing: 8) { AnswerButton(AntigravityTrust.yesWords, action: yes); AnswerButton(AntigravityTrust.noWords) { later = true } }
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.leading, 34)
             }
         }
     }
@@ -76,11 +86,13 @@ private struct StartLater: View {
     var body: some View {
         HStack(spacing: 10) {
             VoiceRing(mode: .quiet).frame(width: 14, height: 14)
-            Text(text).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(Look.body).foregroundStyle(.look(Look.text)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(again, action: open).buttonStyle(.look(.plain, height: 28))
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.look(Look.raised)))
     }
 }
 

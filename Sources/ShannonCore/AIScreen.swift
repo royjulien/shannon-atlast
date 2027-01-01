@@ -154,7 +154,7 @@ public struct AIScreen: Equatable, Sendable {
             guard let box = claudeField(rows) else { return nil }
             field = box - 1
         } else if ai == .antigravity {
-            guard let mark = antigravityField(rows) else { return nil }
+            guard let mark = antigravityField(rows), !antigravityStopped(rows) else { return nil } // (its chat says you stopped it)
             field = mark - 1
         } else {
             guard read(screen, by: ai).state == .field, let mark = rows.lastIndex(where: isMark) else { return nil }

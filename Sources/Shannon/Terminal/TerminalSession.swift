@@ -603,6 +603,11 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let rows = screenRows()
         noteFoldedQuestions(&agent, rows, ai)
         if passColors(rows, ai) { return }
+        if now.status == .waiting, isPutOff?(now.waitingFor) == true { // left for later: quiet until you take it up again
+            agent?.status = .idle
+            agent?.waitingFor = nil
+            return
+        }
         makeRoom(rows, ai)
         let screen = read(rows, by: ai)
         // Working, Claude redraws its whole screen: a moment without its box says nothing. Nor that it has had one:
@@ -613,8 +618,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         guard now.status == .idle else { return }
         if state == .other, ai.isUpdating(onScreen: rows) { agent?.status = .busy; return }
         if state == .question || (state == .other && covered.waits()) {
+            let asked = ai == .claude ? nil : ai.question(onScreen: rows)
+            if isPutOff?(asked) == true { return } // left for later: quiet until you take it up again
             agent?.status = .waiting
-            agent?.waitingFor = ai == .claude ? nil : ai.question(onScreen: rows)
+            agent?.waitingFor = asked
         }
     }
 
@@ -631,6 +638,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Whether Chat may open the questions ChatGPT folds away while it works: you read this chat there, and
     /// nothing is on its way into the field.
     var mayOpenQuestions: (() -> Bool)?
+    /// Whether you said "Not now" to what it asks before it starts.
+    var isPutOff: ((String?) -> Bool)?
     private var openings = 0
 
     /// ChatGPT asked while it goes on working, and its terminal only says "2 questions": opened, they're a question

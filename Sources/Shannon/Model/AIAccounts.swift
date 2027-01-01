@@ -60,9 +60,9 @@ final class AIAccounts {
     }
 
     /// The AIs to pick from. Google's plans moved from Gemini CLI to Antigravity, so Gemini is only there for who uses it: with a
-    /// key, a company license it works with, or picked before.
+    /// key, a company license it works with, or its app here and picked before.
     var offered: [AIProvider] { AIProvider.allCases.filter { $0 != .google || usesGemini } }
-    private var usesGemini: Bool { hasKey(.google) || added.contains(.google) || (answers[.google] == true && models[.google]?.isEmpty == false) }
+    private var usesGemini: Bool { hasKey(.google) || (added.contains(.google) && paths[.google] != nil) || (answers[.google] == true && models[.google]?.isEmpty == false) }
 
     func add(_ ai: AIProvider) {
         guard !added.contains(ai) else { return }

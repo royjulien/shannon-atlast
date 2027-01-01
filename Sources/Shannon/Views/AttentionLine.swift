@@ -191,10 +191,10 @@ private struct WaitingLine: View {
     let open: () -> Void
 
     var body: some View {
-        if let ask, ask.isPermission, ask.runs || isClaude, let allow = ask.allow, let refuse = ask.refuse {
+        if let ask, ask.isPermission, ask.isPlain || isClaude, let allow = ask.allow, let refuse = ask.refuse {
             if let subject = ask.subject {
                 // The command or the file always shows: nobody says yes to what they can't see. All of it is in the chat.
-                AskBar(question: ask.question, detail: ask.about?.replacingOccurrences(of: "\n\n", with: " "), subject: ask.runs || subject.contains("/") ? subject : nil, floats: floats) {
+                AskBar(question: ask.question, detail: ask.about?.replacingOccurrences(of: "\n\n", with: " "), subject: ask.isPlain || subject.contains("/") ? subject : nil, floats: floats) {
                     LookIcon("arrow.up.left.and.arrow.down.right", "Show all of it in the chat", size: 12, action: open)
                     Button("Not now") { pick(refuse) }.buttonStyle(.look)
                     Button(ask.yes) { pick(allow) }.buttonStyle(.look(.main))

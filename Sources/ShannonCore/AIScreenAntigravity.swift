@@ -50,6 +50,12 @@ extension AIScreen {
         return (0x2801...0x28FF).contains(first.value)
     }
 
+    /// You stopped it: the last thing over its field says so. Its file doesn't.
+    public static func antigravityStopped(_ rows: [String]) -> Bool {
+        guard let field = antigravityField(rows), field >= 2 else { return false }
+        return rows[..<(field - 1)].last { !$0.allSatisfy(\.isWhitespace) }?.contains("Interrupted · What should Antigravity") == true
+    }
+
     /// Its question takes an answer you write, and the field for it is open.
     public static func antigravityWrites(_ rows: [String]) -> Bool { rows.contains { $0.trimmingCharacters(in: .whitespaces) == "Your answer:" } }
 }
@@ -58,6 +64,7 @@ extension AIScreen {
 public struct AntigravityTrust: Equatable, Sendable {
     public static let asks = "Do you trust this folder?"
     public static let means = "Antigravity can read, change and run the files in it. Say no if you don’t know who made them."
+    public static let yesWords = "Yes, I trust it", noWords = "No, don’t start"
     public let folder: String
     public let yes: DialogOption
     public let current: Int
@@ -94,7 +101,7 @@ public enum AntigravityStart: Equatable, Sendable {
         public var question: String { statement == nil ? "Before Antigravity starts" : AntigravityStart.asks }
         public var about: String {
             [Self.risks, statement.map { "What you’d agree to, in Google’s words: “\($0)”" },
-             (statement == nil ? "Starting means you agree" : "Both start Antigravity, and mean you agree") + " to Google’s Terms of Service and Privacy Policy."].compactMap { $0 }.joined(separator: "\n\n")
+             (statement == nil ? "Starting means you agree" : "Both start Antigravity, and mean you agree") + " to Google’s Terms of Service (antigravity.google/terms) and Privacy Policy (policies.google.com/privacy)."].compactMap { $0 }.joined(separator: "\n\n")
         }
         public var choices: [(label: String, sharing: Bool)] { statement == nil ? [("Start Antigravity", false)] : [("Don’t share my chats", false), ("Share my chats", true)] }
         /// The same screen, whatever is ticked on it.

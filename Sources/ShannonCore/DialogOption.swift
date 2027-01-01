@@ -94,6 +94,7 @@ public struct DialogOption: Equatable, Sendable {
             label = String(label[box.range.upperBound...])
         }
         if label.hasPrefix("Write-in") { takesWords = true }
+        label = label.replacing(/\btool '[^'\s]+'/, with: "this tool")
         let lasting = " (Persist to settings.json)"
         if label.hasSuffix(lasting) { label = label.dropLast(lasting.count) + ", from now on" }
         let marked = selected, number = number, words = takesWords, ticked = ticked, detail = detail
