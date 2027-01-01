@@ -101,6 +101,8 @@ public struct ClaudeAsk: Equatable, Sendable {
             guard let option, option.key == nil else { continue }
             if row.firstMatch(of: /^\s*(❯\s*)?\d+\.\s/) != nil { details[option.number] = option.detail; continue }
             let text = row.trimmingCharacters(in: .whitespaces)
+            // A list without numbers: the row is its answer.
+            if ai == .antigravity, option.label.contains(text.replacing(/^[❯>]\s*/, with: "")) { continue }
             // The rest of a label over several lines, or of what it means: already in it.
             if ai == .openai, option.detail != nil || option.label.contains(text.replacing(/\s*\((?:[a-z]|esc|enter)\)$/, with: "")) { continue }
             details[option.number] = details[option.number].map { $0 + " " + text } ?? text

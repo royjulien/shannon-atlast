@@ -447,7 +447,7 @@ import Testing
         #expect(trust.folder == "/work/a-long-folder-name-that-goes-on/over-two-lines/shop")
         #expect(trust.yes.label == "Yes, I trust this folder" && trust.current == trust.yes.number)
         let ask = try #require(ask(Self.trust))
-        #expect(ask.title == AntigravityTrust.asks && !ask.isPermission && !ask.takesWords)
+        #expect(ask.title == AntigravityTrust.asks && !ask.isPermission && !ask.takesWords && ask.details.isEmpty)
         #expect(ask.options.map(\.label) == ["Yes, I trust this folder", "No, exit"])
         #expect(AntigravityTrust(rows: Self.command) == nil)
     }

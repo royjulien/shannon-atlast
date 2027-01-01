@@ -239,6 +239,7 @@ final class AISetup {
         jobs[ai] = Job(kind: .signingIn, step: "Opening \(ai.maker)’s sign-in page…")
         // Without the page it opened, once its job is done or you gave up.
         let backWhereYouWere = AIAccounts.shared.model?.wayBack() ?? {}
+        leftSettings = false
         tasks[ai] = Task {
             do {
                 // Antigravity opens its page with `open`, which goes to the Mac's browser: it finds one of Shannon's first.
@@ -247,6 +248,8 @@ final class AISetup {
                 backWhereYouWere()
                 AIAccounts.shared.refresh(force: true)
                 jobs[ai] = nil
+                // Settings made room for the page: there again, where its row says it's ready.
+                if leftSettings, let model = AIAccounts.shared.model { SettingsPanel.shared.show(tab: "ai", model: model) }
             } catch is CancellationError {
                 jobs[ai] = nil
                 backWhereYouWere()
@@ -286,6 +289,9 @@ final class AISetup {
             tasks[ai] = nil
         }
     }
+
+    /// Settings closed for a sign-in's page.
+    private var leftSettings = false
 
     func cancel(_ ai: AIProvider) {
         tasks[ai]?.cancel()
@@ -341,6 +347,8 @@ final class AISetup {
                 setup.logs[ai, default: ""] += text
                 if signingIn, let page, setup.jobs[ai]?.page == nil {
                     setup.jobs[ai]?.page = page
+                    // Its page opens in Shannon, under Settings.
+                    if ai == .antigravity, SettingsPanel.shared.openWindowID != nil { setup.leftSettings = true; SettingsPanel.shared.close() }
                     setup.jobs[ai]?.step = "Finish signing in on \(ai.maker)’s page, then come back."
                 }
             }
