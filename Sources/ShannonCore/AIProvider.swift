@@ -4,7 +4,8 @@ import Foundation
 /// subscription or with an API key. Shannon starts the app in a terminal, as you would, and never touches
 /// its sign-in: the app keeps it.
 public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
-    case claude, openai, grok, google
+    /// Antigravity is Google's own app for its plans; Gemini CLI (`google`) only takes an API key or a company's license.
+    case claude, openai, grok, antigravity, google
 
     public var id: String { rawValue }
 
@@ -14,6 +15,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: "Claude"
         case .openai: "Codex"
         case .grok: "Grok"
+        case .antigravity: "Antigravity"
         case .google: "Gemini"
         }
     }
@@ -24,7 +26,8 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case "claude", "claude code": .claude
         case "codex", "chatgpt", "gpt", "openai": .openai
         case "grok", "grok build", "xai": .grok
-        case "gemini", "gemini cli", "google": .google
+        case "antigravity", "antigravity cli", "agy", "google", "google antigravity": .antigravity
+        case "gemini", "gemini cli": .google
         default: nil
         }
     }
@@ -34,7 +37,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: "Anthropic"
         case .openai: "OpenAI"
         case .grok: "xAI"
-        case .google: "Google"
+        case .antigravity, .google: "Google"
         }
     }
 
@@ -44,6 +47,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: "Claude Code"
         case .openai: "Codex"
         case .grok: "Grok Build"
+        case .antigravity: "Antigravity CLI"
         case .google: "Gemini CLI"
         }
     }
@@ -54,9 +58,14 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: ["claude"]
         case .openai: ["codex"]
         case .grok: ["grok"]
+        // Not "antigravity": by that name it may be Google's editor.
+        case .antigravity: ["agy"]
         case .google: ["gemini"]
         }
     }
+
+    /// What its running process can be called besides. Homebrew's `agy` is a script that runs `…/antigravity-cli/<version>/antigravity`.
+    public static func isAntigravity(_ path: String) -> Bool { path.hasSuffix("/antigravity") && path.contains("/antigravity-cli/") }
 
     /// Where it installs besides the PATH.
     public var knownFolders: [String] {
@@ -76,6 +85,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: "claude auth logout"
         case .openai: "codex logout"
         case .grok: "grok logout"
+        case .antigravity: "agy logout"
         case .google: nil
         }
     }
@@ -86,7 +96,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: "Claude Pro or Max"
         case .openai: "ChatGPT Plus, Pro or Business"
         case .grok: "SuperGrok or X Premium+"
-        case .google: "a Google account"
+        case .antigravity, .google: "a Google account"
         }
     }
 
@@ -96,7 +106,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: "ANTHROPIC_API_KEY"
         case .openai: "OPENAI_API_KEY"
         case .grok: "XAI_API_KEY"
-        case .google: "GEMINI_API_KEY"
+        case .antigravity, .google: "GEMINI_API_KEY"
         }
     }
 
@@ -106,13 +116,15 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .claude: URL(string: "https://console.anthropic.com/settings/keys")!
         case .openai: URL(string: "https://platform.openai.com/api-keys")!
         case .grok: URL(string: "https://console.x.ai")!
-        case .google: URL(string: "https://aistudio.google.com/apikey")!
+        case .antigravity, .google: URL(string: "https://aistudio.google.com/apikey")!
         }
     }
 
     /// The provider of a command line ("grok -m grok-4.7", "/opt/homebrew/bin/codex").
     public static func of(command: String) -> AIProvider? {
-        let words = command.split(separator: " ").prefix(4).map { String($0.split(separator: "/").last ?? "") }
+        let first = command.split(separator: " ").prefix(4)
+        if first.contains(where: { isAntigravity(String($0)) }) { return .antigravity }
+        let words = first.map { String($0.split(separator: "/").last ?? "") }
         return allCases.first { provider in words.contains { provider.programs.contains($0) } }
     }
 
@@ -132,6 +144,9 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .grok:
             if let model { words += ["-m", model] }
             if let effort { words += ["--effort", effort] }
+        case .antigravity:
+            if let model { words += ["--model", model] }
+            if let effort { words += ["--effort", effort] }
         case .google:
             if let model { words += ["-m", model] }
         }
@@ -143,6 +158,8 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .claude: "/model \(model)"
         case .openai: "/model \(model)" + (effort.map { " --reasoning=\($0)" } ?? "")
+        // Its models' full names have the effort in them: "gemini-4-neon-high".
+        case .antigravity: "/model \(model)" + (effort.map { "-\($0)" } ?? "")
         case .google: "/model set \(model)"
         case .grok: "/model \(model)" + (effort.map { " \($0)" } ?? "")
         }
@@ -150,7 +167,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public func effortCommand(_ effort: String) -> String? {
         switch self {
-        case .claude, .grok: "/effort \(effort)"
+        case .claude, .grok, .antigravity: "/effort \(effort)"
         case .openai, .google: nil
         }
     }
@@ -264,6 +281,36 @@ extension AIProvider {
                            detail: m["description"] as? String, efforts: efforts,
                            defaultEffort: m["default_reasoning_level"] as? String ?? m["default_reasoning_effort"] as? String)
         }
+    }
+
+    /// `agy models`: one line for each model and effort your account has ("gemini-4-neon-high<tab>Gemini 4 Neon (High)"). Here
+    /// each model is one, with the efforts it takes.
+    public static func antigravityModels(listed: String) -> [AIModel] {
+        var models: [AIModel] = []
+        for line in listed.split(separator: "\n") {
+            let parts = line.split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 2, !parts[0].isEmpty, !parts[0].contains(" ") else { continue }
+            let (model, effort) = antigravityModel(parts[0])
+            let name = parts[1].replacing(/\s*\((?:Low|Medium|High|X-?High|Extra(?: High)?)\)$/.ignoresCase(), with: "")
+            let level = effort.flatMap { e in AIEffort.standard.first { $0.id == e } }
+            if let i = models.firstIndex(where: { $0.id == model }) {
+                if let level, !models[i].efforts.contains(level) { models[i].efforts.append(level) }
+            } else {
+                models.append(AIModel(id: model, name: name, efforts: level.map { [$0] } ?? []))
+            }
+        }
+        let order = AIEffort.standard.map(\.id)
+        for i in models.indices { models[i].efforts.sort { (order.firstIndex(of: $0.id) ?? 9) < (order.firstIndex(of: $1.id) ?? 9) } }
+        return models
+    }
+
+    /// What makes it use the key it's given (`GEMINI_API_KEY`) for one run, whatever its settings say.
+    public static let antigravityWithKey = ["--settings", #"{"modelProvider":"gemini"}"#]
+
+    /// "gemini-4-neon-high": the model, and how hard it thinks.
+    public static func antigravityModel(_ id: String) -> (model: String, effort: String?) {
+        guard let dash = id.lastIndex(of: "-"), case let end = String(id[id.index(after: dash)...]), AIEffort.standard.contains(where: { $0.id == end }) else { return (id, nil) }
+        return (String(id[..<dash]), end)
     }
 
     /// Signed in to Gemini CLI with Google: its settings say so (`security.auth.selectedType`), and its

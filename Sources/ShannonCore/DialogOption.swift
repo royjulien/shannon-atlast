@@ -11,6 +11,8 @@ public struct DialogOption: Equatable, Sendable {
     public var detail: String?
     /// It takes your own words: the last answer to a question ChatGPT asks while it works ("Other").
     public var takesWords = false
+    /// One of several you can tick, and whether it is; nil where you pick one.
+    public var ticked: Bool?
     /// The letter that picks it, in a menu with no mark to move ("Yes, proceed      y").
     public var key: String?
 
@@ -36,6 +38,7 @@ public struct DialogOption: Equatable, Sendable {
     public static func parse(_ rows: [String], by ai: AIProvider = .claude) -> [DialogOption?] {
         let rows = ai == .claude ? rows : rows.map { AIScreen.plain($0, by: ai) }
         if ai == .grok, let menu = keyed(rows) { return rows.indices.map { menu.contains($0) ? keyed(rows[$0], number: $0 - menu.lowerBound + 1)?.option : nil } }
+        if ai == .antigravity, let plain = unnumbered(rows) { return plain }
         var found: [(option: DialogOption, column: Int, label: Int)?] = rows.map { row in
             guard let m = row.firstMatch(of: /^(\s*)(❯\s*)?(\d+)\.(\s+)(.*)$/), let number = Int(m.3) else { return nil }
             let column = m.1.count + (m.2?.count ?? 0)
@@ -54,6 +57,10 @@ public struct DialogOption: Equatable, Sendable {
         }
         // A list over them that happens to line up (a plan's own steps) isn't one of theirs: they start at the last 1.
         if let one = found[...on].lastIndex(where: { $0?.option.number == 1 && $0?.column == column }) { for i in 0..<one { found[i] = nil } }
+        if ai == .antigravity {
+            joinWrappedLabels(rows, &found, column)
+            for i in found.indices where found[i]?.column == column { found[i]?.option.readAntigravity() }
+        }
         if ai == .openai {
             joinWrappedLabels(rows, &found, column)
             if rows.contains(where: AIScreen.canSkip), let last = found.lastIndex(where: { $0?.column == column }) {
@@ -77,6 +84,37 @@ public struct DialogOption: Equatable, Sendable {
             }
         }
         return out
+    }
+
+    /// "[x] Large", "Write-in...", "Yes, and always allow … (Persist to settings.json)", in plain words.
+    private mutating func readAntigravity() {
+        var label = label
+        if let box = label.firstMatch(of: /^\[([ xX✓✔])\]\s+/) {
+            ticked = box.1 != " "
+            label = String(label[box.range.upperBound...])
+        }
+        if label.hasPrefix("Write-in") { takesWords = true }
+        let lasting = " (Persist to settings.json)"
+        if label.hasSuffix(lasting) { label = label.dropLast(lasting.count) + ", from now on" }
+        let marked = selected, number = number, words = takesWords, ticked = ticked, detail = detail
+        self = DialogOption(number: number, label: label, selected: marked, detail: detail)
+        (takesWords, self.ticked) = (words, ticked)
+    }
+
+    /// A list without numbers: "> Yes, I trust this folder" over "  No, exit". Counted from its first.
+    private static func unnumbered(_ rows: [String]) -> [DialogOption?]? {
+        guard let on = rows.lastIndex(where: AIScreen.isMark), !AIScreen.isPicked(rows[on]), rows[on].contains(where: \.isLetter) else { return nil }
+        let column = rows[on].prefix { $0 == " " }.count + 2
+        func isOne(_ i: Int) -> Bool {
+            i == on || (rows.indices.contains(i) && rows[i].prefix { $0 == " " }.count == column && rows[i].count > column && !rows[i].contains("Navigate"))
+        }
+        var first = on, last = on
+        while isOne(first - 1) { first -= 1 }
+        while isOne(last + 1) { last += 1 }
+        guard last > first else { return nil }
+        return rows.indices.map { i in
+            (first...last).contains(i) ? DialogOption(number: i - first + 1, label: rows[i].dropFirst(column).trimmingCharacters(in: .whitespaces), selected: i == on) : nil
+        }
     }
 
     /// A question answered by letters, as Grok asks its first one: "Do you trust the contents of this directory?", and

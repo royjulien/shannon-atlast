@@ -40,6 +40,7 @@ public struct AIScreen: Equatable, Sendable {
     public static func read(_ screen: [String], by ai: AIProvider) -> AIScreen {
         guard let end = screen.lastIndex(where: { !$0.allSatisfy(\.isWhitespace) }) else { return AIScreen(.blank) }
         if ai == .claude { return claude(screen, end: end) }
+        if ai == .antigravity { return antigravity(screen[...end].map { plain($0, by: ai) }) }
         let rows = screen[...end].map { plain($0, by: ai) }
         // Before Grok starts in a folder it doesn't know. Typed there, a message was lost and its Return said yes.
         if ai == .grok, let menu = DialogOption.keyed(rows) {
@@ -152,6 +153,9 @@ public struct AIScreen: Equatable, Sendable {
         if ai == .claude {
             guard let box = claudeField(rows) else { return nil }
             field = box - 1
+        } else if ai == .antigravity {
+            guard let mark = antigravityField(rows) else { return nil }
+            field = mark - 1
         } else {
             guard read(screen, by: ai).state == .field, let mark = rows.lastIndex(where: isMark) else { return nil }
             // Scrolled up, what's over the field is from before: "New activity · ↓ Back to bottom · esc".
@@ -338,14 +342,14 @@ public struct AIScreen: Equatable, Sendable {
     private static func trimmed(_ row: String) -> Substring { row.drop { $0 == " " } }
 
     /// "❯ …" or "❯" alone, near the left edge: the field, or a picked row.
-    private static func isMark(_ row: String) -> Bool {
+    static func isMark(_ row: String) -> Bool {
         let t = trimmed(row)
         guard t.first == "❯", row.count - t.count <= 6 else { return false }
         return t.count == 1 || t.dropFirst().first == " "
     }
 
     /// "❯ 1. Yes"
-    private static func isPicked(_ row: String) -> Bool { isMark(row) && isNumbered(trimmed(row).dropFirst()) }
+    static func isPicked(_ row: String) -> Bool { isMark(row) && isNumbered(trimmed(row).dropFirst()) }
 
     /// "1. Yes"
     static func isNumbered(_ row: some StringProtocol) -> Bool {

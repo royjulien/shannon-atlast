@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SQLite3
 
 /// A conversation kept on this Mac by one of the AIs' apps, whether or not a chat shows it now.
 public struct PastChat: Identifiable, Hashable, Sendable {
@@ -49,6 +50,7 @@ public struct PastChatIndex: Sendable {
             look(file.url) { url, date in
                 if file.ai == .claude { return Self.claude(url, date) }
                 var chat = Self.other(file.ai, url, date, folder: file.folder)
+                if file.ai == .antigravity, let id = Self.antigravityID(of: url) { chat?.session = id }
                 if file.ai == .grok { chat?.session = url.deletingLastPathComponent().lastPathComponent }
                 return chat
             }
@@ -83,6 +85,7 @@ public struct PastChatIndex: Sendable {
             let folder = group.lastPathComponent.removingPercentEncoding
             files += children(group).map { ChatFile(url: $0.appending(path: "updates.jsonl"), ai: .grok, folder: folder) }
         }
+        files += antigravityFolders(home).map { ChatFile(url: antigravityFile($0.key, home: home), ai: .antigravity, folder: $0.value) }
         let prints = Dictionary(folders.map { (fingerprint($0), $0) }, uniquingKeysWith: { a, _ in a })
         for project in children(home.appending(path: ".gemini/tmp")) {
             let said = try? String(contentsOf: project.appending(path: ".project_root"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,6 +93,45 @@ public struct PastChatIndex: Sendable {
             files += children(project.appending(path: "chats")).filter { $0.lastPathComponent.hasPrefix("session-") }.map { ChatFile(url: $0, ai: .google, folder: folder) }
         }
         return files
+    }
+
+    // MARK: Antigravity's
+
+    private static let antigravityHome = ".gemini/antigravity-cli"
+
+    /// Where it writes down what's said in a conversation.
+    public static func antigravityFile(_ id: String, home: URL) -> URL { home.appending(path: "\(antigravityHome)/brain/\(id)/.system_generated/logs/transcript_full.jsonl") }
+
+    /// The conversation such a file is of: its folder's name.
+    public static func antigravityID(of file: URL) -> String? {
+        let parts = file.pathComponents
+        guard file.lastPathComponent == "transcript_full.jsonl", parts.count >= 5, parts[parts.count - 5] == "brain" else { return nil }
+        return parts[parts.count - 4]
+    }
+
+    /// Each conversation's folder, which only its list of them says. Not those of its agents.
+    static func antigravityFolders(_ home: URL) -> [String: String] {
+        var db: OpaquePointer?, statement: OpaquePointer?, found: [String: String] = [:]
+        let path = home.appending(path: "\(antigravityHome)/conversation_summaries.db").path
+        guard FileManager.default.fileExists(atPath: path) else { return [:] }
+        defer { sqlite3_finalize(statement); sqlite3_close(db) }
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [:] }
+        sqlite3_busy_timeout(db, 300)
+        let sql = "SELECT conversation_id, workspace_uris FROM conversation_summaries WHERE coalesce(parent_conversation_id, '') = ''"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [:] }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let id = sqlite3_column_text(statement, 0).map({ String(cString: $0) }), let uris = sqlite3_column_text(statement, 1).map({ String(cString: $0) }),
+                  let folder = antigravityFolder(uris) else { continue }
+            found[id] = folder
+        }
+        return found
+    }
+
+    /// The first of its folders, however they're listed: `["file:///work/shop"]`.
+    static func antigravityFolder(_ uris: String) -> String? {
+        guard let m = uris.firstMatch(of: /file:\/\/(\/[^"\n,\]]*)/) else { return nil }
+        let path = String(m.1)
+        return path.removingPercentEncoding ?? path
     }
 
     // MARK: One file
@@ -136,7 +178,7 @@ public struct PastChatIndex: Sendable {
                 take(line.withUnsafeBytes { mirror.lines(from: $0) })
             }
         }
-        guard let session = mirror.sessionID ?? (ai == .grok ? file.deletingLastPathComponent().lastPathComponent : nil),
+        guard let session = mirror.sessionID ?? (ai == .antigravity ? antigravityID(of: file) : nil) ?? (ai == .grok ? file.deletingLastPathComponent().lastPathComponent : nil),
               let folder = folder ?? mirror.cwd, let said else { return nil }
         return PastChat(ai: ai, session: session, title: said, folder: folder, last: modified)
     }

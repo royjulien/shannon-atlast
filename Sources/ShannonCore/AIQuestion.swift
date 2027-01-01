@@ -31,13 +31,14 @@ extension AIProvider {
         return AIScreen.Notice("\(name) couldn’t update" + (why.map { ": " + $0.prefix(200) } ?? ""), isError: true)
     }
 
-    /// What another AI (Codex, Grok, Gemini) asks on its screen while it waits for you there, or nil.
+    /// What another AI (Codex, Grok, Antigravity, Gemini) asks on its screen while it waits for you there, or nil.
     ///
     /// Two ways to know: the shape all their questions have (`AIScreen`: a list with one picked, or a line that
     /// says which keys answer), which catches the ones nobody listed, or words these apps are known to ask in.
     /// Never while its message field is up: the same words are then in the conversation.
     public func question(onScreen rows: [String]) -> String? {
         let screen = AIScreen.read(rows, by: self)
+        if self == .antigravity, screen.state == .question, case .terms? = AntigravityStart(onScreen: rows) { return AntigravityStart.asks }
         let shown = Array(rows[screen.rows])
         switch screen.state {
         case .question:
@@ -56,6 +57,7 @@ extension AIProvider {
                        "Would you like to grant these permissions?", "Do you want to approve network access",
                        "MCP server to run tool"]
         case .grok: ["Allow", "Approve", "Run this command?", "Do you want to"]
+        case .antigravity: ["Run this command?", "Allow calling this tool?", "Allow creation of this file?", "Allow editing", "Do you trust the contents of this project?"]
         case .google: ["Allow execution of", "Apply this change?", "Do you want to proceed?"]
         case .claude: []
         }

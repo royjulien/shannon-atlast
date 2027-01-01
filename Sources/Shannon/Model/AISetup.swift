@@ -1,11 +1,12 @@
 import AppKit
 import AtlastKit
+import CryptoKit
 import ShannonCore
 
 /// Installing an AI's app, signing in to it and out of it, out of sight: Settings › AI shows how far along
 /// it is, and what to do next. No terminal. Apps Shannon installs itself go in its own folder, so nothing
 /// needs your password: Codex as the program OpenAI publishes, Gemini through Node (brought along when the
-/// Mac has none), Grok and Claude Code with their makers' own installers.
+/// Mac has none), Antigravity as the program Google publishes, Grok and Claude Code with their makers' own installers.
 @MainActor @Observable
 final class AISetup {
     static let shared = AISetup()
@@ -83,6 +84,7 @@ final class AISetup {
     private func bring(_ ai: AIProvider) async throws {
         switch ai {
         case .openai: try await installCodex()
+        case .antigravity: try await installAntigravity()
         case .google: try await installGemini()
         case .grok: try await runInstaller(ai, "curl -fsSL https://x.ai/cli/install.sh | bash")
         case .claude: try await runInstaller(ai, "curl -fsSL https://claude.ai/install.sh | bash")
@@ -120,6 +122,39 @@ final class AISetup {
         let target = Self.bin.appending(path: "codex")
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: unpacked.appending(path: program), to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+    }
+
+    /// Antigravity, as the single program Google publishes, checked against the sum Google gives for it. Its installer script does the
+    /// same, and then also changes your shell's settings: it's only run if the list of downloads it reads moved.
+    private func installAntigravity() async throws {
+        let ai = AIProvider.antigravity, target = Self.bin.appending(path: "agy")
+        #if arch(arm64)
+        let arch = "arm64"
+        #else
+        let arch = "amd64"
+        #endif
+        step(ai, "Downloading Antigravity…")
+        struct Release: Decodable { let url: URL; let sha512: String }
+        let list = URL(string: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_\(arch).json")!
+        let offline = Problem("Couldn’t download Antigravity. Check your connection and try again.")
+        let found: (Data, URLResponse)
+        do { found = try await URLSession.shared.data(from: list) } catch is URLError { try Task.checkCancellation(); throw offline }
+        guard let release = try? JSONDecoder().decode(Release.self, from: found.0), release.url.scheme == "https" else {
+            return try await runInstaller(ai, "curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir " + AgentSessionRef.shellQuote(Self.bin.path))
+        }
+        let archive: URL
+        do { archive = try await download(release.url, for: ai) } catch { try Task.checkCancellation(); logs[ai, default: ""] += "\(error)\n"; throw offline }
+        defer { try? FileManager.default.removeItem(at: archive) }
+        step(ai, "Installing Antigravity…")
+        let sum = try await Task.detached { SHA512.hash(data: try Data(contentsOf: archive, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined() }.value
+        guard sum == release.sha512.lowercased() else { throw Problem("The Antigravity download came in damaged. Try again.") }
+        let unpacked = FileManager.default.temporaryDirectory.appending(path: "shannon-antigravity-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: unpacked) }
+        try await run("/usr/bin/tar", ["-xzf", archive.path, "-C", unpacked.path, "antigravity"], for: ai)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: unpacked.appending(path: "antigravity"), to: target)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
     }
 
@@ -206,7 +241,8 @@ final class AISetup {
         let backWhereYouWere = AIAccounts.shared.model?.wayBack() ?? {}
         tasks[ai] = Task {
             do {
-                try await run(program, ["login"], for: ai, signingIn: true)
+                // Antigravity opens its page with `open`, which goes to the Mac's browser: it finds one of Shannon's first.
+                try await run(program, ["login"], for: ai, path: ai == .antigravity ? Self.opener().map { [$0] } ?? [] : [], signingIn: true)
                 step(ai, "Checking…")
                 backWhereYouWere()
                 AIAccounts.shared.refresh(force: true)
@@ -220,6 +256,23 @@ final class AISetup {
             }
             tasks[ai] = nil
         }
+    }
+
+    /// A folder with an `open` in it that gives web pages to Shannon, and the rest to the Mac's own.
+    private static func opener() -> String? {
+        let folder = Self.folder.appending(path: "open"), file = folder.appending(path: "open")
+        let script = """
+        #!/bin/sh
+        # Shannon: a page an AI's app opens to sign you in opens in Shannon's own browser.
+        case "$1" in http://*|https://*) exec \(AgentSessionRef.shellQuote(ClaudeAccount.browserCommand)) "$1";; esac
+        exec /usr/bin/open "$@"
+
+        """
+        if (try? String(contentsOf: file, encoding: .utf8)) != script {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard FileManager.default.createFile(atPath: file.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755]) else { return nil }
+        }
+        return folder.path
     }
 
     func signOut(_ ai: AIProvider) {

@@ -1,7 +1,7 @@
 import Foundation
 import ShannonCore
 
-/// Follows another AI's session (ChatGPT's Codex, Grok, Gemini) in a tab's foreground, as `ClaudeWatcher`
+/// Follows another AI's session (ChatGPT's Codex, Grok, Antigravity, Gemini) in a tab's foreground, as `ClaudeWatcher`
 /// follows Claude's: finds the session file its app writes, keeps a copy in Claude Code's format
 /// (`AIMirror`) that Chat reads, and says whether the AI is working, done, or waiting for you.
 @MainActor
@@ -80,13 +80,13 @@ final class OtherAIWatcher {
         } else if Date().timeIntervalSince(lastLookup) > 5, let ai {
             // Found by its dates: the file its app has open, once it has one, is the word on it.
             lastLookup = Date()
-            if let own = Self.ownFile(ai, open: ProcessInspector.openFiles(ofTree: pid), resumed: resumed), own != source { switchTo(own, made: true) }
+            if let own = Self.ownFile(ai, open: ProcessInspector.openFiles(ofTree: pid), resumed: resumed, current: source), own != source { switchTo(own, made: true) }
         }
         if source != nil { read() }
         if let plan = reading.mirror.plan { PlanWatch.shared.note(which, plan) }
         // Working, as its screen says ("esc to interrupt"), or with a turn its file hasn't closed yet.
         let rows = screen()
-        let working = Self.working(rows)
+        let working = Self.working(rows, ai)
         if working { quietSince = nil }
         else if !catchingUp, reading.mirror.turnOpen || reading.mirror.hasPending {
             // Its screen says it's done: a turn its file never closes (Grok, Gemini) ends here, a moment later.
@@ -184,6 +184,7 @@ final class OtherAIWatcher {
     nonisolated static func process(inGroup pgid: pid_t) -> (pid_t, AIProvider)? {
         for candidate in [pgid] + ProcessInspector.children(of: pgid) {
             let args = ProcessInspector.arguments(of: candidate) ?? []
+            if let program = args.first, AIProvider.isAntigravity(program) { return (candidate, .antigravity) }
             let line = args.prefix(3).map { ($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "") }.joined(separator: " ")
             if let ai = AIProvider.of(command: line), ai != .claude { return (candidate, ai) }
         }
@@ -212,6 +213,9 @@ final class OtherAIWatcher {
             found = (own, true)
         } else if ai == .openai, let resumed, let own = codexFile(id: resumed) {
             found = (own, true)
+        } else if ai == .antigravity {
+            // Its process says which is its own (`ownFile`), from the first message on.
+            found = resumed.map(Self.antigravityFile).flatMap { FileManager.default.fileExists(atPath: $0.path) ? ($0, true) : nil }
         } else {
             found = Self.sessionFile(ai, since: started, cwd: cwd, resumed: resumed, rivals: rivals,
                                      followWritten: resumedUnnamed, othersResumed: othersResumed, taken: Self.claimed.union(othersOpen))
@@ -270,8 +274,13 @@ final class OtherAIWatcher {
         source = file
         provisional = !made
         Self.claimed.insert(file.path)
-        let name = (PackedFile.isPacked(file) ? file.deletingPathExtension() : file).deletingPathExtension().lastPathComponent
-        let folder = file.deletingLastPathComponent().lastPathComponent
+        var name = (PackedFile.isPacked(file) ? file.deletingPathExtension() : file).deletingPathExtension().lastPathComponent
+        var folder = file.deletingLastPathComponent().lastPathComponent
+        if ai == .antigravity, let id = PastChatIndex.antigravityID(of: file) {
+            // Its file doesn't say which conversation it is: its folder does.
+            (folder, name) = ("brain", id)
+            reading.mirror.named(session: id)
+        }
         try? FileManager.default.createDirectory(at: Self.mirrors, withIntermediateDirectories: true)
         let url = Self.mirrors.appending(path: "\(ai.rawValue)-\(folder)-\(name).jsonl")
         // A new file, not the old one emptied: Chat, which may be showing the old one, sees it was replaced.
@@ -284,14 +293,24 @@ final class OtherAIWatcher {
 
     /// The session file among a process's open files, where its app keeps it open.
     /// Codex may have more than one open (a task it started has its own): the one it resumed, else its first.
-    static func ownFile(_ ai: AIProvider, open: Set<String>, resumed: String? = nil) -> URL? {
+    static func ownFile(_ ai: AIProvider, open: Set<String>, resumed: String? = nil, current: URL? = nil) -> URL? {
+        if ai == .antigravity {
+            // It keeps each conversation's database open, its agents' too: the one it's on already, else the one it
+            // resumed, else the oldest. What's said is in another file.
+            let databases = open.filter { $0.contains("/.gemini/antigravity-cli/conversations/") && $0.hasSuffix(".db") }
+            func id(_ path: String) -> String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
+            func began(_ path: String) -> Date { (try? FileManager.default.attributesOfItem(atPath: path)[.creationDate] as? Date) ?? .distantFuture }
+            if let current, let its = PastChatIndex.antigravityID(of: current), databases.contains(where: { id($0) == its }) { return current }
+            let its = databases.first { id($0) == resumed } ?? databases.min { (began($0), $0) < (began($1), $1) }
+            return its.map { antigravityFile(id($0)) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        }
         let sessions = open.filter { path in
             let name = (path as NSString).lastPathComponent
             switch ai {
             case .openai: return path.contains("/.codex/sessions/") && name.hasPrefix("rollout-")
             case .grok: return path.contains("/.grok/sessions/") && name == "updates.jsonl"
             case .google: return path.contains("/.gemini/tmp/") && name.hasPrefix("session-")
-            case .claude: return false
+            case .claude, .antigravity: return false
             }
         }
         if let resumed, let path = sessions.first(where: { $0.contains(resumed) }) { return URL(fileURLWithPath: path) }
@@ -302,6 +321,8 @@ final class OtherAIWatcher {
         }
         return first.map { URL(fileURLWithPath: $0) }
     }
+
+    static func antigravityFile(_ id: String) -> URL { PastChatIndex.antigravityFile(id, home: home) }
 
     /// The session file of the process started at `start` (see `AISessionMatch.pick`). Never one in `taken`,
     /// another tab's: with two sessions in one folder, one took the other's file, and its chat showed the
@@ -335,7 +356,7 @@ final class OtherAIWatcher {
                 candidates += ((try? fm.contentsOfDirectory(at: project.appending(path: "chats"), includingPropertiesForKeys: nil)) ?? [])
                     .filter { $0.lastPathComponent.hasPrefix("session-") && ["jsonl", "json"].contains($0.pathExtension) }
             }
-        case .claude:
+        case .claude, .antigravity:
             return nil
         }
         let since = start.addingTimeInterval(-5)
@@ -488,8 +509,9 @@ final class OtherAIWatcher {
     // MARK: Working, and asking you something
 
     /// The apps all say how to stop them while they work: "esc to interrupt", "esc to cancel".
-    static func working(_ rows: [String]) -> Bool {
-        rows.contains { row in
+    static func working(_ rows: [String], _ ai: AIProvider? = nil) -> Bool {
+        if ai == .antigravity { return AIScreen.antigravityWorks(rows) }
+        return rows.contains { row in
             let line = row.lowercased()
             return line.contains("esc to interrupt") || line.contains("esc to cancel") || line.contains("esc to stop")
         }

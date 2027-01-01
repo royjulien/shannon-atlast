@@ -18,9 +18,11 @@ public struct AIMirror: Sendable {
     /// A turn is going: you sent a message and the AI hasn't finished.
     public private(set) var turnOpen = false
     /// When the session file last said something.
-    public private(set) var lastActivity: Date?
+    public internal(set) var lastActivity: Date?
     /// The session's id, from its file.
-    public private(set) var sessionID: String?
+    public internal(set) var sessionID: String?
+    /// For an app whose file doesn't say which conversation it is.
+    public mutating func named(session id: String) { sessionID = id }
     public private(set) var cwd: String?
     /// How much of your plan is used, as its app last heard (ChatGPT).
     public private(set) var plan: PlanUsage?
@@ -55,7 +57,7 @@ public struct AIMirror: Sendable {
     private var taskStart: Date?
     /// A turn its file began and nobody wrote for, so far: what it goes on about. It gets a turn of its own with
     /// its first step, which would otherwise go to the turn before and fold its answer in among the steps.
-    private var ownTurn: String?
+    var ownTurn: String?
     /// All that turn did so far was sum up what came before.
     private var summedUp = false
     /// Your messages in this turn, each time its file has one: twice, once for the AI and once for the app.
@@ -67,6 +69,9 @@ public struct AIMirror: Sendable {
     /// The edits a call going on said it would make (AIEdits).
     var foreseen: [(call: String, id: String, path: String, isPatch: Bool)] = []
     private var codexAsked: [String: [(id: String, text: String)]] = [:]
+    /// The same for Antigravity, by the number its answer will have; and what last went wrong, until it gets further.
+    var antigravityAsked: [Int: [String]] = [:]
+    var antigravityProblem: String?
 
     public init(ai: AIProvider) { self.ai = ai }
 
@@ -124,7 +129,7 @@ public struct AIMirror: Sendable {
         return lines + [Self.json(["type": "system", "subtype": "own_turn", "content": about, "timestamp": Self.iso(time)])]
     }
 
-    private var byItself: String { "\(ai.name) went on by itself" }
+    var byItself: String { "\(ai.name) went on by itself" }
 
     /// Your last message went back to its app's field, unanswered.
     private mutating func takenBack(at time: Date) -> [String] {
@@ -243,6 +248,7 @@ public struct AIMirror: Sendable {
         switch ai {
         case .openai: return codex(obj, now: now)
         case .grok: return grok(obj, now: now)
+        case .antigravity: return antigravity(obj, now: now)
         case .google: return geminiLine(obj)
         case .claude: return []
         }
@@ -821,7 +827,7 @@ public struct AIMirror: Sendable {
     // MARK: Turns its file doesn't end
 
     /// The AI stopped working (its screen no longer says so) with a turn its file left open.
-    public mutating func finishTurn(at time: Date = Date()) -> [String] { endTurn(at: time) }
+    public mutating func finishTurn(at time: Date = Date()) -> [String] { gaveUp(at: time) + endTurn(at: time) }
 
     /// Its file says it's still at it, whatever its screen shows: ChatGPT writes down when each task begins and ends, and
     /// its screen stops saying "esc to interrupt" for minutes once it has told you something along the way. Taken as done,
