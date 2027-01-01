@@ -51,6 +51,8 @@ struct PageView: View {
     @State private var choseHere = false
     /// It went to the Mac by itself: back again if you aren't signed in there either.
     @State private var wentByItself = false
+    /// What you opened is a video on the Mac: it plays here.
+    @State private var film: Places.Video?
 
     enum Side: String { case phone, mac, example }
 
@@ -59,6 +61,10 @@ struct PageView: View {
     private var canUseMac: Bool { !link.isDemo && (link.list?.version ?? 0) >= 2 }
 
     var body: some View {
+        if let film { ViewerView(link: link, video: film) } else { page }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             top
             ZStack {
@@ -95,7 +101,9 @@ struct PageView: View {
         }
         #endif
         .onDisappear { web.close() }
-        .onChange(of: sight.state) { meetMacsSignIn() }
+        .onChange(of: sight.state) {
+            if let film = sight.state?.film { sight.close(); self.film = film } else { meetMacsSignIn() }
+        }
         .task(id: side == .phone && web.asksSignIn && !web.isLoading) { await meetSignIn() }
     }
 

@@ -52,7 +52,9 @@ You don't sign in again. When you open a page, your Mac gives your phone the sig
 
 Don't want sign-ins on your phone? On your Mac, turn off **Settings › iPhone › Sign in to sites on your phone**.
 
-A page that runs on your Mac (`localhost`), and a file your chat wrote (a page, a PDF, a picture or a text) always open from your Mac. Only files in the chat's own folders, or in your Mac's temporary folder, can be opened.
+A page that runs on your Mac (`localhost`), and a file your chat wrote (a page, a PDF, a picture or a text) always open from your Mac. You can open what's in the chat's own folders or in your Mac's temporary folder, and any other file the AI names in its answer.
+
+A video opens in the app's player, with sound. Your Mac makes it smaller first if it's big, so it can take a moment.
 
 The 3 dots at the top have **Desktop Size**, **Share** and **Open in Safari**.
 
@@ -84,6 +86,6 @@ On your Mac, open **Settings › iPhone** and click **Disconnect** beside the ph
 - Your Mac has to be on, with Shannon open. **Keep this Mac awake while it's plugged in** is on from the start, and the screen still turns off.
 - It needs iOS 26 or newer. On an iPad it runs as an iPhone app.
 - It opens what your chats link to, but it's no browser: there's no address bar and no tabs. There's no terminal either.
-- A page from your Mac is a picture. Video and sound don't play in it, and it's slower away from your Wi-Fi.
+- A page from your Mac is a picture. Video and sound inside a page don't play in it, and it's slower away from your Wi-Fi.
 - A very long video can't be sent. Watch it on your Mac.
 - A Shannon you [built yourself](../reference/build.md) can't connect an iPhone, because Apple's iCloud only works in a signed app.

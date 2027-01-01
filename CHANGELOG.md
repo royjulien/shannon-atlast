@@ -11,6 +11,8 @@ Better:
 On the iPhone (version 1.0, build 9):
 
 - **All chats** shows which chats are linked, as the sidebar on your Mac: under the one they help, joined by a line. Press the arrow to fold them.
+- A video a chat links to plays in the app, with sound. Before, it said the page didn't open.
+- A file the chat names opens wherever it is on your Mac, not only when it's in the chat's folder. Files with a space in their name open too.
 - With **Ask for Face ID** on, the app opens with Shannon's circle drawing itself. It was a plain gray ring.
 
 ## 0.2.62

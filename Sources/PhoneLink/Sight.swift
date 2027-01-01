@@ -49,6 +49,8 @@ public enum Sight {
         public var isInField = false
         /// Where the last touch led on the page: to a part of it, or to something that came up.
         public var place: Spot?
+        /// It's a video: the phone asks for it (`Here.film`) and plays it, in place of a picture of it.
+        public var film: Places.Video?
         public init(id: UUID, load: Int64) { self.id = id; self.load = load }
     }
 

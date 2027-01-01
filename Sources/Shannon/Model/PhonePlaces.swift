@@ -16,6 +16,8 @@ final class PhonePlaces {
     private var looked: [Place: Date] = [:]
     /// The videos as they were last named to a phone: it can ask for these, and for no other file.
     private var videos: [String: MadeVideo] = [:]
+    /// The videos opened on a phone from a chat's own words, wherever they are.
+    private var named: [String: MadeVideo] = [:]
     private var lengths: [String: Double] = [:]
     private var measuring = false
     /// Plugins being switched, and to what.
@@ -180,7 +182,7 @@ final class PhonePlaces {
         for key in keys.prefix(Pictures.most) {
             if key.hasPrefix(Self.ofProfile) {
                 all[key] = AtlastHost.profilePictures.first { Self.key(ofProfile: $0.id, $0.picture) == key }.flatMap { Self.jpeg($0.picture) } ?? Data()
-            } else if key.hasPrefix("video-"), let video = videos[String(key.dropFirst("video-".count))] {
+            } else if key.hasPrefix("video-"), let video = video(String(key.dropFirst("video-".count))) {
                 let about = await VideoPictures.shared.about(video)
                 if let seconds = about.seconds { lengths[Self.id(of: video)] = seconds }
                 all[key] = about.picture.flatMap(Self.jpeg) ?? Data()
@@ -237,12 +239,23 @@ final class PhonePlaces {
     }
 
     private var films: [String: Task<Data, any Error>] = [:]
+    private func video(_ id: String) -> MadeVideo? { videos[id] ?? named[id] }
+
+    /// A video a chat named, for the phone to ask for.
+    func name(_ path: String, in chat: UUID, _ model: AppModel) -> Places.Video? {
+        guard let about = try? FileManager.default.attributesOfItem(atPath: path), let size = (about[.size] as? NSNumber)?.uint64Value, let changed = about[.modificationDate] as? Date,
+              let tab = model.layout.location(ofPane: chat)?.tab else { return nil }
+        let agent = model.agents[chat], folder = agent?.cwd ?? tab.pane(chat)?.cwd
+        let video = MadeVideo(path: path, ai: agent?.ai ?? .claude, session: agent?.sessionID ?? "", folder: folder, changed: changed, size: size, finished: true), id = Self.id(of: video)
+        named[id] = video
+        return .init(id: id, name: video.name, chat: model.title(ofPane: chat, in: tab), open: chat, from: Self.from(folder, changed, model), seconds: lengths[id])
+    }
 
     /// The video, small enough to travel. The last one is kept, to go on where it stopped.
     func film(_ id: String) -> Task<Data, any Error> {
         if let task = films[id] { return task }
         films.values.forEach { $0.cancel() }
-        let video = videos[id]
+        let video = video(id)
         let task = Task.detached(priority: .userInitiated) { () throws -> Data in
             guard let video, FileManager.default.fileExists(atPath: video.path) else { throw FilmTrouble.gone }
             return try await Self.shrink(video.url)

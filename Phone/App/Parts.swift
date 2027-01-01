@@ -218,7 +218,7 @@ struct MarkdownView: View {
     private static func target(_ link: URL) -> URL? {
         switch link.scheme?.lowercased() {
         case "http", "https", "mailto", "tel": link
-        case "file": Opened.file(link.path())
+        case "file": Opened.file(link.path(percentEncoded: false))
         case nil:
             WebAddress.url(whole: link.relativeString) ?? (link.relativeString.hasPrefix("#") ? nil : Opened.file(link.relativeString.removingPercentEncoding ?? link.relativeString))
         default: nil
@@ -228,7 +228,7 @@ struct MarkdownView: View {
     /// `report.html`: what can be looked at, not every name in the code.
     private static func file(named name: String) -> URL? {
         guard name.count < 300, !name.contains("://"), !name.contains("*"), !name.contains("\n"), !name.hasPrefix("."), name.firstIndex(of: ".") != nil else { return nil }
-        guard let kind = name.split(separator: ".").last?.lowercased(), ["html", "htm", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "md", "txt", "csv"].contains(kind), !name.contains(" ") || name.hasPrefix("/") else { return nil }
+        guard let kind = name.split(separator: ".").last?.lowercased(), ["html", "htm", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "md", "txt", "csv", "mp4", "mov", "m4v"].contains(kind), !name.contains(" ") || name.hasPrefix("/") else { return nil }
         return Opened.file(name)
     }
 }
