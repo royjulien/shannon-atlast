@@ -531,6 +531,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         @MainActor private static var read: [(box: Box, ask: ClaudeAsk?)] = []
         /// Gemini's sign-in, which has a card of its own.
         @MainActor var geminiSignIn: GeminiSignIn? { ai == .google ? GeminiSignIn(rows: text, by: ai) : nil }
+        /// Antigravity's first question, before it has ever run, and the one about a folder: with cards of their own too.
+        var terms: AntigravityStart.Terms? { if ai == .antigravity, case .terms(let terms)? = AntigravityStart(onScreen: text) { terms } else { nil } }
+        var trust: AntigravityTrust? { ai == .antigravity ? AntigravityTrust(rows: text) : nil }
         /// The same, when it's simple enough to show as the app's own; a panel shows as it's drawn.
         @MainActor var simpleAsk: ClaudeAsk? { isPanel ? nil : ask.flatMap { $0.isSimple ? $0 : nil } }
     }
@@ -599,6 +602,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let ai = now.ai ?? .claude
         let rows = screenRows()
         noteFoldedQuestions(&agent, rows, ai)
+        if passColors(rows, ai) { return }
         makeRoom(rows, ai)
         let screen = read(rows, by: ai)
         // Working, Claude redraws its whole screen: a moment without its box says nothing. Nor that it has had one:
@@ -641,6 +645,17 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         agent?.status = .waiting
         agent?.waitingFor = "something, while it works"
     }
+
+    /// Antigravity's very first screen asks for the colors of a terminal. In Chat there's none to color: its own are kept, as they're
+    /// picked already. In the terminal you choose. True while that's being done.
+    private func passColors(_ rows: [String], _ ai: AIProvider) -> Bool {
+        guard ai == .antigravity, AntigravityStart(onScreen: rows) == .colors else { colorsPassed = 0; return false }
+        guard colorsPassed < 4, let mayOpenQuestions, mayOpenQuestions() else { return false }
+        colorsPassed += 1
+        view.send(txt: "\r")
+        return true
+    }
+    private var colorsPassed = 0
 
     private static func attributed(_ line: BufferLine) -> AttributedString {
         var out = AttributedString()

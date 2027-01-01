@@ -142,8 +142,8 @@ private struct AIAccountRow: View {
                 if status.ready { Button("Sign In Again") { SettingsPanel.shared.close(); claude.signIn() } }
                 keyButton
             } else {
-                keyButton
                 if ai != .google, status.ready { Button("Sign In Again") { accounts.signIn(ai, in: windowID) } }
+                keyButton
                 if ai.logoutCommand != nil, status == .subscription { Button("Sign Out") { accounts.signOut(ai, in: windowID) } }
                 if accounts.added.contains(ai) {
                     Divider()

@@ -12,11 +12,13 @@ extension AIScreen {
               let first = rows[top + 1].first, ">❯!".contains(first) else { return nil }
         // Under it: its hints, or what completes the command you type. A list you opened (/model) takes the keys.
         let under = rows[(bottom + 1)...]
-        return under.contains(where: isNavigation) && !under.contains(where: { $0.contains("tab Complete") }) ? nil : top + 1
+        return under.contains(where: isHint) && !under.contains(where: { $0.contains("tab Complete") }) ? nil : top + 1
     }
 
     /// "↑/↓ Navigate · enter Select · esc Skip"
     private static func isNavigation(_ row: String) -> Bool { row.contains("↑/↓ Navigate") }
+    /// What the keys do in a question, under it: also where you write an answer, or its sign-in.
+    private static func isHint(_ row: String) -> Bool { isNavigation(row) || row.contains("enter Submit · esc") || row.contains("enter Sign in") }
     /// The last row: "esc to cancel      Gemini 4 Neon · high · ⚑ 1 needs you · alt+[ agents".
     private static func isFooter(_ row: String) -> Bool { row.hasPrefix("esc to cancel") || (row.contains(#/ {12,}\S.*$/#) && !isNavigation(row)) }
 
@@ -32,7 +34,7 @@ extension AIScreen {
         if let asks = rows[top..<end].firstIndex(where: { $0.hasPrefix("Accessing workspace") }) { top = asks }
         top = max(top, end - most)
         while top < end, rows[top].allSatisfy(\.isWhitespace) { top += 1 }
-        guard let line = rows[top..<end].lastIndex(where: { isNavigation($0) || $0.contains("enter Submit · esc") || $0.contains("enter Sign in") }) else {
+        guard let line = rows[top..<end].lastIndex(where: isHint) else {
             return AIScreen(.other, rows: top..<max(top, end))
         }
         var keys = KeyHint.parse(rows[line]).filter(\.isPressable)
@@ -52,6 +54,27 @@ extension AIScreen {
     public static func antigravityWrites(_ rows: [String]) -> Bool { rows.contains { $0.trimmingCharacters(in: .whitespaces) == "Your answer:" } }
 }
 
+/// "Do you trust the contents of this project?", over the folder it was started in.
+public struct AntigravityTrust: Equatable, Sendable {
+    public static let asks = "Do you trust this folder?"
+    public static let means = "Antigravity can read, change and run the files in it. Say no if you don’t know who made them."
+    public let folder: String
+    public let yes: DialogOption
+    public let current: Int
+
+    public init?(rows drawn: [String]) {
+        let rows = drawn.map { AIScreen.plain($0, by: .antigravity).trimmingCharacters(in: .whitespaces) }
+        guard let top = rows.lastIndex(where: { $0.hasPrefix("Accessing workspace") }),
+              let asks = rows[top...].firstIndex(where: { $0.hasPrefix("Do you trust the contents of this") }) else { return nil }
+        // A long path goes on in the next row.
+        folder = rows[(top + 1)..<asks].filter { !$0.isEmpty }.joined()
+        let options = DialogOption.parse(drawn, by: .antigravity).compactMap { $0 }
+        guard folder.hasPrefix("/") || folder.hasPrefix("~"), let yes = options.first(where: { $0.label.hasPrefix("Yes") }) else { return nil }
+        self.yes = yes
+        current = options.first(where: \.selected)?.number ?? 1
+    }
+}
+
 /// What Antigravity asks the first time it's started, before a folder's own question: how its terminal should look, and
 /// whether Google may use what you write with it. Nothing is chosen for you there.
 public enum AntigravityStart: Equatable, Sendable {
@@ -65,6 +88,15 @@ public enum AntigravityStart: Equatable, Sendable {
         /// What you'd agree to, whole, and whether its box is ticked; nil where your account leaves no choice.
         public let statement: String?
         public let shares: Bool
+        /// In plain words, for the chat and the phone.
+        public static let risks = "It runs commands and changes files by itself. It can make mistakes, give away private data, or follow instructions hidden in a page or a file. Check what it does."
+        public static let termsPage = URL(string: "https://antigravity.google/terms")!, privacyPage = URL(string: "https://policies.google.com/privacy")!
+        public var question: String { statement == nil ? "Before Antigravity starts" : AntigravityStart.asks }
+        public var about: String {
+            [Self.risks, statement.map { "What you’d agree to, in Google’s words: “\($0)”" },
+             (statement == nil ? "Starting means you agree" : "Both start Antigravity, and mean you agree") + " to Google’s Terms of Service and Privacy Policy."].compactMap { $0 }.joined(separator: "\n\n")
+        }
+        public var choices: [(label: String, sharing: Bool)] { statement == nil ? [("Start Antigravity", false)] : [("Don’t share my chats", false), ("Share my chats", true)] }
         /// The same screen, whatever is ticked on it.
         public func isSame(as other: Terms) -> Bool { warning == other.warning && statement == other.statement }
     }

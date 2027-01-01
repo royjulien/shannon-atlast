@@ -50,11 +50,9 @@ extension AppModel {
         guard let session = sessions.existing(paneID) else { return false }
         await session.drawn()
         guard lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else { return false }
-        func options() -> [DialogOption] {
-            guard let open = session.openDialog(waiting: true, now: true) else { return [] }
-            return DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
-        }
-        let now = options()
+        // Its field for your own words is open: the arrows and numbers would go in it.
+        if option.submits { await closeWriting(session) }
+        let now = options(session)
         guard now.contains(where: { $0.number == option.number && $0.label == option.label }) else { return false }
         if let seen, let open = session.openDialog(waiting: true, now: true)?.ask, !open.isSame(as: seen) { return false }
         lastPick[paneID] = Date()
@@ -63,25 +61,105 @@ extension AppModel {
             session.view.send(txt: key)
             return true
         }
-        let view = session.view, from = now.first(where: \.selected)?.number ?? current
+        guard await mark(option, from: now.first(where: \.selected)?.number ?? current, in: session) else { return false }
+        guard option.submits else { return await openWriting(session) }
+        typedAnswers[paneID] = nil // answered another way
+        session.view.send(txt: "\r")
+        return true
+    }
+
+    private func options(_ session: TerminalSession) -> [DialogOption] {
+        guard let open = session.openDialog(waiting: true, now: true) else { return [] }
+        return DialogOption.parse(open.text, by: open.ai).compactMap { $0 }
+    }
+
+    /// Its mark moved to an answer; whether it's there.
+    private func mark(_ option: DialogOption, from: Int, in session: TerminalSession) async -> Bool {
         let key = option.number > from ? "\u{1B}[B" : "\u{1B}[A"
         let steps = abs(option.number - from)
         for _ in 0..<steps {
-            view.send(txt: key)
+            session.view.send(txt: key)
             try? await Task.sleep(for: .milliseconds(45))
         }
         // ⏎ only once its mark is on the one you picked: pressed too soon, it would pick another ("Update now").
         for _ in 0..<20 where steps > 0 {
             try? await Task.sleep(for: .milliseconds(60))
-            if options().first(where: \.selected)?.number == option.number { break }
+            if options(session).first(where: \.selected)?.number == option.number { break }
         }
         await session.drawn()
-        guard let on = options().first(where: \.selected), on.number == option.number else { return false }
-        guard option.submits else { return true }
-        guard on.label == option.label else { return false }
-        typedAnswers[paneID] = nil // answered another way
-        view.send(txt: "\r")
-        return true
+        guard let on = options(session).first(where: \.selected), on.number == option.number else { return false }
+        return !option.submits || on.label == option.label
+    }
+
+    // MARK: Antigravity's own
+
+    /// Its place for your own words opens with Return; other AIs take them right on the answer.
+    private func openWriting(_ session: TerminalSession) async -> Bool {
+        guard session.agent?.ai == .antigravity, !AIScreen.antigravityWrites(session.screenRows()) else { return true }
+        session.view.send(txt: "\r")
+        return await wait(for: session) { AIScreen.antigravityWrites($0) }
+    }
+
+    private func closeWriting(_ session: TerminalSession) async {
+        guard session.agent?.ai == .antigravity, AIScreen.antigravityWrites(session.screenRows()) else { return }
+        session.view.send(txt: "\u{1B}")
+        _ = await wait(for: session) { !AIScreen.antigravityWrites($0) }
+    }
+
+    private func wait(for session: TerminalSession, until there: ([String]) -> Bool) async -> Bool {
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(50))
+            if !session.view.isDrawing, there(session.screenRows()) { return true }
+        }
+        return false
+    }
+
+    /// One of several answers, ticked or not any more. Nothing is sent.
+    func tick(_ option: DialogOption, seen: ClaudeAsk, in paneID: UUID) {
+        guard let session = sessions.existing(paneID) else { return }
+        Task { @MainActor in
+            await session.drawn()
+            await closeWriting(session)
+            guard let ask = session.openDialog(waiting: true, now: true)?.ask, ask.picksSeveral, ask.isSame(as: seen), ask.options.contains(where: { $0.number == option.number }) else { return }
+            if option.number < 10 { session.view.send(txt: String(option.number)); return }
+            if await mark(option, from: ask.current, in: session) { session.view.send(txt: " ") }
+        }
+    }
+
+    /// The ticked answers, and your own words when you wrote some.
+    func sendTicked(_ seen: ClaudeAsk, in paneID: UUID) {
+        if let words = typedAnswers[paneID], words.ask?.isSame(as: seen) == true, !words.text.allSatisfy(\.isWhitespace) { return sendTypedAnswer(to: seen, in: paneID) }
+        guard let session = sessions.existing(paneID) else { return }
+        Task { @MainActor in
+            await session.drawn()
+            await closeWriting(session)
+            guard lastPick[paneID].map({ Date().timeIntervalSince($0) > 0.6 }) ?? true,
+                  let ask = session.openDialog(waiting: true, now: true)?.ask, ask.isSame(as: seen), ask.options.contains(where: { $0.ticked == true }) else { return }
+            lastPick[paneID] = Date()
+            // On the place for your own words, Return opens that instead.
+            if let on = ask.options.first(where: { $0.number == ask.current }), on.submits {} else {
+                guard let last = ask.options.last(where: \.submits), await mark(last, from: ask.current, in: session) else { return }
+            }
+            session.view.send(txt: "\r")
+        }
+    }
+
+    /// The first thing it asks: whether Google may use your chats. One key at a time, each after a look at its screen; its "Done"
+    /// only with the box as you want it.
+    @discardableResult
+    func answerTerms(_ seen: AntigravityStart.Terms, sharing: Bool, in paneID: UUID) async -> Bool {
+        guard let session = sessions.existing(paneID), startAnswered.insert(paneID).inserted else { return false }
+        defer { startAnswered.remove(paneID) }
+        for _ in 0..<16 {
+            await session.drawn()
+            let rows = session.screenRows()
+            guard case .terms(let now)? = AntigravityStart(onScreen: rows), now.isSame(as: seen),
+                  let next = AntigravityStart.key(onScreen: rows, sharing: sharing) else { return false }
+            session.view.send(txt: next.key)
+            if next.isLast { putOff[paneID] = nil; return true }
+            guard await wait(for: session, until: { $0 != rows }) else { return false }
+        }
+        return false
     }
 
     /// A key its dialog names ("esc skip"), clicked. Not once the dialog is gone: the key would do something else.

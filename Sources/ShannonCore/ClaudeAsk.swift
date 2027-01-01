@@ -80,6 +80,8 @@ public struct ClaudeAsk: Equatable, Sendable {
 
     /// Nil when the box has no numbered options to pick, and no line to write an answer on.
     public init?(rows drawn: [String], by ai: AIProvider = .claude) {
+        // Not answers to pick from: a box to tick about your chats, and where its keys are.
+        if ai == .antigravity, AntigravityStart(onScreen: drawn) != nil { return nil }
         let rows = ai == .claude ? drawn : drawn.map { AIScreen.plain($0, by: ai) }
         let parsed = DialogOption.parse(drawn, by: ai)
         fromAnother = ai != .claude
@@ -103,6 +105,10 @@ public struct ClaudeAsk: Equatable, Sendable {
         let clean = rows[..<first].map { row in
             let text = row.trimmingCharacters(in: .whitespaces)
             return text.range(of: "     ").map { String(text[..<$0.lowerBound]) } ?? text
+        }
+        if ai == .antigravity, let trust = AntigravityTrust(rows: drawn) {
+            (allow, refuse, title, subject, reason, note, runs) = (nil, nil, AntigravityTrust.asks, nil, nil, AntigravityTrust.means + "\n\n" + trust.folder, false)
+            return
         }
         if ai != .claude {
             let last = parsed.lastIndex { $0 != nil } ?? rows.count - 1

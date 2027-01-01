@@ -153,6 +153,9 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         return words.map(AgentSessionRef.shellQuote).joined(separator: " ")
     }
 
+    /// What a first message goes after: alone, Gemini would answer it and quit, and Antigravity refuses it.
+    public var firstMessageFlag: String { self == .google || self == .antigravity ? " -i" : "" }
+
     /// Changing the model in a running session, as typed in it; nil when it has to start again.
     public func switchCommand(model: String, effort: String?) -> String? {
         switch self {

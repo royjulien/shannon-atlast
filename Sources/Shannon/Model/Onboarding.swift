@@ -44,7 +44,7 @@ final class Onboarding {
         let accounts = AIAccounts.shared
         if picked || accounts.hasDefault { return accounts.defaultAI }
         // One that's still being asked may well be ready: the choice doesn't jump away from it and back.
-        let there = AIProvider.allCases.filter { accounts.status($0) != .notInstalled }
+        let there = accounts.offered.filter { accounts.status($0) != .notInstalled }
         return FirstSteps.suggested(ready: Set(there.filter { accounts.status($0).ready || accounts.status($0) == .checking }), installed: Set(there))
     }
 

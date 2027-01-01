@@ -125,7 +125,7 @@ extension AppModel {
             guard AIAccounts.shared.status(ai).ready else {
                 return .failure(RoutineProblem(message: "\(ai.name) isn’t signed in. Sign in from Settings › AI."))
             }
-            command = AIAccounts.shared.command(ai) + (ai == .google ? " -i" : "")
+            command = AIAccounts.shared.command(ai) + ai.firstMessageFlag
             tab.updatePane(tab.focusedPaneID) { $0.ai = ai }
         }
         if let own = routine.profile {
