@@ -30,6 +30,9 @@ struct TurnView: View, Equatable {
     var zoom = ReaderZoom.shared.scale
     /// Told where its answer starts.
     var frames: ReaderView.FrameBox?
+    /// What its AI asked linked chats meanwhile.
+    var linked: [LinkedAsk] = []
+    var model: AppModel?
     /// How many of its last steps are drawn: a turn of hundreds (a long ChatGPT run) drew them all
     /// again with each new one, most of a CPU, and made a list tens of thousands of points tall.
     @State private var shownSteps = TurnView.stepPage
@@ -37,7 +40,7 @@ struct TurnView: View, Equatable {
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.turn == b.turn && a.news == b.news && a.showsPrompt == b.showsPrompt && a.zoom == b.zoom && a.live == b.live && a.isLast == b.isLast && a.asks == b.asks && a.asksUnseen == b.asksUnseen
-            && a.focus == b.focus && a.workOpen == b.workOpen && a.openTools == b.openTools
+            && a.focus == b.focus && a.workOpen == b.workOpen && a.openTools == b.openTools && a.linked == b.linked
     }
 
     var body: some View {
@@ -58,6 +61,7 @@ struct TurnView: View, Equatable {
                 ForEach(turn.asked) { AskedView(asked: $0) }
                 ForEach(Array(turn.messagesWithImages.enumerated()), id: \.offset) { _, m in MidTurnMessage(text: m.text, images: m.images) }
             }
+            if let model { ForEach(linked) { LinkedAskBox(ask: $0, model: model) } }
             if asks, !told { ForEach(Array(turn.saidLast.enumerated()), id: \.offset) { _, text in MarkdownView(text: text) } }
             ForEach(Array(turn.answer.enumerated()), id: \.offset) { i, text in MarkdownView(text: text).modifier(AnswerTop(box: i == 0 ? frames : nil, turn: turn.id)) }
             // What its app said beside the answer: a command's result, a limit, a lost connection.
@@ -238,10 +242,12 @@ struct MessageBubble: View {
     var startedAt: Date?
     /// Sent, not yet in Claude's files.
     var dimmed = false
+    /// Another chat sent it: a line around it instead of yours, and who above.
+    var sender: ChatLink.Sender?
     @State private var expanded = false
 
     init(turn: Conversation.Turn, text: String) {
-        self.text = text; images = turn.images; startedAt = turn.startedAt
+        self.text = text; images = turn.images; startedAt = turn.startedAt; sender = turn.sender
         files = turn.imagePaths.map { URL(fileURLWithPath: $0) }
     }
 
@@ -270,6 +276,8 @@ struct MessageBubble: View {
         let long = report.map { $0.output.count > RunReportView.shownLines } ?? (fullHeight > Self.collapsedHeight + 6)
         let folded = long && !expanded
         AtRight {
+            VStack(alignment: .trailing, spacing: 2) {
+            if let sender { SenderLine(sender: sender) }
             VStack(alignment: .leading, spacing: 0) {
                 // Never folded: two words under a picture were hidden behind "Show all".
                 attached.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, text.isEmpty ? 10 : -4)
@@ -285,7 +293,7 @@ struct MessageBubble: View {
                     .clipped()
                     .overlay(alignment: .bottom) {
                         if folded && report == nil {
-                            LinearGradient(colors: [.look(Look.raised).opacity(0), .look(Look.raised)], startPoint: .top, endPoint: .bottom)
+                            LinearGradient(colors: [back.opacity(0), back], startPoint: .top, endPoint: .bottom)
                                 .frame(height: 36)
                                 .allowsHitTesting(false)
                         }
@@ -295,18 +303,22 @@ struct MessageBubble: View {
             }
             .opacity(dimmed ? 0.6 : 1) // until Claude takes it
             .fixedSize(horizontal: false, vertical: true)
-            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(.look(Look.raised)))
+            .background(RoundedRectangle(cornerRadius: Look.large, style: .continuous).fill(back))
             .clipShape(RoundedRectangle(cornerRadius: Look.large, style: .continuous))
+            .overlay { if sender != nil { RoundedRectangle(cornerRadius: Look.large, style: .continuous).strokeBorder(.look(Look.edge)) } }
             .contentShape(.rect)
             .onTapGesture { if long { toggle() } }
             .modifier(PointerIf(on: long))
             .help(long ? (expanded ? "Click to shorten" : "Click to see all of it") : "")
+            }
             if hovering, let startedAt {
                 Text(startedAt, format: .dateTime.hour().minute()).font(Theme.reader(12)).foregroundStyle(.look(Look.faint)).fixedSize()
             }
         }
         .onHover { hovering = $0 }
     }
+
+    private var back: Color { sender == nil ? .look(Look.raised) : Color(Theme.terminal) }
 
     private func toggle() { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } }
 
@@ -524,7 +536,7 @@ private struct StepView: View, Equatable {
         case .notice(let text):
             Text(text).font(Theme.reader(13)).foregroundStyle(.look(Look.faint)).padding(.vertical, 4)
         case .message(let text, let images):
-            if all { MidTurnMessage(text: text, images: images).padding(.vertical, 8) }
+            if all { MidTurnMessage(text: ChatLink.read(text).text, images: images).padding(.vertical, 8) }
         case .note(let text, let isError):
             if all { NoteRow(text: text, isError: isError).padding(.vertical, 6) }
         case .tool(let call):

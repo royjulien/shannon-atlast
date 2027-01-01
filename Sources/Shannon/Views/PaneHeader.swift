@@ -40,6 +40,7 @@ struct PaneHeader: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
+                if WindowLayout.canLink(tab), model.ai(ofPane: paneID) != nil { LinkButton(paneID: paneID, tab: tab, model: model, wide: width > 520) }
                 if claude, model.cloud(paneID) == nil { TerminalToggle(paneID: paneID, model: model) }
                 if tab.isSplit { LookIcon("xmark", "Close this pane", keys: "⌘W", size: 12) { model.requestClosePane(paneID) } }
                 LookMenu("ellipsis", "More for this session") { items(tab, windowID: windowID, claude: claude) }
@@ -78,6 +79,7 @@ struct PaneHeader: View {
             Button("Up") { model.splitPane(paneID, toward: .up) }
         }
         Divider()
+        LinkMenuItems(tab: tab, model: model)
         Button("Rename…") { model.askName(of: tab) }
         Button(tab.important == true ? "Unpin" : "Pin to the Top of Its Project") { model.setImportant(tab.id, tab.important != true) }
         Menu("Browser Profile") { SessionProfileChoices(tab: tab, model: model) }

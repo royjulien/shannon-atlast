@@ -18,6 +18,17 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// By what people call it, and by names it has or had: "ChatGPT", "gemini".
+    public static func named(_ name: String) -> AIProvider? {
+        switch name.trimmingCharacters(in: .whitespaces).lowercased() {
+        case "claude", "claude code": .claude
+        case "codex", "chatgpt", "gpt", "openai": .openai
+        case "grok", "grok build", "xai": .grok
+        case "gemini", "gemini cli", "google": .google
+        default: nil
+        }
+    }
+
     public var maker: String {
         switch self {
         case .claude: "Anthropic"

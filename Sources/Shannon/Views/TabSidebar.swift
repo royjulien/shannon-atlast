@@ -72,7 +72,7 @@ struct TabSidebar: View {
         let projects = model.projects(in: windowID)
         let needing = model.tabsAsking(in: windowID)
         let moved = Set(needing.map(\.id))
-        let others = Self.itemsInNoProject(window, projects: projects).without(moved)
+        let others = Self.itemsInNoProject(window, projects: projects).without(moved, in: window)
         return VStack(spacing: 0) {
             VStack(spacing: 0) {
                 NavRow(symbol: "plus", title: "New session", keys: "⇧⌘N") { model.newSession(in: windowID) }
@@ -97,7 +97,7 @@ struct TabSidebar: View {
                         }
                         ForEach(projects) { project in
                             ProjectCard(windowID: windowID, project: project,
-                                        items: (window?.stripItems(inProject: project.id) ?? []).without(moved), model: model)
+                                        items: (window?.stripItems(inProject: project.id) ?? []).without(moved, in: window), model: model)
                                 .projectDropZone(project.id, model: model, gap: 0)
                         }
                         if projects.isEmpty {
@@ -159,9 +159,13 @@ struct TabSidebar: View {
 }
 
 extension [StripItem] {
-    /// Without the sessions listed under "Needs you", which move there until you answer.
-    func without(_ moved: Set<UUID>) -> [StripItem] {
-        moved.isEmpty ? self : filter { if case .tab(let tab) = $0 { !moved.contains(tab.id) } else { true } }
+    /// Without the sessions listed under "Needs you", which move there until you answer; one linked with others keeps
+    /// its place among them too. Nor those folded away under the chat they help.
+    func without(_ moved: Set<UUID>, in window: WindowLayout?) -> [StripItem] {
+        filter { item in
+            guard case .tab(let tab) = item else { return true }
+            return window?.isFolded(tab) != true && (!moved.contains(tab.id) || window?.isLinked(tab.id) == true)
+        }
     }
 }
 
@@ -294,6 +298,8 @@ struct SidebarTabRow: View {
     var runs: RoutineRuns?
     /// An earlier run, under the latest: when it ran, as they share their name.
     var ran: String?
+    /// Its place among linked chats.
+    var thread: ThreadPlace?
     /// What it asks, once its question is on its screen.
     @State private var question: String?
     @State private var hovering = false
@@ -307,42 +313,8 @@ struct SidebarTabRow: View {
 
     var body: some View {
         let folded = foldedRuns
-        let status = AppModel.PaneStatus.together((folded?.all ?? [tab]).map { model.status(ofTab: $0) })
-        // One line: what it's doing as a circle (around its AI's mark, when that's another one), and its name. What it was asked, and the folder, are in the tooltip.
-        HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
-            StatusDot(status: status, background: model.hasBackgroundWork(tab), who: model.ai(ofTab: tab)?.name ?? "Claude", around: other)
-                .padding(.top, asks ? 2 * scale : 0)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 8 * scale) {
-                    if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
-                        Text(name)
-                            .font(.system(size: 13 * scale, weight: asks || status == .finished ? .semibold : .regular))
-                            .foregroundStyle(.look(Look.text))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    marks
-                    if let runs, !runs.earlier.isEmpty { earlierRuns(runs, folded: folded != nil) }
-                    Spacer(minLength: 0)
-                }
-                if asks {
-                    Text(question ?? "Has a question for you").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted)).lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            trailing(status)
-        }
-        .padding(.horizontal, asks ? 10 : 8)
-        .padding(.vertical, asks ? 9 : 0)
-        .frame(height: asks ? nil : (compact ? 26 : 32) * scale)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .lookRow(selected: isActive && !asks, hovering: hovering && !asks, onWindow: true)
-        .background {
-            if asks {
-                RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.needsBox))
-                    .overlay(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).strokeBorder(.look(Look.needsYou)).opacity(isActive ? 1 : 0))
-            }
-        }
+        let status = AppModel.PaneStatus.together((folded?.all ?? [tab] + foldedHelpers).map { model.status(ofTab: $0) })
+        content(status, runsFolded: folded != nil)
         .task(id: asks) {
             // Its question comes a moment after it says it has one, and another can follow it.
             while asks, !Task.isCancelled {
@@ -365,7 +337,7 @@ struct SidebarTabRow: View {
         .handCursor()
         .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { if !overClose, !runsButton.contains($0.location) { model.open(tab.id) } })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([name, other?.name, runs.flatMap { $0.earlier.isEmpty ? nil : "\($0.all.count) runs" }].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(spoken)
         .accessibilityValue(status == .needsYou ? "Needs you" : status == .working ? "Working" : status == .finished ? "Done"
             : status == .background ? "Running in the background" : "")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
@@ -373,6 +345,7 @@ struct SidebarTabRow: View {
         .accessibilityAction(named: "Close session", close)
         .accessibilityActions {
             if let runs, !runs.earlier.isEmpty { Button(folded == nil ? "Fold the earlier runs" : "Show the earlier runs") { model.toggleEarlierRuns(runs.id) } }
+            if case .lead(_, let folded)? = thread { Button(folded ? "Show the linked chats" : "Fold the linked chats") { model.setHelpersFolded(tab.id, !folded) } }
         }
         .onDrag {
             model.beginDrag(.tab(tab.id))
@@ -394,6 +367,53 @@ struct SidebarTabRow: View {
         }
         .help(([subtitle, runs == nil ? nil : tab.ranAt.map { "Ran " + Self.when($0) }] + [model.currentDirectory(of: tab).map(Folder.short), tab.linkedPage.flatMap(URL.init(string:))?.host().map { "Kept with \($0)" }])
             .compactMap { $0 }.joined(separator: "\n"))
+    }
+
+    @ViewBuilder private func content(_ status: AppModel.PaneStatus, runsFolded: Bool) -> some View {
+        // One line: what it's doing as a circle (around its AI's mark, when that's another one), and its name. What it was asked, and the folder, are in the tooltip.
+        HStack(alignment: asks ? .top : .center, spacing: 10 * scale) {
+            StatusDot(status: status, background: model.hasBackgroundWork(tab), who: model.ai(ofTab: tab)?.name ?? "Claude", around: other)
+                .padding(.top, asks ? 2 * scale : 0)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 8 * scale) {
+                    if model.renamingTabID == tab.id { SessionNameField(prompt: "Name", tab: tab, model: model) } else {
+                        Text(name)
+                            .font(.system(size: 13 * scale, weight: asks || status == .finished ? .semibold : .regular))
+                            .foregroundStyle(.look(Look.text))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    marks
+                    if let runs, !runs.earlier.isEmpty { earlierRuns(runs, folded: runsFolded) }
+                    Spacer(minLength: 0)
+                }
+                if asks {
+                    Text(question ?? "Has a question for you").font(.system(size: 13 * scale)).foregroundStyle(.look(Look.muted)).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 0) {
+                trailing(status)
+                if case .lead(let helpers, let folded)? = thread, !asks { foldHelpers(helpers, folded: folded) }
+            }
+        }
+        .padding(.horizontal, asks ? 10 : 8)
+        .padding(.leading, thread?.isHelper == true && !asks ? 24 * scale : 0)
+        .padding(.vertical, asks ? 9 : 0)
+        .frame(height: asks ? nil : (compact ? 26 : 32) * scale)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lookRow(selected: isActive && !asks, hovering: hovering && !asks, onWindow: true)
+        .overlay {
+            if case .helper(let last)? = thread, !asks {
+                ThreadLine(last: last, scale: scale).stroke(.look(ThreadLine.color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).allowsHitTesting(false)
+            }
+        }
+        .background {
+            if asks {
+                RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(Look.needsBox))
+                    .overlay(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).strokeBorder(.look(Look.needsYou)).opacity(isActive ? 1 : 0))
+            }
+        }
     }
 
     /// The AI it runs, when it isn't the one new sessions start with: a mark on every row would say nothing.
@@ -420,8 +440,34 @@ struct SidebarTabRow: View {
         }
     }
 
+    /// The linked chats this row stands for while they're folded under it.
+    private var foldedHelpers: [TerminalTab] { if case .lead(let helpers, true)? = thread, !asks { helpers } else { [] } }
+
+    private func foldHelpers(_ helpers: [TerminalTab], folded: Bool) -> some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { model.setHelpersFolded(tab.id, !folded) } } label: {
+            HStack(spacing: 6 * scale) {
+                if folded { Text("\(helpers.count)").font(.system(size: 12 * scale)) }
+                Image(systemName: "chevron.down").font(.system(size: 11 * scale, weight: .medium)).rotationEffect(.degrees(folded ? -90 : 0))
+            }
+            .foregroundStyle(.look(overRuns ? Look.text : Look.faint))
+            .frame(minWidth: 28 * scale, minHeight: (compact ? 24 : 28) * scale)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pointer)
+        .onHover { overRuns = $0 }
+        .fixedSize()
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { runsButton = $0 }
+        .onDisappear { runsButton = .null }
+        .help(folded ? "Show the \(helpers.count) linked chat\(helpers.count == 1 ? "" : "s")" : "Fold the linked chats")
+        .padding(.trailing, -7)
+    }
+
     private static let space = "session row"
     private var name: String { ran ?? tab.displayTitle }
+    private var spoken: String {
+        let many = runs.flatMap { $0.earlier.isEmpty ? nil : "\($0.all.count) runs" }
+        return [name, other?.name, thread?.isHelper == true ? "linked" : nil, many].compactMap { $0 }.joined(separator: ", ")
+    }
 
     /// Its routine's runs, when there are earlier ones and this row stands for them too.
     private var foldedRuns: RoutineRuns? { runs.flatMap { $0.earlier.isEmpty || model.earlierRunsOpen.contains($0.id) ? nil : $0 } }
@@ -468,7 +514,7 @@ struct SidebarTabRow: View {
             .buttonStyle(.pointer)
             .onHover { overClose = $0 }
             .help(foldedRuns.map { "Close its \($0.all.count) runs" } ?? "Close session")
-            .padding(.trailing, asks ? -6 : -7)
+            .padding(.trailing, asks ? -6 : thread.map { !$0.isHelper } == true ? 0 : -7)
         } else if !asks, let command = runningCommand {
             Text(command)
                 .font(.system(size: 12 * scale))
@@ -488,11 +534,11 @@ struct SidebarTabRow: View {
     private var subtitle: String? {
         if let agent = model.agent(inTab: tab) {
             switch agent.status {
-            case .waiting: return "Needs you: " + (question ?? agent.waitingFor ?? agent.lastPrompt ?? "a question")
-            case .busy: return agent.lastPrompt.map { "Working: " + $0 } ?? "Working…"
+            case .waiting: return "Needs you: " + (question ?? agent.waitingFor ?? agent.asked ?? "a question")
+            case .busy: return agent.asked.map { "Working: " + $0 } ?? "Working…"
             case .idle where agent.backgroundWork:
-                return "Answered, " + (agent.backgroundSummary ?? "") + (agent.lastPrompt.map { ": " + $0 } ?? "")
-            case .idle: return agent.lastPrompt ?? "Nothing going on"
+                return "Answered, " + (agent.backgroundSummary ?? "") + (agent.asked.map { ": " + $0 } ?? "")
+            case .idle: return agent.asked ?? "Nothing going on"
             }
         }
         guard let command = model.running[tab.focusedPaneID], !command.hasPrefix("-") else { return nil }
@@ -581,7 +627,8 @@ struct StripRows: View {
                     .id(group.id)
             case .tab(let tab):
                 SidebarTabRow(windowID: windowID, tab: tab,
-                              isActive: window?.activeTabID == tab.id && model.place(of: windowID) == nil, model: model)
+                              isActive: window?.activeTabID == tab.id && model.place(of: windowID) == nil, model: model,
+                              thread: ThreadPlace.of(tab, in: window))
                     .id(tab.id)
             }
         }

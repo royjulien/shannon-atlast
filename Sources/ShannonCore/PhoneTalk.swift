@@ -22,7 +22,7 @@ public enum PhoneTalk {
         func add(_ name: String, _ kind: Talk.Kind) { parts.append(Talk.Part(id: "\(turn.id)-\(name)", kind)) }
 
         switch turn.kind {
-        case .prompt(let text): add("you", yours(text, pictures: max(turn.images, turn.imagePaths.count), at: turn.startedAt))
+        case .prompt(let text): add("you", yours((turn.sender?.name.map { $0 + ": " } ?? "") + text, pictures: max(turn.images, turn.imagePaths.count), at: turn.startedAt))
         case .notice: if !row.news.isEmpty { add("news", .news(QuietChat.oneLine(row.news), isTrouble: row.news.contains(where: QuietChat.isTrouble))) }
         case .compacted: if !turn.byItself { add("summed", .summedUp) }
         }

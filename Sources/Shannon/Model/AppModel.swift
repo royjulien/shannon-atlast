@@ -489,6 +489,9 @@ final class AppModel {
         guard !asksSomething(paneID) else {
             return whenAnswered(paneID, orGone: { $0.giveBack(text, files, to: paneID) }) { $0.send(text, attaching: files, toPane: paneID, focus: focus) }
         }
+        // What the linked chats answered since goes with it: this AI hasn't seen that.
+        let isCommand = text.first.map { "/!#".contains($0) } == true
+        let text = isCommand ? text : ChatLink.adding(LinkDesk.shared.takeNews(for: paneID), to: text)
         note(given: text, files, to: paneID)
         let images = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
         let others = files.filter { !images.contains($0) }
@@ -555,7 +558,7 @@ final class AppModel {
                 session.view.send(txt: "\u{3}")
                 self.given[paneID] = nil
                 self.takenBack.insert(paneID)
-                self.giveBack(back.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), back.flatMap(\.files), to: paneID)
+                self.giveBack(back.map { ChatLink.read($0.text).text }.filter { !$0.isEmpty }.joined(separator: "\n\n"), back.flatMap(\.files), to: paneID)
                 DebugLog.write("agent \(paneID.uuidString.prefix(4)) gave a message back")
                 return
             }
@@ -915,6 +918,7 @@ final class AppModel {
             self[keyPath: kept].remove(pane)
             if let new { self[keyPath: kept].insert(new) }
         }
+        if let new { LinkDesk.shared.move(pane, to: new) }
         if let typed = typedAnswers.removeValue(forKey: pane), !typed.text.isEmpty { giveBack(typed.text, to: pane) }
         move(\.agents); move(\.liveTmux); move(\.tmuxAlive); move(\.keptConversation); move(\.resumeLaunched)
         move(\.running); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
@@ -1050,7 +1054,7 @@ final class AppModel {
 
     func moveTabToNewWindow(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID) else { return }
-        if window(wid)?.tabs.count == 1 { return }
+        if let w = window(wid), w.tabs.count == 1 + w.helpers(of: tabID).count { return }
         let frame = cascadedFrame(from: wid) // read before mutate: no access to layout while it is inout
         openDetached { $0.detachTab(tabID, frame: frame) }
     }
@@ -1167,7 +1171,7 @@ final class AppModel {
         let frame = WindowFrame(x: point.x - 80, y: point.y - size.height + 30, width: size.width, height: size.height)
 
         let movesEverything = switch payload {
-        case .tab: source.tabs.count == 1
+        case .tab(let id): source.tabs.count == 1 + source.helpers(of: id).count
         case .group(let g): source.tabs.allSatisfy { $0.groupID == g }
         }
         if movesEverything {
@@ -1211,6 +1215,8 @@ final class AppModel {
             if let prompt = agent?.lastPrompt, prompt != previous?.lastPrompt {
                 for text in unsent[paneID] ?? [] where AIScreen.isSame(prompt, text) { settle(unsent: text, in: paneID) }
             }
+            // Written by you, there: its thread's AIs may write to each other again.
+            if let prompt = agent?.lastPrompt, prompt != previous?.lastPrompt, previous != nil, ChatLink.read(prompt).sender == nil { wroteInThread(of: paneID) }
             if agent?.usage?.signedOut == true, previous?.usage?.signedOut != true { ClaudeAccount.shared.chatSignedOut() }
             if let want = focusRequests[paneID], agent?.usage?.focusView == want { focusRequests[paneID] = nil }
             // A session answered long ago with a shell left running reads as working until its
@@ -1308,6 +1314,8 @@ final class AppModel {
             finished = false
         }
         if finished, let began { StarAsking.shared.finished(after: Date().timeIntervalSince(began), transcript: agent.transcriptPath) }
+        // Another chat gets its answer, and says when it's done itself.
+        if finished, LinkDesk.shared.asks.isAnsweringAnAI(paneID) { finished = false }
         // Left open in front of an empty chair: the phone still hears it.
         if finished, isVisibleToUser(pane: paneID) { PhoneDesk.shared.finishedInFront(paneID) }
         guard !isVisibleToUser(pane: paneID) else { return }
@@ -1318,7 +1326,7 @@ final class AppModel {
             return updateBadge()
         }
         guard finished, let (tab, title, place) = news(of: paneID, agent) else { return }
-        notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.lastPrompt)
+        notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.asked)
     }
 
     private func tab(ofRun paneID: UUID) -> TerminalTab? {
@@ -1354,7 +1362,7 @@ final class AppModel {
             }
             guard let self, self.attentionPanes.contains(paneID), !self.isVisibleToUser(pane: paneID) else { return }
             self.notifier?.post(.needsInput, tabID: tab, headline: self.question(ofPane: paneID) ?? "\((agent.ai ?? .claude).name) needs you",
-                                title: title, place: place, detail: agent.lastPrompt)
+                                title: title, place: place, detail: agent.asked)
         }
     }
 
@@ -1547,7 +1555,11 @@ final class AppModel {
         guard !launching || allPanes else { return }
         guard let tab = layout.location(ofPane: tabID)?.tab else { return }
         lastSeen[tab.id] = Date()
-        for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] { clearAttention(pane: pane, reason: reason) }
+        for pane in allPanes ? tab.paneIDs : [tab.focusedPaneID] {
+            clearAttention(pane: pane, reason: reason)
+            // What you asked other chats with @, you read here.
+            for other in LinkDesk.shared.asks.answered(in: pane) { clearAttention(pane: other, reason: "answer read where you asked") }
+        }
         if activity.contains(tabID) { activity.remove(tabID) }
         if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }
         if !tab.paneIDs.contains(where: attentionPanes.contains) { notifier?.clear(tabID: tabID) }

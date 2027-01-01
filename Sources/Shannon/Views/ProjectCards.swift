@@ -123,7 +123,7 @@ struct ProjectCard: View {
             case .chip(let g, let count):
                 out.append(Block(id: g.id, group: g, count: count))
             case .tab(let t):
-                if let g = t.groupID, let last = out.indices.last, out[last].group?.id == g {
+                if let last = out.indices.last, t.helps != nil && out[last].tabs.contains(where: { $0.id == t.helps }) || t.groupID != nil && out[last].group?.id == t.groupID {
                     out[last].tabs.append(t)
                 } else {
                     out.append(Block(id: t.id, tabs: [t]))
@@ -393,7 +393,7 @@ struct ProjectRail: View {
                  arrowEdge: .trailing) {
             ScrollView(.vertical, showsIndicators: false) {
                 ProjectCard(windowID: windowID, project: project,
-                            items: model.window(windowID)?.stripItems(inProject: project.id) ?? [],
+                            items: (model.window(windowID)?.stripItems(inProject: project.id) ?? []).without([], in: model.window(windowID)),
                             model: model, alwaysOpen: true)
                     .padding(8)
             }

@@ -191,7 +191,8 @@ final class OtherAIWatcher {
     }
 
     static func title(_ prompt: String) -> String {
-        let one = prompt.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let message = ChatLink.read(prompt), text = message.sender == nil ? prompt : message.text.prefix(1).uppercased() + message.text.dropFirst()
+        let one = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         return one.count > 60 ? String(one.prefix(60)) + "…" : one
     }
 

@@ -81,8 +81,8 @@ public struct AppLayout: Codable, Hashable, Sendable {
             windows[di].select(tabID)
             return nil
         }
-        guard let si = windowIndex(src), let tab = windows[si].removeTab(tabID) else { return nil }
-        windows[di].insert(tab, at: target, select: true)
+        guard let si = windowIndex(src), let (tab, helpers) = windows[si].extractThread(tabID) else { return nil }
+        windows[di].insert(tab, with: helpers, at: target, select: true)
         return windows[si].isEmpty ? src : nil
     }
 
@@ -103,10 +103,10 @@ public struct AppLayout: Codable, Hashable, Sendable {
     /// window id and, if the source became empty, its id.
     public mutating func detachTab(_ tabID: UUID, frame: WindowFrame? = nil) -> (newWindow: UUID, emptied: UUID?)? {
         guard let src = windowID(containingTab: tabID), let si = windowIndex(src),
-              windows[si].tabs.count > 1,
-              let tab = windows[si].removeTab(tabID) else { return nil }
+              windows[si].tabs.count > 1 + windows[si].helpers(of: tabID).count,
+              let (tab, helpers) = windows[si].extractThread(tabID) else { return nil }
         var w = WindowLayout(frame: frame)
-        w.insert(tab, at: .end)
+        w.insert(tab, with: helpers, at: .end)
         windows.append(w)
         return (w.id, windows[si].isEmpty ? src : nil)
     }

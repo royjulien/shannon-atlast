@@ -37,6 +37,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 - [When your AI asks you something](ai/questions.md): Where questions show, how to answer them with a click or a key, and how to stop being asked.
 - [How full, how much](ai/usage.md): See how full a chat’s memory is, what fills it, and how much of your plan you have used.
 - [Agents and commands at work](ai/helpers.md): See what Claude started on the side, look inside each one, and know when it’s all done.
+- [Linked chats](ai/linked-chats.md): Let your AIs ask each other for help. Each works in a chat of its own, and you see every message.
 - [The terminal under a chat](ai/terminal.md): Every chat has a real terminal behind it. Switch to it, open plain ones, find text, use tmux.
 - [Long tasks](ai/long-tasks.md): Let your AI work through the night, quit without losing your chats, and pick up where you were.
 - [Work in the cloud](ai/cloud.md): Run a Claude or Codex chat on its maker’s computers instead of your Mac.

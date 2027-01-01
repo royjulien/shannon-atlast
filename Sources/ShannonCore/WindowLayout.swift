@@ -6,6 +6,8 @@ import Foundation
 /// Invariants (checked by `violations()`):
 /// - the tabs of one group are contiguous
 /// - every referenced group exists, and every group has at least one tab
+/// - a chat that helps another (`helps`) comes right after it and its other helpers, in the same group and project;
+///   a helper has no helpers of its own
 /// - `activeTabID` is nil iff there are no tabs, else points at an existing tab
 public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
@@ -134,6 +136,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         guard let t = tab(id) else { return }
         activeTabID = id
         if let g = t.groupID, groups[g]?.isCollapsed == true { groups[g]?.isCollapsed = false }
+        if let lead = t.helps.flatMap({ index(of: $0) }) { tabs[lead].foldsHelpers = nil }
     }
 
     /// ⌘1…⌘8 pick the nth visible tab; ⌘9 always picks the last.
@@ -147,9 +150,10 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
 
     public mutating func updateTab(_ id: UUID, _ change: (inout TerminalTab) -> Void) {
         guard let i = index(of: id) else { return }
-        let group = tabs[i].groupID, project = tabs[i].projectID
+        let group = tabs[i].groupID, project = tabs[i].projectID, helps = tabs[i].helps
         change(&tabs[i])
         tabs[i].groupID = group // membership only changes through move operations
+        tabs[i].helps = helps // and links through link and unlink
         tabs[i].projectID = project
     }
 
@@ -166,7 +170,9 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         if activeTabID == id {
             activeTabID = nil
             let candidates = tabs.indices.filter { !isHidden(tabs[$0]) }
-            if let right = candidates.first(where: { $0 >= i }) {
+            if let lead = removed.helps, tab(lead) != nil {
+                activeTabID = lead // back to the chat it helped
+            } else if let right = candidates.first(where: { $0 >= i }) {
                 activeTabID = tabs[right].id
             } else if let left = candidates.last {
                 activeTabID = tabs[left].id
@@ -180,21 +186,37 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
 
     // MARK: - Moving
 
-    /// Moves a tab within this window. No-op for targets referencing the tab itself.
+    /// Moves a tab within this window, with the chats that help it. No-op for targets referencing one of them.
+    /// A helper stays linked only among its lead's others: put anywhere else, it's a chat on its own again.
     public mutating func move(tab id: UUID, to target: DropTarget) {
-        if case .beforeTab(id) = target { return }
-        if case .afterTab(id) = target { return }
-        guard let i = index(of: id) else { return }
-        let tab = tabs.remove(at: i)
+        let beside: UUID? = switch target {
+        case .beforeTab(let t), .afterTab(let t): t
+        default: nil
+        }
+        let with = helpers(of: id)
+        guard beside != id, !with.contains(where: { $0.id == beside }), let i = index(of: id) else { return }
+        var tab = tabs.remove(at: i)
+        if let lead = tab.helps, target != .afterTab(lead), beside.flatMap({ self.tab($0) })?.helps != lead { tab.helps = nil }
+        tabs.removeAll { $0.helps == id }
         insertRaw(tab, at: target)
+        tabs.insert(contentsOf: with, at: index(of: id)! + 1)
         normalize()
     }
 
-    /// Inserts a tab arriving from elsewhere (another window). Keeps it selected if asked.
-    public mutating func insert(_ tab: TerminalTab, at target: DropTarget, select: Bool = true) {
+    /// Inserts a tab arriving from elsewhere (another window), and those that help it. Keeps it selected if asked.
+    public mutating func insert(_ tab: TerminalTab, with helpers: [TerminalTab] = [], at target: DropTarget, select: Bool = true) {
         insertRaw(tab, at: target)
+        tabs.insert(contentsOf: helpers, at: index(of: tab.id)! + 1)
         if select { self.select(tab.id) } else if activeTabID == nil { activeTabID = tab.id }
         normalize()
+    }
+
+    /// Takes a tab out with the chats that help it, for another window.
+    public mutating func extractThread(_ id: UUID) -> (TerminalTab, [TerminalTab])? {
+        guard let tab = tab(id) else { return nil }
+        let with = helpers(of: id)
+        for one in with + [tab] { removeTab(one.id) }
+        return (tab, with)
     }
 
     /// Inserts without normalizing; resolves the target against the current list.
@@ -242,15 +264,65 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
 
     /// Swaps a tab with its left (-1) or right (+1) neighbour, but only if that
     /// neighbour is in the same group (or both are ungrouped). Never changes
-    /// membership. Returns whether it moved.
+    /// membership. Returns whether it moved. Linked chats go together; a helper stays among its lead's.
     @discardableResult
     public mutating func shift(tab id: UUID, by direction: Int) -> Bool {
-        guard direction == 1 || direction == -1, let i = index(of: id) else { return false }
-        let j = i + direction
-        guard tabs.indices.contains(j), tabs[j].groupID == tabs[i].groupID else { return false }
-        tabs.swapAt(i, j)
+        guard direction == 1 || direction == -1, let tab = tab(id) else { return false }
+        let own = tab.helps == nil ? thread(of: id) : [tab]
+        guard let edge = index(of: (direction == 1 ? own.last : own.first)!.id), tabs.indices.contains(edge + direction) else { return false }
+        let next = tabs[edge + direction]
+        guard next.groupID == tab.groupID, tab.helps == nil || next.helps == tab.helps else { return false }
+        let past = tab.helps == nil ? thread(of: next.id) : [next]
+        let start = min(index(of: own[0].id)!, index(of: past[0].id)!)
+        tabs.replaceSubrange(start..<start + own.count + past.count, with: direction == 1 ? past + own : own + past)
         return true
     }
+
+    // MARK: - Linked chats
+
+    public func helpers(of id: UUID) -> [TerminalTab] { tabs.filter { $0.helps == id } }
+
+    /// A chat and those it's linked with, the one they help first; only itself when it's on its own.
+    public func thread(of id: UUID) -> [TerminalTab] {
+        guard let one = tab(id) else { return [] }
+        let lead = one.helps.flatMap { tab($0) } ?? one
+        return [lead] + helpers(of: lead.id)
+    }
+
+    public func isLinked(_ id: UUID) -> Bool { thread(of: id).count > 1 }
+
+    /// Links two chats: the first goes under the second (or under the one that helps), with those that helped it.
+    @discardableResult
+    public mutating func link(_ id: UUID, to other: UUID) -> Bool {
+        let there = thread(of: other)
+        guard let lead = there.first, let last = there.last, !there.contains(where: { $0.id == id }),
+              let one = tab(id), Self.canLink(one), Self.canLink(lead) else { return false }
+        let moving = [one] + helpers(of: id)
+        tabs.removeAll { tab in moving.contains { $0.id == tab.id } }
+        let under = moving.map { var t = $0; t.helps = lead.id; return t }
+        tabs.insert(contentsOf: under, at: index(of: last.id)! + 1)
+        normalize()
+        return true
+    }
+
+    /// Not a routine's run, which is listed under Scheduled, nor a chat in the cloud, which can't be reached from here.
+    public static func canLink(_ tab: TerminalTab) -> Bool { tab.routineID == nil && !tab.panes.contains { $0.cloud != nil } }
+
+    /// Takes a chat out of its thread; the one the others help leaves them all on their own.
+    public mutating func unlink(_ id: UUID) {
+        for i in tabs.indices where tabs[i].id == id || tabs[i].helps == id { tabs[i].helps = nil }
+        normalize()
+    }
+
+    /// Folding the chats under another while you're on one of them takes you to the one that stays.
+    public mutating func setHelpersFolded(_ id: UUID, _ folded: Bool) {
+        guard let i = index(of: id) else { return }
+        tabs[i].foldsHelpers = folded && !helpers(of: id).isEmpty ? true : nil
+        if folded, activeTab?.helps == id { activeTabID = id }
+    }
+
+    /// Folded away under the chat it helps.
+    public func isFolded(_ tab: TerminalTab) -> Bool { tab.helps.flatMap { self.tab($0) }?.foldsHelpers == true }
 
     // MARK: - Groups
 
@@ -258,7 +330,9 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     /// moved to just after that group so groups stay contiguous.
     @discardableResult
     public mutating func createGroup(with tabID: UUID, name: String = "", color: GroupColor? = nil) -> TabGroup? {
-        guard let t = tab(tabID) else { return nil }
+        // A helper goes where the chat it helps goes.
+        guard let t = thread(of: tabID).first else { return nil }
+        let tabID = t.id
         if let old = t.groupID {
             move(tab: tabID, to: .afterGroup(old))
         }
@@ -426,7 +500,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     // MARK: - Invariants
 
     private func isHidden(_ t: TerminalTab) -> Bool {
-        t.groupID.flatMap { groups[$0]?.isCollapsed } == true
+        t.groupID.flatMap { groups[$0]?.isCollapsed } == true || isFolded(t)
     }
 
     private mutating func moveSelectionOutOfCollapsed() {
@@ -443,6 +517,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         for i in tabs.indices where tabs[i].groupID.map({ groups[$0] == nil }) == true {
             tabs[i].groupID = nil
         }
+        putLinkedTogether()
         // Enforce contiguity by pulling stragglers up to their group's first run.
         var result: [TerminalTab] = []
         var placed = Set<UUID>()
@@ -468,6 +543,19 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         if activeTabID.map({ tab($0) == nil }) ?? true { activeTabID = visibleTabs.first?.id ?? tabs.first?.id }
     }
 
+    /// Puts each helper after the chat it helps, in its group and project; one whose chat is gone is on its own.
+    private mutating func putLinkedTogether() {
+        guard tabs.contains(where: { $0.helps != nil || $0.foldsHelpers != nil }) else { return }
+        let leads = Set(tabs.filter { $0.helps == nil && Self.canLink($0) }.map(\.id))
+        for i in tabs.indices where tabs[i].helps.map({ !leads.contains($0) || !Self.canLink(tabs[i]) }) == true { tabs[i].helps = nil }
+        let helping = Dictionary(grouping: tabs.filter { $0.helps != nil }) { $0.helps! }
+        tabs = tabs.filter { $0.helps == nil }.flatMap { lead -> [TerminalTab] in
+            var lead = lead
+            guard let under = helping[lead.id] else { lead.foldsHelpers = nil; return [lead] }
+            return [lead] + under.map { var t = $0; t.groupID = lead.groupID; t.projectID = lead.projectID; t.foldsHelpers = nil; return t }
+        }
+    }
+
     /// Human-readable invariant violations; empty when healthy. Used by tests.
     public func violations() -> [String] {
         var out: [String] = []
@@ -486,6 +574,13 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         }
         for g in groups.keys where !tabs.contains(where: { $0.groupID == g }) {
             out.append("group \(g) is empty")
+        }
+        for (i, t) in tabs.enumerated() {
+            guard let id = t.helps else { continue }
+            guard let lead = tab(id) else { out.append("tab \(t.id) helps a missing one"); continue }
+            if lead.helps != nil { out.append("tab \(t.id) helps a helper") }
+            if lead.groupID != t.groupID || lead.projectID != t.projectID { out.append("tab \(t.id) is apart from the one it helps") }
+            if i == 0 || (tabs[i - 1].id != id && tabs[i - 1].helps != id) { out.append("tab \(t.id) isn't under the one it helps") }
         }
         if tabs.isEmpty != (activeTabID == nil) { out.append("activeTabID inconsistent with emptiness") }
         if let a = activeTabID, tab(a) == nil { out.append("activeTabID points at missing tab") }

@@ -230,7 +230,7 @@ enum StatusStyle {
         case .waiting: ["\(ai) needs your answer" + (agent.waitingFor.map { ": \($0)" } ?? "")]
         case .idle: ["\(ai) is " + (agent.backgroundSummary ?? "waiting for you")]
         }
-        if let p = agent.lastPrompt { lines.append("You asked: " + String(p.prefix(140))) }
+        if let p = agent.asked { lines.append("You asked: " + String(p.prefix(140))) }
         if let n = agent.prNumber { lines.append("Pull request #\(n)" + (agent.prURL.map { ", \($0)" } ?? "")) }
         return lines
     }
@@ -317,6 +317,7 @@ struct TabContextMenu: View {
             Button("Unlink Its Page") { model.link(tab.id, to: nil) }
         }
         Divider()
+        LinkMenuItems(tab: tab, model: model)
         Button("Rename…") { model.askName(of: tab) }
         if tab.customTitle != nil {
             Button("Use Automatic Name") { model.rename(tab: tab.id, to: nil) }

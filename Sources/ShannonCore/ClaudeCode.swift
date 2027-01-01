@@ -730,7 +730,10 @@ public struct AgentSnapshot: Equatable, Sendable {
     public var status: AgentStatus
     public var waitingFor: String?
     public var title: String?
+    /// As its file has it: what came from a linked chat says so on its first line.
     public var lastPrompt: String?
+    /// The same, to show you.
+    public var asked: String? { lastPrompt.map { ChatLink.read($0).text } }
     public var prNumber: String?
     public var prURL: String?
     public var sessionID: String?

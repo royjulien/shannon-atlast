@@ -61,6 +61,23 @@ public protocol ProfileKeeper: AnyObject {
     func listRoutines() -> String
     /// One paused, picked up again, deleted or rewritten (routine_change). The user approves each one too.
     func changeRoutine(_ change: RoutineChange, for caller: ClaudeCaller) async -> String
+    /// Linked chats: who there is to ask, a question to one, and its answer when that took longer than a call may.
+    /// `approve` asks the user, with a click on one of the choices.
+    func listChats(for caller: ClaudeCaller) -> ChatReply
+    func askChat(_ request: ChatRequest, for caller: ClaudeCaller, approve: @MainActor (_ question: String, _ detail: String, _ choices: [String]) async -> String) async -> ChatReply
+    func waitForChat(_ name: String?, for caller: ClaudeCaller) async -> ChatReply
+}
+
+/// A question from one chat to another (chat_ask): `to` is an AI's name or a chat's.
+public struct ChatRequest: Sendable {
+    public let to: String, message: String
+    /// What to call the new chat; and whether it's to be a new one though one of that AI is linked.
+    public let name: String?, isNew: Bool
+}
+
+public struct ChatReply: Sendable {
+    public let text: String, isError: Bool
+    public init(text: String, isError: Bool = false) { self.text = text; self.isError = isError }
 }
 
 /// What Claude wants done to a routine: `action` is pause, resume, delete or edit; the rest is what edit changes.
