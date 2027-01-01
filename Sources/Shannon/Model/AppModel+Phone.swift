@@ -31,6 +31,9 @@ extension AppModel {
                     if tab.routineID != nil, state != .needsYou, isHidden(tab) || !latest.contains(tab.id) { chat.isUnlisted = true }
                     (chat.group, chat.isPinned) = (tab.groupID, tab.important == true ? true : nil)
                     if state == .done, hasBackgroundWork(pane: pane) { chat.runsOn = true }
+                    // Under the chat it helps, by the pane that one's AI is in.
+                    if let lead = tab.helps.flatMap({ window.tab($0) }) { chat.helps = chatPane(of: lead) }
+                    if tab.foldsHelpers == true, pane == chatPane(of: tab) { chat.foldsHelpers = true }
                     list.chats.append(chat)
                 }
             }

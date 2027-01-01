@@ -66,18 +66,25 @@ public final class AwayPage: NSObject {
         return (chosen.id, await chosen.dataStore.cookies().filter { ($0.expiresDate ?? .distantFuture) > .now && which($0) })
     }
 
-    /// A file on this Mac, if it's one of the chat's: in its folders, or where programs keep what's temporary.
-    public static func open(file path: String, folders: [String], size: CGSize) -> AwayPage {
+    /// A file on this Mac, if it's one of the chat's: in its folders, where programs keep what's temporary, or one the
+    /// chat named to you (`isNamed`).
+    public static func open(file path: String, folders: [String], isNamed: Bool, size: CGSize) -> AwayPage {
         let page = AwayPage(size: size), url = URL(fileURLWithPath: path)
         page.state.title = url.lastPathComponent
         page.state.address = url.absoluteString
-        guard AIFiles.allows(url, folder: nil) || folders.contains(where: { AIFiles.allows(url, folder: $0) }) else {
-            page.fail("This file isn’t in the chat’s folder, so it isn’t shown on your phone.")
+        guard isNamed || isIn(folders, path) else {
+            page.fail("This chat didn’t make or name this file, so it isn’t shown on your phone.")
             return page
         }
         page.file = (url, folders)
         page.show(file: url, folders: folders)
         return page
+    }
+
+    /// Whether a file is in one of these folders, or where programs keep what's temporary.
+    nonisolated public static func isIn(_ folders: [String], _ path: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        return AIFiles.allows(url, folder: nil) || folders.contains { AIFiles.allows(url, folder: $0) }
     }
 
     /// Nothing to open, and why.

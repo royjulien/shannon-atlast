@@ -114,9 +114,14 @@ final class Lock {
 
 struct LockView: View {
     let lock: Lock
+    /// Opening, the circle draws itself, as on the Mac. Over the chats as you leave, it's whole at once: iOS takes a
+    /// picture of it for the list of open apps.
+    @State private var mode: VoiceRing.Mode
+    init(lock: Lock) { self.lock = lock; _mode = State(initialValue: lock.isLocked ? .loading : .working) }
+
     var body: some View {
         VStack(spacing: 28) {
-            VoiceRing(mode: .quiet).frame(width: 96, height: 96).accessibilityHidden(true)
+            VoiceRing(mode: mode).frame(width: 96, height: 96).accessibilityHidden(true)
             if lock.isLocked { Button("Open Shannon") { lock.ask() }.buttonStyle(WideButton(isMain: true)).frame(maxWidth: 240) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

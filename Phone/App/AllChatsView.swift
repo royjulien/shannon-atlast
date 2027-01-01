@@ -99,13 +99,13 @@ struct AllChatsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore).accessibilityLabel("Group \(group.name), \(block.chats.count == 1 ? "1 chat" : "\(block.chats.count) chats")").accessibilityValue(folded ? "Folded" : "Open").accessibilityAddTraits(.isButton)
-                    if !folded { ForEach(block.chats) { row($0) } }
+                    if !folded { threads(block.chats) }
                 }
                 .padding(.horizontal, 8)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.pair(group.dark, group.light).opacity(0.10)))
                 // Its circles stay in line with the others.
                 .padding(.horizontal, -8).padding(.bottom, 3)
-            } else { ForEach(block.chats) { row($0) } }
+            } else { threads(block.chats) }
         }
     }
 
@@ -131,14 +131,64 @@ struct AllChatsView: View {
         }
     }
 
-    private func row(_ chat: ChatList.Chat) -> some View {
-        Button { way.path = [chat.id] } label: { ChatRow(link: link, chat: chat, list: list, size: size) }.buttonStyle(.plain)
+    /// Each chat, and under it those it's linked with.
+    private func threads(_ chats: [ChatList.Chat]) -> some View {
+        ForEach(ChatList.rows(of: chats) { isFolded($0.id.uuidString, $0.foldsHelpers) }, id: \.chat.id) { row($0.chat, $0.place) }
+    }
+
+    @ViewBuilder private func row(_ chat: ChatList.Chat, _ place: ChatList.Place? = nil) -> some View {
+        let button = Button { way.path = [chat.id] } label: { ChatRow(link: link, chat: chat, list: list, size: size, stands: stands(chat, place), isLinked: place?.isHelper == true) }.buttonStyle(.plain)
+        switch place {
+        case nil: button
+        case .lead(let helpers):
+            let folded = isFolded(chat.id.uuidString, chat.foldsHelpers)
+            HStack(spacing: 0) {
+                button
+                Button { toggle(chat.id.uuidString, chat.foldsHelpers) } label: {
+                    HStack(spacing: 6) {
+                        if folded { Text("\(helpers.count)").font(.system(size: size.small)).monospacedDigit() }
+                        Fold(isFolded: folded, size: size)
+                    }
+                    .foregroundStyle(Ink.faint).frame(minWidth: 44, minHeight: size.row).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.trailing, -12)
+                .accessibilityLabel(helpers.count == 1 ? "1 linked chat" : "\(helpers.count) linked chats").accessibilityValue(folded ? "Folded" : "Open")
+            }
+        case .helper(_, let isLast):
+            button.padding(.leading, size.circle * 1.8)
+                .overlay { ThreadLine(isLast: isLast, x: size.circle / 2, end: size.circle * 1.3).stroke(Ink.pair(0x4A443E, 0xB9B1A9), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+    }
+
+    /// The chats a folded row's circle speaks for, besides its own.
+    private func stands(_ chat: ChatList.Chat, _ place: ChatList.Place?) -> [ChatList.Chat] {
+        if case .lead(let helpers)? = place, isFolded(chat.id.uuidString, chat.foldsHelpers) { helpers } else { [] }
     }
 }
 
 private extension ChatList.Chat {
     /// A schedule's run, listed under Scheduled. One you put in a group stays in it.
     var isRun: Bool { scheduled && group == nil }
+}
+
+private extension ChatList.Place {
+    var isHelper: Bool { if case .helper = self { true } else { false } }
+}
+
+/// From the chat above to this one, and on to the next: as in the Mac's sidebar.
+private struct ThreadLine: Shape {
+    let isLast: Bool, x: CGFloat, end: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let middle = rect.midY, bend = min(7, end - x)
+        return Path { path in
+            path.move(to: CGPoint(x: x, y: rect.minY))
+            path.addLine(to: CGPoint(x: x, y: isLast ? middle - bend : rect.maxY))
+            path.move(to: CGPoint(x: x, y: middle - bend))
+            path.addQuadCurve(to: CGPoint(x: x + bend, y: middle), control: CGPoint(x: x, y: middle))
+            path.addLine(to: CGPoint(x: end, y: middle))
+        }
+    }
 }
 
 /// The arrow of what folds.
@@ -149,10 +199,12 @@ private struct Fold: View {
 
 private struct ChatRow: View {
     let link: MacLink, chat: ChatList.Chat, list: ChatList, size: RowSize
+    /// The linked chats folded under it, and whether it's one itself.
+    var stands: [ChatList.Chat] = [], isLinked = false
 
     var body: some View {
         HStack(spacing: size.circle * 0.8) {
-            ChatCircle(chat, in: list, as: link.state(of: chat), size: size.circle)
+            ChatCircle(chat, in: list, as: ChatState.together(([chat] + stands).map { link.state(of: $0) }), size: size.circle)
             HStack(spacing: 7) {
                 Text(chat.title).font(.system(size: size.text, weight: chat.state == .done || chat.state == .needsYou ? .semibold : .regular)).lineLimit(1)
                 if chat.isPinned == true { Image(systemName: "pin").font(.system(size: size.small * 0.8, weight: .medium)).foregroundStyle(Ink.faint) }
@@ -163,7 +215,7 @@ private struct ChatRow: View {
         .frame(minHeight: size.row)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([chat.title, chat.ai == list.usualAI ? nil : AIName.of(chat.ai), chat.isPinned == true ? "pinned" : nil, chat.state.words].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([chat.title, chat.ai == list.usualAI ? nil : AIName.of(chat.ai), isLinked ? "linked" : nil, chat.isPinned == true ? "pinned" : nil, chat.state.words].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

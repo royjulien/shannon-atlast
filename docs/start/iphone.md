@@ -31,7 +31,7 @@ Want to look around first? Press **See an Example First**. Nothing in it is real
 
 A card says what the chat last told you, and what it asks. Answer with the buttons at the foot, or write a line. The chats that need you come first, then those that are done, those at work, and the last ones you were in.
 
-**All chats** at the top left is the whole list. It looks like the sidebar on your Mac: the same projects and groups, pinned chats first, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
+**All chats** at the top left is the whole list. It looks like the sidebar on your Mac: the same projects and groups, pinned chats first, [linked chats](../ai/linked-chats.md) under the one they help, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it, or the arrow beside a chat to fold the ones linked with it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
 
 Rather have it another way? In the app's settings, **Look** can follow your iPhone or stay light or dark, and **Text and rows sized as on my Mac** can be off.
 
@@ -52,7 +52,9 @@ You don't sign in again. When you open a page, your Mac gives your phone the sig
 
 Don't want sign-ins on your phone? On your Mac, turn off **Settings › iPhone › Sign in to sites on your phone**.
 
-A page that runs on your Mac (`localhost`), and a file your chat wrote (a page, a PDF, a picture or a text) always open from your Mac. Only files in the chat's own folders, or in your Mac's temporary folder, can be opened.
+A page that runs on your Mac (`localhost`), and a file your chat wrote (a page, a PDF, a picture or a text) always open from your Mac. You can open what's in the chat's own folders or in your Mac's temporary folder, and any other file the AI names in its answer.
+
+A video opens in the app's player, with sound. Your Mac makes it smaller first if it's big, so it can take a moment.
 
 The 3 dots at the top have **Desktop Size**, **Share** and **Open in Safari**.
 
@@ -84,6 +86,6 @@ On your Mac, open **Settings › iPhone** and click **Disconnect** beside the ph
 - Your Mac has to be on, with Shannon open. **Keep this Mac awake while it's plugged in** is on from the start, and the screen still turns off.
 - It needs iOS 26 or newer. On an iPad it runs as an iPhone app.
 - It opens what your chats link to, but it's no browser: there's no address bar and no tabs. There's no terminal either.
-- A page from your Mac is a picture. Video and sound don't play in it, and it's slower away from your Wi-Fi.
+- A page from your Mac is a picture. Video and sound inside a page don't play in it, and it's slower away from your Wi-Fi.
 - A very long video can't be sent. Watch it on your Mac.
 - A Shannon you [built yourself](../reference/build.md) can't connect an iPhone, because Apple's iCloud only works in a signed app.

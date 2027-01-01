@@ -630,6 +630,11 @@ extension AppModel {
         return stage.view == .stack && stage.side == .page
     }
 
+    /// Its chat is in an open window, which says that it needs you.
+    private func hasAPlace(_ question: BrowserQuestion) -> Bool {
+        question.chat.flatMap { layout.location(ofPane: $0)?.windowID }.map { windows?.isOpen($0) != false } ?? false
+    }
+
     /// The chat and the page share the window, and the page you see is the one it's about: the question is there.
     private func asksOnPage(_ question: BrowserQuestion, in windowID: UUID) -> Bool {
         let stage = stage(windowID)
@@ -644,15 +649,15 @@ extension AppModel {
         return false
     }
 
-    /// The most urgent thing about a pane's Claude, or a question from any Claude with nowhere else to ask.
+    /// The most urgent thing about a pane's Claude, or a question from a Claude with nowhere else to ask.
     func attention(in windowID: UUID, pane: UUID?, place: AttentionLine.Place) -> Attention {
         let all = AtlastHost.questions
         let mine = all.filter { $0.chat == pane && pane != nil }
-        // A question whose chat isn't on screen here shows in the one you're in, with its name. On a page
-        // there's only one line, so it takes them all.
-        let onScreen = place.inChat ? Set(window(windowID)?.activeTab?.paneIDs ?? []) : []
+        // Another chat's isn't this one's business: its row in the sidebar, its profile's picture there and the circle at
+        // the top of the Mac say that it needs you. A page has the one it's about, and one from no chat in a window has
+        // nowhere else to be.
         let others = !place.inChat || pane == speaker(in: windowID)
-            ? all.filter { q in q.chat != pane && (q.chat.map { !onScreen.contains($0) } ?? true) } : []
+            ? all.filter { q in q.chat != pane && (!hasAPlace(q) || (!place.inChat && atlast(windowID).isShowing(q))) } : []
         // Beside or under the chat, a page has the question it's about, or all of them while it hides the chat; the
         // chat has the rest. Folded ones come last, and the one about the page on show first.
         let found = (mine + others).filter { q in

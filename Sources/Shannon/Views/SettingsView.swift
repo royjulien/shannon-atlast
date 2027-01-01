@@ -123,7 +123,9 @@ private final class BackdropView: NSView {
 /// A borderless panel that takes the keyboard (for the command fields) and closes on Esc.
 final class KeyPanel: NSPanel {
     var onCancel: (() -> Void)?
-    override var canBecomeKey: Bool { true }
+    /// Not a test's, which would take your keys from the app you're in.
+    var takesKeys = true
+    override var canBecomeKey: Bool { takesKeys }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 

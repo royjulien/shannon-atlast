@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.63
+
+Better:
+
+- A chat only shows its own questions. What a chat in another profile, or another one in the same window, needs from you no longer comes up over the message field as if it belonged there.
+- Rest the pointer on another profile's picture, in the sidebar or the top row: what its chats ask opens beside it, as under the circle at the top of your Mac. Answer there and stay in your chat. A click on the picture still takes you to that profile.
+- That picture pulses softly until you've looked at a new question.
+
+On the iPhone (version 1.0, build 9):
+
+- **All chats** shows which chats are linked, as the sidebar on your Mac: under the one they help, joined by a line. Press the arrow to fold them.
+- A video a chat links to plays in the app, with sound. Before, it said the page didn't open.
+- A file the chat names opens wherever it is on your Mac, not only when it's in the chat's folder. Files with a space in their name open too.
+- With **Ask for Face ID** on, the app opens with Shannon's circle drawing itself. It was a plain gray ring.
+
 ## 0.2.62
 
 New:

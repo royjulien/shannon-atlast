@@ -96,7 +96,8 @@ struct RingPicture: View {
     }
 }
 
-/// At the foot of the sidebar: the other profiles you have open, and how their chats are doing. A click goes there.
+/// At the foot of the sidebar: the other profiles you have open, and how their chats are doing. A click goes there;
+/// resting on one shows what they ask, to answer from here.
 struct OtherProfiles: View {
     @Environment(\.interfaceScale) private var scale
     let windowID: UUID
@@ -119,28 +120,31 @@ struct OtherProfiles: View {
         VStack(spacing: 0) {
             if !others.isEmpty {
                 SidebarHeading(title: "Other profiles", compact: true)
-                ForEach(others) { ProfileRow(neighbor: $0, model: model) }
+                ForEach(others) { ProfileRow(windowID: windowID, neighbor: $0, model: model) }
             }
         }
         .padding(.bottom, others.isEmpty ? 0 : 6)
         .animation(.snappy(duration: 0.22), value: others.map(\.id))
     }
 
+    static func words(_ state: BarNews.State) -> String { switch state { case .asking: "needs you"; case .done: "done"; case .working: "working" } }
+
     private struct ProfileRow: View {
         @Environment(\.interfaceScale) private var scale
+        let windowID: UUID
         let neighbor: NewsWatch.Neighbor
         let model: AppModel
         @State private var hovering = false
 
         var body: some View {
             let name = AtlastHost.profileName(neighbor.id) ?? model.atlast(neighbor.window).homeProfileName
-            Button { model.go(to: neighbor) } label: {
+            Button { ProfilePeek.shared.pressed(); model.go(to: neighbor) } label: {
                 HStack(spacing: 8 * scale) {
-                    RingPicture(profile: neighbor.id, ring: neighbor.state?.mode, size: 24 * scale)
+                    NeighborPicture(neighbor: neighbor, size: 24 * scale)
                     Text(name).font(.system(size: 13 * scale)).foregroundStyle(.look(Look.text)).lineLimit(1)
                     Spacer(minLength: 4)
                     if let state = neighbor.state {
-                        Text(Self.words(state)).font(.system(size: 12 * scale)).foregroundStyle(state == .working ? .look(Look.muted) : state.mode.ink()).fixedSize()
+                        Text(OtherProfiles.words(state)).font(.system(size: 12 * scale)).foregroundStyle(state == .working ? .look(Look.muted) : state.mode.ink()).fixedSize()
                     }
                 }
                 .padding(.leading, 3).padding(.trailing, 8)
@@ -150,11 +154,19 @@ struct OtherProfiles: View {
             }
             .buttonStyle(.pointer)
             .onHover { hovering = $0 }
-            .help("Go to \(name)")
-            .accessibilityLabel(neighbor.state.map { "\(name), \(Self.words($0))" } ?? name)
+            .modifier(PeeksAtProfile(neighbor: neighbor, name: name, windowID: windowID, model: model, margin: 8))
         }
+    }
+}
 
-        static func words(_ state: BarNews.State) -> String { switch state { case .asking: "needs you"; case .done: "done"; case .working: "working" } }
+/// Its picture, in the ring that says how its chats are doing. A question you haven't looked at yet pulses, as the circle
+/// at the top of the Mac does.
+private struct NeighborPicture: View {
+    let neighbor: NewsWatch.Neighbor
+    let size: CGFloat
+    var body: some View {
+        RingPicture(profile: neighbor.id, ring: neighbor.state?.mode, size: size)
+            .background { if neighbor.isNew { Halo(mode: .needsYou, reach: 1.45).frame(width: size, height: size) } }
     }
 }
 
@@ -163,16 +175,17 @@ struct OtherProfileTiles: View {
     let windowID: UUID
     let model: AppModel
     var box: CGFloat = 36
+    /// In the top row, not the sidebar.
+    var onTop = false
 
     var body: some View {
         ForEach(OtherProfiles.shown(model, besides: windowID).filter { $0.state != nil }) { neighbor in
             let name = AtlastHost.profileName(neighbor.id) ?? ""
-            Button { model.go(to: neighbor) } label: {
-                RingPicture(profile: neighbor.id, ring: neighbor.state?.mode, size: box < 32 ? 24 : 28).frame(width: box, height: box).contentShape(.rect)
+            Button { ProfilePeek.shared.pressed(); model.go(to: neighbor) } label: {
+                NeighborPicture(neighbor: neighbor, size: box < 32 ? 24 : 28).frame(width: box, height: box).contentShape(.rect)
             }
             .buttonStyle(.pointer)
-            .help("Go to \(name)")
-            .accessibilityLabel(neighbor.state.map { "\(name), \($0 == .asking ? "needs you" : $0 == .done ? "done" : "working")" } ?? name)
+            .modifier(PeeksAtProfile(neighbor: neighbor, name: name, windowID: windowID, model: model, under: onTop, margin: (ProjectRail.width - box) / 2))
         }
     }
 }

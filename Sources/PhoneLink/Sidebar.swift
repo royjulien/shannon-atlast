@@ -25,7 +25,30 @@ public extension ChatList {
     /// The AI new chats start with. Only another one has its mark in the circle: on every row it would say nothing.
     var usualAI: String? { usual ?? ais.first?.id }
 
-    /// A group with its chats, or one chat: the pinned ones first, the rest as they come.
+    /// Where a chat is among its linked ones.
+    enum Place: Equatable, Sendable {
+        case lead(helpers: [Chat])
+        /// Under the chat it helps; the last one there ends the line.
+        case helper(of: UUID, isLast: Bool)
+    }
+
+    /// The chats linked under each of these, and each of them once: one whose lead isn't here is a chat like any other.
+    static func linked(in chats: [Chat]) -> [(lead: Chat, helpers: [Chat])] {
+        let alone = Set(chats.filter { $0.helps == nil }.map(\.id))
+        func lead(_ chat: Chat) -> UUID? { chat.helps.flatMap { alone.contains($0) ? $0 : nil } }
+        let under = Dictionary(grouping: chats.filter { lead($0) != nil }) { lead($0)! }
+        return chats.filter { lead($0) == nil }.map { ($0, under[$0.id] ?? []) }
+    }
+
+    /// The rows for these chats, each helper right under the chat it helps.
+    static func rows(of chats: [Chat], isFolded: (Chat) -> Bool) -> [(chat: Chat, place: Place?)] {
+        linked(in: chats).flatMap { lead, helpers -> [(chat: Chat, place: Place?)] in
+            guard !helpers.isEmpty else { return [(lead, nil)] }
+            return [(lead, .lead(helpers: helpers))] + (isFolded(lead) ? [] : helpers.map { ($0, .helper(of: lead.id, isLast: $0.id == helpers.last?.id)) })
+        }
+    }
+
+    /// A group with its chats, or one chat and those linked under it: the pinned ones first, the rest as they come.
     struct Block: Equatable, Sendable, Identifiable {
         public var id: UUID, group: Group?, chats: [Chat]
         public init(id: UUID, group: Group? = nil, chats: [Chat]) { self.id = id; self.group = group; self.chats = chats }
@@ -33,9 +56,10 @@ public extension ChatList {
 
     func blocks(of chats: [Chat]) -> [Block] {
         var all: [Block] = []
-        for chat in chats {
-            guard let group = chat.group.flatMap({ id in groups?.first { $0.id == id } }) else { all.append(Block(id: chat.id, chats: [chat])); continue }
-            if let i = all.firstIndex(where: { $0.group?.id == group.id }) { all[i].chats.append(chat) } else { all.append(Block(id: group.id, group: group, chats: [chat])) }
+        for (chat, helpers) in Self.linked(in: chats) {
+            let its = [chat] + helpers
+            guard let group = chat.group.flatMap({ id in groups?.first { $0.id == id } }) else { all.append(Block(id: chat.id, chats: its)); continue }
+            if let i = all.firstIndex(where: { $0.group?.id == group.id }) { all[i].chats += its } else { all.append(Block(id: group.id, group: group, chats: its)) }
         }
         func isPinned(_ block: Block) -> Bool { block.group == nil && block.chats.first?.isPinned == true }
         return all.filter(isPinned) + all.filter { !isPinned($0) }
@@ -72,6 +96,8 @@ public extension ChatList {
         var all = [Self.scheduledKey(nil): isScheduledFolded ?? false]
         for project in projects { all[project.id.uuidString] = project.isFolded ?? false; all[Self.scheduledKey(project.id)] = project.isScheduledFolded ?? false }
         for group in groups ?? [] { all[group.id.uuidString] = group.isFolded }
+        for chat in chats { if let helps = chat.helps { all[helps.uuidString] = false } }
+        for chat in chats where all[chat.id.uuidString] != nil { all[chat.id.uuidString] = chat.foldsHelpers ?? false }
         return all
     }
     static func scheduledKey(_ project: UUID?) -> String { "scheduled " + (project?.uuidString ?? "") }

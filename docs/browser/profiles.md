@@ -65,6 +65,8 @@ Each project has a profile. Your AI works in that one, whatever profile you're l
 
 To change it, right-click the project, pick **Edit Project…**, and choose under **Signed in as**. If your AI ever wants another profile, it asks you first.
 
+When a chat in another profile asks you something, its question doesn't come up in the chat you're in. With a window open in that profile, its picture at the foot of the sidebar gets a yellow ring. Rest the pointer on it to [answer from where you are](../window/menu-bar.md#see-your-other-profiles-in-the-sidebar).
+
 More in [The right account](../web-for-ai/right-account.md) and [Projects](../window/projects.md).
 
 ## Delete one

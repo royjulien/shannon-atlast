@@ -457,6 +457,8 @@ final class PhoneAtDesk {
     private struct Seen {
         let wanted: Sight.Wanted
         var page: AwayPage?
+        /// It's a video, which the phone plays itself.
+        var film: Places.Video?
         var hand = Sight.Hand()
         var spot: Sight.Spot?
         var toldNear: Sight.State?, toldCloud: Sight.State?
@@ -485,9 +487,9 @@ final class PhoneAtDesk {
             sight = Seen(wanted: wanted, hand: hand ?? .init())
             Task { [weak self] in
                 guard let self else { return }
-                let page = await open(again)
+                let (page, film) = await open(again)
                 guard sight?.wanted.id == wanted.id, sight?.wanted.width == wanted.width, sight?.wanted.isWide == wanted.isWide, sight?.page == nil else { return page.close() }
-                sight?.page = page
+                sight?.page = page; sight?.film = film
             }
         }
         guard let page = sight?.page else { return }
@@ -501,6 +503,7 @@ final class PhoneAtDesk {
         (state.done, state.title, state.address) = (sight?.hand.done ?? 0, page.state.title, page.state.address)
         (state.isLoading, state.canGoBack, state.canGoForward) = (page.state.isLoading, page.state.canGoBack, page.state.canGoForward)
         (state.problem, state.isInField, state.place) = (page.state.problem, page.state.isInField, sight?.spot)
+        state.film = sight?.film
         if let line {
             if state != sight?.toldNear, let told = self.page(Parcel.sight, state) { line.send(told); sight?.toldNear = state }
             if !showing, !line.isBusy, let picture = page.picture, page.pictures != sight?.viewNear { show(picture, page.pictures, of: wanted.id) }
@@ -584,20 +587,32 @@ final class PhoneAtDesk {
         }
     }
 
-    private func open(_ wanted: Sight.Wanted) async -> AwayPage {
+    private func open(_ wanted: Sight.Wanted) async -> (AwayPage, film: Places.Video?) {
         let size = CGSize(width: wanted.size.width, height: wanted.size.height)
         let place = wanted.chat.flatMap { model.layout.location(ofPane: $0) }
         // Nothing of a private window goes to the phone.
-        if let place, model.atlast(place.windowID).isPrivate { return .none("This page can’t be shown on your phone.") }
+        if let place, model.atlast(place.windowID).isPrivate { return (.none("This page can’t be shown on your phone."), nil) }
         let project = place.flatMap { model.project(ofTab: $0.tab) }
         if let url = URL(string: wanted.address), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            return await .open(url, profile: profile(for: wanted.address, from: wanted.chat), size: size)
+            return (await .open(url, profile: profile(for: wanted.address, from: wanted.chat), size: size), nil)
         }
-        guard let place, let chat = wanted.chat else { return .none("The chat this file is from was closed on your Mac.") }
-        let folders = [model.agents[chat]?.cwd ?? place.tab.pane(chat)?.cwd, project?.folder].compactMap { $0 }, reference = wanted.address
-        let found = await Task.detached { folders.lazy.compactMap { AppModel.resolveFile(reference, in: $0)?.0 }.first }.value
-        guard let found else { return .none("That file isn’t on your Mac anymore.") }
-        return .open(file: found, folders: folders, size: size)
+        guard let place, let chat = wanted.chat else { return (.none("The chat this file is from was closed on your Mac."), nil) }
+        let agent = model.agents[chat], folders = [agent?.cwd ?? place.tab.pane(chat)?.cwd, project?.folder].compactMap { $0 }
+        // As on the Mac: named from where it works by now, else from where it started.
+        let from = [agent?.workFolder].compactMap { $0 } + folders, said = agent?.transcriptPath
+        // Phones before build 9 send "my%20file" as it was in the link.
+        let references = [wanted.address, wanted.address.removingPercentEncoding].compactMap { $0 }
+        let found = await Task.detached { () -> (path: String, isNamed: Bool)? in
+            guard let (reference, path) = references.lazy.flatMap({ name in from.lazy.compactMap { folder in AppModel.resolveFile(name, in: folder).map { (name, $0.0) } } }).first else { return nil }
+            // Outside its folders, only a file the AI told you of.
+            return (path, !AwayPage.isIn(folders, path) && said.map { NamedFile.isNamed(reference, inChat: $0) } ?? false)
+        }.value
+        guard let found else { return (.none("That file isn’t on your Mac anymore."), nil) }
+        if NamedFile.isVideo(found.path), found.isNamed || AwayPage.isIn(folders, found.path), let film = PhonePlaces.shared.name(found.path, in: chat, model) {
+            // What an older app on the phone says of it.
+            return (.none("Update Shannon on your iPhone to play this video here, or watch it on your Mac."), film)
+        }
+        return (.open(file: found.path, folders: folders, isNamed: found.isNamed, size: size), nil)
     }
 
     // MARK: The chat it's on
