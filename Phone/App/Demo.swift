@@ -26,7 +26,7 @@ enum Demo {
         list.profiles = [.init(id: "work", name: "Work", color: 0x6B4E9B), .init(id: "personal", name: "Personal", color: 0x8C3F63)]
         list.projects = [.init(id: shop, name: "Shop", dark: 0xD9743F, light: 0xD9743F, profiles: ["work"]), .init(id: cafe, name: "Harbor Café", dark: 0x3F86C9, light: 0x3F86C9, profiles: ["work"]),
                          .init(id: home, name: "Home", dark: 0x5E9C62, light: 0x5E9C62, profiles: ["personal"])]
-        list.ais = [.init(id: "claude", name: "Claude"), .init(id: "openai", name: "Codex"), .init(id: "grok", name: "Grok"), .init(id: "google", name: "Gemini")]
+        list.ais = [.init(id: "claude", name: "Claude"), .init(id: "openai", name: "Codex"), .init(id: "grok", name: "Grok"), .init(id: "antigravity", name: "Antigravity")]
         let live = Talk.Question(id: UUID(), title: "Put the winter sale live now?", code: "npm run publish", options: [.init(id: 1, label: "Yes", isMain: true), .init(id: 2, label: "No")], takesWords: true)
         func chat(_ n: String, _ title: String, _ project: UUID?, _ state: ChatState, ai: String = "claude", asks: String? = nil, scheduled: Bool = false) -> ChatList.Chat {
             .init(id: ids[n]!, title: title, ai: ai, profile: project == home ? "personal" : "work", project: project, state: state, asks: asks, scheduled: scheduled)
@@ -35,7 +35,7 @@ enum Demo {
             chat("asks", "Publish the winter sale", shop, .needsYou, asks: live.title),
             chat("done", "A page for gift cards", shop, .done), chat("working", "Compare three suppliers", shop, .working), chat("orders", "Save the shop’s orders", shop, .quiet),
             chat("receipts", "November receipts", cafe, .background, ai: "openai"), chat("tables", "Saturday’s tables", cafe, .quiet),
-            chat("flights", "Flights to Lisbon", home, .quiet, ai: "google"), chat("letter", "Letter to the landlord", home, .quiet),
+            chat("flights", "Flights to Lisbon", home, .quiet, ai: "antigravity"), chat("letter", "Letter to the landlord", home, .quiet),
         ]
         list.chats[0].question = live
         let day = Talk.Question(id: UUID(), title: "Which day should the new menu start?", options: [.init(id: 1, label: "Friday"), .init(id: 2, label: "Saturday"), .init(id: 3, label: "Monday")], takesWords: true)

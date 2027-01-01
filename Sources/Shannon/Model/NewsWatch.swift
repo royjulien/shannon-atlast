@@ -12,7 +12,11 @@ final class NewsWatch {
     /// The chats that work, ask or are done, in every open window.
     private(set) var chats: [BarNews.Chat] = []
     /// The other profiles with a window open, for the foot of the sidebar.
-    struct Neighbor: Equatable, Identifiable { let id: String, window: UUID, state: BarNews.State? }
+    struct Neighbor: Equatable, Identifiable {
+        let id: String, window: UUID, state: BarNews.State?
+        /// The one that needs you or is done: where a click takes you.
+        var chat: UUID?
+    }
     private(set) var neighbors: [Neighbor] = []
     /// The profile you're in, or were in last.
     private(set) var home: String?
@@ -139,8 +143,8 @@ final class NewsWatch {
         for state in states {
             if let i = neighbors.firstIndex(where: { $0.id == state.profile }) {
                 // Two windows in one profile: the one with more to say.
-                if let new = state.state, neighbors[i].state.map({ new > $0 }) ?? true { neighbors[i] = Neighbor(id: state.profile, window: state.window, state: new) }
-            } else { neighbors.append(Neighbor(id: state.profile, window: state.window, state: state.state)) }
+                if let new = state.state, neighbors[i].state.map({ new > $0 }) ?? true { neighbors[i] = Neighbor(id: state.profile, window: state.window, state: new, chat: rules.chat(in: state.window)) }
+            } else { neighbors.append(Neighbor(id: state.profile, window: state.window, state: state.state, chat: rules.chat(in: state.window))) }
         }
         if neighbors != self.neighbors { self.neighbors = neighbors }
 
@@ -207,6 +211,11 @@ extension AppModel {
     func go(toChat chat: UUID) {
         news.went(to: chat)
         reveal(tabID: chat)
+    }
+
+    /// To a profile, from what says how its chats are doing: to the one that needs you or is done, if there is one.
+    func go(to neighbor: NewsWatch.Neighbor) {
+        if let chat = neighbor.chat { go(toChat: chat) } else { go(toWindow: neighbor.window) }
     }
 
     /// The window comes to you, on what it was on.

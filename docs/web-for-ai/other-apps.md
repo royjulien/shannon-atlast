@@ -11,6 +11,7 @@ Chats in Shannon always have the browser. Other AI apps on your Mac can use it t
 | --- | --- |
 | A chat in Shannon | Nothing |
 | Claude Code in another terminal | Nothing. Shannon adds itself when it opens |
+| Antigravity in another terminal | Nothing, once you've added it in **Settings › AI** |
 | Claude's own app for the Mac | Turn it on in Settings |
 | Another app | Give it Shannon's command |
 
@@ -28,6 +29,10 @@ The line then says **On**. If it says **Not installed**, the Claude app isn't on
 Each time Shannon opens, it checks that Claude Code knows its browser, and adds it if not. It works in any terminal, in any folder. Claude Code calls it `atlast`. Type `/mcp` in Claude Code to see it.
 
 Grok reads the same list as Claude Code, so it finds the browser too.
+
+### Antigravity
+
+When you add Antigravity in **Settings › AI**, Shannon adds its browser to Antigravity's own list of tools, as `atlast`. Google's Antigravity app uses the same list. **Stop Using It Here**, in the `⋯` menu, takes it out. Turned it off in Antigravity yourself? Then Shannon leaves it off.
 
 ### Codex and other apps
 
@@ -92,5 +97,5 @@ You can always pause an app's tabs, or say no when it asks for a profile. With n
 - The door is only for you. Shannon listens through a file on your Mac that only your own account can open, never through the network.
 - The first time Shannon writes in the Claude app's settings file, it keeps a copy next to it. Its name ends in `.atlast-backup`.
 - If you move Shannon to another folder, open it once. It corrects its address for Claude Code and the Claude app by itself.
-- Gemini can't use the browser yet.
+- Gemini CLI can't use the browser.
 - After 10 minutes without use, an app's tabs go to rest. They wake up when it comes back.

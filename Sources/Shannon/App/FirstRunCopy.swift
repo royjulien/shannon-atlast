@@ -31,7 +31,7 @@ enum FirstRunCopy {
             case .new, .mine: []
             case .signedOut, .claude: ["claude"]
             case .chatgpt: ["codex"]
-            case .everything: ["claude", "codex", "grok", "gemini"]
+            case .everything: ["claude", "codex", "grok", "agy"]
             }
         }
         fileprivate var signedIn: [String] { self == .signedOut ? [] : installed }

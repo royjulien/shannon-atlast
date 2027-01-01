@@ -18,7 +18,7 @@ struct ChatAsk: Identifiable {
         var after: Said? = .sent
         let pick: @MainActor () async -> Bool
     }
-    enum Said { case sent, stopped, kept }
+    enum Said { case sent, stopped, kept, notStarted }
 
     /// Another question has another one.
     let id: String
@@ -90,14 +90,20 @@ extension AppModel {
             }
         }
         let key = ask.title + (ask.subject ?? "") + ask.options.map(\.label).joined()
-        if ask.isPermission, ask.runs || isClaude, let allow = ask.allow, let refuse = ask.refuse {
+        if ask.isPermission, ask.isPlain || isClaude, let allow = ask.allow, let refuse = ask.refuse {
             // A plan, a tool of another app: what it's about is over the question, in the chat.
             guard let subject = ask.subject else { return ChatAsk(id: key, pane: pane, title: ask.title) }
             return ChatAsk(id: key, pane: pane, title: ask.question, about: ask.about?.replacingOccurrences(of: "\n\n", with: " "),
-                           code: ask.runs || subject.contains("/") ? subject : nil, answers: [answer(allow, ask.yes, isMain: true), answer(refuse, "Not now")])
+                           code: ask.isPlain || subject.contains("/") ? subject : nil, answers: [answer(allow, ask.yes, isMain: true), answer(refuse, "Not now")])
         }
-        // Gemini's sign-in too: the card for its key is in the chat.
-        guard ask.isSimple, ask.title != GeminiSignIn.asks else { return ChatAsk(id: key, pane: pane, title: ask.title) }
+        if ask.title == AntigravityTrust.asks, let yes = ask.options.first(where: { $0.label.hasPrefix("Yes") }) {
+            return ChatAsk(id: key, pane: pane, title: ask.title, about: ask.note, answers: [
+                answer(yes, AntigravityTrust.yesWords),
+                .init(id: -1, title: AntigravityTrust.noWords, after: .notStarted) { [weak self] in self?.putOff[pane] = ask.title; return true },
+            ])
+        }
+        // Several to tick, and Gemini's sign-in: the card for its key is in the chat.
+        guard ask.isSimple, !ask.picksSeveral, ask.title != GeminiSignIn.asks else { return ChatAsk(id: key, pane: pane, title: ask.title) }
         // To chat about it, you open the chat.
         var mine = ChatAsk(id: key, pane: pane, title: ask.title, about: ask.note, answers: ask.options.filter { $0.submits && $0.label != "Chat about this" }.map { answer($0) })
         if ask.ownWords != nil || ask.wordsOnly {

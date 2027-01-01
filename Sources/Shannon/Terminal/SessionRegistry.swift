@@ -38,6 +38,7 @@ final class SessionRegistry {
             self?.model?.claudeAsksFirst(pane: s.paneID, s.claudeAsksFirst)
         }
         s.mayOpenQuestions = { [weak self] in self?.model?.mayOpenQuestions(paneID) ?? false }
+        s.isPutOff = { [weak self] asked in asked != nil && self?.model?.putOff[paneID] == asked }
         s.onCommand = { [weak self] s in self?.model?.running[s.paneID] = s.commandLine }
         s.onBell = { [weak self] s in self?.model?.rang(pane: s.paneID) }
         s.onOutput = { [weak self] s in self?.model?.markActivity(pane: s.paneID) }

@@ -11,7 +11,7 @@ struct AIBadge: View {
         switch ai {
         case .claude: Color(nsColor: NSColor(hex: 0xD97757))
         case .openai, .grok: .look(Look.text)
-        case .google: Color(nsColor: NSColor(hex: 0x4285F4))
+        case .antigravity, .google: Color(nsColor: NSColor(hex: 0x4285F4))
         }
     }
 
@@ -27,7 +27,7 @@ private struct AIMark: Shape {
     let ai: AIProvider
     private static let paths: [AIProvider: Path] = [
         .claude: SVGPath.parse(AIMarkPaths.claude), .openai: SVGPath.parse(AIMarkPaths.openai),
-        .grok: SVGPath.parse(AIMarkPaths.grok), .google: SVGPath.parse(AIMarkPaths.google),
+        .grok: SVGPath.parse(AIMarkPaths.grok), .antigravity: SVGPath.parse(AIMarkPaths.antigravity), .google: SVGPath.parse(AIMarkPaths.google),
     ]
 
     func path(in rect: CGRect) -> Path {
@@ -43,7 +43,7 @@ struct AIAccountsGroup: View {
 
     var body: some View {
         let ready = accounts.added.filter { accounts.status($0).ready || $0 == .claude }
-        SettingsGroup("Your AIs") { ForEach(AIProvider.allCases) { AIAccountRow(ai: $0, windowID: windowID) } }
+        SettingsGroup("Your AIs") { ForEach(accounts.offered) { AIAccountRow(ai: $0, windowID: windowID) } }
             .onAppear { accounts.refresh(); ClaudeAccount.shared.refresh() }
         if ready.count > 1 {
             SettingsGroup("New sessions") {
@@ -93,6 +93,8 @@ private struct AIAccountRow: View {
         return switch status {
         case .notInstalled, .signedOut: plan
         case .checking: "Checking whether you’re signed in"
+        case .subscription where ai == .antigravity: "Signed in with your Google account"
+        case .subscription where ai == .google: "Signed in with your company license"
         case .subscription: "Signed in with your plan"
         case .apiKey: "Uses your API key"
         }
@@ -104,6 +106,7 @@ private struct AIAccountRow: View {
         case .claude: "Pro or Max"
         case .openai: "ChatGPT Plus, Pro or Business"
         case .grok: "SuperGrok or X Premium+"
+        case .antigravity: "Your Google account"
         case .google: "An API key from Google"
         }
     }
@@ -139,8 +142,8 @@ private struct AIAccountRow: View {
                 if status.ready { Button("Sign In Again") { SettingsPanel.shared.close(); claude.signIn() } }
                 keyButton
             } else {
-                keyButton
                 if ai != .google, status.ready { Button("Sign In Again") { accounts.signIn(ai, in: windowID) } }
+                keyButton
                 if ai.logoutCommand != nil, status == .subscription { Button("Sign Out") { accounts.signOut(ai, in: windowID) } }
                 if accounts.added.contains(ai) {
                     Divider()

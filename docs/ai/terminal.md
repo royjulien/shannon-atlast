@@ -17,7 +17,7 @@ To start in the terminal every time, go to **Settings › General** and turn off
 
 ## When the terminal is better
 
-- To use the AI's own keys and screens. Everything Claude Code, Codex, Grok Build and Gemini CLI can do works there.
+- To use the AI's own keys and screens. Everything Claude Code, Codex, Grok Build and Antigravity CLI can do works there.
 - To bring back an older message with `↑`.
 - To type in a screen the chat can't show well.
 
@@ -29,7 +29,7 @@ Press `⌥⌘T`, or pick **File › New Terminal**. It opens in the folder you'r
 
 To have one next to a chat, split it: `⌘D` puts it on the right, `⇧⌘D` below. See [Split a window](../window/split.md).
 
-When you start `claude`, `codex`, `grok` or `gemini` in a plain terminal, Shannon sees it and shows a chat for it.
+When you start `claude`, `codex`, `grok` or `agy` (Antigravity) in a plain terminal, Shannon sees it and shows a chat for it.
 
 ## Keys that work as on your Mac
 
@@ -93,4 +93,4 @@ Side by side, it's the half you used last.
 - Closing a terminal where something runs asks you first.
 - A page that a program opens goes to Shannon's browser.
 - Claude's Chrome add-on is off in Shannon, so Claude uses the browser in the window. Start Claude with `claude --chrome` to use Chrome that one time.
-- In a chat with another AI, the button shows that AI's own app: Codex, Grok Build or Gemini CLI.
+- In a chat with another AI, the button shows that AI's own app: Codex, Grok Build or Antigravity CLI.

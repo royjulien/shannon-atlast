@@ -15,7 +15,7 @@ public struct AIPermission: Identifiable, Equatable, Sendable {
 
 extension AIProvider {
     /// Its choices, the most careful first. Each app takes a change in a running session its own way:
-    /// Claude Code and Gemini CLI with Shift+Tab (read back off their screen), Codex with `/permissions`,
+    /// Claude Code, Antigravity and Gemini CLI with Shift+Tab (read back off their screen), Codex with `/permissions`,
     /// Grok with `/always-approve` and `/auto-review`.
     public var permissions: [AIPermission] {
         switch self {
@@ -37,6 +37,11 @@ extension AIProvider {
             AIPermission("auto-review", "Auto-review", "Goes ahead with what’s safe; asks about the rest"),
             AIPermission("always-approve", "Always approve", "Does everything without asking", risky: true),
         ]
+        case .antigravity: [
+            AIPermission("default", "Ask first", "Edits files in this folder; asks before commands"),
+            AIPermission("acceptEdits", "Accept edits", "Edits files on its own; asks before commands"),
+            AIPermission("plan", "Plan first", "Reads and makes a plan; changes nothing"),
+        ]
         case .google: [
             AIPermission("default", "Ask first", "Asks before it edits files or runs commands"),
             AIPermission("autoEdit", "Accept edits", "Edits files on its own; asks before commands"),
@@ -46,8 +51,8 @@ extension AIProvider {
         }
     }
 
-    /// Changed by pressing keys until its screen shows the mode (Claude Code, Gemini CLI).
-    public var cyclesPermissions: Bool { self == .claude || self == .google }
+    /// Changed by pressing keys until its screen shows the mode (Claude Code, Antigravity, Gemini CLI).
+    public var cyclesPermissions: Bool { self == .claude || self == .google || self == .antigravity }
 
     /// The command its prompt takes for `id`, given the mode it's in (Codex, Grok).
     public func permissionCommand(_ id: String, from current: String?) -> String? {
@@ -90,6 +95,11 @@ extension AIProvider {
             if footer.contains("auto mode") { return "auto" }
             if footer.contains("don't ask") || footer.contains("don’t ask") { return "dontAsk" }
             return "default"
+        case .antigravity:
+            // Under its field, beside the model: "accept-edits · Gemini 4 Neon · high"; only the model when it asks first.
+            guard AIScreen.antigravityField(rows) != nil, let footer = rows.last(where: { !$0.allSatisfy(\.isWhitespace) }),
+                  let right = footer.range(of: "   ", options: .backwards) else { return nil }
+            return switch footer[right.upperBound...].split(separator: " ").first { case "accept-edits": "acceptEdits"; case "plan": "plan"; case "auto": "auto"; default: "default" }
         case .google:
             // Gemini CLI's footer: "auto-accept edits shift+tab to plan", "plan shift+tab to manual",
             // "YOLO ctrl+y", or "shift+tab to accept edits" when it asks first.

@@ -76,6 +76,15 @@ The screen still turns off. Closing the lid still puts the Mac to sleep, whateve
 | **Show how much of your plan is used** | On | A line under the message field, for Claude and Codex. It also says whether you pay when you go past your plan |
 | **Height of the lower pane** | 30% | 20%, 30%, 40% or 50% of the window, for a terminal that opens below |
 
+## Sound
+
+| Setting | Starts | What it does |
+| --- | --- | --- |
+| **Play a sound** | Off | Plays when a chat is done or needs you, and you're not looking at it |
+| **Which one** | **Two notes** | 21 sounds. Click one to hear it and use it. That also turns the sound on |
+
+**Sound on** and **Sound off** under [the circle at the top of your Mac](../window/menu-bar.md) are the same switch.
+
 ## Commands
 
 Commands you type often, kept to run with a click. You run one from the `+` beside the message field, or from Search.
@@ -92,17 +101,18 @@ Right-click a command to **Run** it, **Type Without Running**, **Edit…**, **Mo
 
 ### Your AIs
 
-One line for each AI: Claude, Codex, Grok and Gemini. The button is the next step to take.
+One line for each AI: Claude, Codex, Grok and Antigravity. The button is the next step to take.
 
 | Button | What it does |
 | --- | --- |
 | **Install** | Puts the AI's own app on your Mac |
 | **Sign in** | Opens its sign-in page in Shannon's browser |
-| **Add a key** | Gemini only. It works with an API key |
 | **Use it here** | The AI is on your Mac already. This adds it to Shannon |
 | **Ready** | Nothing to do |
 
-The `⋯` menu has **Sign In Again**, **Use an API Key…**, **Remove the API Key**, **Sign Out** and **Stop Using It Here**. You only see the ones that fit. See [Which AI](../ai/which-ai.md).
+The `⋯` menu has **Sign In Again**, **Use an API Key…**, **Remove the API Key**, **Sign Out** and **Stop Using It Here**. You only see the ones that fit.
+
+Gemini has a line too if you already use it, with **Add a key**. See [Which AI](../ai/which-ai.md#gemini).
 
 ### New sessions
 

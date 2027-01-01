@@ -117,7 +117,7 @@ public struct VideoIndex: Codable, Sendable {
                 tail.read(url.path) { line, _ in lines += mirror.lines(from: line, now: state.modified) }
             }
             lines += mirror.flush(at: state.modified)
-            state.session = state.ai == .grok ? url.deletingLastPathComponent().lastPathComponent : mirror.sessionID ?? state.session
+            state.session = state.ai == .antigravity ? PastChatIndex.antigravityID(of: url) ?? state.session : state.ai == .grok ? url.deletingLastPathComponent().lastPathComponent : mirror.sessionID ?? state.session
             state.folder = state.folder ?? mirror.cwd
             for var line in lines { line.withUTF8 { claudeLine(UnsafeRawBufferPointer($0), into: &state) } }
         }

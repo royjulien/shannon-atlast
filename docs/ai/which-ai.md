@@ -1,9 +1,9 @@
 ---
 title: Which AI
-description: Claude, Codex, Grok and Gemini: what each one needs, how to add it, and what works with which.
+description: Claude, Codex, Grok and Antigravity: what each one needs, how to add it, and what works with which.
 ---
 
-Shannon Atlast runs 4 AIs: Claude, Codex, Grok and Gemini. Each one runs through its maker's own app, with the plan or the key you already have. Shannon adds nothing to the price.
+Shannon Atlast runs 4 AIs: Claude, Codex, Grok and Antigravity. Each one runs through its maker's own app, with the plan or the key you already have. Shannon adds nothing to the price.
 
 You can use one, or all 4 at once, each in its own chat.
 
@@ -14,11 +14,28 @@ You can use one, or all 4 at once, each in its own chat.
 | Claude | Claude Code, by Anthropic | Pro or Max | console.anthropic.com |
 | Codex | Codex, by OpenAI | ChatGPT Plus, Pro or Business | platform.openai.com |
 | Grok | Grok Build, by xAI | SuperGrok or X Premium+ | console.x.ai |
-| Gemini | Gemini CLI, by Google | See below | aistudio.google.com |
+| Antigravity | Antigravity CLI, by Google | Your Google account | aistudio.google.com |
 
 A plan is what you pay each month. A key is a long password that charges you for what you use. Pick one or the other.
 
-Gemini needs a key. Google no longer lets personal accounts use Gemini CLI, not even with Google AI Pro or Ultra. A work account with Gemini Code Assist Standard or Enterprise still works. If a Gemini chat asks how to sign in, paste your key right there and click **Use this key**: the chat starts again with it.
+### Antigravity
+
+Antigravity is Google's own app for its AI. You sign in with your Google account. Which models you get, and how much you can use them, is up to Google.
+
+![Google's warning and its question, the first time Antigravity starts](../images/antigravity.webp)
+
+The first time, it asks if Google may use your chats, and whether you trust the folder. Nothing is picked for you. See [Antigravity's first start](questions.md#antigravitys-first-start).
+
+Two things are different from the other AIs:
+
+- It asks before each new kind of step in the browser, until you pick the answer that always allows it.
+- Shannon can't show how much you have used.
+
+### Gemini
+
+Gemini CLI is Google's older app. Google no longer lets personal accounts use it, not even with Google AI Pro or Ultra. So Shannon only lists Gemini if you already use it there, gave it a key, or have a work account with Gemini Code Assist Standard or Enterprise. For everyone else, Google's AI is Antigravity.
+
+Gemini can chat, run commands and answer in linked chats. It can't use the browser. If a Gemini chat asks how to sign in, paste your key right there and click **Use this key**: the chat starts again with it.
 
 ## Add an AI
 
@@ -33,7 +50,7 @@ You can also start from a chat: click the model's name in the message field, ope
 
 ### Use a key
 
-Open the ⋯ menu next to the AI and pick **Use an API Key…** For Gemini, click **Add a key**. Paste the key and click **Save**. **Get one** opens the page where you make a key.
+Open the ⋯ menu next to the AI and pick **Use an API Key…** Paste the key and click **Save**. **Get one** opens the page where you make a key.
 
 The key stays in a file on your Mac that only you can read. Shannon gives it to that AI's app and to nothing else. **Remove the API Key** in the same menu takes it away.
 
@@ -56,16 +73,16 @@ Another AI always opens a new chat. The old one stays. The new AI doesn't know w
 
 Claude gets the most. This is where the others stand.
 
-| | Claude | Codex | Grok | Gemini |
+| | Claude | Codex | Grok | Antigravity |
 | --- | :---: | :---: | :---: | :---: |
 | [Chat you can read](chat.md) | Yes | Yes | Yes | Yes |
 | [Run a command it gives you](run-commands.md) | Yes | Yes | Yes | Yes |
 | [Answer its questions in the chat](questions.md) | Yes | Yes | Yes | Yes |
 | [Pick the model](model-and-effort.md) | Yes | Yes | Yes | Yes |
-| [Pick the effort](model-and-effort.md) | Yes | If the model has it | If the model has it | No |
+| [Pick the effort](model-and-effort.md) | Yes | If the model has it | If the model has it | If the model has it |
 | [Pick what it may do alone](model-and-effort.md) | Yes | Yes | Yes | Yes |
 | [Chat comes back after a restart](long-tasks.md) | Yes | Yes | Yes | Yes |
-| [Uses Shannon's browser](../web-for-ai/how-it-works.md) | Yes | Yes | If Claude Code is on your Mac | No |
+| [Uses Shannon's browser](../web-for-ai/how-it-works.md) | Yes | Yes | If Claude Code is on your Mac | Yes, it asks first |
 | Reads a message while it works | Yes | After its answer | After its answer | After its answer |
 | [How full its memory is](usage.md) | Yes | A guess | A guess | A guess |
 | [How much of your plan is used](usage.md) | Yes | Yes | No | No |
@@ -82,7 +99,7 @@ Another AI that runs in a terminal works too. Open a plain terminal with `⌥⌘
 The ⋯ menu next to each AI has:
 
 - **Sign In Again**, when you changed plans or accounts.
-- **Sign Out**, for Codex and Grok.
+- **Sign Out**, for Codex, Grok and Antigravity.
 - **Stop Using It Here**, for all but Claude. It leaves Shannon's lists. Its app and its sign-in stay on your Mac.
 
 ## Your Claude sign-in runs out

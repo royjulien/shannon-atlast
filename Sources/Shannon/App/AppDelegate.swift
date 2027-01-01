@@ -280,7 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func focusWindow(for windowID: UUID) {
-        controllers[windowID]?.window?.makeKeyAndOrderFront(nil)
+        guard let window = controllers[windowID]?.window else { return openWindow(for: windowID) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     func moveWindow(for windowID: UUID, to frame: WindowFrame) {

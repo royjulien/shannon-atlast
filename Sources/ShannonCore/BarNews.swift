@@ -112,6 +112,12 @@ public struct BarNews: Equatable, Sendable {
         return working > 0 ? Face(ring: .working, count: working) : Face(ring: .quiet)
     }
 
+    /// The chat to go to in a window that says it needs you or is done: the newest that asks, else the newest that's done.
+    public func chat(in window: UUID) -> UUID? {
+        let here = news.filter { $0.window == window }
+        return (here.first(where: \.asking) ?? here.first)?.chat
+    }
+
     // MARK: The list under it
 
     public enum State: Int, Comparable, Sendable {

@@ -239,8 +239,15 @@ final class PhoneAtDesk {
             case .page(let question):
                 guard let choice = question.choices.first(where: { $0.id == option && $0.title == label }) else { return problem(Self.gone) }
                 question.answer(choice)
+            case .terms(let terms):
+                guard await model.answerTerms(terms, sharing: option == 1, in: chat) else {
+                    questions[chat]?.answeredAt = nil
+                    return problem(Self.gone)
+                }
             case .stuck(let command): if option == 0 { CommandWatch.shared.stop(command) } else { CommandWatch.shared.keepWaiting(for: command) }
+            case .screen(let ask?) where ask.title == AntigravityTrust.asks && option == -1: model.putOff[chat] = ask.title
             case .screen(let ask):
+                let label = ask?.title == AntigravityTrust.asks ? ask?.options.first { $0.number == option }?.label : label
                 guard let ask, let picked = ask.options.first(where: { $0.number == option && $0.label == label }),
                       await model.pick(picked, from: ask.current, seen: ask, in: chat) else {
                     questions[chat]?.answeredAt = nil
@@ -255,7 +262,7 @@ final class PhoneAtDesk {
             questions[chat]?.answeredAt = Date()
             switch asked.source {
             case .page(let question): question.reply(words)
-            case .stuck: break // it takes no words
+            case .stuck, .terms: break // it takes no words
             case .screen(let ask): if let ask { model.reply(words, to: ask, in: chat) }
             }
         case .stop(let chat): model.interrupt(pane: chat)
@@ -653,7 +660,7 @@ final class PhoneAtDesk {
     // MARK: What it's asked
 
     private struct Asked {
-        enum Source { case page(BrowserQuestion), screen(ClaudeAsk?), stuck(CommandWatch.Stuck) }
+        enum Source { case page(BrowserQuestion), screen(ClaudeAsk?), stuck(CommandWatch.Stuck), terms(AntigravityStart.Terms) }
         let id: UUID
         var source: Source
         var shown: Talk.Question
@@ -668,6 +675,7 @@ final class PhoneAtDesk {
             case (.page(let a), .page(let b)): a.id == b.id
             case (.screen(let a?), .screen(let b?)): a.isSame(as: b)
             case (.stuck(let a), .stuck(let b)): a.id == b.id
+            case (.terms(let a), .terms(let b)): a.isSame(as: b)
             case (.screen(nil), .screen(nil)): shown.code == other.shown.code
             default: false
             }
@@ -710,9 +718,20 @@ final class PhoneAtDesk {
         guard let session = model.screen(of: chat), let open = session.openDialog(waiting: agent.status == .waiting), !open.isUpdating else { return nil }
         // A panel someone opened on the Mac isn't a question for the phone.
         if open.isPanel, agent.status != .waiting { return nil }
+        if let terms = open.terms {
+            return Asked(id: id, source: .terms(terms), shown: .init(id: id, title: terms.question, more: terms.about, options: terms.choices.map { .init(id: $0.sharing ? 1 : 0, label: $0.label) }))
+        }
         guard let ask = open.ask else {
             let text = open.text.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             return Asked(id: id, source: .screen(nil), shown: .init(id: id, title: "\(open.ai.name) is asking something", code: String(text.prefix(4000)), onMac: true))
+        }
+        if ask.title == AntigravityTrust.asks, let yes = ask.options.first(where: { $0.label.hasPrefix("Yes") }) {
+            return Asked(id: id, source: .screen(ask), shown: .init(id: id, title: ask.title, more: ask.note, options: [.init(id: yes.number, label: AntigravityTrust.yesWords), .init(id: -1, label: AntigravityTrust.noWords)]))
+        }
+        // Several fit: from here you write them.
+        if ask.picksSeveral {
+            let list = ask.options.filter(\.submits).map { "• " + $0.label }.joined(separator: "\n")
+            return Asked(id: id, source: .screen(ask), shown: .init(id: id, title: ask.question, more: [ask.about, "Write all that fit:\n" + list].compactMap { $0 }.joined(separator: "\n\n"), takesWords: true))
         }
         // Everything its box says when it's more than a question: the change it wants to make, a list to tick.
         let box = open.simpleAsk != nil ? nil : open.text.prefix { line in !ask.options.contains { line.contains("\($0.number). \($0.label.prefix(20))") } }.joined(separator: "\n")

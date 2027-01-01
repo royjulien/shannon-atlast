@@ -86,6 +86,6 @@ Go to **Settings › Chat** and turn off **Show agents**. You then see one line 
 
 ## Good to know
 
-- Codex, Grok and Gemini can start helpers too, but Shannon doesn't list them.
+- Codex, Grok and Antigravity can start helpers too, but Shannon doesn't list them.
 - If you quit Shannon, agents and commands stop. Claude's chat comes back, they don't.
 - The steps of an old agent may be gone from your Mac. Then it says so.

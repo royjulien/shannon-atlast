@@ -7,12 +7,13 @@ struct AIMark: View {
 
     private static let paths: [String: Path] = [
         "claude": SVGPath.parse(AIMarkPaths.claude), "openai": SVGPath.parse(AIMarkPaths.openai),
-        "grok": SVGPath.parse(AIMarkPaths.grok), "google": SVGPath.parse(AIMarkPaths.google),
+        "grok": SVGPath.parse(AIMarkPaths.grok), "antigravity": SVGPath.parse(AIMarkPaths.antigravity),
+        "google": SVGPath.parse(AIMarkPaths.google),
     ]
     static func knows(_ ai: String) -> Bool { paths[ai] != nil }
 
     private var color: Color {
-        switch ai { case "claude": Ink.pair(0xD97757, 0xD97757); case "google": Ink.pair(0x4285F4, 0x4285F4); default: Ink.text }
+        switch ai { case "claude": Ink.pair(0xD97757, 0xD97757); case "antigravity", "google": Ink.pair(0x4285F4, 0x4285F4); default: Ink.text }
     }
 
     var body: some View {

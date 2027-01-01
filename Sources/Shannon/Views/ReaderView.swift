@@ -293,8 +293,18 @@ struct ReaderView: View {
                 if let windowID { AttentionLine(windowID: windowID, model: model, place: .chat, pane: paneID) }
                 if let dialog, let signIn = dialog.geminiSignIn {
                     GeminiKeyCard(ask: signIn, useKey: { model.useGeminiKey($0, in: paneID); focusRequest += 1 }) { model.pickDialogOption($0, from: signIn.current, in: paneID) }
+                } else if let dialog, let terms = dialog.terms {
+                    AntigravityTermsCard(terms: terms, later: later(AntigravityStart.asks)) { sharing in
+                        Task { await model.answerTerms(terms, sharing: sharing, in: paneID) }
+                        focusRequest += 1
+                    }
+                } else if let dialog, let trust = dialog.trust {
+                    AntigravityTrustCard(trust: trust, later: later(AntigravityTrust.asks)) { pick(trust.yes, from: trust.current) }
+                } else if let dialog, let ask = simpleAsk, ask.picksSeveral {
+                    SeveralBox(ask: ask, words: model.typedAnswer(to: ask, in: paneID), leave: Self.leave(dialog, ask), press: { press($0, dialog) },
+                               tick: { model.tick($0, seen: ask, in: paneID) }) { model.sendTicked(ask, in: paneID); focusRequest += 1 }
                 } else if let dialog, let ask = simpleAsk {
-                    if ask.isPermission, ask.runs { CommandBox(ask: ask) { pick($0, from: ask.current) } }
+                    if ask.isPlain { CommandBox(ask: ask) { pick($0, from: ask.current) } }
                     else { ChoiceBox(ask: ask, words: model.typedAnswer(to: ask, in: paneID), leave: Self.leave(dialog, ask), press: { press($0, dialog) },
                                    send: { model.sendTypedAnswer(to: ask, in: paneID); focusRequest += 1 }) { pick($0, from: ask.current) } }
                 } else if let dialog {
@@ -837,6 +847,13 @@ struct ReaderView: View {
     /// Its question as the app's own, when it's simple enough; its other dialogs show as its terminal draws them.
     private var simpleAsk: ClaudeAsk? { dialog?.simpleAsk }
 
+    /// Left for later, or taken up again.
+    private func later(_ question: String) -> Binding<Bool> {
+        Binding { model.putOff[paneID] == question } set: { model.putOff[paneID] = $0 ? question : nil }
+    }
+    /// What it asks before it starts: only its card's buttons answer that, never a key meant for the message field.
+    private var asksToStart: Bool { dialog.map { $0.terms != nil || $0.trust != nil } ?? false }
+
     /// On something of yours. Updating itself counts as work elsewhere (its circle), but here its own box says
     /// so: there's nothing to stop, and your last message isn't being answered.
     private func isWorking(_ agent: AgentSnapshot?) -> Bool { agent?.status == .busy && dialog?.isUpdating != true }
@@ -866,7 +883,7 @@ struct ReaderView: View {
     private var takesWords: Bool { simpleAsk?.takesWords == true }
     /// Another AI's answers to pick: in its terminal a letter can be one ("y" runs the command), so what you
     /// type stays in the field, as a message for once it's answered. Only the arrows, ⏎ and esc reach it.
-    private var keepsLetters: Bool { takesWords || (dialog.map { $0.isUpdating || ($0.ai != .claude && $0.ask != nil) } ?? false) }
+    private var keepsLetters: Bool { takesWords || (dialog.map { $0.isUpdating || ($0.ai != .claude && ($0.ask != nil || $0.terms != nil)) } ?? false) }
 
     private var windowID: UUID? { model.layout.location(ofPane: paneID)?.windowID }
 
@@ -1145,6 +1162,8 @@ struct ReaderView: View {
     private func handleKey(_ key: InputKey, offered: [Completion]) -> Bool {
         if keepsLetters, !dialogSeen, key == .enter { return true }
         if keepsLetters, draft.isEmpty, let view = model.screen(of: paneID)?.view {
+            if asksToStart { return true }
+            if let ask = simpleAsk, ask.picksSeveral, key == .enter { model.sendTicked(ask, in: paneID); return true }
             // Asked while it works, Esc would stop the work: it leaves only the question.
             if key == .escape, let dialog, let skip = dialog.keys.first(where: { $0.leaves && $0.label == "Skip" }) { press(skip, dialog); return true }
             // Nothing to move through: the arrows would bring back an older message of yours.

@@ -34,7 +34,7 @@ Say it: `Every weekday at 8, look at last night's orders and tell me which to se
 
 Your AI writes the routine, and Shannon asks you first: **Add a routine for Claude?** You see the name, the times, the project and the whole job. Press **Add Routine** if it's right.
 
-The routine goes in the project of that chat, and runs in that chat's browser profile. Claude does the runs, whichever AI you asked. To give the runs to another AI, change it after. Gemini can't make routines, because it can't use Shannon's tools yet.
+The routine goes in the project of that chat, and runs in that chat's browser profile. Claude does the runs, whichever AI you asked. To give the runs to another AI, change it after.
 
 ## See what it did
 

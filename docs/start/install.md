@@ -8,7 +8,7 @@ Shannon Atlast is a free app for the Mac. Your AIs and your browser share one wi
 ## What you need
 
 - A Mac with macOS 26 (Tahoe) or newer. Both Apple silicon and Intel Macs work.
-- An AI you already use: a Claude, ChatGPT or Grok plan, or an API key for Gemini. [Which AI](../ai/which-ai.md) says what works with what.
+- An AI you already use: a Claude, ChatGPT or Grok plan, or a Google account for Antigravity. [Which AI](../ai/which-ai.md) says what works with what.
 
 ## Install the app
 
@@ -21,10 +21,10 @@ Shannon Atlast is a free app for the Mac. Your AIs and your browser share one wi
 
 The first time, a card with 5 short steps covers the window. **Continue** goes on and **Back** goes back. Return presses the button that matters, and Esc goes back too. Nothing here is final: all of it is in Settings later.
 
-1. **Which AI do you use?** Pick Claude, Codex, Grok or Gemini. The best match for your Mac is already picked.
+1. **Which AI do you use?** Pick Claude, Codex, Grok or Antigravity. The best match for your Mac is already picked.
    - There is an **Install** button? Click it. Shannon gets the AI's own app for you. You can go on while it does.
    - Then click **Sign in**. The AI's page opens inside Shannon. Once you're in, you're back at the steps.
-   - Have an API key instead? Click **Use an API key**. Gemini always needs one: click **Add a key**.
+   - Have an API key instead? Click **Use an API key**.
 2. **How do you want to talk to it?** **Chat** shows messages, pictures and buttons. **Terminal** shows the AI's own screen. `⇧⌘R` switches a chat any time.
 3. **Bring your browser over**. Three rows, all optional:
    - **From Chrome** brings every Chrome profile, still signed in. You see this row only if Chrome is on your Mac.

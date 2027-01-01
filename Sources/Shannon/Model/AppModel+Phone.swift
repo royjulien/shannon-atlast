@@ -84,8 +84,7 @@ extension AppModel {
         tab.projectID = projectID
         var command = AIAccounts.shared.command(ai)
         if ai == .claude { command = project.flatMap(freshClaudeLauncher) ?? command } else { tab.updatePane(tab.focusedPaneID) { $0.ai = ai } }
-        // Gemini takes a first message with -i (alone, it would answer it and quit).
-        if ai == .google { command += " -i" }
+        command += ai.firstMessageFlag
         let made = tab
         let windowID = Routine.window(profile: profile ?? project?.browserProfile, project: projectID, in: layout.windows, preferred: []) {
             atlastWindows[$0.id]?.homeProfileID ?? $0.browserProfile

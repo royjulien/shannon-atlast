@@ -3,7 +3,7 @@
 <h2 align="center">Every AI. Every account. One window.</h2>
 
 <p align="center">
-  A free Mac app that runs Claude Code, Codex, Grok and Gemini side by side,<br>
+  A free Mac app that runs Claude Code, Codex, Grok and Antigravity side by side,<br>
   next to a real browser they can use. Each project stays signed in to its own account.
 </p>
 
@@ -37,9 +37,15 @@ Like it there? Move your chats in too, and you get everything below. [Codex and 
 
 ## Four AIs, four jobs, same time
 
-<img src="site/public/pictures/wall.webp" width="100%" alt="One window split in four: Claude Code, Codex, Grok and Gemini, each at work on its own job.">
+<img src="site/public/pictures/wall.webp" width="100%" alt="One window split in four: Claude Code, Codex, Grok and Antigravity, each at work on its own job.">
 
 Split the window as often as you like. Each AI is the real program, with your own plan or key, your skills and your MCP servers.
+
+## Stuck? They can ask each other
+
+<img src="site/public/pictures/linked.webp" width="100%" alt="Claude fixed a checkout page. The user asks Codex if the total is right now. Codex answers in the same chat, and finds one more thing to fix.">
+
+Type `@Codex` and your question in a Claude chat, or tell Claude to ask by itself. Codex answers in a chat of its own, and you read every message in both. It works with all four. Only you can say yes when an AI wants to run a command. [How linked chats work](https://royjulien.github.io/shannon-atlast/docs/ai/linked-chats/).
 
 ## Why: the second chat
 
@@ -83,10 +89,10 @@ See every line. Name it, and press one button. <a href="https://royjulien.github
 <tr>
 <td width="50%" valign="middle">
 <h3>On your iPhone</h3>
-Your AI needs a yes and you’re out? Read your chats, answer them and start new ones. The work stays on your Mac. The two talk over your Wi-Fi or your own iCloud, never through us. Free, and coming to the App Store. <a href="https://royjulien.github.io/shannon-atlast/docs/start/iphone/">Docs</a>
+Your AI needs a yes and you’re out? Your chats come one at a time, with the question and its answers. Say yes, write back or start a new one. The work stays on your Mac. The two talk over your Wi-Fi or your own iCloud, never through us. Free, and coming to the App Store. <a href="https://royjulien.github.io/shannon-atlast/docs/start/iphone/">Docs</a>
 </td>
 <td width="50%" valign="top">
-<img src="assets/readme/iphone.webp" width="100%" alt="The iPhone app: a chat that needs a yes or no is on top, and a finished chat shows the page it made.">
+<img src="assets/readme/iphone.webp" width="100%" alt="The iPhone app: a card asks if the winter sale can go live, with No and Yes, and a finished chat shows the page it made.">
 </td>
 </tr>
 </table>
@@ -94,6 +100,8 @@ Your AI needs a yes and you’re out? Read your chats, answer them and start new
 <details>
 <summary><b>More that’s in the box</b></summary>
 
+- [A circle at the top of your Mac](https://royjulien.github.io/shannon-atlast/docs/window/menu-bar/): it shows when a chat needs you. Answer there, from any app.
+- [Videos](https://royjulien.github.io/shannon-atlast/docs/places/videos/): every video your chats made, in one place.
 - [Chat or terminal](https://royjulien.github.io/shannon-atlast/docs/ai/terminal/): the real Claude Code or Codex runs underneath, with your skills, plugins and MCP servers.
 - [Bring Chrome or Safari](https://royjulien.github.io/shannon-atlast/docs/browser/bring-chrome-or-safari/): profiles, sign-ins on most sites, passwords, bookmarks, history and open tabs. Your old browser stays as it is.
 - [Every screen](https://royjulien.github.io/shannon-atlast/docs/browser/screens/): your page on a laptop, a tablet and a phone, all at once.
@@ -110,9 +118,11 @@ Your AI needs a yes and you’re out? Read your chats, answer them and start new
 | | Side by side | Chat and Run | Uses the browser |
 | --- | --- | --- | --- |
 | **Claude** (Claude Code) | Yes | Yes | Yes |
-| **ChatGPT** (Codex) | Yes | Yes | Yes |
+| **Codex** (with your ChatGPT plan) | Yes | Yes | Yes |
 | **Grok** (Grok Build) | Yes | Yes | Yes, with Claude Code on your Mac |
-| **Gemini** (Gemini CLI) | Yes | Yes | Not yet |
+| **Antigravity** (Google’s Antigravity CLI) | Yes | Yes | Yes, and it asks first |
+
+Do you use Gemini CLI with a key or a work account? That still runs here too, without the browser.
 
 ## What’s the catch?
 
@@ -134,4 +144,4 @@ First I built Shannon, because I wanted Claude Code to be nicer to use. Then I a
 
 ---
 
-<sub>Made by Julien Roy. An independent project, not made or endorsed by Anthropic, OpenAI, xAI or Google. Claude is a trademark of Anthropic. ChatGPT and Codex belong to OpenAI, Grok to xAI, Chrome and Gemini to Google. The app is under the [MIT license](LICENSE). The [website](site/LICENSE.txt), [docs](docs/LICENSE.txt), [name and logos](brand/LICENSE.txt) and [pictures](assets/LICENSE.txt) aren’t part of that: all rights reserved. The terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).</sub>
+<sub>Made by Julien Roy. An independent project, not made or endorsed by Anthropic, OpenAI, xAI or Google. Claude is a trademark of Anthropic. ChatGPT and Codex belong to OpenAI, Grok to xAI, Chrome, Gemini and Antigravity to Google. The app is under the [MIT license](LICENSE). The [website](site/LICENSE.txt), [docs](docs/LICENSE.txt), [name and logos](brand/LICENSE.txt) and [pictures](assets/LICENSE.txt) aren’t part of that: all rights reserved. The terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).</sub>

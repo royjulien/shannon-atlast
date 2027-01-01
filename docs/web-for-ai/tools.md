@@ -5,7 +5,7 @@ description: Every tool your AI has in Shannon's browser, with its options, its 
 
 You never need this page to use the web with your AI. It's for you if you write prompts, skills or scheduled jobs, and want to know what your AI can do in the browser and how to ask for it by name.
 
-Claude, Codex and Grok get the same tools. In Claude Code's own lists, each name starts with `mcp__atlast__`, so `run` is `mcp__atlast__run`.
+Claude, Codex, Grok and Antigravity get the same tools. In Claude Code's own lists, each name starts with `mcp__atlast__`, so `run` is `mcp__atlast__run`.
 
 ## All of them
 
@@ -29,9 +29,9 @@ Claude, Codex and Grok get the same tools. In Claude Code's own lists, each name
 | [`request_user`](#ask-you) | Asks you something and waits |
 | [`profiles_list`](#pick-the-account) | Lists your browser profiles |
 | [`profile_set`](#pick-the-account) | Uses another profile for new tabs |
-| [`chat_ask`](#ask-another-ai) | Asks another AI and waits for its answer *(next version)* |
-| [`chat_wait`](#ask-another-ai) | Goes on waiting for that answer *(next version)* |
-| [`chats_list`](#ask-another-ai) | Lists who it can ask *(next version)* |
+| [`chat_ask`](#ask-another-ai) | Asks another AI and waits for its answer |
+| [`chat_wait`](#ask-another-ai) | Goes on waiting for that answer |
+| [`chats_list`](#ask-another-ai) | Lists who it can ask |
 | [`routine_create`](#do-it-again-later) | Adds a scheduled job |
 | [`routine_change`](#do-it-again-later) | Pauses, changes or deletes a scheduled job |
 | [`routines_list`](#do-it-again-later) | Lists the scheduled jobs |
@@ -191,7 +191,7 @@ A chat can ask 1 question at a time. See [Signing in, codes and payments](signin
 
 See [The right account](right-account.md).
 
-## Ask another AI *(next version)*
+## Ask another AI
 
 `chat_ask` sends a message to another AI, in a [linked chat](../ai/linked-chats.md), and gives back its answer. `to` is an AI, like `Codex`, or the name of a chat in the same project. For a new chat, `name` says what it's about. `new` makes one more chat with that AI, though one is linked already. You're asked the first time.
 

@@ -191,10 +191,10 @@ private struct WaitingLine: View {
     let open: () -> Void
 
     var body: some View {
-        if let ask, ask.isPermission, ask.runs || isClaude, let allow = ask.allow, let refuse = ask.refuse {
+        if let ask, ask.isPermission, ask.isPlain || isClaude, let allow = ask.allow, let refuse = ask.refuse {
             if let subject = ask.subject {
                 // The command or the file always shows: nobody says yes to what they can't see. All of it is in the chat.
-                AskBar(question: ask.question, detail: ask.about?.replacingOccurrences(of: "\n\n", with: " "), subject: ask.runs || subject.contains("/") ? subject : nil, floats: floats) {
+                AskBar(question: ask.question, detail: ask.about?.replacingOccurrences(of: "\n\n", with: " "), subject: ask.isPlain || subject.contains("/") ? subject : nil, floats: floats) {
                     LookIcon("arrow.up.left.and.arrow.down.right", "Show all of it in the chat", size: 12, action: open)
                     Button("Not now") { pick(refuse) }.buttonStyle(.look)
                     Button(ask.yes) { pick(allow) }.buttonStyle(.look(.main))
@@ -204,6 +204,8 @@ private struct WaitingLine: View {
                 // A plan, a tool of another app: what it's about is over the question, in the chat.
                 AskBar(question: ask.title, floats: floats) { Button("Answer in chat", action: open).buttonStyle(.look(.main)) }
             }
+        } else if let ask, ask.picksSeveral {
+            AskBar(question: ask.title, floats: floats) { Button("Answer in chat", action: open).buttonStyle(.look(.main)) }
         } else if let ask, let words, !ask.options.isEmpty || ask.isSimple {
             ChoiceBox(ask: ask, words: words, floats: floats, open: open, send: send, pick: pick)
         } else {
@@ -468,6 +470,8 @@ struct AnswerField: View {
     @Binding var text: String
     /// The one ⏎ picks in the AI's app.
     var marked = false
+    /// Its own arrow; without, a button beside it sends.
+    var hasArrow = true
     let send: () -> Void
     @FocusState private var focused: Bool
     @State private var hovering = false
@@ -483,7 +487,7 @@ struct AnswerField: View {
                 }
                 .accessibilityLabel(prompt)
                 .padding(.vertical, 9)
-            if written {
+            if written, hasArrow {
                 Button(action: send) {
                     Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.look(Look.card))
                         .frame(width: 24, height: 24).background(Circle().fill(.look(Look.text))).contentShape(Circle())
@@ -491,7 +495,7 @@ struct AnswerField: View {
                 .buttonStyle(.pointer).help("Send this answer").accessibilityLabel("Send this answer").padding(.vertical, 6)
             }
         }
-        .padding(.leading, 12).padding(.trailing, written ? 6 : 12)
+        .padding(.leading, 12).padding(.trailing, written && hasArrow ? 6 : 12)
         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.small, style: .continuous).fill(.look(Look.on)).brightness(hovering && !focused ? 0.04 : 0))
         .overlay(RoundedRectangle(cornerRadius: Look.small, style: .continuous).strokeBorder(.look(Look.muted), lineWidth: 1.5).opacity(focused || marked ? 1 : 0))
@@ -543,16 +547,19 @@ struct AnswerButton: View {
     let profile: String?
     /// The one ⏎ picks.
     let marked: Bool
+    /// One of several that fit, with a box to tick; nil: a click is the answer.
+    let ticked: Bool?
     let action: () -> Void
     @State private var hovering = false
 
-    init(_ title: String, detail: String? = nil, profile: String? = nil, marked: Bool = false, action: @escaping () -> Void) {
-        self.title = title; self.detail = detail; self.profile = profile; self.marked = marked; self.action = action
+    init(_ title: String, detail: String? = nil, profile: String? = nil, marked: Bool = false, ticked: Bool? = nil, action: @escaping () -> Void) {
+        self.title = title; self.detail = detail; self.profile = profile; self.marked = marked; self.ticked = ticked; self.action = action
     }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
+                if let ticked { LookCheck(on: ticked) }
                 if let profile { AtlastHost.profileBadge(profile, size: 20) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(Look.bodyOn).foregroundStyle(.look(Look.text)).lineLimit(2)
@@ -571,6 +578,15 @@ struct AnswerButton: View {
         .buttonStyle(.pointer)
         .onHover { hovering = $0 }
         .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
+        .modifier(SaysTicked(ticked: ticked))
+    }
+}
+
+/// VoiceOver reads it as a checkbox.
+private struct SaysTicked: ViewModifier {
+    let ticked: Bool?
+    func body(content: Content) -> some View {
+        if let ticked { content.accessibilityAddTraits(.isToggle).accessibilityValue(ticked ? "ticked" : "not ticked") } else { content }
     }
 }
 

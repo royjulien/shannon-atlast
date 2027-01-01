@@ -20,7 +20,7 @@ For Claude, Shannon lists each version by name, the newest first:
 | Sonnet | **Fast and capable** |
 | Haiku | **Fastest** |
 
-For Codex, Grok and Gemini, the list comes from their app, for your account. It can take a moment to show.
+For Codex, Grok and Antigravity, the list comes from their app, for your account. It can take a moment to show.
 
 You can also type it. In a Claude chat, type `/model` and a space, then pick.
 
@@ -30,7 +30,7 @@ Effort is how long the AI thinks before it answers. Click a dot, from least on t
 
 The message field shows the effort next to the model. Its color gets warmer as it goes up, from grey at **Low** to violet, pink and orange together at **Max**.
 
-Claude has **Low**, **Medium**, **High**, **Extra high** and **Max**. Some models have fewer. Codex and Grok models have their own. Gemini has no effort to pick, so you don't see it there.
+Claude has **Low**, **Medium**, **High**, **Extra high** and **Max**. Some models have fewer. Codex, Grok and Antigravity models have their own. A model without any shows no dots.
 
 In a Claude chat, you can type `/effort` too.
 
@@ -65,7 +65,20 @@ In a Claude chat, you can type `/effort` too.
 | **Auto-review** | Goes ahead with what's safe; asks about the rest |
 | **Always approve** | Does everything without asking |
 
+### Antigravity
+
+| Pick | What happens |
+| --- | --- |
+| **Ask first** | Edits files in this folder; asks before commands |
+| **Accept edits** | Edits files on its own; asks before commands |
+| **Plan first** | Reads and makes a plan; changes nothing |
+
+There's no **Never ask** for Antigravity. And even with **Ask first**, it changes files in the project's folder without asking. Pick **Plan first** if you want to look before anything changes.
+
 ### Gemini
+
+Only if you still use [Gemini](which-ai.md#gemini).
+
 
 | Pick | What happens |
 | --- | --- |
@@ -74,14 +87,14 @@ In a Claude chat, you can type `/effort` too.
 | **Plan first** | Reads and makes a plan; changes nothing |
 | **Never ask** | Does everything without asking |
 
-The last pick for each AI is red. With it, nobody checks before a file is deleted or a command runs. A red line under the message field reminds you: "Claude never asks before acting". While Claude or Gemini only plans, a gray line says that it changes nothing yet.
+**Never ask**, **Full access** and **Always approve** are red. With them, nobody checks before a file is deleted or a command runs. A red line under the message field reminds you: "Claude never asks before acting". While an AI only plans, a gray line says that it changes nothing yet.
 
 ## When a change starts to count
 
 | You change | Your AI is idle | Your AI is working |
 | --- | --- | --- |
 | Model or effort | Right away, for your next message | When this answer is done |
-| Permissions, Claude and Gemini | Right away | Right away, unless it's asking you something |
+| Permissions, Claude and Antigravity | Right away | Right away, unless it's asking you something |
 | Permissions, Codex and Grok | Right away | When this answer is done |
 
 While a change waits, the card says that the AI switches as soon as it's done with this answer. The new model remembers the whole chat.

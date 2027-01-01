@@ -23,7 +23,8 @@ Shannon runs the AI's own app, and it isn't on your Mac, or it's in a place Shan
 
 | You see | Do this |
 | --- | --- |
-| **Couldn’t download Gemini. Check your connection and try again.** | Check your internet, then press **Try again** |
+| **Couldn’t download Antigravity. Check your connection and try again.** | Check your internet, then press **Try again** |
+| **The Antigravity download came in damaged. Try again.** | Press **Try again**. Shannon checks the file before it uses it |
 | **The Codex download didn’t have Codex in it. Try again later.** | Wait a while. The download itself was wrong |
 | **Couldn’t install** and the name of the AI | Read the reason after it. **Copy Details** in the `⋯` menu copies all of it |
 
@@ -43,9 +44,16 @@ Claude signs you out after about 4 weeks.
 | --- | --- |
 | **That didn’t go through. Try again.** | Press **Sign in** again, and finish in the page that opens. Don't close it before it says you're done |
 | **Claude Code didn’t start. Try again.** | Open a terminal with `⌥⌘T`, type `claude`, and see what it says |
-| **Sign-in didn’t finish. Try again, or use an API key.** | For Codex and Grok. Press **Try again**, or use **Use an API Key…** in the `⋯` menu |
+| **Sign-in didn’t finish. Try again, or use an API key.** | For Codex, Grok and Antigravity. Press **Try again**, or use **Use an API Key…** in the `⋯` menu |
 
-Google no longer lets personal accounts use Gemini CLI. Press **Add a key**, or paste a key in the card the chat shows and click **Use this key**.
+Google no longer lets personal accounts use Gemini CLI. Use Antigravity instead: it takes your Google account. To stay with Gemini, paste a key in the card the chat shows and click **Use this key**.
+
+### Antigravity doesn't start
+
+| You see | Do this |
+| --- | --- |
+| **Antigravity hasn’t started. It needs your answer first.** | Click **Answer**, and pick whether Google may use your chats |
+| **Antigravity didn’t start. It only works in a folder you trust.** | Click **Ask again**, then **Yes, I trust it** |
 
 ### A chat shows nothing
 
@@ -68,7 +76,7 @@ If a chat looks wrong in Chat, press `⇧⌘R` to see it in the terminal. The te
 
 ### Your message isn't answered
 
-Codex, Grok and Gemini read a message after they finish what they're doing. It waits, and goes by itself. If the AI asks you something, it waits until you've answered that.
+Codex, Grok and Antigravity read a message after they finish what they're doing. It waits, and goes by itself. If the AI asks you something, it waits until you've answered that.
 
 Is there a line about a limit? Your plan is used up for now. See [Usage](../ai/usage.md).
 
@@ -82,9 +90,9 @@ The project uses another browser profile than you think. Right-click the project
 
 ### Your AI says it has no browser
 
-- Gemini can't use the browser yet.
+- Gemini CLI can't use the browser. Antigravity can.
 - Grok finds it only if Claude Code is on your Mac.
-- In Claude, type `/mcp`. You should see `atlast`. If not, quit Shannon, open it again, and start a new session.
+- In Claude or Antigravity, type `/mcp`. You should see `atlast`. If not, quit Shannon, open it again, and start a new session.
 - Did you change where Shannon keeps its files? With a very long folder path, the browser can't be reached.
 
 ### Another app doesn't see Shannon's browser

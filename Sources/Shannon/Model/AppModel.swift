@@ -74,6 +74,12 @@ final class AppModel {
     var chatFocus: [UUID: Bool] = [:]
     /// Questions you folded to one line, in every window, until you open them again.
     var foldedQuestions: Set<UUID> = []
+    /// What an AI asks before it starts, that you left for later, by pane.
+    var putOff: [UUID: String] = [:] {
+        didSet { for pane in putOff.keys where oldValue[pane] == nil { clearAttention(pane: pane, reason: "left for later") } }
+    }
+    /// Panes where the keys for an answer are on their way.
+    @ObservationIgnored var startAnswered: Set<UUID> = []
 
     /// Terminal.app's tabs you can bring over, and the window that asks.
     var importing: (candidates: [ImportCandidate], windowID: UUID)?
@@ -923,7 +929,7 @@ final class AppModel {
         move(\.agents); move(\.liveTmux); move(\.tmuxAlive); move(\.keptConversation); move(\.resumeLaunched)
         move(\.running); move(\.paneTitles); move(\.attentionPanes); move(\.pagesWaiting)
         move(\.readerPanes); move(\.dialogPanes); move(\.focusRequests); move(\.readerDrafts); move(\.readerPlaces); move(\.fileEditors)
-        move(\.claudeAsking); move(\.startupUntil); move(\.askedAtStart); move(\.prompted); move(\.busySince); move(\.lastPick)
+        move(\.claudeAsking); move(\.startupUntil); move(\.askedAtStart); move(\.prompted); move(\.busySince); move(\.lastPick); move(\.putOff)
         move(\.heldMessages); move(\.handedOver); move(\.unsent); move(\.runnerPanes); move(\.openedRunnerPanes); move(\.panelShows)
         move(\.pickedModel); move(\.pickedEffort); move(\.queuedPick)
         move(\.pickedPermission); move(\.queuedPermission); move(\.permissionTrouble)

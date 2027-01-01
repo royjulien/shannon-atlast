@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# Stands in for an AI's app (claude, codex, grok, gemini, by the name it's copied to) in the copy of Shannon that
+# Stands in for an AI's app (claude, codex, grok, agy, gemini, by the name it's copied to) in the copy of Shannon that
 # tries the first steps (scripts/onboarding.sh). It answers what Shannon asks each of them, signs in on a page of its
 # own, and chats a little. Nothing it's told leaves the Mac.
 use strict; use warnings;
@@ -11,7 +11,7 @@ $| = 1;
 
 my $me = (split m{/}, $0)[-1];
 my $home = $ENV{SHANNON_AI_HOME} // (split m{/bin/[^/]*$}, $0)[0];
-my %name = (claude => 'Claude', codex => 'Codex', grok => 'Grok', gemini => 'Gemini');
+my %name = (claude => 'Claude', codex => 'Codex', grok => 'Grok', agy => 'Antigravity', gemini => 'Gemini');
 my $mark = "$home/signed-in/$me";
 my $args = join ' ', @ARGV;
 
@@ -21,7 +21,9 @@ if ($args eq 'auth status') {
                         loginExpiresAt => strftime('%Y-%m-%dT%H:%M:%SZ', gmtime(time + 28 * 86400)) }), "\n";
     exit 0;
 }
+if ($args eq 'login --status') { exit(-e $mark ? 0 : 1) }
 if ($args eq 'login status') { print -e $mark ? "Logged in using ChatGPT\n" : "Not logged in\n"; exit(-e $mark ? 0 : 1) }
+if ($me eq 'agy' and $args =~ /(^| )models$/) { print "gemini-4-neon-$_\tGemini 4 Neon (" . ucfirst($_) . ")\n" for qw(high medium low); exit 0 }
 if ($args eq 'models') { print -e $mark ? "Default model: grok-4.7\nAvailable models:\n  * grok-4.7 (default)\n" : "You are not authenticated.\n"; exit 0 }
 if ($args =~ /^auth login/ or $args eq 'login') { sign_in(); exit 0 }
 if ($args =~ /^(auth )?logout/) { unlink $mark; exit 0 }

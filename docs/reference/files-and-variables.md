@@ -14,7 +14,7 @@ In `~/Library/Application Support/Shannon/`:
 | File or folder | What it holds |
 | --- | --- |
 | `layout.json` | Your windows, projects, sessions, groups and start buttons |
-| `linked.json` | What your AIs asked each other in [linked chats](../ai/linked-chats.md), and the answers *(next version)* |
+| `linked.json` | What your AIs asked each other in [linked chats](../ai/linked-chats.md), and the answers |
 | `layout.json.prev` | A copy from before the last time a window went away |
 | `drafts.json` | Messages you wrote and didn't send. Only you can read it |
 | `cloud` | Your chats in the cloud, as they came back. Only you can read it |
@@ -48,7 +48,7 @@ Passwords and cards are in your keychain. In the app Keychain Access, their name
 
 | Folder | What it holds |
 | --- | --- |
-| `~/Library/Caches/Shannon/` | Copies of your Codex, Grok and Gemini chats, so Chat can show them |
+| `~/Library/Caches/Shannon/` | Copies of your Codex, Grok, Antigravity and Gemini chats, so Chat can show them |
 | `~/Library/Logs/Shannon/` | What Shannon was doing when it froze. The last 10 are kept |
 | `~/Library/Logs/Shannon/runs/` | What happened when you pressed **Run** on a command in Chat. The last 50 are kept |
 
@@ -80,11 +80,12 @@ Shannon shows your chats by reading the files your AIs write. It never changes a
 | Claude | `~/.claude/projects/` (your chats), `~/.claude/sessions/` (what each one is doing), `~/.claude/settings.json` (the effort you picked), your commands and skills, and `~/.claude.json` |
 | Codex | `~/.codex/sessions/`, `~/.codex/archived_sessions/`, `~/.codex/config.toml` and the list of models |
 | Grok | `~/.grok/sessions/` and the list of models |
+| Antigravity | `~/.gemini/antigravity-cli/` (your chats and the list of them) and `~/.gemini/config/mcp_config.json` (its list of tools) |
 | Gemini | `~/.gemini/tmp/` (your chats) and `~/.gemini/settings.json` |
 
 It looks for commands and skills in your project's own `.claude` folder too.
 
-Shannon writes in two of them. With a key you gave it for Gemini, it notes in `~/.gemini/settings.json` that Gemini signs in with a key, unless you chose something else there. And it adds its browser to Claude Code's list of tools, in `~/.claude.json`. For Claude's own app, it does so in `~/Library/Application Support/Claude/claude_desktop_config.json`, after you turn that on. See [Other apps](../web-for-ai/other-apps.md).
+Shannon writes in a few of them. With a key you gave it for Gemini, it notes in `~/.gemini/settings.json` that Gemini signs in with a key, unless you chose something else there. It adds its browser to Claude Code's list of tools, in `~/.claude.json`. When you add Antigravity, it does the same in `~/.gemini/config/mcp_config.json`, through Antigravity's own command. For Claude's own app, it does so in `~/Library/Application Support/Claude/claude_desktop_config.json`, after you turn that on. See [Other apps](../web-for-ai/other-apps.md).
 
 ### Where it looks for an AI's app
 

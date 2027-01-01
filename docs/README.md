@@ -29,7 +29,7 @@ New here? [Install it](start/install.md), then take 10 minutes for [Your first d
 
 ## Your AIs
 
-- [Which AI](ai/which-ai.md): Claude, Codex, Grok and Gemini: what each one needs, how to add it, and what works with which.
+- [Which AI](ai/which-ai.md): Claude, Codex, Grok and Antigravity: what each one needs, how to add it, and what works with which.
 - [Read a chat](ai/chat.md): What you see in a chat: your messages, the answers, what your AI did, and what you can click.
 - [Write a message](ai/message-field.md): Send text, files and pictures, use shortcuts with / and @, talk, queue the next message, or stop.
 - [Run a command for your AI](ai/run-commands.md): When your AI gives you a command, one click runs it and tells your AI how it went.

@@ -122,7 +122,7 @@ extension AppModel {
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { made.customTitle = String(name.prefix(60)) }
         if ai != .claude { made.updatePane(made.focusedPaneID) { $0.ai = ai } }
         var command = ai == .claude ? project.flatMap(freshClaudeLauncher) ?? AIAccounts.shared.command(.claude) : AIAccounts.shared.command(ai)
-        if ai == .google, message != nil { command += " -i" }
+        if message != nil { command += ai.firstMessageFlag }
         let tabMade = made
         update(home) {
             $0.insert(tabMade, at: .afterTab(tab.id), select: false)

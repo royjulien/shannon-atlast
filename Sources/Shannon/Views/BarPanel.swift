@@ -111,6 +111,7 @@ private struct OneChat: View {
         case .sent: profile.map { "Sent. \(name) goes on in \($0). You stay here." } ?? "Sent. \(name) goes on."
         case .stopped: "Stopped. \(name) hears about it."
         case .kept: "OK. It goes on."
+        case .notStarted: "OK. It didn’t start."
         }
         return Text(words).font(Look.body).foregroundStyle(.look(Look.muted)).fixedSize(horizontal: false, vertical: true)
     }
@@ -268,7 +269,7 @@ private struct AllChats: View {
                 } label: {
                     HStack(spacing: 6) { LookSymbol(sound ? "bell.fill" : "bell.slash", size: 12); Text(sound ? "Sound on" : "Sound off") }
                 }
-                .help(sound ? "A soft sound plays when a chat is done or needs you. Click for none" : "Play a soft sound when a chat is done or needs you")
+                .help(sound ? "A sound plays when a chat is done or needs you. Click for none, or pick another in Settings" : "Play a sound when a chat is done or needs you")
                 .accessibilityLabel("Sound when a chat is done or needs you")
                 .accessibilityValue(sound ? "On" : "Off")
             }
@@ -316,7 +317,11 @@ private struct ProfileChats: View {
                 if group.id == model.news.home, model.news.inShannon {
                     Text("You’re here").font(Look.label).foregroundStyle(.look(Look.muted)).padding(.trailing, 10)
                 } else {
-                    Button("Open") { MenuBarCircle.shared.close(); model.go(toWindow: window) }.buttonStyle(.look(.quiet, height: 28))
+                    Button("Open") {
+                        MenuBarCircle.shared.close()
+                        // What its picture's ring says: the chat that needs you, or the one that's done.
+                        if let chat = (group.chats(.asking) + group.chats(.done)).first { model.go(toChat: chat.id) } else { model.go(toWindow: window) }
+                    }.buttonStyle(.look(.quiet, height: 28))
                 }
             }
             .padding(.leading, 12).padding(.trailing, 6)

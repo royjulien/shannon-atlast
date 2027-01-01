@@ -51,6 +51,10 @@ public struct ModelInUse: Equatable, Sendable {
         case .claude: ModelInUse(model: value(of: ["--model"]), effort: value(of: ["--effort"]))
         case .openai: ModelInUse(model: value(of: ["-m", "--model"]) ?? setting("model"), effort: setting("model_reasoning_effort"))
         case .grok: ModelInUse(model: value(of: ["-m", "--model"]), effort: value(of: ["--effort"]))
+        case .antigravity: value(of: ["--model"]).map { id in
+            let (model, effort) = AIProvider.antigravityModel(id)
+            return ModelInUse(model: model, effort: value(of: ["--effort"]) ?? effort)
+        } ?? ModelInUse(effort: value(of: ["--effort"]))
         case .google: ModelInUse(model: value(of: ["-m", "--model"]))
         }
         return found == ModelInUse() ? nil : found

@@ -876,6 +876,7 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
             switch ai {
             case .openai: return "\(base) resume \(id)"
             case .grok: return "\(base) -r \(id)"
+            case .antigravity: return "\(base) --conversation \(id)"
             default: return "\(base) --resume \(id)"
             }
         }

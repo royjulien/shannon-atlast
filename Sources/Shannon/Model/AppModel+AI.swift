@@ -15,8 +15,7 @@ extension AppModel {
         }
         PluginShelf.shared.changedSince = false
         var command = AIAccounts.shared.command(ai, model: model, effort: effort)
-        // Gemini takes a first message with -i (alone, it would answer it and quit).
-        if ai == .google, message?.isEmpty == false { command += " -i" }
+        if message?.isEmpty == false { command += ai.firstMessageFlag }
         command = Self.start(command, with: message)
         // A start button's own commands go first (`nvm use 20`); the AI starts once they've worked.
         if !first.isEmpty { command = Launcher.chain(first, then: command) }

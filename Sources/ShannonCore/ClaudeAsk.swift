@@ -23,8 +23,14 @@ public struct ClaudeAsk: Equatable, Sendable {
     public let current: Int
 
     public var isPermission: Bool { allow != nil && refuse != nil }
+    /// Another AI asks to use a tool (Shannon's browser, another app), `subject`.
+    public var usesTool: Bool { fromAnother && isPermission && !runs && subject != nil }
+    /// A yes or no said in full here: a command, or a tool.
+    public var isPlain: Bool { isPermission && (runs || usesTool) }
+    /// Several can be ticked, then sent together.
+    public var picksSeveral: Bool { options.contains { $0.ticked != nil } }
     /// The other ways to say yes: not asking again, another mode.
-    public var alsoAllow: [DialogOption] { options.filter { $0.submits && $0.number != allow?.number && $0.number != refuse?.number } }
+    public var alsoAllow: [DialogOption] { options.filter { $0.submits && Self.word($0.label) != "no" && $0.number != allow?.number && $0.number != refuse?.number } }
     /// Only a letter answers it: the arrows find nothing to move, and Return would say yes by itself.
     public var isKeyed: Bool { options.contains { $0.key != nil } }
     /// The one that takes your own words.
@@ -43,6 +49,7 @@ public struct ClaudeAsk: Equatable, Sendable {
         guard isPermission else { return title }
         if let purpose { return purpose + "?" }
         guard let subject, let wants = title.range(of: " wants to ") else { return title }
+        if usesTool { return title }
         // A command nobody explained: its own first word says little, so it's shown under the question instead.
         if runs { return title[..<wants.lowerBound] + " wants to run a command" }
         let verb = title[wants.upperBound...]
@@ -55,7 +62,7 @@ public struct ClaudeAsk: Equatable, Sendable {
     /// What the yes says: the question again when it's short, so the button repeats it.
     public var yes: String {
         if let purpose, purpose.count <= 26 { return purpose }
-        guard purpose == nil, !runs, let wants = title.range(of: " wants to "), subject != nil else { return "Yes, do it" }
+        guard purpose == nil, !isPlain, let wants = title.range(of: " wants to "), subject != nil else { return "Yes, do it" }
         let verb = title[wants.upperBound...]
         return verb.count > 12 ? "Yes, do it" : "\(verb.prefix(1).uppercased())\(verb.dropFirst()) it"
     }
@@ -78,6 +85,8 @@ public struct ClaudeAsk: Equatable, Sendable {
 
     /// Nil when the box has no numbered options to pick, and no line to write an answer on.
     public init?(rows drawn: [String], by ai: AIProvider = .claude) {
+        // Not answers to pick from: a box to tick about your chats, and where its keys are.
+        if ai == .antigravity, AntigravityStart(onScreen: drawn) != nil { return nil }
         let rows = ai == .claude ? drawn : drawn.map { AIScreen.plain($0, by: ai) }
         let parsed = DialogOption.parse(drawn, by: ai)
         fromAnother = ai != .claude
@@ -92,6 +101,8 @@ public struct ClaudeAsk: Equatable, Sendable {
             guard let option, option.key == nil else { continue }
             if row.firstMatch(of: /^\s*(❯\s*)?\d+\.\s/) != nil { details[option.number] = option.detail; continue }
             let text = row.trimmingCharacters(in: .whitespaces)
+            // A list without numbers: the row is its answer.
+            if ai == .antigravity, option.label.contains(text.replacing(/^[❯>]\s*/, with: "")) { continue }
             // The rest of a label over several lines, or of what it means: already in it.
             if ai == .openai, option.detail != nil || option.label.contains(text.replacing(/\s*\((?:[a-z]|esc|enter)\)$/, with: "")) { continue }
             details[option.number] = details[option.number].map { $0 + " " + text } ?? text
@@ -101,6 +112,10 @@ public struct ClaudeAsk: Equatable, Sendable {
         let clean = rows[..<first].map { row in
             let text = row.trimmingCharacters(in: .whitespaces)
             return text.range(of: "     ").map { String(text[..<$0.lowerBound]) } ?? text
+        }
+        if ai == .antigravity, let trust = AntigravityTrust(rows: drawn) {
+            (allow, refuse, title, subject, reason, note, runs) = (nil, nil, AntigravityTrust.asks, nil, nil, AntigravityTrust.means + "\n\n" + trust.folder, false)
+            return
         }
         if ai != .claude {
             let last = parsed.lastIndex { $0 != nil } ?? rows.count - 1
@@ -148,6 +163,7 @@ public struct ClaudeAsk: Equatable, Sendable {
     private static func another(_ ai: AIProvider, _ lines: [String], _ options: [DialogOption], under: [String])
         -> (DialogOption?, DialogOption?, String, String?, String?, String?, Bool) {
         // How far through its questions it is, and where a command runs when that's here, say nothing.
+        if ai == .antigravity { return antigravity(ai, lines, options) }
         let clutter = /^(Field \d+\/\d+.*|Question \d+\/\d+.*|Environment: local|\d+ of \d+)$/
         var blocks = paragraphs(lines.map { $0.firstMatch(of: clutter) != nil ? "" : $0 })
         // (By letters, "No" is "No, quit": not a place for words on what to do instead.)
@@ -202,6 +218,39 @@ public struct ClaudeAsk: Equatable, Sendable {
         }
         words += under
         return (yes, no, title, nil, nil, words.joined(separator: "\n\n").nonEmpty, false)
+    }
+
+    /// "Requesting permission for:" over the command, a file with what goes in it, a connector's tool, or a question.
+    private static func antigravity(_ ai: AIProvider, _ lines: [String], _ options: [DialogOption])
+        -> (DialogOption?, DialogOption?, String, String?, String?, String?, Bool) {
+        let asked = lines.map { $0.replacing(#/^Question \d+/\d+: /#, with: "") }
+        var blocks = paragraphs(asked.map(AIScreen.undrawn))
+        let isQuestion = asked != lines
+        // ("No, exit" quits it: not a place for words on what to do instead.)
+        let yes = isQuestion ? nil : options.first { word($0.label) == "yes" }
+        let no = isQuestion ? nil : options.first { word($0.label) == "no" && !$0.label.hasSuffix("exit") }
+        if yes != nil, no != nil, let i = blocks.firstIndex(where: { $0[0].hasPrefix("Requesting permission for:") }) {
+            // All up to the question: a command can have empty lines.
+            let from = asked.firstIndex { $0.hasPrefix("Requesting permission for:") } ?? 0
+            let to = asked.lastIndex { $0 == "Run this command?" } ?? asked.count
+            let command = ([String(asked[from].dropFirst("Requesting permission for:".count))] + asked[(from + 1)..<max(from + 1, to)]).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            let over = blocks[..<i].map { $0.joined(separator: " ") }.joined(separator: "\n\n").nonEmpty
+            if !command.isEmpty { return (yes, no, "\(ai.name) wants to run", command, over, nil, true) }
+        }
+        // "atlast/tabs_list", and whether it may: whose tool it is, then which.
+        if yes != nil, no != nil, blocks.count > 1, blocks.last == ["Allow calling this tool?"], let m = blocks[blocks.count - 2].joined().wholeMatch(of: /([^\/\s]+)\/(\S+)/) {
+            let over = blocks.dropLast(2).map { $0.joined(separator: " ") }.joined(separator: "\n\n").nonEmpty
+            return (yes, no, "\(ai.name) wants to use " + (m.1 == "atlast" ? "the browser" : String(m.1)), String(m.2), over, nil, false)
+        }
+        var title = "\(ai.name) is asking you something"
+        // A question is the first thing in its box; what it needs a yes for comes before it asks.
+        let last = blocks.lastIndex { $0.joined(separator: " ").hasSuffix("?") }
+        if let i = isQuestion ? blocks.indices.first : last ?? blocks.indices.last { title = blocks.remove(at: i).joined(separator: " ") }
+        let note = blocks.map { block in
+            // A path broken over two lines is one; what goes in a file stays in its lines.
+            block[0].hasPrefix("/") && block.count <= 3 && block.dropFirst().allSatisfy { !$0.contains(" ") } ? block.joined() : block.joined(separator: block.contains { $0.contains(#/^\d+\s/#) } ? "\n" : " ")
+        }
+        return (yes, no, title, nil, nil, note.joined(separator: "\n\n").nonEmpty, false)
     }
 
     /// What another AI says under its answers: that the last one didn't work ("Failed to sign in. Message: …"). Not

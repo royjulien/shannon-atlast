@@ -142,7 +142,7 @@ struct Welcome: View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Which AI do you use?", "Shannon runs it with your own account and plan. Pick one to start with. You can use the others too, any time.")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                ForEach(AIProvider.allCases) { ai in AITile(ai: ai, on: steps.ai == ai, short: short) { steps.pick(ai) } }
+                ForEach(AIAccounts.shared.offered) { ai in AITile(ai: ai, on: steps.ai == ai, short: short) { steps.pick(ai) } }
             }
             AISetUp(ai: steps.ai).padding(.top, 16).id("setup")
         }
@@ -464,7 +464,7 @@ struct AISetUp: View {
             return "With \(ai.subscription). Its page opens, and you’re back here once you’re in."
         case .subscription:
             if ai == .claude, let email = ClaudeAccount.shared.status?.email { return "Signed in as \(email)." }
-            return "Signed in with your plan."
+            return ai == .antigravity ? "Signed in with your Google account." : "Signed in with your plan."
         case .apiKey: return "It uses your API key."
         }
     }

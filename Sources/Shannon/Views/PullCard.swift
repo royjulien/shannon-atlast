@@ -15,7 +15,7 @@ struct PanelChat {
     var isWorking: Bool { agent?.status == .busy }
     var title: String? {
         guard let title = agent?.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
-              !["claude", "claude code", "new session", "codex", "gemini", "grok"].contains(title.lowercased()) else { return nil }
+              !["claude", "claude code", "new session", "codex", "antigravity", "gemini", "grok"].contains(title.lowercased()) else { return nil }
         return title
     }
     func ask(_ text: String) {

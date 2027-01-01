@@ -1,10 +1,9 @@
 ---
 title: Linked chats
 description: Let your AIs ask each other for help. Each works in a chat of its own, and you see every message.
-next: true
 ---
 
-Claude is stuck, or you want a second opinion? Ask Codex, Grok, Gemini or another Claude, without leaving the chat. They work in the same folder. What you ask and what comes back show in both chats.
+Claude is stuck, or you want a second opinion? Ask Codex, Grok, Antigravity or another Claude, without leaving the chat. They work in the same folder. What you ask and what comes back show in both chats.
 
 ![Codex checked Claude's work. Its chat sits under Claude's in the sidebar](../images/linked.webp)
 
@@ -22,7 +21,7 @@ Say it in your own words: "Ask Codex to check this." Your AI writes the message,
 
 The first time, Shannon asks you if that's OK. Click **Let it ask** or **Don’t allow**. Once 2 chats are linked, they can ask each other without asking you again.
 
-Claude, Codex and Grok can ask. Gemini can only answer.
+Claude, Codex, Grok and Antigravity can all ask. If you still use Gemini, it can only answer.
 
 ## Link a chat with a click
 

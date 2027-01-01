@@ -1,9 +1,14 @@
 import Foundation
 
-/// Which session file is a running AI's (Codex, Grok, Gemini): they don't say, so it's worked out from
+/// Which session file is a running AI's (Codex, Grok, Antigravity, Gemini): they don't say, so it's worked out from
 /// how it was started, when, and in which folder. Two of one AI in one folder must never share a file:
 /// the chat would show the other conversation, and its model and effort.
 public enum AISessionMatch {
+    /// Whether a file an AI has open can say which conversation is its own: a session's text, or Antigravity's database of one.
+    public static func mayBeSession(_ path: String) -> Bool {
+        path.hasSuffix(".jsonl") || path.hasSuffix(".json") || (path.hasSuffix(".db") && path.contains("/.gemini/antigravity-cli/conversations/"))
+    }
+
     /// The session a command line resumes, by id: `codex resume <id>`, `grok -r <id>`, `gemini --resume <id>`.
     /// Nil for a new session, or one resumed without an id (`codex resume --last`, a picker).
     public static func resumed(_ ai: AIProvider, arguments: [String]) -> String? {
@@ -34,6 +39,7 @@ public enum AISessionMatch {
             }
             return nil
         case .grok: return value(after: ["-r", "--resume", "--session", "-s"])
+        case .antigravity: return value(after: ["--conversation", "--resume", "-r"])
         case .google: return value(after: ["--resume", "-r"]).flatMap { ["latest"].contains($0) || Int($0) != nil ? nil : $0 }
         case .claude: return value(after: ["--resume", "-r"])
         }
@@ -46,6 +52,7 @@ public enum AISessionMatch {
         switch ai {
         case .openai: return arguments.contains("resume")
         case .grok: return arguments.contains { ["-r", "--resume", "-c", "--continue"].contains($0) || $0.hasPrefix("--resume=") }
+        case .antigravity: return arguments.contains { ["--continue", "-c", "--resume", "-r"].contains($0) || $0.hasPrefix("--resume=") }
         case .google: return arguments.contains { ["--resume", "-r"].contains($0) || $0.hasPrefix("--resume=") }
         case .claude: return false
         }
@@ -54,6 +61,8 @@ public enum AISessionMatch {
     /// A process's arguments as a command that starts it again. (`node /…/bin/codex …` is what `codex …` runs:
     /// what comes before the AI's own program is left out.)
     public static func command(_ arguments: [String]) -> String? {
+        // (Started again by its name: the folder has its version in it, gone after an update.)
+        if let own = arguments.first, own == "antigravity" || AIProvider.isAntigravity(own) { return (["agy"] + arguments.dropFirst()).map(AgentSessionRef.shellQuote).joined(separator: " ") }
         let programs = AIProvider.allCases.flatMap(\.programs)
         guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "")) }) else { return nil }
         return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")

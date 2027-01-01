@@ -70,7 +70,7 @@ Claude Code throws old chats away after a while. What the Library already found 
 
 - Things you made on claude.ai or in Claude's own app aren't here. Neither is what was made on another computer.
 - Files Claude wrote on your Mac aren't here. Those are in your project: see [Files](../code/files.md). Videos have [their own page](videos.md).
-- Codex, Grok and Gemini have no Library.
+- Codex, Grok and Antigravity have no Library.
 - If you delete or rename something on claude.ai yourself, the Library doesn't notice.
 - A card shows a real picture once Shannon has shown you that page. Until then it shows a drawing.
 - Shannon asks claude.ai nothing to make this list. It only reads the chats on your Mac.

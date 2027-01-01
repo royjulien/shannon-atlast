@@ -51,7 +51,7 @@ When your limit starts over, click your first chat. It remembers everything up t
 
 ## Good to know
 
-- Not every AI can do everything. Gemini can't use the browser, and only Claude has Library, Design and Plugins. See [What works with which](../ai/which-ai.md#what-works-with-which).
+- Not every AI can do everything. Only Claude has Library, Design and Plugins. See [What works with which](../ai/which-ai.md#what-works-with-which).
 - What your AI may do alone is set for each chat. Check it in the new one before you walk away: see [Permissions](../ai/model-and-effort.md#choose-what-it-may-do-alone).
 - Don't let 2 AIs change the same files at the same moment. Let one stop first.
 - A second opinion works the same way: `Read what changed today and tell me what could go wrong.`

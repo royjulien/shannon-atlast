@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.62
+
+New:
+
+- **Antigravity**, Google's AI, in **Settings › AI**: **Install**, then **Sign in** with your Google account, without a terminal. Its chats work like the others: pick the model and the effort, see what it changes, say yes or no to a command, link it with another AI, ask it with `@Antigravity`, and it can use Shannon's browser.
+- It takes the place of Gemini there, since Google no longer lets personal accounts use Gemini CLI. If you use Gemini with a key or a work license, it stays in the list.
+- The first time Antigravity starts, Shannon shows you what Google asks: its warning, whether it may use your chats, and whether you trust the folder. Nothing is picked for you.
+- **Settings › Sound**: pick the sound you hear when a chat is done or needs you. There are 21, from a small bell to two soft taps on a drum. Click one to hear it and use it. Nothing changes until you pick: the two notes stay, and the sound is off until you turn it on.
+
+Fixed:
+
+- A click on a notification, or on a chat under the circle at the top of your Mac, takes you to the chat when it's in another profile. It showed the profile and stayed on the chat you had open there.
+- While Codex, Grok or Gemini waits for your answer, its chat no longer says how long the work "took", as if it were done.
+
 ## 0.2.61
 
 New:

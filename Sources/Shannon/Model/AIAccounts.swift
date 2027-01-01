@@ -54,15 +54,21 @@ final class AIAccounts {
         return hasKey(.claude) ? .apiKey : account.status == nil ? .checking : .signedOut
     }
 
-    /// It can use the browser: Claude and ChatGPT are given it, Grok has what Claude Code has, and Gemini can't yet.
+    /// It can use the browser: Claude, Codex and Antigravity are given it, Grok has what Claude Code has, and Gemini can't.
     func opensSites(_ ai: AIProvider) -> Bool {
-        switch ai { case .claude, .openai: true; case .grok: paths[.claude] != nil; case .google: false }
+        switch ai { case .claude, .openai, .antigravity: true; case .grok: paths[.claude] != nil; case .google: false }
     }
+
+    /// The AIs to pick from. Google's plans moved from Gemini CLI to Antigravity, so Gemini is only there for who uses it: with a
+    /// key, a company license it works with, or its app here and picked before.
+    var offered: [AIProvider] { AIProvider.allCases.filter { $0 != .google || usesGemini } }
+    private var usesGemini: Bool { hasKey(.google) || (added.contains(.google) && paths[.google] != nil) || (answers[.google] == true && models[.google]?.isEmpty == false) }
 
     func add(_ ai: AIProvider) {
         guard !added.contains(ai) else { return }
         added.append(ai)
         save()
+        if ai == .antigravity, let path = paths[ai] { Task.detached { Self.giveBrowser(antigravity: path) } }
     }
 
     /// Out of Shannon's lists; its app and sign-in stay as they are.
@@ -71,6 +77,7 @@ final class AIAccounts {
         added.removeAll { $0 == ai }
         if defaultAI == ai { defaultAI = .claude }
         save()
+        if ai == .antigravity, let path = paths[ai] { Task.detached { Self.takeBrowser(antigravity: path) } }
     }
 
     private func save() { UserDefaults.standard.set(added.map(\.rawValue), forKey: Self.addedKey) }
@@ -97,8 +104,12 @@ final class AIAccounts {
             statuses[ai] = status(of: ai, path: path)
             guard let path, force || Date().timeIntervalSince(asked[ai] ?? .distantPast) > 60 else { continue }
             asked[ai] = Date()
+            let key = hasKey(ai) ? Self.runner() : nil, mine = added.contains(ai)
             Task {
-                let answer = await Task.detached { Self.ask(ai, program: path) }.value
+                let answer = await Task.detached {
+                    if ai == .antigravity, mine { Self.giveBrowser(antigravity: path) }
+                    return Self.ask(ai, program: path, key: key)
+                }.value
                 guard let answer else { return }
                 answers[ai] = answer.signedIn
                 // Codex's list is its own cache of your account's models: there when it has them.
@@ -129,8 +140,14 @@ final class AIAccounts {
     /// Asks the app: `grok models` says "You are not authenticated." when you aren't, and lists the models
     /// your account has; `codex login status` exits 0 only when signed in. Nothing is read from their
     /// sign-in files. Any browser they'd open goes nowhere, and they can't wait for input.
-    nonisolated static func ask(_ ai: AIProvider, program: String) -> (signedIn: Bool, models: [AIModel])? {
+    /// `key`: the script that hands it the key you gave Shannon for it, when you did.
+    nonisolated static func ask(_ ai: AIProvider, program: String, key: String? = nil) -> (signedIn: Bool, models: [AIModel])? {
         switch ai {
+        case .antigravity:
+            guard let (_, status) = run(program, ["login", "--status"]) else { return nil }
+            // Its list is your account's, or the key's.
+            let listed = status == 0 ? run(program, ["models"]) : key.flatMap { run($0, [ai.rawValue, program] + AIProvider.antigravityWithKey + ["models"]) }
+            return (status == 0, listed.map { $0.1 == 0 ? AIProvider.antigravityModels(listed: $0.0) : [] } ?? [])
         case .grok:
             guard let (out, _) = run(program, ["models"]) else { return nil }
             let signedIn = !out.localizedCaseInsensitiveContains("not authenticated")
@@ -149,13 +166,45 @@ final class AIAccounts {
     }
 
     /// Runs an app's own command for at most 20 s, its output and exit status.
-    nonisolated private static func run(_ program: String, _ arguments: [String]) -> (String, Int32)? {
+    nonisolated private static func run(_ program: String, _ arguments: [String], home: URL? = nil) -> (String, Int32)? {
         var env = ProcessInfo.processInfo.environment
+        if let home { env["HOME"] = home.path }
         env["BROWSER"] = "/usr/bin/true"
         env["NO_COLOR"] = "1"
         env["PATH"] = ([URL(fileURLWithPath: program).deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"] + (env["PATH"].map { [$0] } ?? [])).joined(separator: ":")
         let done = Shell.output(of: program, arguments, environment: env, timeout: 20, lateCounts: true)
         return done.status.map { (done.said + "\n" + done.out, $0) }
+    }
+
+    // MARK: The browser, for Antigravity
+
+    /// It reads its connectors from one file, and takes none for a single run: Shannon's browser is added there with its own command,
+    /// once, and again when Shannon moved. One you turned off there stays off.
+    nonisolated private static func giveBrowser(antigravity program: String) {
+        guard let home = antigravityHome else { return }
+        let shim = Bundle.main.bundleURL.appending(path: "Contents/MacOS/atlast-mcp").path, now = antigravityBrowser(home)
+        guard now.path != shim, !now.off else { return }
+        _ = run(program, ["mcp", "add", "atlast", shim], home: home)
+    }
+
+    nonisolated private static func takeBrowser(antigravity program: String) {
+        guard let home = antigravityHome, antigravityBrowser(home).path != nil else { return }
+        _ = run(program, ["mcp", "remove", "atlast"], home: home)
+    }
+
+    /// Where its settings are; nil in a copy being tested with your own AIs: yours are the real Shannon's to change.
+    nonisolated private static var antigravityHome: URL? {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["SHANNON_AI_HOME"].map { URL(fileURLWithPath: $0) }
+        #else
+        return FileManager.default.homeDirectoryForCurrentUser
+        #endif
+    }
+
+    nonisolated private static func antigravityBrowser(_ home: URL) -> (path: String?, off: Bool) {
+        let all = (try? Data(contentsOf: home.appending(path: ".gemini/config/mcp_config.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let ours = (all?["mcpServers"] as? [String: Any])?["atlast"] as? [String: Any]
+        return (ours?["command"] as? String, ours?["disabled"] as? Bool == true)
     }
 
     /// The app's program: on the PATH a terminal has, or where its installer puts it.
@@ -245,6 +294,8 @@ final class AIAccounts {
             start += " -c " + AgentSessionRef.shellQuote("mcp_servers.atlast.command=\"\(shim)\"")
         }
         guard status(ai) == .apiKey else { return start }
+        // For this run only: its own settings keep saying you use your account.
+        if ai == .antigravity { start += " " + AIProvider.antigravityWithKey.map(AgentSessionRef.shellQuote).joined(separator: " ") }
         if ai == .google { AIProvider.geminiUsesItsKey(home: OtherAIWatcher.home) }
         return "'\(Self.runner())' \(ai.rawValue) " + start
     }
