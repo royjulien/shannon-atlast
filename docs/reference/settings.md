@@ -76,6 +76,15 @@ The screen still turns off. Closing the lid still puts the Mac to sleep, whateve
 | **Show how much of your plan is used** | On | A line under the message field, for Claude and Codex. It also says whether you pay when you go past your plan |
 | **Height of the lower pane** | 30% | 20%, 30%, 40% or 50% of the window, for a terminal that opens below |
 
+## Sound
+
+| Setting | Starts | What it does |
+| --- | --- | --- |
+| **Play a sound** | Off | Plays when a chat is done or needs you, and you're not looking at it |
+| **Which one** | **Two notes** | 21 sounds. Click one to hear it and use it. That also turns the sound on |
+
+**Sound on** and **Sound off** under [the circle at the top of your Mac](../window/menu-bar.md) are the same switch.
+
 ## Commands
 
 Commands you type often, kept to run with a click. You run one from the `+` beside the message field, or from Search.

@@ -144,6 +144,7 @@ struct SettingsView: View {
             Page(id: "general", title: "General", symbol: "gearshape"),
             Page(id: "appearance", title: "Appearance", symbol: "circle.lefthalf.filled"),
             Page(id: "chat", title: "Chat", symbol: "bubble.left"),
+            Page(id: "sound", title: "Sound", symbol: "bell"),
             Page(id: "commands", title: "Commands", symbol: "bolt"),
             Page(id: "ai", title: "AI", symbol: "sparkle"),
             Page(id: "permissions", title: "Permissions", symbol: "checkmark.shield"),
@@ -203,6 +204,7 @@ struct SettingsView: View {
         case "setup": SettingsPage("Get started") { SetupGuide(windowID: windowID, model: model) }
         case "features": SettingsPage("What Shannon can do") { FeaturesGuide() }
         case "permissions": SettingsPage("Permissions") { PermissionGroups() }
+        case "sound": SettingsPage("Sound") { SoundSettings() }
         case "phone": SettingsPage("iPhone") { PhoneSettings() }
         case let id where id.hasPrefix("browser."): AtlastHost.settingsView(String(id.dropFirst(8)), in: model.atlast(windowID))
         default: SettingsList(windowID: windowID, model: model, commands: model.commands, page: current)
@@ -339,6 +341,61 @@ private struct SettingsList: View {
             SettingsTitle("Commands") { EmptyView() }
             CommandsPanel(windowID: windowID, model: model, commands: commands)
         }
+    }
+}
+
+/// The sound when a chat is done or needs you: whether it plays, and which. A click picks one and plays it, and turns
+/// the sound on if it was off.
+private struct SoundSettings: View {
+    @AppStorage(NewsSound.key) private var on = false
+    @AppStorage(NewsSound.pickedKey) private var saved = BellSound.standard.rawValue
+
+    var body: some View {
+        SettingsGroup {
+            SettingsLine("Play a sound", "When a chat is done or needs you, and you’re not looking at it") {
+                Toggle("Play a sound when a chat is done or needs you", isOn: Binding { on } set: { on = $0; NewsSound.play(trying: true) }).settingsSwitch()
+            }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsHeading("Which one")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 8)], spacing: 8) {
+                ForEach(BellSound.allCases) { sound in
+                    SoundChoice(title: sound.title, on: BellSound(saved: saved) == sound) {
+                        saved = sound.rawValue
+                        on = true
+                        NewsSound.play(trying: true)
+                    }
+                }
+            }
+            SettingsNote("Click one to hear it and use it.")
+        }
+    }
+}
+
+private struct SoundChoice: View {
+    let title: String
+    let on: Bool
+    let pick: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 8) {
+                Text(title).font(Look.body).lineLimit(1)
+                Spacer(minLength: 0)
+                if on { LookSymbol("checkmark", size: 12) }
+            }
+            .foregroundStyle(.look(Look.text))
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).fill(.look(on || hovering ? Look.on : Look.raised)))
+            .overlay(RoundedRectangle(cornerRadius: Look.medium, style: .continuous).strokeBorder(.look(Theme.accent), lineWidth: 2).opacity(on ? 1 : 0))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.pointer)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }
 

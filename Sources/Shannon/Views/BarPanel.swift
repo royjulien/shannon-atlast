@@ -268,7 +268,7 @@ private struct AllChats: View {
                 } label: {
                     HStack(spacing: 6) { LookSymbol(sound ? "bell.fill" : "bell.slash", size: 12); Text(sound ? "Sound on" : "Sound off") }
                 }
-                .help(sound ? "A soft sound plays when a chat is done or needs you. Click for none" : "Play a soft sound when a chat is done or needs you")
+                .help(sound ? "A sound plays when a chat is done or needs you. Click for none, or pick another in Settings" : "Play a sound when a chat is done or needs you")
                 .accessibilityLabel("Sound when a chat is done or needs you")
                 .accessibilityValue(sound ? "On" : "Off")
             }

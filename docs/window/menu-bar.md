@@ -35,7 +35,7 @@ Click the circle when nothing is asked, or click **All chats**. The list has eve
 
 - With more than one profile, the chats are under their profile. **Open** goes to that profile's window.
 - Click a chat's name to go to it.
-- **Sound off** means Shannon makes no sound. Click it for a soft one when a chat is done or needs you: it then says **Sound on**, and plays it once so you hear it.
+- **Sound off** means Shannon makes no sound. Click it for a soft one when a chat is done or needs you: it then says **Sound on**, and plays it once so you hear it. Pick another of the 21 sounds in **Settings › Sound**.
 
 Press `Esc`, or click anywhere else, to close it.
 
@@ -46,7 +46,7 @@ With windows open in more than one profile, **Other profiles** is at the foot of
 ## When the circle can't be seen
 
 - Shannon fills the screen: macOS hides the menu bar there, so the circle is in the window's own top row. It works the same.
-- Another app fills the screen, the menu bar has no room left, or your Mac is locked: you get a normal Mac notification instead. Click it to go to the chat.
+- Another app fills the screen, the menu bar has no room left, or your Mac is locked: you get a normal Mac notification instead. Click it to go to the chat. It makes the sound you picked. With the sound off, one that asks you something makes the Mac's own.
 
 For those, turn on **Notifications** in **Settings › Permissions**.
 
