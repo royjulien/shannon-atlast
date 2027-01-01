@@ -35,7 +35,7 @@ enum Demo {
             chat("asks", "Publish the winter sale", shop, .needsYou, asks: live.title),
             chat("done", "A page for gift cards", shop, .done), chat("working", "Compare three suppliers", shop, .working), chat("orders", "Save the shop’s orders", shop, .quiet),
             chat("receipts", "November receipts", cafe, .background, ai: "openai"), chat("tables", "Saturday’s tables", cafe, .quiet),
-            chat("flights", "Flights to Lisbon", home, .quiet, ai: "google"), chat("letter", "Letter to the landlord", home, .quiet),
+            chat("flights", "Flights to Lisbon", home, .quiet, ai: "antigravity"), chat("letter", "Letter to the landlord", home, .quiet),
         ]
         list.chats[0].question = live
         let day = Talk.Question(id: UUID(), title: "Which day should the new menu start?", options: [.init(id: 1, label: "Friday"), .init(id: 2, label: "Saturday"), .init(id: 3, label: "Monday")], takesWords: true)

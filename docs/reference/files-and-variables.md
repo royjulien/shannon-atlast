@@ -80,12 +80,12 @@ Shannon shows your chats by reading the files your AIs write. It never changes a
 | Claude | `~/.claude/projects/` (your chats), `~/.claude/sessions/` (what each one is doing), `~/.claude/settings.json` (the effort you picked), your commands and skills, and `~/.claude.json` |
 | Codex | `~/.codex/sessions/`, `~/.codex/archived_sessions/`, `~/.codex/config.toml` and the list of models |
 | Grok | `~/.grok/sessions/` and the list of models |
-| Antigravity *(next version)* | `~/.gemini/antigravity-cli/` (your chats and the list of them) and `~/.gemini/config/mcp_config.json` (its list of tools) |
+| Antigravity | `~/.gemini/antigravity-cli/` (your chats and the list of them) and `~/.gemini/config/mcp_config.json` (its list of tools) |
 | Gemini | `~/.gemini/tmp/` (your chats) and `~/.gemini/settings.json` |
 
 It looks for commands and skills in your project's own `.claude` folder too.
 
-Shannon writes in a few of them. With a key you gave it for Gemini, it notes in `~/.gemini/settings.json` that Gemini signs in with a key, unless you chose something else there. It adds its browser to Claude Code's list of tools, in `~/.claude.json`. When you add Antigravity, it does the same in `~/.gemini/config/mcp_config.json`, through Antigravity's own command *(next version)*. For Claude's own app, it does so in `~/Library/Application Support/Claude/claude_desktop_config.json`, after you turn that on. See [Other apps](../web-for-ai/other-apps.md).
+Shannon writes in a few of them. With a key you gave it for Gemini, it notes in `~/.gemini/settings.json` that Gemini signs in with a key, unless you chose something else there. It adds its browser to Claude Code's list of tools, in `~/.claude.json`. When you add Antigravity, it does the same in `~/.gemini/config/mcp_config.json`, through Antigravity's own command. For Claude's own app, it does so in `~/Library/Application Support/Claude/claude_desktop_config.json`, after you turn that on. See [Other apps](../web-for-ai/other-apps.md).
 
 ### Where it looks for an AI's app
 

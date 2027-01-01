@@ -68,7 +68,7 @@ Their questions show in the chat, with the answers as buttons.
 
 - Click an answer, or use `↑` `↓` and `⏎`. Letters you type stay in the message field, as a message for later.
 - Codex can also ask while it goes on working. Click an answer, type your own in **Something else**, or click **Skip**. If it finishes first, the question goes away.
-- Antigravity can ask something where more than one answer fits. Click all that do: each gets a check mark. Then click **Send 2 answers**, or as many as you picked. You can write one of your own under them too *(next version)*.
+- Antigravity can ask something where more than one answer fits. Click all that do: each gets a check mark. Then click **Send 2 answers**, or as many as you picked. You can write one of your own under them too.
 - Some of their screens show as their terminal draws them, with a button for each key you can press.
 - If Shannon doesn't know a screen, you see **Answer in the terminal**. The chat comes back when you've answered.
 
@@ -78,7 +78,7 @@ An AI can ask something before its first message, such as if you trust this fold
 
 Grok asks this the first time you use it in a folder. Click "Yes, proceed" or "No, quit". `⏎` alone doesn't answer it.
 
-### Antigravity's first start *(next version)*
+### Antigravity's first start
 
 The first time, a card says **Before Antigravity starts**. It has Google's warning about AIs that work by themselves, and a question: **Can Google use your chats to improve Antigravity?**
 

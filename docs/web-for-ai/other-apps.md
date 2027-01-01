@@ -11,7 +11,7 @@ Chats in Shannon always have the browser. Other AI apps on your Mac can use it t
 | --- | --- |
 | A chat in Shannon | Nothing |
 | Claude Code in another terminal | Nothing. Shannon adds itself when it opens |
-| Antigravity in another terminal | Nothing, once you've added it in **Settings › AI** *(next version)* |
+| Antigravity in another terminal | Nothing, once you've added it in **Settings › AI** |
 | Claude's own app for the Mac | Turn it on in Settings |
 | Another app | Give it Shannon's command |
 
@@ -30,7 +30,7 @@ Each time Shannon opens, it checks that Claude Code knows its browser, and adds 
 
 Grok reads the same list as Claude Code, so it finds the browser too.
 
-### Antigravity *(next version)*
+### Antigravity
 
 When you add Antigravity in **Settings › AI**, Shannon adds its browser to Antigravity's own list of tools, as `atlast`. Google's Antigravity app uses the same list. **Stop Using It Here**, in the `⋯` menu, takes it out. Turned it off in Antigravity yourself? Then Shannon leaves it off.
 

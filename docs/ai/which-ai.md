@@ -14,11 +14,11 @@ You can use one, or all 4 at once, each in its own chat.
 | Claude | Claude Code, by Anthropic | Pro or Max | console.anthropic.com |
 | Codex | Codex, by OpenAI | ChatGPT Plus, Pro or Business | platform.openai.com |
 | Grok | Grok Build, by xAI | SuperGrok or X Premium+ | console.x.ai |
-| Antigravity *(next version)* | Antigravity CLI, by Google | Your Google account | aistudio.google.com |
+| Antigravity | Antigravity CLI, by Google | Your Google account | aistudio.google.com |
 
 A plan is what you pay each month. A key is a long password that charges you for what you use. Pick one or the other.
 
-### Antigravity *(next version)*
+### Antigravity
 
 Antigravity is Google's own app for its AI. You sign in with your Google account. Which models you get, and how much you can use them, is up to Google.
 
