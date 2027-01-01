@@ -7,7 +7,7 @@ enum Demo {
     /// What everyone in the example answers.
     static let answer = "This is an example, so nothing runs. With your own Mac connected, the work happens there and the answer shows here."
 
-    static let ids: [String: UUID] = ["asks": id(1), "done": id(2), "working": id(3), "orders": id(4), "receipts": id(5), "tables": id(6), "flights": id(7), "letter": id(8), "choice": id(9), "long": id(10), "run": id(11), "day": id(12)]
+    static let ids: [String: UUID] = ["asks": id(1), "done": id(2), "working": id(3), "orders": id(4), "receipts": id(5), "tables": id(6), "flights": id(7), "letter": id(8), "choice": id(9), "long": id(10), "run": id(11), "day": id(12), "prices": id(13), "shipping": id(14)]
     private static func id(_ n: Int) -> UUID { UUID(uuidString: "00000000-0000-0000-0000-0000000000" + String(format: "%02d", n))! }
     private static let shop = id(21), cafe = id(22), home = id(23)
     private static let pictures: [String: String] = ["example-gift": "gift", "example-sale": "sale", "example-sheet": "sheet", "example-menu": "menu", "example-doc": "doc", "example-trip": "trip",
@@ -34,10 +34,12 @@ enum Demo {
         list.chats = [
             chat("asks", "Publish the winter sale", shop, .needsYou, asks: live.title),
             chat("done", "A page for gift cards", shop, .done), chat("working", "Compare three suppliers", shop, .working), chat("orders", "Save the shop’s orders", shop, .quiet),
+            chat("prices", "Check the prices", shop, .working, ai: "openai"), chat("shipping", "Shipping costs", shop, .quiet, ai: "grok"),
             chat("receipts", "November receipts", cafe, .background, ai: "openai"), chat("tables", "Saturday’s tables", cafe, .quiet),
             chat("flights", "Flights to Lisbon", home, .quiet, ai: "antigravity"), chat("letter", "Letter to the landlord", home, .quiet),
         ]
         list.chats[0].question = live
+        for i in list.chats.indices where [ids["prices"], ids["shipping"]].contains(list.chats[i].id) { list.chats[i].helps = ids["working"] }
         let day = Talk.Question(id: UUID(), title: "Which day should the new menu start?", options: [.init(id: 1, label: "Friday"), .init(id: 2, label: "Saturday"), .init(id: 3, label: "Monday")], takesWords: true)
         list.chats.insert(chat("day", "A new menu for the café", cafe, .needsYou, asks: day.title), at: 4)
         list.chats[4].question = day
@@ -98,6 +100,8 @@ enum Demo {
                                  .said("The page is ready. People pick an amount, write a note and choose the day it’s sent.\n\nTo see it on your Mac:\n\n```bash\nnpm run dev\n```", commands: [command]),
                                  .files([.init(name: "gift-cards.tsx", added: 121, removed: 0), .init(name: "menu.tsx", added: 19, removed: 8), .init(name: "prices.ts", added: 8, removed: 4)]), .end("Took 4 min 10 s")]) { $0.things = [places.things[0]] },
             talk("day", .needsYou, [you("Make a new menu for January. Four soups, and the cakes we have."), said("The menu is ready to print. It has the four soups and six cakes, with the new prices.")]) { $0.question = day },
+            talk("prices", .working, [you("Claude: Are these the usual prices for 300 tote bags? $4.10, $3.85 and $4.40 each."), .work("Opened 2 pages", steps: [.init("Opened the first shop’s prices"), .init("Opened the second shop’s prices")])]) { $0.doing = "Reading the third shop’s prices"; $0.since = now },
+            talk("shipping", .quiet, [you("Claude: What does it cost to send 300 tote bags from Porto?"), said("About **$180** by road, in 5 days. By air it’s $420, in 2.")]),
             talk("orders", .quiet, [you("Save every order in a file at the end of the day."), said("Done. Each evening at 8 the day’s orders go into **Orders**, one file a month.")]),
             talk("receipts", .background, [you("Add up the receipts of November."), said("They come to **$2,318.40**, over 41 receipts. I’m still reading three photos that came out dark.")]),
             talk("tables", .quiet, [you("Who’s coming on Saturday?"), said("Nine tables, 31 people. The window table is for the Ortega family at 7:30.")]),
@@ -107,7 +111,7 @@ enum Demo {
         ]
         var talks = Dictionary(uniqueKeysWithValues: all.map { ($0.chat, $0) })
         // As the Mac would say them.
-        let since: [String: TimeInterval] = ["asks": 40, "day": 26 * 60, "done": 3 * 3600, "working": 74, "receipts": 5 * 3600, "orders": 2 * 86400, "tables": 2 * 86400, "flights": 3 * 86400, "letter": 4 * 86400]
+        let since: [String: TimeInterval] = ["asks": 40, "day": 26 * 60, "done": 3 * 3600, "working": 74, "prices": 60, "shipping": 20 * 60, "receipts": 5 * 3600, "orders": 2 * 86400, "tables": 2 * 86400, "flights": 3 * 86400, "letter": 4 * 86400]
         for (name, ago) in since {
             guard let i = list.chats.firstIndex(where: { $0.id == ids[name] }), let talk = talks[ids[name]!] else { continue }
             list.chats[i].at = now.addingTimeInterval(-ago)

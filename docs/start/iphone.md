@@ -31,7 +31,7 @@ Want to look around first? Press **See an Example First**. Nothing in it is real
 
 A card says what the chat last told you, and what it asks. Answer with the buttons at the foot, or write a line. The chats that need you come first, then those that are done, those at work, and the last ones you were in.
 
-**All chats** at the top left is the whole list. It looks like the sidebar on your Mac: the same projects and groups, pinned chats first, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
+**All chats** at the top left is the whole list. It looks like the sidebar on your Mac: the same projects and groups, pinned chats first, [linked chats](../ai/linked-chats.md) under the one they help, and the AI's logo in the circle when it isn't the one you usually start with. It's light or dark, and its text and rows are as big, as on your Mac. Press a project's or a group's name to fold it, or the arrow beside a chat to fold the ones linked with it. What you fold on the phone stays folded there, until you fold or open it on your Mac.
 
 Rather have it another way? In the app's settings, **Look** can follow your iPhone or stay light or dark, and **Text and rows sized as on my Mac** can be off.
 

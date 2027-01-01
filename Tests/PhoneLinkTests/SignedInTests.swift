@@ -75,6 +75,42 @@ struct SidebarTests {
         #expect(blocks.map { $0.group?.name } == [nil, nil, "G", nil])
     }
 
+    private func helper(_ title: String, of lead: ChatList.Chat, group: UUID? = nil) -> ChatList.Chat {
+        var new = chat(title, group: group)
+        new.helps = lead.id
+        return new
+    }
+
+    @Test func linkedChatsAreUnderTheOneTheyHelp() {
+        let lead = chat("lead", pinned: true), other = chat("other"), one = helper("one", of: lead), two = helper("two", of: lead)
+        // Also when something came between them, and the lead pinned takes them along.
+        #expect(ChatList().blocks(of: [other, lead, one, chat("between"), two]).map { $0.chats.map(\.title) } == [["lead", "one", "two"], ["other"], ["between"]])
+        let rows = ChatList.rows(of: [lead, one, two]) { _ in false }
+        #expect(rows.map(\.chat.title) == ["lead", "one", "two"])
+        #expect(rows.map(\.place) == [.lead(helpers: [one, two]), .helper(of: lead.id, isLast: false), .helper(of: lead.id, isLast: true)])
+        #expect(ChatList.rows(of: [lead, one, two]) { $0.id == lead.id }.map(\.chat.title) == ["lead"])
+        #expect(ChatList.rows(of: [other]) { _ in true }.map(\.place) == [nil])
+    }
+
+    /// Whatever a list says, no chat goes missing and none is there twice.
+    @Test func everyChatIsListedOnce() {
+        let gone = chat("gone"), a = chat("a"), b = helper("b", of: a), c = helper("c", of: b), d = helper("d", of: gone)
+        var e = chat("e"); e.helps = e.id
+        let all = [e, d, c, b, a]
+        #expect(Set(ChatList.rows(of: all) { _ in false }.map(\.chat.title)) == ["a", "b", "c", "d", "e"])
+        #expect(ChatList().blocks(of: all).flatMap(\.chats).count == 5)
+    }
+
+    @Test func foldedLinkedChatsAreTheMacsUntilYouTouchThem() {
+        var list = ChatList(), lead = chat("lead")
+        let one = helper("one", of: lead)
+        list.chats = [lead, one]
+        #expect(list.folds[lead.id.uuidString] == false && list.folds[one.id.uuidString] == nil)
+        lead.foldsHelpers = true
+        list.chats[0] = lead
+        #expect(list.folds[lead.id.uuidString] == true)
+    }
+
     @Test func aFoldIsTheMacsUntilYouTouchIt() {
         var folds = Folds()
         #expect(folds.isFolded("p", onMac: true) && !folds.isFolded("p", onMac: false))

@@ -8,8 +8,9 @@ Better:
 - Rest the pointer on another profile's picture, in the sidebar or the top row: what its chats ask opens beside it, as under the circle at the top of your Mac. Answer there and stay in your chat. A click on the picture still takes you to that profile.
 - That picture pulses softly until you've looked at a new question.
 
-On the iPhone (version 1.0, build 8):
+On the iPhone (version 1.0, build 9):
 
+- **All chats** shows which chats are linked, as the sidebar on your Mac: under the one they help, joined by a line. Press the arrow to fold them.
 - With **Ask for Face ID** on, the app opens with Shannon's circle drawing itself. It was a plain gray ring.
 
 ## 0.2.62

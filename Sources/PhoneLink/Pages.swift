@@ -42,6 +42,8 @@ public struct ChatList: Codable, Equatable, Sendable {
         public var group: UUID?, isPinned: Bool?
         /// Its answer is there, and what it started still runs.
         public var runsOn: Bool?
+        /// The chat it helps (linked chats): it's listed under that one, which can have those folded.
+        public var helps: UUID?, foldsHelpers: Bool?
         /// What it last said, without the marks it's written with, and what it does now. Not of every chat: the ones you'd look at.
         public var said: String?, doing: String?
         /// Since when it's as it is.
