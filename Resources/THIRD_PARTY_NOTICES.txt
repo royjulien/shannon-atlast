@@ -29,6 +29,15 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 
+Smart Terminal
+--------------
+Copyright (c) 2026 Pluginslab
+
+Under the same MIT license, word for word, as SwiftTerm above.
+
+
+--------------------------------------------------------------------------------
+
 Sparkle (https://github.com/sparkle-project/Sparkle)
 
 Copyright (c) 2006-2013 Andy Matuschak.
