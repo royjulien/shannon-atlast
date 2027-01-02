@@ -273,6 +273,8 @@ private struct SettingsList: View {
                     LookSwitch([.init(StayAwake.Choice.working, "While AI works"), .init(.always, "Always"), .init(.never, "Never")],
                                on: KeepAwake.shared.choice, box: Look.card) { KeepAwake.shared.choice = $0 }
                 }
+                switchLine("Make room for games", "AIs work slower while a game or another heavy app is in front. Turn this off if an AI works in that app.",
+                           Binding { GameRoom.shared.isOn } set: { GameRoom.shared.isOn = $0 })
             }
         }
     }

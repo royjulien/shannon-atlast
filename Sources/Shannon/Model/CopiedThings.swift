@@ -73,11 +73,27 @@ final class CopiedThings {
     private func look() {
         let board = NSPasteboard.general
         if board.changeCount == seen { return }
-        seen = board.changeCount
-        guard let thing = board.copiedThing else { return }
+        // The last one is still on its way; this one is seen once that's over.
+        if isReading { return }
+        (seen, isReading) = (board.changeCount, true)
         let app = NSWorkspace.shared.frontmostApplication
-        keep(Copied(thing, from: app == .current ? chatInFront() : app?.localizedName))
+        let from = app == .current ? chatInFront() : app?.localizedName
+        // The app it was copied in hands it over only now, and may be busy; from your iPhone it comes over the air.
+        // Waited for here, all of Shannon stood still for as long, once for half a minute.
+        Self.reader.async {
+            let thing = NSPasteboard.general.copiedThing
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.isReading = false
+                    if let thing { self.keep(Copied(thing, from: from)) }
+                }
+            }
+        }
     }
+
+    @ObservationIgnored private var isReading = false
+    private static let reader = DispatchQueue(label: "Shannon clipboard", qos: .utility)
 
     private func keep(_ new: Copied) {
         var room = Most.pictureBytes - new.pictureSize

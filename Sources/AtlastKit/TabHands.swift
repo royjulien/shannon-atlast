@@ -74,6 +74,7 @@ extension ClaudeTools {
 
     /// The AI's own code, in the page.
     static func pageCode(_ tab: BrowserTab, _ code: String, _ arguments: [String: Any] = [:], upTo limit: Double) async throws -> Any? {
+        await catchUp(tab)
         try gate(tab)
         tab.guestCode.starts(on: tab.webView.url?.host()?.site ?? "")
         let value: Any?

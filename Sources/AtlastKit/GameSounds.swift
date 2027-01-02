@@ -171,7 +171,7 @@ final class GameSounds: NSObject, WKScriptMessageHandler {
 }
 
 extension WKWebView {
-    fileprivate var webProcess: Int32 { responds(to: NSSelectorFromString("_webProcessIdentifier")) ? (value(forKey: "_webProcessIdentifier") as? Int32) ?? 0 : 0 }
+    var webProcess: Int32 { responds(to: NSSelectorFromString("_webProcessIdentifier")) ? (value(forKey: "_webProcessIdentifier") as? Int32) ?? 0 : 0 }
 
     /// It's making sound, as WebKit sees it.
     fileprivate var isPlayingSound: Bool { responds(to: NSSelectorFromString("_isPlayingAudio")) && (value(forKey: "_isPlayingAudio") as? Bool) ?? false }

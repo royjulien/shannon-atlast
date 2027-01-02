@@ -196,7 +196,6 @@ macOS keeps those folders closed until you allow them. Go to **Settings › Perm
 
 - Closing the lid always puts it to sleep.
 - Look in **Settings › General** that **Keep this Mac awake** isn't on **Never**.
-- In the version before that, the Mac sleeps on its own time. Change it in **System Settings**, or run `caffeinate` in a terminal.
 
 ### A routine didn't run
 
@@ -214,15 +213,25 @@ If the row says **Didn’t run**, point at it for the reason:
 
 Your Mac uses `⌃←` and `⌃→` to go from one desktop to the next. Press `⌃⌥←` and `⌃⌥→` instead. Or turn the Mac's own off in **System Settings › Keyboard › Keyboard Shortcuts › Mission Control**.
 
-### Your Mac gets hot, or the battery drains fast
+### Your Mac is slow or hot, or the battery drains fast
 
-Open Activity Monitor and see what's on top.
+Open Activity Monitor, an app that comes with your Mac. Click CPU at the top. The apps that use the processor most are at the top of the list when you click the column "% CPU".
 
 - Something your AI started, like `node`? Stop it in the chat or in its terminal.
 - A web page? Close tabs with video, games or maps.
 - `Shannon` itself? Quit it and open it again. If it goes on, [tell us](https://github.com/royjulien/shannon-atlast/issues) what you were doing.
 
 Is **Keep this Mac awake** on **Always**? That uses battery too.
+
+### A game is slow while your AIs work
+
+- Look in **Settings › General** that **Make room for games** is on. Your AIs then work slower while the game is in front.
+- It can't help on a Mac with an Intel chip. Stop the chats that can wait.
+- Still slow? Open Activity Monitor and see which app uses the processor. It may not be Shannon.
+
+### Your AI got slow in Blender or another heavy app
+
+Turn off **Make room for games** in **Settings › General**. It slows your AIs down while an app like that is in front. See [Play a game while they work](../ai/long-tasks.md#play-a-game-while-they-work).
 
 ### Shannon froze
 

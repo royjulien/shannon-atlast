@@ -43,6 +43,21 @@ What doesn't: a chat that waits for your answer, a server that only runs, a comm
 
 It works on battery too. Two things still put your Mac to sleep: closing the lid, and an empty battery.
 
+## Play a game while they work
+
+Your AIs can go on while you play. When a game or another heavy app is in front, Shannon makes your AIs use the Mac's slower, power-saving cores, called efficiency cores. The game keeps the fast ones.
+
+- Nothing stops. Your AIs, the commands they run and the pages they have open only take longer.
+- It starts about 15 seconds after the game gets busy. Come back to Shannon, and all goes at full speed again at once. When the game ends, that takes up to 20 seconds.
+- A page of theirs that you can see, as in a window you watch, isn't slowed down.
+- A game on a web page inside Shannon doesn't count. It has to be another app.
+
+You set nothing up. To turn it off, go to **Settings › General** and turn off **Make room for games**.
+
+Turn it off when your AI works in the heavy app itself, like Claude in Blender. Otherwise it gets slower just when you want it fast.
+
+Shannon knows a heavy app by how busy it keeps the graphics chip. On a Mac with an Intel chip it can't tell, so nothing changes there.
+
 ## Quit
 
 Hold `⌘Q` until the ring is full, or press it twice. Pressed once, Shannon only says **Hold ⌘Q to quit**. So you can't quit by mistake when you wanted `⌘W`.

@@ -34,10 +34,11 @@ final class ClaudeWatcher {
     private var lookedFor = Date.distantPast
     private let memory = MemorySizes()
     private var inUse: ModelInUse?
+    private var rowsRead: [String] = []
 
     private func forget() {
         (process, arguments, chat, hadOwn) = (nil, [], .none, false)
-        (lookedFor, inUse) = (.distantPast, nil)
+        (lookedFor, inUse, rowsRead) = (.distantPast, nil, [])
         memory.forget()
     }
 
@@ -115,7 +116,8 @@ final class ClaudeWatcher {
             inUse = ModelInUse(model: model, effort: agent.usage?.effort ?? (same ? inUse?.effort : nil))
             return inUse
         }
-        inUse = ModelInUse.claude(onScreen: rows, before: inUse)
+        // The same screen says the same.
+        if rows != rowsRead { (rowsRead, inUse) = (rows, ModelInUse.claude(onScreen: rows, before: inUse)) }
         return inUse?.model != nil || !fieldIsUp ? inUse : ModelChoice.asked(arguments: arguments).map { ModelInUse(model: $0.model, effort: inUse?.effort ?? $0.effort) }
     }
 }

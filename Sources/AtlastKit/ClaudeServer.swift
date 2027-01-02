@@ -22,10 +22,10 @@ final class ClaudeServer {
             MainActor.assumeIsolated { self?.keepListening() }
         }
         watch?.tolerance = 1
-        rests = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        rests = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.restIdleTabs() }
         }
-        rests?.tolerance = 10
+        rests?.tolerance = 2
     }
 
     private var rests: Timer?
@@ -36,7 +36,7 @@ final class ClaudeServer {
         #if DEBUG
         if let test = ProcessInfo.processInfo.environment["SHANNON_TAB_REST"].flatMap(Double.init) { return (test, test, test) }
         #endif
-        return (120, 600, 180)
+        return (120, 600, 12)
     }
 
     private func restIdleTabs() {
@@ -45,8 +45,7 @@ final class ClaudeServer {
             let wait = session.caller != nil ? Self.restAfter.turnOver : Self.restAfter.quiet
             let over = session.isDone && Date.now.timeIntervalSince(session.lastCall) > wait
             for tab in session.tabs {
-                switch TabRest.of(over: over, calling: session.calls > 0 ? session.busySince : nil, used: tab.lastUsed, loading: tab.isLoading,
-                                  asked: session.question != nil, now: .now, unusedFor: Self.restAfter.unused) {
+                switch TabRest.of(over: over, calling: session.calls > 0 ? session.busySince : nil, used: tab.lastUsed, loading: tab.isLoading, now: .now, unusedFor: Self.restAfter.unused) {
                 case .awake: break
                 // Not one you're watching.
                 case .slowed: if !Offscreen.isResting(tab.webView), Offscreen.isParked(tab.webView) { Offscreen.rest(tab.webView, suspended: false) }
