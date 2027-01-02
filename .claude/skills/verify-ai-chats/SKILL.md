@@ -31,20 +31,20 @@ SHANNON_REAL_CHATS=1 swift test --filter RealChats   # only on a Mac with ChatGP
 **The model** (about a minute) looks at every order. `AIChats.cfg` is the code as it is and must pass. Each variant turns
 one safeguard off and must fail:
 
-- `AIChats-drops-pictures`: a message with a picture isn't known as yours, as before 0.2.36. `EachMessageOnce`.
+- `AIChats-drops-pictures`: a message with a picture isn't known as yours, as it once was. `EachMessageOnce`.
 - `AIChats-no-own-turn`: a turn nobody wrote for goes on in the one before. `AnswersStay`.
 - `AIChats-goes-on-over-answer`: what follows an answer in the same turn of the app's goes on in it. `AnswersStay`.
 - `AIChats-ignores-last`: an answer told only with the end of the turn isn't shown. `AnswersCome`.
 - `AIChats-stop-hits-the-turn-before`: "You stopped it" for a message taken back lands on the turn before.
   `WorkIsWithItsMessage`.
-- `AIChats-done-when-quiet`: a quiet screen ends a turn its file still has open, as before 0.2.55: "ChatGPT is done" again
+- `AIChats-done-when-quiet`: a quiet screen ends a turn its file still has open, as it once was: "ChatGPT is done" again
   and again during one long task. `NotDoneYet`.
 
 **The tests** hold the code to it: 2,000 made-up conversations, each written in all four apps' formats, must come out as
 Claude's does. Then what only one app does, a test each.
 
 **Your real chats** are held to what Codex itself notes: each message it says you typed, each turn's last answer. The
-code before 0.2.36 loses 5 messages there.
+code that forgets pictures loses 5 messages there.
 
 `WRONG` on any line of the first, or a failed test, means a promise is broken or the check no longer describes the code.
 

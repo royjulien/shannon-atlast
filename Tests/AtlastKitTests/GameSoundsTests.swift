@@ -86,7 +86,7 @@ import Testing
     }
 
     /// One left on the old output would keep it, and hand it to all the others when they come back to it. And none may be
-    /// cut off from the new one, at any moment (chess, 0.2.41 to 0.2.46).
+    /// cut off from the new one, at any moment (chess went silent that way).
     @Test func allOfThemGetANewOutputAndStayConnected() {
         let c = start()
         func number(_ script: String) -> Int32 { c.evaluateScript(script).toInt32() }

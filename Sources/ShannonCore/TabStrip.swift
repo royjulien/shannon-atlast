@@ -169,7 +169,7 @@ struct TabStrip: Hashable, Sendable {
     }
 
     /// One place over, among the chats it's with. False at the edge of its group, or beside one. Linked chats go
-    /// together, past others that do; a helper stays among its lead's.
+    /// together, past others that do; a helper stays among its lead's. Past a chat of another project, it stays in its own.
     mutating func nudge(tab id: UUID, by step: Int) -> Bool {
         guard abs(step) == 1, let tab = tab(id) else { return false }
         let moving = tab.helps == nil ? thread(of: id) : [tab]
@@ -181,6 +181,7 @@ struct TabStrip: Hashable, Sendable {
         let there = tab.helps == nil ? thread(of: next.id) : [next]
         guard let far = (step > 0 ? there.last : there.first)?.id else { return false }
         for one in step > 0 ? moving.reversed() : moving { place(one, at: .beside(far, step > 0 ? .after : .before)) }
+        editEach { one in if let was = moving.first(where: { $0.id == one.id }) { one.projectID = was.projectID } }
         gather()
         return true
     }

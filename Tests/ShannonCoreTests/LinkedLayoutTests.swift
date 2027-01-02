@@ -135,6 +135,32 @@ struct LinkedLayoutTests {
         #expect(w.faults.isEmpty)
     }
 
+    @Test("past a chat of another project, they stay in their own") func shiftingKeepsTheProject() throws {
+        let d = Drawing("a b c"), home = UUID(), work = UUID()
+        var w = d.window
+        w.move(tab: d["a"], to: .inProject(home))
+        w.move(tab: d["b"], to: .inProject(home))
+        w.move(tab: d["c"], to: .inProject(work))
+        w.link(d["b"], to: d["a"])
+        for (step, order) in [(1, "c a ·b"), (-1, "a ·b c")] {
+            let did = w.nudge(tab: d["a"], by: step)
+            #expect(did && names(w) == order)
+            #expect(w.tabs.filter { $0.projectID == home }.map(\.id) == [d["a"], d["b"]] && w.tab(d["c"])?.projectID == work)
+        }
+        #expect(w.faults.isEmpty)
+    }
+
+    @Test("a helper that goes to another window leaves you on the one it helped") func takenOutGoesBack() {
+        let d = Drawing("a b c x")
+        var all = AppLayout(windows: [d.window])
+        all.update(d.window.id) { w in
+            for n in ["b", "c"] { w.link(d[n], to: d["a"]) }
+            w.select(d["b"])
+        }
+        _ = all.detach(.tab(d["b"]))
+        #expect(all.windows[0].activeTabID == d["a"])
+    }
+
     @Test func groupingAHelperGroupsThemAll() {
         let d = Drawing("a b c")
         var w = d.window

@@ -33,16 +33,16 @@ enum TerminalApp {
         let clients = tmuxClients()
         return (answer ?? "").split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-            guard parts.count == 4, let window = Int(parts[0]), let index = Int(parts[1]), let shell = shell(in: parts[2]) else { return nil }
+            guard parts.count == 4, let window = Int(parts[0]), let index = Int(parts[1]), let (shell, front) = shell(in: parts[2]) else { return nil }
             let title = parts[3].isEmpty ? nil : parts[3]
-            let (content, folder) = look(shell, title: title, tmux: clients[parts[2]])
+            let (content, folder) = look(shell, front, title: title, tmux: clients[parts[2]])
             return TerminalAppTab(tty: parts[2], window: window, index: index, folder: folder ?? shell.folder, title: title, content: content)
         }
     }
 
     /// What runs in front of a shell, and the folder that's in when it says so itself.
-    private static func look(_ shell: MacProcess, title: String?, tmux: String?) -> (TerminalAppTab.Content, folder: String?) {
-        guard let front = shell.inFront, front.pid != getpgid(shell.pid) else { return (.shell(running: nil), nil) }
+    private static func look(_ shell: MacProcess, _ front: MacProcess?, title: String?, tmux: String?) -> (TerminalAppTab.Content, folder: String?) {
+        guard let front, front.pid != getpgid(shell.pid) else { return (.shell(running: nil), nil) }
         let words = front.arguments ?? []
         if let claude = ClaudeHome.record(of: front) {
             let chat = AgentSessionRef(sessionID: claude.id, title: title.flatMap { ClaudeTitle($0) }?.name, arguments: words)
@@ -52,14 +52,17 @@ enum TerminalApp {
         return (.shell(running: words.joined(separator: " ")), nil)
     }
 
-    /// The shell of a tab. Terminal starts `login`, which starts it with a dash before its name.
-    private static func shell(in tty: String) -> MacProcess? {
-        let list = Shell.run("/bin/ps", ["-o", "pid=,comm=", "-t", URL(filePath: tty).lastPathComponent]) ?? ""
-        let all = list.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: " ", maxSplits: 1)
-            return parts.count == 2 ? pid_t(parts[0]).map { (pid: $0, isLogin: parts[1].drop { $0 == " " }.hasPrefix("-")) } : nil
+    /// The shell of a tab, and what's in front there. Terminal starts `login`, which starts it with a dash before its
+    /// name. With a command of your own instead of a shell, `login` is all there is to go by: it's the system's, and only
+    /// `ps` may say what's in front of it.
+    private static func shell(in tty: String) -> (MacProcess, front: MacProcess?)? {
+        let list = Shell.run("/bin/ps", ["-o", "pid=,tpgid=,comm=", "-t", URL(filePath: tty).lastPathComponent]) ?? ""
+        let all = list.split(separator: "\n").compactMap { line -> (pid: pid_t, front: pid_t, isLogin: Bool)? in
+            let parts = line.split(separator: " ", maxSplits: 2)
+            guard parts.count == 3, let pid = pid_t(parts[0]), let front = pid_t(parts[1]) else { return nil }
+            return (pid, front, parts[2].drop { $0 == " " }.hasPrefix("-"))
         }
-        return (all.first(where: \.isLogin) ?? all.first).map { MacProcess($0.pid) }
+        return (all.first(where: \.isLogin) ?? all.first).map { (MacProcess($0.pid), $0.front > 0 ? MacProcess($0.front) : nil) }
     }
 
     /// The tmux session each terminal shows, by tty.

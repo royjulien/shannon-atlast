@@ -23,9 +23,9 @@ specs/check.sh TabSound
 ```
 
 - `TabSound.cfg`: the code as it is. Must pass.
-- `TabSound-sleeps.cfg`: as before 0.2.41. Must fail `NotesAreHeard`.
-- `TabSound-never-new.cfg`: as in 0.2.47 to 0.2.54, an output is never made again. Must fail `NotesAreHeard`.
-- `TabSound-not-connected.cfg`: as in 0.2.41 to 0.2.46, nothing is connected to the new output. Must fail `NotesAreHeard`.
+- `TabSound-sleeps.cfg`: as it first was. Must fail `NotesAreHeard`.
+- `TabSound-never-new.cfg`: an output is never made again. Must fail `NotesAreHeard`.
+- `TabSound-not-connected.cfg`: nothing is connected to the new output. Must fail `NotesAreHeard`.
 - `TabSound-old-stays.cfg`: nothing keeps the old output from stopping too soon. Must fail `NotesAreHeard`.
 - `TabSound-plays-what-is-left.cfg`: play runs the video of a shut player. Must fail `NoSilentFilm`.
 - `TabSound-green-when-running.cfg`: green for what runs, heard or not. Must fail `GreenIsHeard`.
@@ -57,7 +57,7 @@ modeled: a site with no button to press.
 3. Try it in Shannon Dev, with pages whose sound is a millionth as loud: `sounds? <path> [old|js]` says what each tab,
    WebKit and the page think. Start it with `SHANNON_PAGES_SLEEP=1`, or its pages never sleep. Leave a page with an
    `AudioContext` and one without out of sight for 10 minutes, asking nothing (each question wakes them): only the
-   second sleeps (`processWillSuspend` in the log). "old" lets the tabs whose title ends in "Old" sleep as before 0.2.41.
+   second sleeps (`processWillSuspend` in the log). "old" lets the tabs whose title ends in "Old" sleep as they first did.
    Don't rely on `inactiveSchedulingPolicy` for a page already there: WebKit reads it as the process starts.
    Never judge by the context's clock (`currentTime`): it goes on in a silent page. A note's `onended` tells: one that is
    never heard never ends. Try a page whose notes go through a volume into another one, hundreds of notes, some just as

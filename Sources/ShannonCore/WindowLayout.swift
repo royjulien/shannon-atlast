@@ -130,9 +130,10 @@ public struct WindowLayout: Identifiable, Hashable, Sendable {
         remove([id])
     }
 
-    /// Takes a chat out with those that help it, to put in another window.
+    /// Takes a chat out with those that help it, to put in another window. From one that helped another, you go back to that.
     public mutating func takeOut(thread id: UUID) -> (tab: TerminalTab, helpers: [TerminalTab])? {
         guard let tab = tab(id) else { return nil }
+        if activeTabID == id, let lead = tab.helps { goTo(lead) }
         let helpers = helpers(of: id)
         if helpers.contains(where: { $0.id == activeTabID }) || activeTabID == id { remove(Set(helpers.map(\.id) + [id])) }
         else { strip.remove(tabs: Set(helpers.map(\.id) + [id])) }
