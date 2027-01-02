@@ -9,22 +9,29 @@ public struct ModelInUse: Equatable, Sendable {
 
     public init(model: String? = nil, effort: String? = nil) { self.model = model; self.effort = effort }
 
+    // Made once: written in the loop, each was put together again for every row of every chat, every second, and that was
+    // most of what Shannon did while it stood still.
+    nonisolated(unsafe) private static let startLine = /^[\s│]*([▐▛█▜▌▝▘▀▄▟▙▖▗]*[\s▐▛█▜▌▝▘▀▄▟▙▖▗]*)((?:Fable|Opus|Sonnet|Haiku) \d+(?:\.\d+)?)(?: \([^)]*\))?(?: with (\w+) effort)?(?: · (\S+)|\s*$)/
+    nonisolated(unsafe) private static let modelAnswer = /^\s*⎿\s+(?:Set model to|Kept model as) `?([^`]+?)`?(?: with (\w+) effort)?(?: and saved .*| \(.*|\s*)$/
+    nonisolated(unsafe) private static let effortAnswer = /^\s*⎿\s+Set effort(?: level)? to (\w+)/
+    nonisolated(unsafe) private static let overField = /(?:^|\s)[○◯◔◐◑◒◓◕●◉] (low|medium|high|xhigh|max) · \/effort\s*$/
+
     /// What Claude Code's screen says, top to bottom: the line beside its logo as it starts ("Opus 5.6 with medium
     /// effort · Claude Max"), then what `/model` and `/effort` answered. `before` stands for what isn't on it any
     /// more. Only for a chat without an answer yet: from then on its transcript has it.
     public static func claude(onScreen rows: [String], before: ModelInUse? = nil) -> ModelInUse? {
         var now = before ?? ModelInUse()
         for row in rows {
-            if let start = row.firstMatch(of: /^[\s│]*([▐▛█▜▌▝▘▀▄▟▙▖▗]*[\s▐▛█▜▌▝▘▀▄▟▙▖▗]*)((?:Fable|Opus|Sonnet|Haiku) \d+(?:\.\d+)?)(?: \([^)]*\))?(?: with (\w+) effort)?(?: · (\S+)|\s*$)/) {
+            if let start = row.firstMatch(of: startLine) {
                 // Without the logo, only with your plan after it: "Opus 5.6 · Deep work" is a row of a list.
                 let logo = !start.output.1.allSatisfy(\.isWhitespace), plan = start.output.4.map { $0 == "Claude" || $0 == "API" } == true
                 guard logo || plan else { continue }
                 now = ModelInUse(model: String(start.output.2), effort: start.output.3.map { $0.lowercased() })
-            } else if let set = row.firstMatch(of: /^\s*⎿\s+(?:Set model to|Kept model as) `?([^`]+?)`?(?: with (\w+) effort)?(?: and saved .*| \(.*|\s*)$/) {
+            } else if let set = row.firstMatch(of: modelAnswer) {
                 now = ModelInUse(model: String(set.output.1), effort: set.output.2.map { $0.lowercased() })
-            } else if let set = row.firstMatch(of: /^\s*⎿\s+Set effort(?: level)? to (\w+)/) {
+            } else if let set = row.firstMatch(of: effortAnswer) {
                 now.effort = set.output.1 == "auto" ? nil : set.output.1.lowercased()
-            } else if let shown = row.firstMatch(of: /(?:^|\s)[○◯◔◐◑◒◓◕●◉] (low|medium|high|xhigh|max) · \/effort\s*$/) {
+            } else if let shown = row.firstMatch(of: overField) {
                 now.effort = String(shown.output.1) // over its message box: "◐ medium · /effort"
             }
         }

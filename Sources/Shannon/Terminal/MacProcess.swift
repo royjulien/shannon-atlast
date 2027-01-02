@@ -93,6 +93,11 @@ struct MacProcess: Hashable, Sendable {
     var family: [MacProcess] { family(levels: 12) }
     private func family(levels: Int) -> [MacProcess] { pid > 0 && levels > 0 ? [self] + children.flatMap { $0.family(levels: levels - 1) } : [] }
 
+    /// Whether it keeps to the efficiency cores and lets everything else go first: what macOS calls a background process.
+    /// What it starts from then on does too.
+    var isInBackground: Bool { ask(PROC_PIDTASKINFO, proc_taskinfo()).map { $0.pti_priority <= 4 } ?? false }
+    func work(inBackground: Bool) { if pid > 1 { setpriority(PRIO_DARWIN_PROCESS, id_t(pid), inBackground ? PRIO_DARWIN_BG : 0) } }
+
     /// How long the processor was at it, in nanoseconds: the kernel counts in the processor's own ticks.
     var work: UInt64 { ask(PROC_PIDTASKINFO, proc_taskinfo()).map { UInt64(Double($0.pti_total_user + $0.pti_total_system) * Self.tick) } ?? 0 }
     private static let tick: Double = {

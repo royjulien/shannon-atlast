@@ -37,7 +37,9 @@ A small bar at the bottom of the page says what it's doing now, like "Clicking â
 
 To keep an eye on it while you do something else, right-click the tab and pick **Watch in a New Window**.
 
-You don't have to watch. The tabs it's using run just as fast when nobody looks. One it hasn't touched for 3 minutes slows down, so it leaves your Mac free, and wakes up when the AI goes back to it.
+You don't have to watch. The tab it's using runs just as fast when nobody looks. One it hasn't touched for about 15 seconds slows down, so it leaves your Mac free, and wakes up by itself when the AI goes back to it. While the chat is at work, something left going on that page, like an upload or a report, still finishes.
+
+Playing a game meanwhile? See [Play a game while they work](../ai/long-tasks.md#play-a-game-while-they-work).
 
 ## Take a tab over
 

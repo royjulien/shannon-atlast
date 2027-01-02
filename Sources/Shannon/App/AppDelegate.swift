@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         RoutineBook.shared.start(model)
         KeepAwake.shared.start(model)
+        GameRoom.shared.start(model)
         CommandWatch.shared.start(model)
         PhoneDesk.shared.start(model)
         ClaudeLibrary.shared.start(folder: model.supportFolder)
@@ -182,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         AtlastHost.willTerminate()
         model.saveWindowOrder(NSApp.orderedWindows.compactMap { ($0 as? TerminalWindow)?.windowID })
         model.saveNow()
+        GameRoom.shared.end()
         model.sessions.terminateAll()
         // A run loop timer, not a task: asked to quit from the main queue, no task runs until it's over.
         let limit = Timer(timeInterval: 4, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.finishQuitting() } }

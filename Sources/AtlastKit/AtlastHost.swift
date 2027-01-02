@@ -132,6 +132,13 @@ public enum AtlastHost {
     public static func onOpenSettings(_ open: @escaping (_ pane: String) -> Void) { AppState.shared.openSettings = open }
 
     /// Saves every profile's tabs; call when the app quits.
+    /// The processes of the AIs' pages nobody is looking at. Not one that also runs a page on show.
+    public static var unseenPagesOfAIs: Set<pid_t> {
+        let app = AppState.shared
+        let (unseen, shown) = (app.sessions.flatMap(\.tabs).map(\.webView), app.openBrowsers.compactMap { $0.currentTab?.webView })
+        return Set(unseen.filter(Offscreen.isParked).map(\.webProcess)).subtracting(shown.filter { !Offscreen.isParked($0) }.map(\.webProcess)).filter { $0 > 1 }
+    }
+
     public static func willTerminate() {
         MediaResume.flush()
         primary?.backUpSession()

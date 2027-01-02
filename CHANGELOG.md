@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- **Your Mac stays fast while AIs use the browser.** A page an AI isn't using slows down after about 15 seconds, not 3 minutes, and wakes up by itself when the AI goes back to it. With 6 busy pages open, that freed most of what they took from the processor and the graphics chip.
+- **Room for games.** While a game or another heavy app is in front, your AIs work on the Mac's slower efficiency cores, and the game keeps the fast ones. Nothing stops, and back in Shannon all goes at full speed again. Does an AI work in that app, like Blender? Turn off **Make room for games** in **Settings › General**. On Intel Macs nothing changes.
+- Copying something in a busy app, or on your iPhone, no longer freezes Shannon until it arrives.
+- Shannon itself uses less of the processor while your chats wait.
+
 ## 1.0.1
 
 - **Settings › AI** says which plan each of your AIs runs on, and whose account it is: Claude, Codex and Grok. Antigravity doesn't tell which one.

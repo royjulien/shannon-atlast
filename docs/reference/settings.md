@@ -51,6 +51,10 @@ What you may still have to set up. **Shannon › Set Up Shannon…** brings you 
 
 The screen still turns off. Closing the lid still puts the Mac to sleep, whatever you pick.
 
+| Setting | Starts | What it does |
+| --- | --- | --- |
+| **Make room for games** | On | Your AIs work slower while a game or another heavy app is in front, so that app keeps the fast part of your Mac. Nothing stops. Turn it off if an AI works in that app, like Blender. Does nothing on Intel Macs. See [Play a game while they work](../ai/long-tasks.md#play-a-game-while-they-work) |
+
 ## Appearance
 
 | Setting | Choices | Starts |

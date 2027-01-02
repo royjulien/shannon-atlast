@@ -253,6 +253,8 @@ final class BrowserTab: Identifiable {
     var claudeRef: String?
     /// When its AI last did anything in it (`TabRest`).
     @ObservationIgnored var lastUsed = Date.now
+    /// It rested until just now: what it does only while seen (pictures and lists that load as they show) is yet to come.
+    @ObservationIgnored var behind = false
     /// What Claude last did in it, and when: beside its name while Claude goes on in another.
     private(set) var claudeDid: (line: String, at: Date)?
     func claude(did line: String) { claudeDid = (line, .now) }
