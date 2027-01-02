@@ -47,7 +47,8 @@ When your limit starts over, click your first chat. It remembers everything up t
 | --- | --- |
 | When does it start over? | Click the line under the message field. Or type `/usage` in a Claude chat. If it's 20 minutes, have a coffee |
 | Is it the model? | One of Claude's models can have a limit of its own. Another Claude model may still work: see [Model and effort](../ai/model-and-effort.md) |
-| Do you pay for extra? | If paid credits are on, your AI goes on and you pay for it. **Manage…** in the same card opens your plan |
+| Do you pay for extra? | If paid credits are on, your AI goes on and you pay for it. **Change paid credits** in the same window opens the page for that |
+| Is your plan too small? | The same window opens the company's page, where you can [move to a bigger one](../ai/which-ai.md#see-and-change-your-plan) |
 
 ## Good to know
 

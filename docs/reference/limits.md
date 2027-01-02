@@ -37,7 +37,9 @@ It's built on Safari's engine. If a site works in Safari, it should work here.
 | What you can't do | Instead |
 | --- | --- |
 | Use 2 accounts of the same AI | One sign-in for each AI. Accounts on websites are another thing: have as many as you like, with [profiles](../browser/profiles.md) |
-| See how much of your plan is left in a Grok or Antigravity chat | Look in their own apps, or on their sites |
+| See how much of your plan is used in a Grok chat | Click **Change plan** next to Grok in **Settings › AI** |
+| See how much of your plan is used with Antigravity | Type `/usage` in its terminal |
+| See what your plan costs, or when it renews | Look on the company's page. **Change plan** in **Settings › AI** [opens it](../ai/which-ai.md#see-and-change-your-plan) |
 | Use Gemini CLI with a personal Google account | Use Antigravity. Google moved those accounts there |
 | Move a chat from one AI to another | Start the other AI in the same project and [tell it where you were](../recipes/switch-at-the-limit.md) |
 | Reopen a chat you closed, with a button | `claude --resume` in a terminal gets a Claude chat back: see [Sessions](../window/sessions.md#close-one-and-find-it-back) |

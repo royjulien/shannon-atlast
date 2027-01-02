@@ -34,6 +34,10 @@ Antigravity asks you about this the first time: **Can Google use your chats to i
 - **Write it for me**, when you press it for a pull request. It sends the names of the changed files, up to about 60,000 letters of the changes, and your commit messages.
 - How much of your plan is used. Shannon asks Claude Code for the numbers now and then. No message is sent, and it costs nothing. You can turn the line off in **Settings › Chat**.
 
+### Which plan you have
+
+**Settings › AI** shows the plan and the email of your account. Shannon asks the AI's own app on your Mac, and reads no sign-in. It asks only while that page or the plan's window is open. That app may ask its maker. No message to the AI is sent, and nothing goes to us.
+
 ## What never leaves
 
 - Your saved passwords and cards.

@@ -66,17 +66,20 @@ The line is gray. It turns yellow when a limit gets close, and red when you're n
 
 Click the line. You see:
 
+- Your plan, and the email of its account.
 - A bar for each limit, and when it starts over.
 - If you'll make it through the week. For example: **At this pace you're good for the week.**
-- **Paid credits**: if you pay extra past a limit, and how much this month.
-- **Manage…**, which opens your plan's page on the web.
+- **Paid credits**: if you pay extra past a limit, and how much this month. **Change paid credits** opens the company's page for them.
 - When Shannon last looked.
+- A button that opens the company's page, to move to another plan. See [See and change your plan](which-ai.md#see-and-change-your-plan).
+
+The same window opens with **Change plan** in **Settings › AI**.
 
 If paid credits are off, your AI stops at the limit and nothing extra is charged. If they're on, it goes on and you pay.
 
 ### Which AIs show it
 
-Claude and Codex, signed in with a plan. Grok and Antigravity don't show it here. With a key there's no limit to show: you pay for what you use.
+Claude and Codex, signed in with a plan. For Grok, click **Change plan** next to it in **Settings › AI**. Antigravity doesn't tell Shannon: type `/usage` in its terminal. With a key there's no limit to show: you pay for what you use.
 
 Shannon asks Claude's app for the numbers after an answer, about every 5 minutes during a long one, and about every 15 minutes while Shannon is in front. That sends no message and costs nothing. Codex's numbers come with its answers.
 

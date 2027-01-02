@@ -101,14 +101,16 @@ Right-click a command to **Run** it, **Type Without Running**, **Edit…**, **Mo
 
 ### Your AIs
 
-One line for each AI: Claude, Codex, Grok and Antigravity. The button is the next step to take.
+One line for each AI: Claude, Codex, Grok and Antigravity. Once you're signed in, it says which plan you have and whose account it is. The button is the next step to take.
 
 | Button | What it does |
 | --- | --- |
 | **Install** | Puts the AI's own app on your Mac |
 | **Sign in** | Opens its sign-in page in Shannon's browser |
 | **Use it here** | The AI is on your Mac already. This adds it to Shannon |
-| **Ready** | Nothing to do |
+| **Change plan** | Shows your plan and how much is used, and opens the company's page to change it. See [See and change your plan](../ai/which-ai.md#see-and-change-your-plan) |
+| **See plan** | The same, for a plan you can't change yourself there, like a team's |
+| **Ready** | You use a key, or a work license for Gemini. Nothing to do |
 
 The `⋯` menu has **Sign In Again**, **Use an API Key…**, **Remove the API Key**, **Sign Out** and **Stop Using It Here**. You only see the ones that fit.
 
