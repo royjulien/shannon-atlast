@@ -1,0 +1,13 @@
+{
+  "name": "shannon-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs": "node build/docs.mjs",
+    "check": "node build/check-docs.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "marked": "^18.4.4"
+  }
+}

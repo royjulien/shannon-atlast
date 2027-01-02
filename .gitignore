@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+*.app
+*.zip
+.DS_Store
+dist/
+# Provisioning profiles (scripts/bundle.sh): your own, from your Apple developer account
+signing/
+
+# Xcode's own, for the iPhone app
+xcuserdata/
+
+# Notes a design tool keeps for itself
+.impeccable/

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Stand-in for Codex in perf tests: puts the first FAKE_START lines of FAKE_SRC in a rollout under
+# FAKE_HOME, keeps it open (as Codex does), appends the rest every FAKE_DELAY s, and redraws a busy line.
+DST="$FAKE_HOME/.codex/sessions/2026/12/21/rollout-2026-12-21T06-50-00-${FAKE_ID:-perf0000}-0000-0000-0000-000000000000.jsonl"
+START=${FAKE_START:-1000000}
+head -n "$START" "$FAKE_SRC" > "$DST"
+exec 9>>"$DST"
+( tail -n +$((START+1)) "$FAKE_SRC" | while IFS= read -r line; do printf '%s\n' "$line" >&9; sleep "${FAKE_DELAY:-0.2}"; done ) &
+trap 'kill $! 2>/dev/null; exit' INT TERM
+while :; do
+  if [ -n "$FAKE_TUI" ]; then
+    printf '\033[H\033[2J'; for i in $(seq 1 40); do printf '%s line %d %s\n' "$(date +%T)" $i "$RANDOM$RANDOM$RANDOM lorem ipsum dolor sit amet consectetur"; done
+  fi
+  if [ -n "$FAKE_IDLE" ]; then printf '\r\033[2K› '; sleep 1; continue; fi
+  printf '\r\033[2K• Working (%ss • esc to interrupt)' "$SECONDS"; sleep 0.05
+done
