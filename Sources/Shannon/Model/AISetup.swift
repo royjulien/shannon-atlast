@@ -246,6 +246,9 @@ final class AISetup {
                 try await run(program, ["login"], for: ai, path: ai == .antigravity ? Self.opener().map { [$0] } ?? [] : [], signingIn: true)
                 step(ai, "Checking…")
                 backWhereYouWere()
+                // It may be another account now.
+                PlanWatch.shared.forget(ai)
+                PlanWatch.shared.refreshPlan(ai)
                 AIAccounts.shared.refresh(force: true)
                 jobs[ai] = nil
                 // Settings made room for the page: there again, where its row says it's ready.

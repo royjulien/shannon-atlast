@@ -93,7 +93,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
     /// The subscription it signs in with.
     public var subscription: String {
         switch self {
-        case .claude: "Claude Pro or Max"
+        case .claude: "Claude Pro, Max or Ultra"
         case .openai: "ChatGPT Plus, Pro or Business"
         case .grok: "SuperGrok or X Premium+"
         case .antigravity, .google: "a Google account"
