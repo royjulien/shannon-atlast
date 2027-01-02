@@ -1,147 +1,132 @@
-<h1 align="center"><img src="assets/readme/icon.png" alt="" width="60" height="60" valign="middle"> Shannon Atlast</h1>
+<p align="center">
+  <a href="https://royjulien.github.io/shannon-atlast/"><img src="assets/readme/shannon-atlast.webp" width="100%" alt="Shannon Atlast for Mac. Claude Code is testing a gift card page in the browser while Codex fixes the cart."></a>
+</p>
 
-<h2 align="center">Every AI. Every account. One window.</h2>
+<h1 align="center">Your AI agents, side by side.</h1>
 
 <p align="center">
-  A free Mac app that runs Claude Code, Codex, Grok and Antigravity side by side,<br>
-  next to a real browser they can use. Each project stays signed in to its own account.
+  <strong>Shannon Atlast</strong> runs Claude Code, Codex, Grok and Antigravity in one Mac window.<br>
+  Give each project its own browser profile. Work on the same site under two accounts at once.
 </p>
 
 <p align="center">
-  <a href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/download-dark.svg"><img src="assets/readme/download-light.svg" alt="Download for Mac" height="56"></picture></a>
+  <a href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/download-dark.svg"><img src="assets/readme/download-light.svg" alt="Download for Mac" width="222"></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://royjulien.github.io/shannon-atlast/"><b>Website</b></a> &nbsp;·&nbsp; <a href="https://royjulien.github.io/shannon-atlast/docs/"><b>Docs</b></a> &nbsp;·&nbsp; <a href="CHANGELOG.md"><b>What’s new</b></a>
+  <a href="https://royjulien.github.io/shannon-atlast/#demo"><strong>Try the demos</strong></a> &nbsp; · &nbsp;
+  <a href="https://royjulien.github.io/shannon-atlast/features.html"><strong>40 features</strong></a> &nbsp; · &nbsp;
+  <a href="#install"><strong>Homebrew</strong></a> &nbsp; · &nbsp;
+  <a href="https://royjulien.github.io/shannon-atlast/docs/"><strong>Docs</strong></a> &nbsp; · &nbsp;
+  <a href="CHANGELOG.md"><strong>What’s new</strong></a>
 </p>
 
-<p align="center"><sub>MIT license. Needs macOS 26 or newer, on Apple silicon or Intel.</sub></p>
+## Install
 
-<p align="center">
-  <picture><source media="(prefers-reduced-motion: reduce)" srcset="site/public/pictures/desk-still.webp"><img src="site/public/pictures/desk.webp" width="100%" alt="The app. Claude Code and Codex are both working, one above the other. Beside them, Claude fills in the gift card page it just made."></picture>
-</p>
-
-<p align="center"><sub>Claude Code made a gift card page and is buying one to check it. Codex is fixing the slow cart. It’s the real app, with scripted chats and a made-up shop.</sub></p>
-
-## Try it from the terminal you have
+Free and open source for **macOS 26+** on Apple silicon and Intel. Bring an existing AI plan or API key. You can start with one agent.
 
 ```sh
 brew install --cask royjulien/tap/shannon-atlast
 ```
 
-1. **Open Shannon Atlast once.** It adds its browser to Claude Code by itself.
-2. **Start a new `claude` in your project** and ask for something on the web: “Open my store and list yesterday’s orders.”
-3. **Say which account.** You’re asked the first time. After that, it knows.
+Or [download Shannon.dmg](https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg) and drag Shannon into Applications.
 
-Like it there? Move your chats in too, and you get everything below. [Codex and Claude’s own app](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/other-apps/) can use the browser as well.
+**Try it in a project you already have.** Open Shannon Atlast, sign in to your agent and choose a project folder. Start with a read-only task like this one.
 
-## Four AIs, four jobs, same time
+> Open my local site. Check the checkout page at phone width, show me what breaks and wait before changing any files.
 
-<img src="site/public/pictures/wall.webp" width="100%" alt="One window split in four: Claude Code, Codex, Grok and Antigravity, each at work on its own job.">
+## Two projects, two logins, one website
 
-Split the window as often as you like. Each AI is the real program, with your own plan or key, your skills and your MCP servers.
+Ask Claude to draft a reply from the store’s inbox. While it works, start a second chat about dinner in your personal inbox. **Shop** still uses the store’s address. **Home** uses yours.
 
-## Stuck? They can ask each other
+<p align="center">
+  <a href="site/public/pictures/two.webp"><img src="site/public/pictures/profiles.webp" width="670" alt="The same inbox site open under two accounts. Shop replies to a customer and Home answers a dinner invitation."></a>
+</p>
 
-<img src="site/public/pictures/linked.webp" width="100%" alt="Claude fixed a checkout page. The user asks Codex if the total is right now. Codex answers in the same chat, and finds one more thing to fix.">
+Right-click a project and choose **Browser Profile** once. New tabs in that project use its cookies and sign-ins. Each chat has its own tabs. If your agent wants to use a different profile, Shannon asks you first.
 
-Type `@Codex` and your question in a Claude chat, or tell Claude to ask by itself. Codex answers in a chat of its own, and you read every message in both. It works with all four. Only you can say yes when an AI wants to run a command. [How linked chats work](https://royjulien.github.io/shannon-atlast/docs/ai/linked-chats/).
+[Try switching projects](https://royjulien.github.io/shannon-atlast/#demo) · [Set up two accounts](https://royjulien.github.io/shannon-atlast/docs/recipes/two-accounts/) · [Import from Chrome or Safari](https://royjulien.github.io/shannon-atlast/docs/browser/bring-chrome-or-safari/)
 
-## Why: the second chat
+### Already using Claude in a terminal or on the desktop?
 
-With Claude in Chrome, people report that the browser you pick in one chat becomes the browser of every chat. So the first one can go on in the wrong account, and nobody tells you.
+If you keep reaching for `/chrome` to choose a profile, point Claude at Shannon’s built-in browser. Your project folder determines which profile it uses. Outside a project, Shannon asks once and remembers the folder.
 
-Here, each project keeps its own account. This is one mail site, at one moment, in two chats:
+| Where you work | Connect the browser |
+| --- | --- |
+| Claude Code in a terminal | Open Shannon Atlast once. Start a fresh `claude` session. Check `/mcp` for `atlast`. |
+| Claude Desktop | In Shannon, turn on **Settings → AI → Claude desktop**. Restart Claude. |
+| Codex in a terminal | Add the [MCP configuration](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/other-apps/#codex-and-other-apps). Local Codex chats inside Shannon already have browser access. |
 
-<img src="site/public/pictures/two.webp" width="100%" alt="Two windows on the same mail site. On the left, Claude answers a customer as orders@northlight.example. On the right, Claude answers a friend as ana@home.example.">
+You can also [make Shannon your default browser](https://royjulien.github.io/shannon-atlast/docs/browser/basics/#open-links-from-other-apps-here). It uses WebKit. Chrome extensions and passkeys aren’t supported.
 
-In Chrome, one person counted **244 steps in the wrong account in 16 days**: [their report](https://github.com/anthropics/claude-code/issues/88057). People want [the same fix in Codex](https://github.com/openai/codex/issues/40467). Both were open on December 31, 2026.
+## Open the chat or the page. Get both back.
 
-Would you rather stay in Chrome? Here is [every fix we found](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/wrong-chrome-profile/), also the ones other people made.
+Click the chain between a chat and one of your tabs in **Side by side**. Switch to another project, then open either the chat or its page. The other comes back too, even after a restart. The preview refreshes when your agent finishes.
 
-## What’s in the window
+<p align="center">
+  <a href="assets/readme/continuity.webp"><img src="assets/readme/continuity.webp" width="100%" alt="On the left, Claude and the linked Northlight gift card page. On the right, two questions in the Mac menu bar with answers you can choose."></a>
+</p>
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<img src="assets/readme/account.webp" width="100%" alt="A project’s settings. Signed in as: Shop. Claude asks before it uses another.">
-<h3>The right account</h3>
-Each project has its own. An AI has to ask before it uses another. <a href="https://royjulien.github.io/shannon-atlast/docs/web-for-ai/right-account/">Docs</a>
-</td>
-<td width="50%" valign="top">
-<img src="assets/readme/run.webp" width="100%" alt="A command in the chat, running in a terminal under it.">
-<h3>Click Run</h3>
-A terminal opens and runs it. Your AI hears how it went. <a href="https://royjulien.github.io/shannon-atlast/docs/ai/run-commands/">Docs</a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="assets/readme/own-tabs.webp" width="100%" alt="Claude is using 3 tabs, shown live, with a button to pause them all.">
-<h3>Tabs of its own</h3>
-Your AI works in its tabs while you go on in yours. <a href="https://royjulien.github.io/shannon-atlast/docs/web-for-ai/how-it-works/">Docs</a>
-</td>
-<td width="50%" valign="top">
-<img src="assets/readme/changes.webp" width="100%" alt="Changed lines in red and green, and the Create pull request button.">
-<h3>Changes to pull request</h3>
-See every line. Name it, and press one button. <a href="https://royjulien.github.io/shannon-atlast/docs/code/pull-requests/">Docs</a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-<h3>On your iPhone</h3>
-Your AI needs a yes and you’re out? Your chats come one at a time, with the question and its answers. Say yes, write back or start a new one. The work stays on your Mac. The two talk over your Wi-Fi or your own iCloud, never through us. Free, and coming to the App Store. <a href="https://royjulien.github.io/shannon-atlast/docs/start/iphone/">Docs</a>
-</td>
-<td width="50%" valign="top">
-<img src="assets/readme/iphone.webp" width="100%" alt="The iPhone app: a card asks if the winter sale can go live, with No and Yes, and a finished chat shows the page it made.">
-</td>
-</tr>
-</table>
+**Give the preview the whole window.** Choose Chat, Side by side, Stacked or Web with `⌃⌘1` through `⌃⌘4`. In Web, press `⌘J` to bring the chat back or put it away. [Try the four views](https://royjulien.github.io/shannon-atlast/#pair).
+
+**Keep working in another app.** When a chat needs you, the circle next to your Mac’s clock turns yellow. Answer from the menu bar, or open the chat for questions that need more room. [Try answering two questions](https://royjulien.github.io/shannon-atlast/#notifications).
+
+## Ask Codex to review Claude’s fix
+
+In this demo, Claude fixes a checkout total and all 14 tests pass. Type `@Codex` in the same chat for a second opinion. Codex catches a bug the tests missed — a declined card leaves the **Pay now** button disabled.
+
+<p align="center">
+  <a href="site/public/pictures/review.webp"><img src="site/public/pictures/review.webp" width="710" alt="Codex points Claude to line 48 in checkout.ts so the customer can retry a failed payment."></a>
+</p>
+
+Both agents can read the project files. Codex gets your question in a linked chat, and its answer appears in both. Only you can approve a command that needs permission. [How linked chats work](https://royjulien.github.io/shannon-atlast/docs/ai/linked-chats/).
+
+## From a browser tab to a pull request
+
+| In Shannon Atlast | Try it |
+| --- | --- |
+| [Watch an agent’s tabs](https://royjulien.github.io/shannon-atlast/docs/web-for-ai/how-it-works/) | See where it clicks while you keep using your mouse. |
+| [Run a command](https://royjulien.github.io/shannon-atlast/docs/ai/run-commands/) | Open a terminal below the chat. The agent gets the output, including errors. |
+| [Check three screen sizes](https://royjulien.github.io/shannon-atlast/docs/browser/screens/) | Scroll the laptop, tablet and phone previews together. |
+| [Review a change](https://royjulien.github.io/shannon-atlast/docs/code/pull-requests/) | Read the diff, choose the files and open a GitHub pull request with `gh`. |
+
+[Explore all 40 features](https://royjulien.github.io/shannon-atlast/features.html) for scheduled jobs, design tools and agent handoffs. [Browse the screenshot gallery](https://royjulien.github.io/shannon-atlast/features.html?view=gallery).
 
 <details>
-<summary><b>More that’s in the box</b></summary>
+<summary><strong>See four agents, the terminal, browser tabs and code review</strong></summary>
 
-- [A circle at the top of your Mac](https://royjulien.github.io/shannon-atlast/docs/window/menu-bar/): it shows when a chat needs you. Answer there, from any app.
-- [Videos](https://royjulien.github.io/shannon-atlast/docs/places/videos/): every video your chats made, in one place.
-- [Chat or terminal](https://royjulien.github.io/shannon-atlast/docs/ai/terminal/): the real Claude Code or Codex runs underneath, with your skills, plugins and MCP servers.
-- [Bring Chrome or Safari](https://royjulien.github.io/shannon-atlast/docs/browser/bring-chrome-or-safari/): profiles, sign-ins on most sites, passwords, bookmarks, history and open tabs. Your old browser stays as it is.
-- [Every screen](https://royjulien.github.io/shannon-atlast/docs/browser/screens/): your page on a laptop, a tablet and a phone, all at once.
-- [Web Inspector](https://royjulien.github.io/shannon-atlast/docs/browser/inspector/): Safari’s own, beside the page.
-- [Jobs on a schedule](https://royjulien.github.io/shannon-atlast/docs/places/scheduled/): “Every weekday at 9, look at last night’s orders.”
-- [Switch AI at the limit](https://royjulien.github.io/shannon-atlast/docs/recipes/switch-at-the-limit/): go on with another one, in the same project.
-- [Search everything](https://royjulien.github.io/shannon-atlast/docs/window/search/): `⌘K` finds any chat, tab, site or command.
-- [Ad blocker](https://royjulien.github.io/shannon-atlast/docs/browser/ad-blocker/): on from the start.
+[![Claude Code, Codex, Grok and Antigravity in four panes](site/public/pictures/wall.webp)](site/public/pictures/wall.webp)
+
+[![A terminal running an export directly below the chat](assets/readme/run.webp)](docs/images/run.webp)
+
+[![The agent’s own tabs with controls to watch or pause](assets/readme/own-tabs.webp)](docs/images/ai-tabs.webp)
+
+[![Shop changes and the Create pull request button](assets/readme/changes.webp)](docs/images/changes.webp)
 
 </details>
 
-## Works with the AIs you have
+## Compatibility
 
-| | Side by side | Chat and Run | Uses the browser |
-| --- | --- | --- | --- |
-| **Claude** (Claude Code) | Yes | Yes | Yes |
-| **Codex** (with your ChatGPT plan) | Yes | Yes | Yes |
-| **Grok** (Grok Build) | Yes | Yes | Yes, with Claude Code on your Mac |
-| **Antigravity** (Google’s Antigravity CLI) | Yes | Yes | Yes, and it asks first |
+| Agent | Sign in with | Browser access |
+| --- | --- | --- |
+| Claude Code | Claude plan or API key | Built in |
+| Codex | ChatGPT plan or API key | Built in |
+| Grok Build | Grok plan or API key | Requires Claude Code installed |
+| Antigravity CLI | Google account | Asks before each new kind of browser action |
 
-Do you use Gemini CLI with a key or a work account? That still runs here too, without the browser.
+- Each provider supports one AI sign-in at a time. Your projects can use multiple **website** accounts through browser profiles.
+- Gemini CLI with a work account or API key can run commands and answer linked chats, without browser access.
+- The Library and plugins are Claude-only. You can [pair a chat](https://royjulien.github.io/shannon-atlast/docs/window/views/#keep-a-chat-and-its-page-together) with your own regular tab. Private tabs and tabs an agent owns can’t be paired.
+- The [iPhone companion](https://royjulien.github.io/shannon-atlast/docs/start/iphone/) is coming to the App Store. Work stays on your Mac.
 
-## What’s the catch?
+## Privacy and permissions
 
-- It only runs on a Mac, with macOS 26 or newer.
-- The browser uses Safari’s engine. Chrome add-ons don’t run in it, and passkeys don’t work yet.
-- Claude gets the most. The Library and plugins are for Claude only.
+Shannon Atlast has no account service or tracking. Your AI provider receives your messages and the files and pages your agent reads. The browser gives agents no tool to retrieve saved passwords or cards, but they can use pages where you’re signed in. Keep sensitive sites in a separate profile.
 
-## Is it safe?
-
-There’s no account to make with us, no tracking and no server of ours. We give no AI a tool that reads your saved passwords or cards. It can see and use the pages it opens, like you can, so keep very private accounts in a profile you don’t give it. [SECURITY.md](SECURITY.md) lists what the app reads, writes and runs.
-
-## It was two apps first
-
-First I built Shannon, because I wanted Claude Code to be nicer to use. Then I added Codex, Grok and Gemini. Then I built Atlast, my fix for Chrome: a browser where each project keeps its own accounts. Each one solved half of the problem. So I fused them.
-
-## Did it stay in the right account?
-
-**Give it a star, so other people find it.** Did it not? [Tell me what happened](https://github.com/royjulien/shannon-atlast/issues). Want to build it yourself? [CONTRIBUTING.md](CONTRIBUTING.md) has the steps.
+[Privacy guide](https://royjulien.github.io/shannon-atlast/docs/reference/privacy/) · [Security and vulnerability reporting](SECURITY.md) · [Build from source](CONTRIBUTING.md) · [Report a bug](https://github.com/royjulien/shannon-atlast/issues)
 
 ---
 
-<sub>Made by Julien Roy. An independent project, not made or endorsed by Anthropic, OpenAI, xAI or Google. Claude is a trademark of Anthropic. ChatGPT and Codex belong to OpenAI, Grok to xAI, Chrome, Gemini and Antigravity to Google. The app is under the [MIT license](LICENSE). The [website](site/LICENSE.txt), [docs](docs/LICENSE.txt), [name and logos](brand/LICENSE.txt) and [pictures](assets/LICENSE.txt) aren’t part of that: all rights reserved. The terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).</sub>
+<sub>Made by Julien Roy. The app screenshots use scripted chats and fictional accounts. The staged storefront and desktop wallpaper use AI-generated artwork.</sub>
+
+<sub>Shannon Atlast is an independent project. The names and trademarks of Anthropic, OpenAI, xAI, Google and Apple belong to their respective owners. The app code uses the [MIT license](LICENSE). The [website](site/LICENSE.txt), [documentation](docs/LICENSE.txt), [name and logos](brand/LICENSE.txt) and [pictures](assets/LICENSE.txt) have separate terms. The terminal uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).</sub>

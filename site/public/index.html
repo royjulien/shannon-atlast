@@ -1,200 +1,418 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shannon Atlast: every AI, every account, one window</title>
-<meta name="description" content="A free Mac app that runs Claude Code, Codex, Grok and Antigravity side by side, next to a real browser they can use. Each project stays signed in to its own account. Open source.">
-<link rel="canonical" href="https://royjulien.github.io/shannon-atlast/">
-<meta name="theme-color" content="#000000">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://royjulien.github.io/shannon-atlast/">
-<meta property="og:title" content="Shannon Atlast: every AI, every account, one window">
-<meta property="og:description" content="A free Mac app that runs Claude Code, Codex, Grok and Antigravity side by side, next to a real browser they can use. Each project stays signed in to its own account. Open source.">
-<meta property="og:image" content="https://royjulien.github.io/shannon-atlast/card.png">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="Every AI. Every account. One window. The app, with Claude Code and Codex at work.">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/png" href="favicon.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preload" href="fonts/jost.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="home.css">
-<script src="home.js" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Shannon Atlast", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS 26 or newer", "description": "A free Mac app that runs Claude Code, Codex, Grok and Antigravity side by side, next to a real browser they can use. Each project stays signed in to its own account. Open source.", "url": "https://royjulien.github.io/shannon-atlast/", "downloadUrl": "https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg", "license": "https://github.com/royjulien/shannon-atlast/blob/main/LICENSE", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Julien Roy"}}</script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shannon Atlast — Run Claude Code and Codex side by side on Mac</title>
+    <meta name="description" content="Run Claude Code, Codex, Grok and Antigravity in one Mac window. Link chats, give each project its own browser profile and watch your agents work. Free and open source.">
+    <link rel="canonical" href="https://royjulien.github.io/shannon-atlast/">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://royjulien.github.io/shannon-atlast/">
+    <meta property="og:title" content="Shannon Atlast — Your AI agents, side by side">
+    <meta property="og:description" content="A free, open-source Mac app for Claude Code, Codex, Grok and Antigravity. Connect their chats and give each project its own browser profile.">
+    <meta property="og:image" content="https://royjulien.github.io/shannon-atlast/card.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+    <meta property="og:image:alt" content="Shannon Atlast on Mac, with Claude Code, Codex and a storefront running side by side.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <link rel="preload" href="fonts/jost.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="home.css?v=4">
+    <link rel="stylesheet" href="examples.css?v=3">
+    <script src="home.js?v=5" defer></script>
+    <script src="gallery.js" defer></script>
+    <script src="examples.js?v=3" defer></script>
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Shannon Atlast",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS 26 or newer",
+        "description": "Run Claude Code, Codex, Grok and Antigravity in one Mac window. Link their chats and give each project its own browser profile.",
+        "url": "https://royjulien.github.io/shannon-atlast/",
+        "downloadUrl": "https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg",
+        "screenshot": "https://royjulien.github.io/shannon-atlast/pictures/workspace.webp",
+        "license": "https://github.com/royjulien/shannon-atlast/blob/main/LICENSE",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": { "@type": "Person", "name": "Julien Roy" }
+    }
+    </script>
 </head>
-<body>
-<div class="h" id="top">
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="mac" viewBox="0 0 24 24">
+        <path stroke="none" fill="currentColor" d="M17.1 12.6c0-2.7 2.2-4 2.3-4.1-1.3-1.8-3.1-2.1-3.8-2.1-1.6-.2-3.2 1-4 1-.9 0-2.2-1-3.6-.9-1.8 0-3.5 1-4.4 2.7-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.8 3.3 2.7 1.3-.1 1.8-.9 3.5-.9s2.1.9 3.6.9 2.4-1.3 3.3-2.6c1-1.5 1.5-2.9 1.5-3-.1 0-3-1.1-3-4.3ZM14.6 4.7c.8-1 1.4-2.3 1.2-3.7-1.2.1-2.6.8-3.4 1.7-.7.8-1.4 2.2-1.2 3.5 1.2.1 2.6-.6 3.4-1.5Z"/>
+    </symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+        <path stroke="none" fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2.21c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.16.08 1.76 1.19 1.76 1.19 1.02 1.76 2.69 1.26 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.25.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.94 10.94 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.84 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.21c0 .31.2.67.79.56A11.5 11.5 0 0 0 12 .7Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="tour" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16m3.7-8h5.5m-2.6-2.7 2.7 2.7-2.7 2.7"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V2m-4 4 4-4 4 4m-9 4H4v11h16V10h-3"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+</svg>
 
-<header class="w" style="display: flex; align-items: center; justify-content: space-between; height: 84px">
-<a href="#top" aria-label="Shannon Atlast, top of the page" style="display: flex; align-items: center; gap: 14px"><img class="ring" src="mark.svg" alt="" width="40" height="40"><img src="logo.svg" alt="" width="190" height="15"></a>
-<nav class="lnk" aria-label="Main"><a class="wide" href="#ais">The AIs</a><a class="wide" href="#why">Accounts</a><a class="wide" href="#move">Moving in</a><a class="wide" href="docs/">Docs</a><a href="https://github.com/royjulien/shannon-atlast" style="display: inline-flex; align-items: center; min-height: 44px">GitHub</a></nav>
+<header class="wrap mast">
+    <a class="brand" href="#top" aria-label="Shannon Atlast home">
+        <img class="ring" src="mark.svg" alt="" width="44" height="44">
+        <img class="name" src="logo.svg" alt="" width="182" height="15">
+    </a>
+    <nav aria-label="Main">
+        <a href="features.html">Features</a>
+        <a class="wide" href="#demo">Try it</a>
+        <a href="docs/">Docs</a>
+        <a class="wide" href="https://github.com/royjulien/shannon-atlast/blob/main/CHANGELOG.md">What’s new</a>
+        <a class="github" href="https://github.com/royjulien/shannon-atlast" aria-label="GitHub repository">
+            <svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span>
+        </a>
+    </nav>
 </header>
 
-<main>
+<main id="main">
+    <section class="hero" aria-labelledby="headline">
+        <div class="wrap intro">
+            <h1 id="headline">Your AI agents, <em>side by side.</em></h1>
+            <p class="lead">Run Claude Code, Codex, Grok and Antigravity on Mac. Open the same site in two projects, each signed in to its own account.</p>
+            <div class="actions">
+                <a class="button download" href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg"><svg aria-hidden="true"><use href="#mac"/></svg>Download for Mac</a>
+                <a class="button share" hidden href="https://royjulien.github.io/shannon-atlast/"><svg aria-hidden="true"><use href="#share"/></svg>Send to Mac</a>
+                <a class="button secondary" href="#demo"><svg aria-hidden="true"><use href="#tour"/></svg>Try the demos</a>
+            </div>
+            <p class="facts">Free<span class="license"> and open source</span> <span>·</span> macOS 26+ <span>·</span> <a href="#install">Homebrew</a></p>
+        </div>
+        <figure class="hero-art">
+            <a class="shot" href="pictures/workspace.webp" data-title="Two agents at work" data-note="Claude Code tests a new gift card page in the browser while Codex fixes the slow cart. The sidebar shows which chat needs you." aria-label="Explore the workspace screenshot">
+                <img src="pictures/workspace.webp" alt="Shannon Atlast with two chats stacked beside a working preview of a mountain-themed gift card shop." fetchpriority="high" width="2200" height="1344">
+                <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+            </a>
+            <figcaption>Claude Code tests the gift card page while Codex fixes the cart. <span><a id="take-tour" href="pictures/workspace.webp">Take a tour</a> · <a id="recording" href="pictures/desk.webp">Play recording</a></span></figcaption>
+        </figure>
+    </section>
 
-<section style="padding-top: clamp(20px, 2.6cqw, 36px)">
-<div class="w" style="display: flex; flex-direction: column; gap: 26px">
-<h1 class="h1"><span class="nb">Every AI.</span> <span class="nb">Every account.</span><br>One window.</h1>
-<div class="top">
-<p class="lead" style="max-width: 39em">Shannon Atlast is a free Mac app that runs Claude Code, Codex, Grok and Antigravity side by side, next to a real browser they can use. Each project stays signed in to its own account.</p>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px">
-<a class="btn onmac" href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.500 8.700 10 13.200l4.500-4.500M4 17h12"></path></svg>Download for Mac</a>
-<a class="btn onphone send" href="https://royjulien.github.io/shannon-atlast/">Send it to your Mac</a>
-<p class="fine">Free and open source. Under 30 MB.<br>Needs macOS 26 or newer.</p>
-</div>
-</div>
-</div>
-<figure style="margin-top: 40px"><div class="w">
-<div class="shot">
-<picture id="film"><source media="(prefers-reduced-motion: no-preference)" srcset="pictures/desk.webp"><img class="zoom" src="pictures/desk-still.webp" alt="The app, with a list of chats on the left. In the middle, Claude Code and Codex are both working, one above the other. On the right, Claude fills in the gift card page it just made." width="1600" height="978" fetchpriority="high"></picture>
-</div>
-<figcaption>
-<div class="cols" style="padding-top: 24px">
-<p><b>All your chats</b><br><span class="mut">A moving ring means it’s working.</span></p>
-<p><b>Claude Code and Codex, at work</b><br><span class="mut">One made a gift card page. The other is fixing a slow cart.</span></p>
-<p style="max-width: 32em"><b>The page Claude just made</b><br><span class="mut">It’s buying a gift card, like a customer would, to check that it works.</span></p>
-</div>
-<p class="fine" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding-top: 10px"><button type="button" id="play" class="play" hidden>Stop</button> It’s the real app. The chats are scripted, and the shop is made up.</p>
-</figcaption>
-</div></figure>
-</section>
+    <div class="wrap stories" id="features">
+        <div id="demo" tabindex="-1">
+            <nav class="demo-nav" aria-label="Interactive examples">
+                <a href="#profiles"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2m-1-17a4 4 0 0 1 0 8m4 2q3 1 3 6"/></svg>Profiles</a>
+                <a href="#pair"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 7H7a5 5 0 0 0 0 10h2m6 0h2a5 5 0 0 0 0-10h-2M8 12h8"/></svg>Paired tabs</a>
+                <a href="#notifications"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17q2-3 2-8a6 6 0 0 1 12 0q0 5 2 8H4Zm5 3q3 3 6 0M12 3V1"/></svg>Menu bar</a>
+                <a href="features.html">All 40<span> features</span> <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </nav>
+            <section class="story" id="profiles">
+                <div class="copy" id="why">
+                    <p class="eyebrow">Project profiles</p>
+                    <h2>Switch projects.<br>Keep both logins.</h2>
+                    <p>Claude is drafting a reply to a customer. You open your personal inbox in another chat. Which address will Claude send from?</p>
+                    <p>The store’s. Pick a browser profile once per project. Shop and Home stay signed in separately, even on the same site. An agent has to ask before using a different profile.</p>
+                    <a class="more" href="docs/recipes/two-accounts/">Set up two accounts <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+                </div>
+                <div>
+                    <div class="example mail-demo" hidden>
+                        <div class="demo-label"><span>Try switching projects</span><button class="reset" id="reset-mail">Reset</button></div>
+                        <div class="mail-window">
+                            <div class="switcher" role="group" aria-label="Choose a project">
+                                <button aria-pressed="true" data-inbox="shop"><span class="avatar" aria-hidden="true">S</span>Shop</button>
+                                <button aria-pressed="false" data-inbox="home"><span class="avatar" aria-hidden="true">H</span>Home</button>
+                            </div>
+                            <div class="address"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>postbox.example/inbox</div>
+                            <div class="mail-paper">
+                                <div aria-live="polite" aria-atomic="true">
+                                    <p class="sender"><span>From</span> <b id="sender">orders@northlight.example</b></p>
+                                    <h3 id="subject">When does our order ship?</h3>
+                                    <p id="customer">Priya Shah · 9:41 AM</p>
+                                </div>
+                                <label for="draft" id="draft-label">Claude’s draft for Shop</label>
+                                <textarea id="draft" autocomplete="off" spellcheck="false" autocorrect="off" maxlength="400" rows="3">Hi Priya, your blankets ship Friday and arrive Monday morning.</textarea>
+                            </div>
+                        </div>
+                        <div class="hint">Edit the draft and switch projects. Nothing is sent.</div>
+                    </div>
+                    <a class="shot original" href="pictures/profiles.webp" data-title="Two accounts on the same site" data-note="The Shop and Home projects use different browser profiles. Their tabs, cookies and sign-ins stay separate, even when both chats are running.">
+                        <img src="pictures/profiles.webp" alt="The same Postbox mail site open as orders@northlight.example in Shop and ana@home.example in Home." loading="lazy" width="1300" height="950">
+                        <span>See the two accounts in Shannon Atlast</span>
+                    </a>
+                </div>
+            </section>
+        </div>
 
-<section class="w sec" id="ais">
-<div class="top gap">
-<h2 class="h2" style="text-wrap: wrap"><span class="nb">Four AIs. Four jobs.</span> Same time.</h2>
-<p class="lead mut">Split the window as often as you like. Each AI runs with the plan or key you already have. We add no bill of our own.</p>
-</div>
-<div class="shot"><img class="zoom" src="pictures/wall.webp" alt="One window split in four. Claude Code is trying the gift card page, Codex runs the tests for the cart, Grok reads what other shops charge for shipping, and Antigravity wrote the winter email." width="2200" height="1344" loading="lazy"></div>
-<div class="four">
-<p><b>Claude Code</b><br><span class="mut">Trying out the gift card page.</span></p>
-<p><b>Codex</b><br><span class="mut">Testing its fix for the slow cart.</span></p>
-<p><b>Grok Build</b><br><span class="mut">Reading what other shops charge for shipping.</span></p>
-<p><b>Antigravity</b><br><span class="mut">Writing the winter email, with your Google account.</span></p>
-</div>
-</section>
+        <section class="setup" id="connect">
+            <div class="copy">
+                <p class="eyebrow">A browser built into your Mac workspace</p>
+                <h2>Done choosing a profile in <em>/chrome</em>?</h2>
+                <p>Import your Chrome profiles once, with tabs, bookmarks and most sign-ins. Use Shannon Atlast as your default browser or connect it to the tools you already use.</p>
+                <a class="more" href="docs/browser/bring-chrome-or-safari/">What comes over from Chrome <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <div class="connections">
+                <p>Where do you work?</p>
+                <details open name="setup">
+                    <summary>Claude Code in a terminal</summary>
+                    <p>Open Shannon Atlast once. Start a fresh <code>claude</code> session in your project folder. Use Shannon’s <code>atlast</code> browser tools and choose the profile if asked. The folder remembers it next time.</p>
+                </details>
+                <details name="setup">
+                    <summary>Claude Desktop</summary>
+                    <p>In Shannon Atlast, open <strong>Settings → AI</strong>. Turn on <strong>Claude desktop</strong>, then restart Claude. Ask it to use Shannon’s browser. <a href="docs/web-for-ai/other-apps/">See the steps</a>.</p>
+                </details>
+                <details name="setup">
+                    <summary>Codex or another MCP client</summary>
+                    <p>For Codex, use this <a href="docs/web-for-ai/other-apps/#codex-and-other-apps">configuration for your terminal</a>. For other MCP clients, copy the command under <strong>Settings → AI → Another app</strong>. Use the path to <code>atlast-mcp</code> after <code>--</code>.</p>
+                </details>
+                <details name="setup">
+                    <summary>Inside Shannon Atlast</summary>
+                    <p>Local Claude Code and Codex chats have browser access built in. Right-click a project and choose <strong>Browser Profile</strong>. To open links from Mail and Messages here too, choose <strong>Settings → Get started → Make it my browser</strong>. <a href="docs/reference/limits/">Check browser limits</a>.</p>
+                </details>
+            </div>
+        </section>
 
-<section class="w two sec mid" id="linked">
-<div class="stack">
-<h2 class="h2">Stuck? They can ask each other.</h2>
-<p class="lead mut">Type @Codex and your question in a Claude chat, or tell Claude to ask by itself. Codex answers in a chat of its own, and you read every message in both.</p>
-<p class="lead mut">It works with all four. Only you can say yes when an AI wants to run a command. <a href="docs/ai/linked-chats/">How linked chats work</a></p>
-</div>
-<div class="shot"><img src="pictures/linked-close.webp" alt="Claude fixed a checkout page. The user asks Codex if the total is right now. Codex answers in the same chat, and finds one more thing to fix." width="1165" height="570" loading="lazy"></div>
-</section>
+        <section class="story reverse" id="pair">
+            <div class="copy">
+                <p class="eyebrow">Paired pages</p>
+                <h2>Open the chat.<br>Get its page back.</h2>
+                <p>In Side by side, click the chain between a chat and your tab. Open either one to bring back both, even after a restart.</p>
+                <p>The page refreshes when your agent finishes. Go full width to check the result, then press <kbd>⌘J</kbd> to bring the chat back.</p>
+                <a class="more" href="docs/window/views/#keep-a-chat-and-its-page-together">How to pair a tab <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <div>
+                <div class="example pairing" data-view="side" data-front="chat" hidden>
+                    <div class="demo-label"><span>Try the four views</span><button class="reset" id="reset-pair">Reset</button></div>
+                    <div class="pair-window">
+                        <div role="group" aria-label="Window layout" class="view-modes">
+                            <button data-layout="chat" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14a4 4 0 0 1-4 4H9l-5 3v-4a4 4 0 0 1-1-3V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/></svg>Chat</button>
+                            <button data-layout="side" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M12 4v16"/></svg>Side by side</button>
+                            <button data-layout="stack" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="13" rx="3"/><path d="M6 4h13a3 3 0 0 1 3 3v9"/></svg>Stacked</button>
+                            <button data-layout="web" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Web</button>
+                        </div>
+                        <div class="pair-body">
+                            <div class="mini-chat">
+                                <div class="mini-tabs" role="group" aria-label="Select a chat">
+                                    <button data-chat="0" aria-pressed="true">Gift cards</button><button data-chat="1" aria-pressed="false">Menu</button>
+                                </div>
+                                <div class="chat-work">
+                                    <div class="bubble" id="prompt">Use the mountain shot for our gift cards.</div>
+                                    <p class="agent-mark"><img src="mark.svg" alt="" width="19" height="19">Claude Code</p>
+                                    <p id="result">I updated the gift card page. The preview is ready.</p>
+                                    <code id="filename">gift-cards.html</code>
+                                </div>
+                            </div>
+                            <button id="pair-toggle" aria-pressed="true" title="Unlink this page" aria-label="Keep this chat and page together">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 7H7a5 5 0 0 0 0 10h2m6 0h2a5 5 0 0 0 0-10h-2M8 12h8"/></svg>
+                            </button>
+                            <div class="mini-web">
+                                <div class="mini-tabs" role="group" aria-label="Select a browser tab">
+                                    <button data-page="0" aria-pressed="true">Northlight</button><button data-page="1" aria-pressed="false">Harbor</button>
+                                </div>
+                                <div class="site-preview" data-site="0">
+                                    <b id="shop-name">Northlight</b>
+                                    <p id="shop-title">Give a little <i>warmth.</i></p>
+                                </div>
+                            </div>
+                            <button id="flip">Show page</button>
+                        </div>
+                    </div>
+                    <p class="hint" id="pair-tip" aria-live="polite">Try the Menu chat, then the Northlight tab. Each opens its match.</p>
+                </div>
+                <a class="shot original" href="docs/images/four-views.webp" data-title="A chat and its page" data-note="In Side by side, use the chain on the divider to pair a chat with one of your own regular tabs. Private tabs and tabs an agent owns can’t be paired.">
+                    <img src="docs/images/four-views.webp" alt="The same task in Chat, Side by side, Stacked and Web." loading="lazy" width="1800" height="1144">
+                    <span>See all four views in the app</span>
+                </a>
+            </div>
+        </section>
 
-<section class="w sec" id="why">
-<div class="top gap">
-<h2 class="h2">Start a second chat, and the first one can change accounts.</h2>
-<p class="lead mut">That’s what people report with Claude in Chrome: the browser you pick in one chat becomes the browser of every chat. Nobody tells you. Here, each project keeps its own.</p>
-</div>
-<div class="duo">
-<figure><div class="shot"><img src="pictures/two-shop.webp" alt="A chat in the Shop project. Claude is typing an answer to a customer, signed in as orders@northlight.example." width="1400" height="1180" loading="lazy"></div><p><b>Claude in your shop’s project</b><br><span class="mut">Answers a customer from the shop’s address.</span></p></figure>
-<figure><div class="shot"><img src="pictures/two-home.webp" alt="A chat in the Home project, at the same moment. Claude is typing an answer to a friend on the same mail site, signed in as ana@home.example." width="1400" height="1180" loading="lazy"></div><p><b>Claude in your own project, same moment</b><br><span class="mut">Answers a friend, on the same site, from your address.</span></p></figure>
-</div>
-<p class="lead" style="max-width: 46em; padding-top: 52px">In Chrome, one person kept count: <b>244 steps in the wrong account in 16 days</b>, out of 5,561. <span class="mut">Read <a href="https://github.com/anthropics/claude-code/issues/88057">their report</a>, and <a href="https://github.com/openai/codex/issues/40467">the same wish for Codex</a>. Both were still open on December 31, 2026.</span></p>
-</section>
+        <section class="story" id="notifications">
+            <div class="copy">
+                <p class="eyebrow">Menu bar notifications</p>
+                <h2>Answer without leaving your work.</h2>
+                <p>Writing a proposal when an agent needs a decision? The circle beside your Mac’s clock turns yellow. Click it to answer, then keep writing.</p>
+                <p>Orange means work is running. Blue means an answer is ready. Some questions take you back to the chat.</p>
+                <a class="more" href="docs/window/menu-bar/">How the menu bar works <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <div>
+                <div class="example alerts" hidden>
+                    <div class="mac-line">
+                        <span>Menu bar demo</span>
+                        <button aria-expanded="true" aria-controls="requests" id="indicator"><i></i><span>2 need you</span></button>
+                        <span>9:41 AM</span>
+                    </div>
+                    <div id="requests">
+                        <div class="question" data-question="sale">
+                            <p><i></i> Northlight</p><strong>Put the winter sale live now?</strong>
+                            <div><button>Put it live</button><button>Not now</button></div>
+                        </div>
+                        <div class="question" data-question="day">
+                            <p><i></i> Harbor Café</p><strong>Which day should the new menu start?</strong>
+                            <div><button>Friday</button><button>Saturday</button><button>Monday</button></div>
+                        </div>
+                        <div class="feedback" aria-live="polite">Try answering both. These are sample questions.</div>
+                    </div>
+                    <button class="reset" id="reset-alerts">Reset demo</button>
+                </div>
+                <a class="shot original" href="docs/images/menu-bar.webp" data-title="Answer from anywhere on your Mac" data-note="Click the circle in the menu bar to see what’s waiting across profiles. For longer prompts, open the relevant chat. Optional sounds are in Settings.">
+                    <img src="docs/images/menu-bar.webp" alt="Two requests and a third running task in the menu bar, with buttons to reply." width="944" height="1014" loading="lazy">
+                    <span>See the menu bar in the app</span>
+                </a>
+            </div>
+        </section>
 
-<section class="w two sec mid" id="window">
-<div class="stack">
-<h2 class="h2">The real Claude Code, in a chat you can read.</h2>
-<p class="lead mut">Your skills, plugins and MCP servers all work, because it’s the real program underneath. The terminal is one click away.</p>
-<p class="lead mut">When it needs you, its chat goes to the top of your list. Questions come with buttons. Click one, and it goes on.</p>
-<p class="lead mut">In another app? A circle at the top of your Mac shows the question. Answer right there, and stay where you are.</p>
-</div>
-<div class="shot"><img src="pictures/ask-close.webp" alt="Claude says the winter sale is ready, and asks: Put the winter sale live now? There are buttons to say yes, wait until Friday, or talk about it." width="870" height="826" loading="lazy"></div>
-</section>
+        <section class="story reverse" id="linked">
+            <div class="copy">
+                <p class="eyebrow">Linked chats</p>
+                <h2>Let Codex check Claude’s work.</h2>
+                <p>Ask <code>@Codex</code> to review Claude’s checkout fix. In this example, the totals add up, but a declined card leaves the Pay now button disabled.</p>
+                <p>Both agents can read the project files. The answer lands in your chat, and only you can approve a command that needs permission.</p>
+                <a class="more" href="docs/ai/linked-chats/">How to link chats <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <a class="shot" href="pictures/review.webp" data-title="A second pair of eyes" data-note="Mention @Codex in a Claude chat. Codex gets your question and access to the project files. Its answer appears in both chats." aria-label="Enlarge the linked chat example">
+                <img src="pictures/review.webp" alt="In Claude’s chat, Codex flags the disabled Pay now button and points to line 48 in checkout.ts." loading="lazy" width="1350" height="922">
+                <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+            </a>
+        </section>
 
-<section class="w two sec mid" id="start">
-<div class="stack">
-<h2 class="h2">Keep your terminal. Or move in.</h2>
-<p class="lead mut">Open Shannon Atlast once, and it adds its browser to Claude Code by itself. Go on in the terminal you like.</p>
-<p class="lead mut">The first time, you’re asked which account a project uses. After that, it knows.</p>
-</div>
-<div style="background: #161412; border-radius: 18px; overflow: hidden">
-<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 14px 14px 26px; background: #24211E"><code class="code term" style="min-width: 0"><span class="dim" aria-hidden="true">$ </span>brew install --cask royjulien/tap/shannon-atlast</code><button type="button" id="copy" style="flex: none; min-height: 46px; padding: 0 18px; border-radius: 10px; background: #F3F1EF; color: #000; font-weight: 600; font-size: 17px">Copy</button></div>
-<div class="code term" style="display: flex; flex-direction: column; gap: 14px; padding: 28px 26px 34px">
-<p><span class="dim" aria-hidden="true">$ </span>cd ~/shop</p>
-<p><span class="dim" aria-hidden="true">$ </span>claude</p>
-<p style="padding-top: 8px"><span class="dim" aria-hidden="true">&gt; </span>open my store and list yesterday’s orders</p>
-<p><span style="display: inline-flex; align-items: center; gap: 10px; background: #35312D; color: #F3F1EF; border-radius: 7px; padding: 3px 12px">Signed in as Shop</span></p>
-<p>14 orders yesterday. 12 are on their way.<br>2 still need a label. Want me to make them?</p>
-</div>
-</div>
-</section>
+    </div>
 
-<section class="w sec">
-<h2 class="h2" style="max-width: 15em; padding-bottom: 52px">Five trips you don’t make any more.</h2>
-<div class="pick">
-<ul id="trips">
-<li><button type="button" aria-expanded="true" aria-controls="trip0" data-pic="docs/images/run.webp" data-alt="A command in the chat, running in a terminal under it.">Copying errors back</button><p class="mut" id="trip0">Click Run. A terminal opens under the chat, and your AI hears how it went.</p></li>
-<li><button type="button" aria-expanded="false" aria-controls="trip1" data-pic="docs/images/ai-tabs.webp" data-alt="Claude is using 3 tabs, shown live beside the chat.">Looking for its tab</button><p class="mut" id="trip1" hidden>Your AI works in tabs of its own while you go on in yours. Watch them, pause them, or take one over.</p></li>
-<li><button type="button" aria-expanded="false" aria-controls="trip2" data-pic="docs/images/changes.webp" data-alt="Changed lines in red and green, and a Create pull request button.">Going to GitHub</button><p class="mut" id="trip2" hidden>See every changed line in red and green. Name it, press one button, and it’s a pull request.</p></li>
-<li><button type="button" aria-expanded="false" aria-controls="trip3" data-pic="docs/images/screens.webp" data-alt="The same shop page on a laptop, a tablet and a phone.">Picking up your phone to check</button><p class="mut" id="trip3" hidden>Your page on a laptop, a tablet and a phone, all at once. Scroll one and the others follow.</p></li>
-<li><button type="button" aria-expanded="false" aria-controls="trip4" data-pic="docs/images/inspector.webp" data-alt="A page with the Web Inspector open beside it.">Opening Safari to inspect</button><p class="mut" id="trip4" hidden>Safari’s own Web Inspector sits beside the page. Change it right there.</p></li>
-</ul>
-<div class="shot"><img id="trip" class="zoom" src="docs/images/run.webp" alt="A command in the chat, running in a terminal under it." width="1800" height="1140" loading="lazy"></div>
-</div>
-</section>
+    <section class="wrap work" id="window">
+        <div class="copy">
+            <p class="eyebrow">Inside the app</p>
+            <h2>Follow a change from the first click to the pull request.</h2>
+        </div>
+        <div class="tools">
+            <div class="choices" aria-label="Workspace views">
+                <a href="#tabs">Watch the browser</a>
+                <a href="#terminal">Run a command</a>
+                <a href="#screens">Check screen sizes</a>
+                <a href="#changes">Review changes</a>
+            </div>
+            <figure class="view" id="tabs">
+                <a class="shot" href="docs/images/ai-tabs.webp" data-title="Watch the browser" data-note="Each chat gets its own tabs. Watch live, pause its browser actions or take over a page while keeping your own tabs and pointer free.">
+                    <img src="docs/images/ai-tabs.webp" alt="Three tabs that Claude is using to compare suppliers, with Pause all and Back to your page controls." width="1800" height="1140" loading="lazy">
+                </a>
+                <figcaption>Each chat has its own tabs. <a href="docs/web-for-ai/how-it-works/">Watch, pause or take over</a> without giving up your mouse.</figcaption>
+            </figure>
+            <figure class="view" id="terminal">
+                <a class="shot" href="docs/images/run.webp" data-title="Run a command" data-note="Run opens a terminal below the chat. The agent gets the result without a round trip through your clipboard.">
+                    <img src="docs/images/run.webp" alt="A terminal under the chat shows a command exporting orders to a CSV file." width="1800" height="1140" loading="lazy">
+                </a>
+                <figcaption><a href="docs/ai/run-commands/">Run a command</a> below the chat. Your agent sees the result, including errors.</figcaption>
+            </figure>
+            <figure class="view" id="screens">
+                <a class="shot" href="docs/images/screens.webp" data-title="Check screen sizes" data-note="Compare laptop, tablet and phone layouts at the same time. Scroll in one and the other previews follow.">
+                    <img src="docs/images/screens.webp" alt="The gift card shop at laptop, tablet and phone widths on one screen." width="1800" height="1140" loading="lazy">
+                </a>
+                <figcaption>See <a href="docs/browser/screens/">three screen sizes at once</a>. Scroll one preview and the others follow.</figcaption>
+            </figure>
+            <figure class="view" id="changes">
+                <a class="shot" href="docs/images/changes.webp" data-title="Review changes" data-note="Read the diff, choose the files and open a GitHub pull request right in Shannon Atlast. GitHub CLI handles your sign-in.">
+                    <img src="docs/images/changes.webp" alt="A diff of the shop files and the Create pull request control in the same window." width="1800" height="1140" loading="lazy">
+                </a>
+                <figcaption>Check the diff, choose your files and <a href="docs/code/pull-requests/">open a GitHub pull request</a> in the same window.</figcaption>
+            </figure>
+        </div>
+    </section>
 
-<section class="w" style="margin-top: clamp(80px, 6.6cqw, 112px); background: #E6E1DB; color: #1A1816">
-<div class="phones">
-<div style="display: flex; flex-direction: column; gap: 28px; padding-top: clamp(56px, 7cqw, 104px)">
-<h2 class="h2">Your AI needs a yes. You’re out for coffee.</h2>
-<p class="lead" style="color: #4F4A44">Your chats come one at a time on your iPhone, with the question and its answers. Say yes, write back or start a new one. The work stays on your Mac. The two talk over your Wi-Fi or your own iCloud, never through us.</p>
-<p class="lead" style="font-weight: 600"><a href="docs/start/iphone/">Free, and coming to the App Store.</a></p>
-</div>
-<div class="pair">
-<img src="pictures/iphone-chats.webp" alt="On the iPhone, one chat on a card. It made a winter sale poster, and asks: Put the winter sale live now? With a No and a Yes button." style="display: block; width: 100%; height: auto; margin-top: 56px" width="760" height="1358" loading="lazy">
-<img src="pictures/iphone-done.webp" alt="On the iPhone, a finished chat with the files it changed and the page it made." style="display: block; width: 100%; height: auto; margin-top: 136px" width="760" height="1358" loading="lazy">
-</div>
-</div>
-</section>
+    <section class="wrap discover">
+        <div>
+            <p class="eyebrow">Feature guide</p>
+            <h2>What would you like to do?</h2>
+            <p>Search by task or <a href="features.html?view=gallery">browse the screenshot gallery</a>.</p>
+        </div>
+        <a class="button secondary" href="features.html">Browse all 40 features <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </section>
 
-<section class="w sec" id="move">
-<h2 class="h2" style="padding-bottom: 56px">Bring Chrome with you.</h2>
-<div class="lists big">
-<div><p class="mut" style="padding-bottom: 16px">Comes along</p><ul><li>Every profile, each on its own</li><li>Sign-ins, on most sites</li><li>Passwords</li><li>Bookmarks and history</li><li>Open tabs</li></ul></div>
-<div class="mut"><p style="padding-bottom: 16px">Stays behind</p><ul><li>Chrome add-ons</li><li>Passkeys, for now</li></ul><p style="padding-top: 26px; max-width: 26em">The browser runs on Safari’s engine, not Chrome’s. Ads are blocked from the start.</p></div>
-</div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px 32px; padding-top: 48px"><a class="btn onmac" href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg">Download for Mac</a><p class="lead" style="max-width: 28em">We only copy. Your Chrome stays as it is, so you can go back any time.</p></div>
-</section>
+    <section class="wrap questions">
+        <h2>Before you install</h2>
+        <div>
+            <details>
+                <summary>What does it cost?</summary>
+                <p>Shannon Atlast is free. The app code is <a href="https://github.com/royjulien/shannon-atlast/blob/main/LICENSE">MIT licensed</a>. Each AI uses its own subscription, account or API key. You can start with one.</p>
+            </details>
+            <details id="ais">
+                <summary>Which agents can I use?</summary>
+                <p>Claude Code, Codex, Grok Build and Antigravity CLI can all run together. Grok needs Claude Code installed to use the browser. Antigravity asks before new kinds of browser actions. Gemini CLI with a work account or key also works, without browser access.</p>
+                <p>Each AI supports one provider sign-in at a time. Browser profiles are separate, so you can use multiple accounts on the same website. <a href="docs/ai/which-ai/">Compare sign-in options</a>.</p>
+                <a class="shot" href="pictures/wall.webp" data-title="Four agents in one window" data-note="Split the workspace to test a page, fix a cart, compare shipping prices and draft a launch email at the same time. Each agent uses its own plan.">
+                    <img src="pictures/wall.webp" alt="Claude Code, Codex, Grok and Antigravity at work in four panes in Shannon Atlast." width="2200" height="1344" loading="lazy">
+                </a>
+            </details>
+            <details id="start">
+                <summary>Can I keep using my terminal?</summary>
+                <p>Yes. Open Shannon Atlast once, then start a new Claude Code session in your usual terminal. Ask it to open your site. Shannon Atlast connects the browser automatically. For external Codex and other MCP clients, follow the <a href="docs/web-for-ai/other-apps/">setup guide</a>.</p>
+            </details>
+            <details id="move">
+                <summary>What can I import from Chrome or Safari?</summary>
+                <p>Chrome profiles bring over tabs, bookmarks and most sign-ins. From Safari, you can import bookmarks, history and passwords into an existing profile. You’ll need to sign in again. <a href="docs/browser/bring-chrome-or-safari/">See the import guide</a>.</p>
+                <p>Shannon Atlast uses WebKit. Chrome extensions and passkeys aren’t supported.</p>
+            </details>
+            <details>
+                <summary>What can an agent see?</summary>
+                <p>It can read and use pages it opens, including signed-in pages. The browser gives it no tool to read saved passwords or cards. Keep sensitive sites in a profile you don’t share. <a href="docs/web-for-ai/right-account/">Review profile access</a>.</p>
+                <p>Shannon Atlast has no account or tracking service. Your AI provider receives your messages and the files and pages your agent reads. See the <a href="docs/reference/privacy/">privacy guide</a> and <a href="https://github.com/royjulien/shannon-atlast/blob/main/SECURITY.md">security notes</a>.</p>
+            </details>
+            <details>
+                <summary>Can I answer from my iPhone?</summary>
+                <p>The <a href="docs/start/iphone/">iPhone companion</a> is coming to the App Store. It lets you answer questions while the work stays on your Mac. For now, you can respond from the <a href="docs/window/menu-bar/">Mac menu bar</a> without switching windows.</p>
+            </details>
+        </div>
+    </section>
 
-<section class="w two sec">
-<h2 class="h2">It was two apps first.</h2>
-<div class="lead" style="display: flex; flex-direction: column; gap: 20px; max-width: 34em">
-<p>First I built Shannon, because I wanted Claude Code to be nicer to use. Then I added Codex, Grok and Gemini.</p>
-<p>Then I built Atlast, my fix for Chrome: a browser where each project keeps its own accounts.</p>
-<p>Each one solved half of the problem. So I fused them.</p>
-<p class="mut" style="font-size: 19px">Julien Roy, who makes Shannon Atlast</p>
-</div>
-</section>
-
-<section class="w two sec low">
-<h2 class="h2">Fair questions</h2>
-<div>
-<details><summary>Can an AI see my passwords?</summary><p>We give no AI a way to read your saved passwords or cards. It can see and use the pages it opens, like you can. So keep very private accounts, like your bank, in a profile you don’t give it.</p></details>
-<details><summary>Where does my data go?</summary><p>There’s no account to make with us, no tracking and no server of ours. Your chats go to the company that makes the AI you pick, as they do today.</p></details>
-<details><summary>What does it cost?</summary><p>Nothing. The code is open under the MIT license. You bring your own AI, with the plan or key you have.</p></details>
-<details><summary>Do I have to use a terminal?</summary><p>No. Claude Code and Codex are made for one, and Shannon Atlast runs them for you. You just chat.</p></details>
-<details><summary>What can’t it do?</summary><p>It only runs on a Mac, with macOS 26 or newer. Chrome add-ons don’t run in it, and passkeys don’t work yet. Claude gets the most: the Library and plugins are for Claude only.</p></details>
-</div>
-</section>
-
-<section class="w end" id="get">
-<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 34px">
-<h2 class="h2">Give it your two messiest accounts.</h2>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px"><a class="btn onmac" href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg">Download for Mac</a><a class="btn onphone send" href="https://royjulien.github.io/shannon-atlast/">Send it to your Mac</a><p class="fine">Free. Needs macOS 26 or newer.</p></div>
-<p class="lead mut">Did it stay in the right one? <a href="https://github.com/royjulien/shannon-atlast" style="color: #F3F1EF; font-weight: 600">Give it a star on GitHub</a>, so other people find it.</p>
-</div>
-<img class="ring" src="mark.svg" alt="" style="display: block; width: min(100%, 380px); height: auto; justify-self: center">
-</section>
+    <section class="install" id="install">
+        <div class="wrap" id="get">
+            <img class="ring" src="mark.svg" width="78" height="78" loading="lazy" alt="">
+            <h2>Open your first project.</h2>
+            <p>Free for Intel and Apple silicon Macs running macOS 26 or later.</p>
+            <div class="actions">
+                <a class="button download" href="https://github.com/royjulien/shannon-atlast/releases/latest/download/Shannon.dmg"><svg aria-hidden="true"><use href="#mac"/></svg>Download for Mac</a>
+                <a class="button share" hidden href="https://royjulien.github.io/shannon-atlast/"><svg aria-hidden="true"><use href="#share"/></svg>Send to Mac</a>
+                <a class="button secondary" href="docs/start/install/">Setup guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <div class="brew">
+                <span aria-hidden="true">$</span>
+                <code id="command">brew install --cask royjulien/tap/shannon-atlast</code>
+                <button hidden id="copy" aria-label="Copy Homebrew command" title="Copy Homebrew command"><svg aria-hidden="true"><use href="#copy-icon"/></svg></button>
+            </div>
+        </div>
+    </section>
 </main>
 
-<footer class="w fine" style="padding-top: 44px; padding-bottom: 56px; display: flex; flex-direction: column; gap: 24px">
-<nav aria-label="More" style="display: flex; flex-wrap: wrap; gap: 8px 28px; color: #F3F1EF"><a href="docs/">Docs</a><a href="https://github.com/royjulien/shannon-atlast/blob/main/CHANGELOG.md">What’s new</a><a href="https://github.com/royjulien/shannon-atlast/blob/main/SECURITY.md">Security</a><a href="docs/reference/privacy/">Privacy</a><a href="https://github.com/royjulien/shannon-atlast/blob/main/LICENSE">MIT license</a><a href="https://github.com/royjulien/shannon-atlast/issues">Report a problem</a></nav>
-<p style="max-width: 78em">Made by Julien Roy. An independent project, not made or endorsed by Anthropic, OpenAI, xAI or Google. Claude is a trademark of Anthropic. ChatGPT and Codex belong to OpenAI, Grok to xAI, Chrome, Gemini and Antigravity to Google, Safari and Mac to Apple. The people, shops and mail on this page are made up.</p>
+<footer class="wrap">
+    <div class="end">
+        <a class="brand" href="#top" aria-label="Shannon Atlast, back to top"><img src="mark.svg" alt="" width="38" height="38"><img class="name" src="logo.svg" width="162" height="13" alt=""></a>
+        <nav aria-label="More">
+            <a href="docs/">Docs</a>
+            <a href="https://github.com/royjulien/shannon-atlast">GitHub</a>
+            <a href="https://github.com/royjulien/shannon-atlast/issues">Report an issue</a>
+            <a href="docs/reference/privacy/">Privacy</a>
+            <a href="https://github.com/royjulien/shannon-atlast/blob/main/SECURITY.md">Security</a>
+            <a href="https://github.com/royjulien/shannon-atlast/blob/main/LICENSE">License</a>
+        </nav>
+    </div>
+    <p id="examples">Made by Julien Roy. The demos are interactive illustrations with fictional accounts. The screenshots use scripted chats. The sample storefronts and desktop wallpaper use AI-generated artwork.</p>
+    <p>Shannon Atlast is an independent project. The names and trademarks of Anthropic, OpenAI, xAI, Google and Apple belong to their respective owners.</p>
 </footer>
-</div>
+
+<dialog id="gallery" aria-labelledby="title" aria-describedby="description">
+    <div class="viewer">
+        <div class="bar">
+            <span id="counter"></span>
+            <button type="button" id="motion" hidden>Stop</button>
+            <button type="button" id="zoom">Zoom in</button>
+            <button type="button" id="dismiss" aria-label="Close tour" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
+        </div>
+        <div class="stage" tabindex="0" role="region" aria-label="Screenshot"><img id="picture" alt=""></div>
+        <div class="steps">
+            <div aria-live="polite" aria-atomic="true">
+                <h2 id="title"></h2>
+                <p id="description"></p>
+            </div>
+            <div class="controls">
+                <button id="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+                <button id="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </div>
+        </div>
+    </div>
+</dialog>
+<div id="status" role="status"></div>
 </body>
 </html>

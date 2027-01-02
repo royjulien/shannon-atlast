@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shannon Atlast — Feature guide for Mac</title>
+    <meta name="description" content="Find a browser profile, pair a chat with a page, answer from the menu bar, schedule repeat work and explore what else Shannon Atlast can do on Mac.">
+    <link rel="canonical" href="https://royjulien.github.io/shannon-atlast/features.html">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:title" content="Explore Shannon Atlast for Mac">
+    <meta property="og:image" content="https://royjulien.github.io/shannon-atlast/card.png">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="preload" href="fonts/jost.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="home.css?v=4">
+    <link rel="stylesheet" href="features.css?v=4">
+    <script defer src="features.js?v=4"></script>
+    <script defer src="gallery.js"></script>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="mac" viewBox="0 0 24 24">
+        <path stroke="none" fill="currentColor" d="M17.1 12.6c0-2.7 2.2-4 2.3-4.1-1.3-1.8-3.1-2.1-3.8-2.1-1.6-.2-3.2 1-4 1-.9 0-2.2-1-3.6-.9-1.8 0-3.5 1-4.4 2.7-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.8 3.3 2.7 1.3-.1 1.8-.9 3.5-.9s2.1.9 3.6.9 2.4-1.3 3.3-2.6c1-1.5 1.5-2.9 1.5-3-.1 0-3-1.1-3-4.3ZM14.6 4.7c.8-1 1.4-2.3 1.2-3.7-1.2.1-2.6.8-3.4 1.7-.7.8-1.4 2.2-1.2 3.5 1.2.1 2.6-.6 3.4-1.5Z"/>
+    </symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+        <path stroke="none" fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2.21c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.16.08 1.76 1.19 1.76 1.19 1.02 1.76 2.69 1.26 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.25.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.94 10.94 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.84 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.21c0 .31.2.67.79.56A11.5 11.5 0 0 0 12 .7Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="tour" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16m3.7-8h5.5m-2.6-2.7 2.7 2.7-2.7 2.7"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V2m-4 4 4-4 4 4m-9 4H4v11h16V10h-3"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+</svg>
+
+<header class="wrap mast">
+    <a class="brand" href="index.html" aria-label="Shannon Atlast home">
+        <img class="ring" src="mark.svg" alt="" width="44" height="44">
+        <img class="name" src="logo.svg" alt="" width="182" height="15">
+    </a>
+    <nav aria-label="Main">
+        <a href="features.html" aria-current="page">Features</a>
+        <a class="wide" href="index.html#demo">Try it</a>
+        <a href="docs/">Docs</a>
+        <a class="wide" href="https://github.com/royjulien/shannon-atlast/blob/main/CHANGELOG.md">What’s new</a>
+        <a class="github" href="https://github.com/royjulien/shannon-atlast" aria-label="GitHub repository">
+            <svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span>
+        </a>
+    </nav>
+</header>
+
+<main id="main" class="wrap guide">
+    <div class="guide-head">
+        <h1>Find a <em>feature.</em></h1>
+        <a class="button secondary" href="index.html#demo">Try the demos <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </div>
+    <aside aria-label="Filter by category" hidden>
+        <button data-filter="all" aria-pressed="true"><svg aria-hidden="true"><use href="#tour"/></svg><b>All features</b> <span>40</span></button>
+        <button data-filter="browser" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Browser <span>9</span></button>
+        <button data-filter="workspace" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16m0-8h11"/></svg>Workspace <span>8</span></button>
+        <button data-filter="agents" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="3"/><path d="m6 14-2 2m15-7q2 0 2 3v9l-3-3H9"/></svg>Agents <span>9</span></button>
+        <button data-filter="code" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Code <span>7</span></button>
+        <button data-filter="automation" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>Automation <span>4</span></button>
+        <button data-filter="creative" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="15" cy="9" r="1.5"/><path d="m3 17 6-7 8 10m-3-4 3-3 4 4"/></svg>Creative <span>3</span></button>
+    </aside>
+    <div class="results">
+        <div class="search" role="search" hidden>
+            <div class="search-tools">
+                <label>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></svg>
+                    <input type="search" autocomplete="off" spellcheck="false" aria-label="Search features" placeholder="Try “wrong account”">
+                </label>
+                <div class="display" role="group" aria-label="View features as">
+                    <button aria-pressed="true" data-mode="list"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5h14M7 12h14M7 19h14M3 5h.2M3 12h.2M3 19h.2"/></svg>List</button>
+                    <button aria-pressed="false" data-mode="gallery"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2.5" y="3" width="19" height="18" rx="3"/><circle cx="9" cy="8" r="1.5"/><path d="m3 17 5-4 3 3 5-6 5 5"/></svg>Screenshots</button>
+                </div>
+            </div>
+            <div class="matches">
+                <span role="status"></span>
+                <button hidden>Clear filters</button>
+            </div>
+        </div>
+        <p id="empty" hidden>No matches here. Try the full list or clear the filters.</p>
+        <section id="browser">
+            <h2 class="eyebrow">Browser</h2>
+            <div class="item" data-terms="multiple profiles parallel sessions cookies business personal shop simultaneous client agency organization multi-account two wrong profile gmail">
+                <a class="shot" href="pictures/profiles.webp">
+                    <img loading="lazy" decoding="async" src="pictures/profiles.webp" alt="Shop and Home open the same mail site with different accounts.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/recipes/two-accounts/">
+                    <h3>Use two accounts at once</h3>
+                    <p>Give each client a browser profile so two chats can work on the same site under different logins.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#profiles">See example</a>
+            </div>
+            <div class="item" data-terms="accounts isolation wrong /chrome permissions default identity browser one two switching chrome terminal desktop">
+                <a class="shot" href="docs/images/project.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/project.webp" alt="The Shop project’s Signed in as setting is Shop. Claude asks before it uses another profile.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/web-for-ai/right-account/">
+                    <h3>Remember the right login</h3>
+                    <p>Choose a profile under Signed in as. New chats in that project use its website logins.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#profiles">See example</a>
+            </div>
+            <div class="item" data-terms="migration move transfer profiles cookies logins keychain replace chrome from">
+                <a class="guide-link" href="docs/browser/bring-chrome-or-safari/">
+                    <h3>Import Chrome or Safari</h3>
+                    <p>Bring over bookmarks, history and passwords, plus open tabs and most sign-ins from Chrome.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#connect">See example</a>
+            </div>
+            <div class="item" data-terms="switch from chrome webkit safari mail messages mac system settings links replace chrome">
+                <a class="guide-link" href="docs/browser/basics/#open-links-from-other-apps-here">
+                    <h3>Make Shannon your default browser</h3>
+                    <p>Open links from Mail, Messages and other Mac apps in Shannon. Choose Make it my browser in Settings.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="control cursor preview separate background handover ⇧⌘K">
+                <a class="shot" href="docs/images/ai-tabs.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/ai-tabs.webp" alt="Claude compares suppliers in three tabs with controls to pause or watch each tab.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/web-for-ai/how-it-works/">
+                    <h3>Watch an agent browse</h3>
+                    <p>See its tabs live, pause its work on the web or take over a page without giving up your mouse.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#tabs">See example</a>
+            </div>
+            <div class="item" data-terms="captcha 2fa otp verification authentication password payment">
+                <a class="shot" href="docs/images/sign-in.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/sign-in.webp" alt="Claude waits while the Table Book sign-in form is open.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/web-for-ai/signing-in/">
+                    <h3>Handle sign-ins yourself</h3>
+                    <p>Open the page your agent is waiting on and enter a login code directly on the site.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="privacy adblock advertising filters exceptions">
+                <a class="guide-link" href="docs/browser/ad-blocker/">
+                    <h3>Block ads and trackers</h3>
+                    <p>Start with blocking on and make an exception for any site that needs it.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="incognito guest history cookies anonymous window ⌥⌘N">
+                <a class="guide-link" href="docs/browser/private/">
+                    <h3>Browse in private</h3>
+                    <p>Check your site as a new visitor without signing out of your usual account.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="responsive mobile desktop devices iPhone iPad Android preview breakpoints ⌥⌘R">
+                <a class="shot" href="docs/images/screens.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/screens.webp" alt="The gift card shop at laptop, tablet and phone widths.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/browser/screens/">
+                    <h3>Compare screen sizes</h3>
+                    <p>Scroll one page across up to five layouts at once to spot problems on phones and tablets.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#screens">See example</a>
+            </div>
+        </section>
+        <section id="workspace">
+            <h2 class="eyebrow">Workspace</h2>
+            <div class="item" data-terms="link linked pairing reload preview website localhost split side by tabs a chat to browser pair web keep together">
+                <a class="shot" href="pictures/paired.webp">
+                    <img loading="lazy" decoding="async" src="pictures/paired.webp" alt="A chain on the divider links the gift card chat to the Northlight tab.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/views/#keep-a-chat-and-its-page-together">
+                    <h3>Pair a tab with a chat</h3>
+                    <p>Click the chain on the divider to keep them together and refresh the visible page after each turn.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#pair">See example</a>
+            </div>
+            <div class="item" data-terms="layouts stacked flip wide narrow shortcuts toggle ⌃⌘1 ⌃⌘2 ⌃⌘3 ⌃⌘4 ⌘J shortcut split side by layout">
+                <a class="shot" href="docs/images/four-views.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/four-views.webp" alt="The gift card project in Chat, Side by side, Stacked and Web views.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/views/">
+                    <h3>Switch between four views</h3>
+                    <p>Use the full window for chat or web, put them side by side or stack them like cards.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#pair">See example</a>
+            </div>
+            <div class="item" data-terms="terminal panes horizontal vertical parallel windows monitors ⌘D ⇧⌘D">
+                <a class="shot" href="docs/images/panes.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/panes.webp" alt="A chat and two terminal panes share one window.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/split/">
+                    <h3>Split a session</h3>
+                    <p>Keep a dev server running below your chat or open a second agent in the pane beside it.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="notifications alerts sound badge status ring approvals questions desktop needs notification center notify ping waiting menu bar dock you">
+                <a class="shot" href="docs/images/menu-bar.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/menu-bar.webp" alt="The menu bar offers replies about a winter sale and a café menu.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/menu-bar/">
+                    <h3>Answer from the menu bar</h3>
+                    <p>Click the yellow circle to respond to a waiting chat while you stay in another Mac app.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#notifications">See example</a>
+            </div>
+            <div class="item" data-terms="search palette commands history sessions unsent messages bookmarks keyboard">
+                <a class="shot" href="docs/images/search.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/search.webp" alt="Search results include chats, browser tabs and commands.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/search/">
+                    <h3>Find a chat or tab</h3>
+                    <p>Press ⌘K to jump to an open page, recover a draft or reopen a conversation from last week.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="directory workspace client sidebar accounts organize groups">
+                <a class="shot" href="docs/images/sidebar.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/sidebar.webp" alt="The sidebar groups chats under Shop, Harbor Café and Home.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/projects/">
+                    <h3>Set up each project</h3>
+                    <p>Pick a folder, a default AI and a browser profile so new chats start with the right setup.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="restore resume recovery crash persistence sessions launch quit">
+                <a class="shot" href="pictures/workspace.webp">
+                    <img loading="lazy" decoding="async" src="pictures/workspace.webp" alt="The Northlight project with two conversations and a browser tab for the gift card preview.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/long-tasks/">
+                    <h3>Pick up where you left off</h3>
+                    <p>Reopen Shannon after a restart to get your chats, windows and browser tabs back in place.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="appearance dark light theme fonts zoom terminal settings accessibility">
+                <a class="shot" href="docs/images/light.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/light.webp" alt="Shannon in light mode with a chat and shop preview side by side.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/window/looks/">
+                    <h3>Make the window your own</h3>
+                    <p>Choose a browser style and adjust the text size and colors to suit your screen.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+        </section>
+        <section id="agents">
+            <h2 class="eyebrow">Agents</h2>
+            <div class="item" data-terms="parallel simultaneous CLI ChatGPT OpenAI Google Anthropic xAI Gemini subscriptions">
+                <a class="shot" href="pictures/wall.webp">
+                    <img loading="lazy" decoding="async" src="pictures/wall.webp" alt="Claude Code, Codex, Grok and Antigravity work in four panes.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/which-ai/">
+                    <h3>Run four agents together</h3>
+                    <p>Use Claude Code, Codex, Grok and Antigravity side by side with your existing plans or API keys.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="link linked chats review collaboration ask another agent delegate mention">
+                <a class="shot" href="pictures/review.webp">
+                    <img loading="lazy" decoding="async" src="pictures/review.webp" alt="Codex spots a disabled payment button while reviewing Claude’s checkout fix.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/linked-chats/">
+                    <h3>Get a second opinion</h3>
+                    <p>Type @Codex in a Claude chat to have Codex check the work and reply right there.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#linked">See example</a>
+            </div>
+            <div class="item" data-terms="connectors integrations server Codex CLI /chrome /mcp external extension setup command line">
+                <a class="shot" href="docs/images/other-apps.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/other-apps.webp" alt="Controls to connect Claude Desktop or copy the command for another MCP client.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/web-for-ai/other-apps/">
+                    <h3>Connect your other AI apps</h3>
+                    <p>Use Shannon’s browser from Claude Code in your terminal, Claude Desktop or an MCP client.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#connect">See example</a>
+            </div>
+            <div class="item" data-terms="approvals commands edits plan read only access confirmation /model /effort">
+                <a class="shot" href="docs/images/session.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/session.webp" alt="The session menu shows permissions set to Accept edits.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/model-and-effort/">
+                    <h3>Choose when agents ask</h3>
+                    <p>Set permissions for each chat and choose the model and reasoning effort it supports.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="quota tokens memory context window rate budget weekly credits time /usage">
+                <a class="guide-link" href="docs/ai/usage/">
+                    <h3>Check your plan limits</h3>
+                    <p>See how much of your Claude or Codex plan you’ve used and when your allowance resets.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="continue quota fallback usage reset transfer summary rate limits">
+                <a class="guide-link" href="docs/recipes/switch-at-the-limit/">
+                    <h3>Switch agents at the limit</h3>
+                    <p>Give another AI a handoff note in a new chat with the same project files and website logins.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="subagents tasks processes progress status terminal logs stuck">
+                <a class="shot" href="docs/images/agents.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/agents.webp" alt="Three helpers report progress while comparing suppliers.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/helpers/">
+                    <h3>Follow Claude’s background work</h3>
+                    <p>Check which helpers and commands are still running and see what each one is doing.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="prompts messages voice dictation microphone paste attachments files clipboard">
+                <a class="shot" href="pictures/desk-still.webp">
+                    <img loading="lazy" decoding="async" src="pictures/desk-still.webp" alt="The Add to the queue field stays available while Claude works on the gift card page.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/message-field/">
+                    <h3>Queue your next request</h3>
+                    <p>Send the next instruction while your agent works or drop in a screenshot to show what you mean.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="connectors integrations install extensions commands /plugin">
+                <a class="shot" href="docs/images/plugins.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/plugins.webp" alt="Installed plugins have on and off switches above a list of plugins to add.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/places/plugins/">
+                    <h3>Add Claude Code plugins</h3>
+                    <p>Find skills and tools in your marketplaces and turn them on for new Claude sessions.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+        </section>
+        <section id="code">
+            <h2 class="eyebrow">Code</h2>
+            <div class="item" data-terms="shell tmux prompt raw output console toggle command line">
+                <a class="guide-link" href="docs/ai/terminal/">
+                    <h3>Switch to the terminal</h3>
+                    <p>Press ⇧⌘R to see the CLI running underneath, then press it again to return to the conversation.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="shell execute errors logs scripts feedback retry">
+                <a class="shot" href="docs/images/run.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/run.webp" alt="A command exports shop orders in the terminal below the chat.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/ai/run-commands/">
+                    <h3>Run a suggested command</h3>
+                    <p>Click Run in terminal to send the result back to your agent without copying the output.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#terminal">See example</a>
+            </div>
+            <div class="item" data-terms="syntax highlighting lines Finder sidebar source folder panel save">
+                <a class="shot" href="docs/images/editor.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/editor.webp" alt="A project file is open for editing below the conversation.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/code/files/">
+                    <h3>Edit files beside the chat</h3>
+                    <p>Open a project file and make a quick correction without switching to another editor.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="diff git worktree comparison branch code panel ⌃⌘S">
+                <a class="shot" href="docs/images/changes.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/changes.webp" alt="Red and green lines show edits beside the list of changed files.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/code/changes/">
+                    <h3>Review changes as they happen</h3>
+                    <p>See added and removed lines beside the chat while your agent edits files.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#changes">See example</a>
+            </div>
+            <div class="item" data-terms="PR git branches push commit draft CI checks review conflicts">
+                <a class="shot" href="docs/images/panel.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/panel.webp" alt="The project panel lists changed files above the Create pull request button.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/code/pull-requests/">
+                    <h3>Open a GitHub pull request</h3>
+                    <p>Choose the files to include, follow the tests and merge when the change is ready.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+                <a class="preview-link" href="index.html#changes">See example</a>
+            </div>
+            <div class="item" data-terms="devtools CSS HTML JavaScript debug console network DOM ⌥⌘I">
+                <a class="shot" href="docs/images/inspector.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/inspector.webp" alt="Web Inspector shows the HTML and styles beside the gift card page.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/browser/inspector/">
+                    <h3>Inspect a web page</h3>
+                    <p>Use Safari’s Web Inspector to trace errors or try a style change beside the live page.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="remote servers hosted repository online offload">
+                <a class="guide-link" href="docs/ai/cloud/">
+                    <h3>Work in the cloud</h3>
+                    <p>Run Claude or Codex on the GitHub copy of a project while your local files stay untouched.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+        </section>
+        <section id="automation">
+            <h2 class="eyebrow">Automation</h2>
+            <div class="item" data-terms="routines scheduled timer repeat hourly weekly daily time reminders recurring timers routine automate morning automation">
+                <a class="shot" href="docs/images/routine.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/routine.webp" alt="Morning orders is set to run in Shop on weekdays at 9 AM.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/places/scheduled/">
+                    <h3>Schedule a recurring job</h3>
+                    <p>Have an agent check orders every weekday in the store’s profile while Shannon is open.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="schedule history logs previous jobs reports status">
+                <a class="guide-link" href="docs/places/scheduled/">
+                    <h3>Review a past run</h3>
+                    <p>Open an earlier routine result as its own chat to ask follow-up questions.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="overnight sleep background timeout energy screen lock battery">
+                <a class="guide-link" href="docs/ai/long-tasks/">
+                    <h3>Keep long jobs running</h3>
+                    <p>Let Shannon keep your Mac awake while an agent works, even after the display goes dark.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="shortcut scripts shell workflow bootstrap terminal npm">
+                <a class="guide-link" href="docs/window/projects/">
+                    <h3>Save a project start button</h3>
+                    <p>Start a dev server in one click or run a setup command before your AI starts.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+        </section>
+        <section id="creative">
+            <h2 class="eyebrow">Creative</h2>
+            <div class="item" data-terms="mockup visual prototype preview layout art website">
+                <a class="shot" href="docs/images/design.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/design.webp" alt="A design prompt sits above a winter sale poster, a gift card page and a menu.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/places/design/">
+                    <h3>Sketch a design with Claude</h3>
+                    <p>Describe a poster or app screen and refine the draft with the chat beside it.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="artifacts designs gallery drafts claude.ai creations archive">
+                <a class="shot" href="docs/images/library.webp">
+                    <img loading="lazy" decoding="async" src="docs/images/library.webp" alt="The Library displays a poster, gift card page, document and chart.">
+                    <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                </a>
+                <a class="guide-link" href="docs/places/library/">
+                    <h3>Find Claude’s saved work</h3>
+                    <p>Search the Library for a page or document from Claude Code and reopen the chat that made it.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+            <div class="item" data-terms="saved media movies files exports share gallery search Finder">
+                <a class="guide-link" href="docs/places/videos/">
+                    <h3>Browse videos by project</h3>
+                    <p>Play a clip your agent made, drag it into another app or return to its chat for a new cut.</p>
+                    <svg aria-hidden="true"><use href="#arrow"/></svg>
+                </a>
+            </div>
+        </section>
+        <a class="more" href="docs/">Read the full documentation <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </div>
+</main>
+<footer class="wrap">
+    <div class="end">
+        <a class="brand" href="#top" aria-label="Back to top"><img src="mark.svg" alt="" width="38" height="38"><img class="name" src="logo.svg" width="162" height="13" alt=""></a>
+        <nav aria-label="More">
+            <a href="docs/">Docs</a>
+            <a href="https://github.com/royjulien/shannon-atlast">GitHub</a>
+            <a href="https://github.com/royjulien/shannon-atlast/issues">Report an issue</a>
+            <a href="docs/reference/privacy/">Privacy</a>
+            <a href="https://github.com/royjulien/shannon-atlast/blob/main/SECURITY.md">Security</a>
+            <a href="https://github.com/royjulien/shannon-atlast/blob/main/LICENSE">License</a>
+        </nav>
+    </div>
+    <p>Made by Julien Roy. Screenshots use scripted chats and fictional accounts. The Northlight mountain image is AI-generated. <a href="index.html">Back to Shannon Atlast</a></p>
+    <p>Shannon Atlast is an independent project. The names and trademarks of Anthropic, OpenAI, xAI, Google and Apple belong to their respective owners.</p>
+</footer>
+
+<dialog id="gallery" aria-labelledby="title" aria-describedby="description">
+    <div class="viewer">
+        <div class="bar">
+            <span id="counter"></span>
+            <button type="button" id="motion" hidden>Stop</button>
+            <button type="button" id="zoom">Zoom in</button>
+            <button type="button" id="dismiss" aria-label="Close screenshots" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
+        </div>
+        <div class="stage" tabindex="0" role="region" aria-label="Screenshot"><img id="picture" alt=""></div>
+        <div class="steps">
+            <div aria-live="polite" aria-atomic="true">
+                <h2 id="title"></h2>
+                <p id="description"></p>
+            </div>
+            <div class="controls">
+                <button id="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+                <button id="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </div>
+        </div>
+    </div>
+</dialog>
+</body>
+</html>

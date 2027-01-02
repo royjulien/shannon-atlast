@@ -1,0 +1,204 @@
+/* Working examples, kept separate from full-resolution screenshots. */
+.stories { gap: clamp(88px, 8.5vw, 126px) }
+.story > * { min-width: 0 }
+.hero-art figcaption span { display: inline-block; white-space: nowrap }
+.hero-art figcaption a { margin-inline: .35em }
+.copy kbd { font: 500 .9em ui-monospace, Menlo, monospace; color: var(--text) }
+.original span { display: none }
+.example:not([hidden]) + .original {
+    display: block;
+    margin: 14px auto 0;
+    width: fit-content;
+    color: #b6b0ac;
+    font-size: 13px;
+    text-align: center;
+    text-decoration: underline;
+}
+.example:not([hidden]) + .original::after, .example:not([hidden]) + .original img { display: none }
+.example:not([hidden]) + .original span { display: inline }
+.example:not([hidden]) + .original:hover { color: white }
+.example {
+    --pad: clamp(20px, 3.2vw, 50px);
+    container-type: inline-size;
+    position: relative;
+    border-radius: 22px;
+    padding: 21px var(--pad) 24px;
+    background:
+        radial-gradient(#ffdcc226 1px, transparent 1px) 2px 2px/13px 13px,
+        linear-gradient(147deg,#854635,#422920 54%,#281916);
+    box-shadow: inset 0 0 0 1px #ffecdc21;
+    color: #fffaf7;
+    font: 400 15px/1.42 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.demo-label, .switcher, .switcher button, .address, .sender, .mini-tabs, .view-modes, .view-modes button, .agent-mark, .mac-line, .mac-line button, .question p, .question div {
+    display: flex;
+    align-items: center;
+}
+.demo-label { justify-content: space-between; font-weight: 600; margin-bottom: 15px }
+.reset { font-size: 13px; font-weight: 500; padding: 7px 12px; border-radius: 24px; background: #0004; color: #fff; box-shadow: inset 0 0 0 1px #fff3 }
+.reset:hover { background: #0008 }
+.hint { color: #fcf1ec; opacity: .9; font-size: 13px; text-align: center; margin: 19px 0 0; text-wrap: pretty }
+.mail-window, .pair-window {
+    background: #080706;
+    border-radius: 16px;
+    padding: 6px;
+    box-shadow: 0 14px 28px -9px #0f05088c, 0 0 0 1px #ffded355;
+}
+.switcher { gap: 5px }
+.switcher button { font-size: 15px; flex: 1; justify-content: center; min-height: 46px; gap: 10px; font-weight: 550; color: #ddd5cf; border-radius: 11px }
+.switcher button[aria-pressed=true] { background: #302b28; color: white }
+.avatar { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; font-size: 12px; font-weight: 650; color: #fff; background: #ac4c2b }
+[data-inbox=home] .avatar { background: #745a96 }
+.address { justify-content: center; gap: 7px; color: #bfb9b5; font-size: 13px; height: 40px }
+.address svg { width: 13px }
+.mail-paper { padding: clamp(16px,5cqi,28px); border-radius: 5px 5px 11px 11px; background: #faf8f4; color: #211d1a }
+.sender { gap: 12px; padding-bottom: 17px; border-bottom: 1px solid #2d160c20; font-size: clamp(13px,3.8cqi,16px) }
+.sender b { font-weight: 630; overflow-wrap: anywhere }
+.sender span, #customer { color: #665c56; font-size: 14px }
+.mail-paper h3 { margin: 20px 0 3px; font-size: clamp(20px,5cqi,27px); letter-spacing: -.036em; line-height: 1.22 }
+.mail-paper label { display: block; margin: 20px 0 7px; color: #6b5346; font-weight: 600; font-size: 13px }
+.mail-paper textarea { display: block; background: white; border: 1px solid #d5ccc5; border-radius: 10px; font: inherit; font-size: 16px; padding: 11px 13px; resize: vertical; width: 100%; color: #221e1c; min-height: 94px }
+.mail-paper textarea:focus { outline: 2px solid #8a4729; outline-offset: 1px }
+.mail-paper textarea::selection { color: black; background: #f9c09f }
+
+.setup, .discover { border-block: 1px solid var(--line); padding-block: clamp(50px, 6vw, 82px); display: grid; align-items: start; gap: 8%; grid-template-columns: 1fr 1fr }
+.setup h2 em { font: italic 1.05em/.94 "Times New Roman",serif; color: var(--ember) }
+.connections > p { font-size: 17px; color: #ccc4be; margin: 0 0 9px }
+.connections details { padding-block: 13px }
+.connections p { font-size: 15px }
+.connections p strong { font-weight: 550; color: #e6e1de }
+.connections code { color: var(--text) }
+.discover { display: flex; justify-content: space-between; align-items: center; gap: 24px; border-bottom: none }
+.discover h2 { font-size: clamp(38px, 3.7vw, 56px) }
+.discover p:last-child { color: var(--muted); margin-top: 15px }
+
+.pairing {
+    background: radial-gradient(#ffede425 1px, transparent 1px) 0 0 / 13px 13px,
+        linear-gradient(130deg,#282220,#4a342c 66%,#80503a);
+    padding-inline: clamp(20px, 2.45vw, 33px);
+}
+.view-modes { gap: 3px; margin-bottom: 7px }
+.view-modes button { font-weight: 550; min-height: 44px; margin: 0; padding: 0 3px; flex: 1 1 auto; gap: 7px; justify-content: center; color: #c1bbb6; font-size: 14px; white-space: nowrap; border-radius: 10px }
+.pair-body { min-height: 288px; display: flex; position: relative; gap: 6px; align-items: stretch }
+.mini-chat, .mini-web { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 10px; background: #151413 }
+.mini-tabs { padding: 6px; gap: 1px; border-bottom: 1px solid #ffffff0f }
+.mini-tabs button { flex: 1 1 auto; color: #bcb8b4; font-weight: 520; font-size: 13px; padding: 5px 3px; border-radius: 7px; min-height: 33px }
+.pairing[data-view=side] .mini-chat .mini-tabs { padding-right: 22px }
+.pairing[data-view=side] .mini-web .mini-tabs { padding-left: 22px }
+.example button:hover:not([aria-pressed=true],.reset) { background-color: #ffffff19; color: white }
+.mini-tabs [aria-pressed=true], .view-modes [aria-pressed=true] { background: #36312e; color: #fff }
+.chat-work { padding: 18px; max-width: 465px; width: 100%; margin: auto; font-size: clamp(14px,2.7cqi,15px) }
+.bubble { padding: 9px 13px; border-radius: 13px; margin: 0 0 18px 10%; background: #292625 }
+.agent-mark { gap: 5px; font-size: 12px; margin-bottom: 6px; color: #d3c7c0; font-weight: 600 }
+#filename { display: block; font-size: 12px; color: #d8cfc8; margin-top: 10px }
+#pair-toggle { position: absolute; z-index: 1; left: 50%; transform: translateX(-50%); top: 4px; display: grid; place-items: center; background: #252220; color: #aaa; border: 1px solid #6d6661; width: 38px; height: 38px; border-radius: 50% }
+#pair-toggle[aria-pressed=true] { color: #ffb89a; border-color: #ffaf8a; background: #40251e }
+#pair-toggle:hover { box-shadow: 0 0 0 3px #ffad902e }
+#pair-toggle svg { width: 22px; height: 22px }
+.site-preview { min-height: 244px; flex: 1; background: linear-gradient(0deg,#06030093, transparent 65%), url(pictures/northlight.webp) 63% center /cover; display: flex; flex-direction: column; justify-content: space-between; padding: 17px; border-radius: 0 0 10px 10px }
+.site-preview[data-site="1"] { background-image: linear-gradient(30deg,#0d0501d1,transparent 58%), url(pictures/harbor.webp); background-position: center }
+.site-preview b { letter-spacing: -.045em; font-size: 17px; align-self: flex-start; color: #1d100b }
+.site-preview[data-site="1"] b { color: #fff2dd }
+#shop-title { font: 400 clamp(36px,7cqi,48px)/.93 "Times New Roman",serif; max-width: 9em; letter-spacing: -.05em; text-shadow: 0 1px 12px #1006 }
+#shop-title i { display: block }
+#flip { writing-mode: vertical-rl; padding: 10px; border-radius: 8px; background: #3c3734; color: white; font-weight: 550; font-size: 14px }
+.pairing[data-front=web] #flip { order: -1 }
+.pairing .hint { min-height: 2.85em }
+
+.alerts {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    padding: 0 15px 64px;
+    min-height: 482px;
+    background: #1e1713 url(pictures/northlight.webp) center / cover;
+}
+.mac-line { height: 47px; font-size: 13px; width: calc(100% + 30px); padding: 0 18px; background: #180e0cba; border-radius: 22px 22px 0 0; gap: 16px; justify-content: space-between }
+.mac-line > span { flex: 1; white-space: nowrap }
+.mac-line > span:last-child { text-align: right }
+.mac-line button { justify-content: center; padding: 6px 16px; gap: 9px; border-radius: 22px; background: #271d12; color: #fff4d6; font-size: 14px; font-weight: 600 }
+.alerts i { width: 13px; height: 13px; border: 2px solid #f5c357; border-radius: 50% }
+.alerts .clear i, .answered i { border-color: #f28a52 }
+#requests { margin: 11px 0 0; width: min(390px,100%); background: #151311f7; border-radius: 19px; box-shadow: 0 0 0 1px #d4c6b955,0 16px 42px -4px #000a }
+.question { padding: 17px 24px; border-bottom: 1px solid #ffffff1a }
+.question p { color: #d7d0cd; font-size: 13px; font-weight: 600; gap: 8px }
+.question strong { display: block; margin-top: 6px; font-size: 16px; letter-spacing: -.01em; font-weight: 580 }
+.question div { gap: 7px; margin-top: 11px; flex-wrap: wrap }
+.question button { background: #36322f; border-radius: 9px; padding: 9px 14px; font-size: 14px; font-weight: 550 }
+.question button:hover { box-shadow: 0 0 0 1px #ffb99c }
+.feedback { color: #cdc4bd; font-size: 13px; padding: 13px 20px; text-align: center }
+.answered output { display: block; margin-top: 10px; color: #ffae8b; font-size: 14px }
+#reset-alerts { position: absolute; bottom: 17px; background: #0009 }
+@container (max-width: 480px) {
+    .view-modes button { font-size: 13px }
+    .view-modes svg { display: none }
+    .pairing[data-view=side] .mini-tabs { display: grid; padding: 4px; gap: 3px }
+    .pairing[data-view=side] .mini-chat .mini-tabs { padding-right: 15px }
+    .pairing[data-view=side] .mini-web .mini-tabs { padding-left: 15px }
+    .pairing[data-view=side] .chat-work { padding: 12px 9px; font-size: 13px }
+    .pairing[data-view=side] .bubble { padding: 8px; margin: 0 0 12px }
+    .pairing[data-view=side] .site-preview { min-height: 212px; padding: 10px }
+    .pairing[data-view=side] .site-preview b { font-size: 14px }
+    .pairing[data-view=side] #shop-title { font-size: clamp(24px,8.5cqi,36px) }
+    .pairing[data-view=side] #filename { display: none }
+    #pair-toggle { top: 22px; width: 32px; height: 32px }
+    .question { padding: 16px 18px }
+    .question button { padding: 9px 11px; font-size: 13px }
+    .mac-line { gap: 5px; font-size: 12px; padding-inline: 12px }
+    .mac-line button { font-size: 13px; padding: 6px 10px; gap: 5px }
+}
+@container (max-width: 310px) {
+    .sender { flex-direction: column; align-items: start; gap: 2px; padding-bottom: 12px }
+    .pairing[data-view=side] .chat-work { padding: 10px 6px; font-size: 12px }
+    .pairing[data-view=side] .agent-mark { font-size: 11px; gap: 2px }
+    .pairing[data-view=side] .mini-tabs button { font-size: 12px }
+    .mac-line > span:last-child { display: none }
+    .mac-line > span:first-child { flex: 0 }
+    .view-modes { gap: 1px }
+    .view-modes button { font-size: 12px }
+    .question button { padding-inline: 7px }
+    .demo-label { font-size: 13px }
+}
+@media (max-width: 940px) {
+    .story, .reverse { gap: 26px }
+    .setup { gap: 6% }
+    .example { padding-inline: 18px }
+    .alerts { padding-inline: 15px }
+    .stories .copy h2 { font-size: 4.65vw }
+}
+@media (max-width: 760px) {
+    .stories .copy h2 { font-size: clamp(35px,8.2vw,49px) }
+    .story.reverse { grid-template-columns: minmax(0,1fr) }
+    .setup { grid-template-columns: 1fr; gap: 26px }
+    .discover { flex-direction: column; align-items: start }
+    .mast nav { gap: clamp(14px, 3.6vw, 24px) }
+    .mast .name { width: min(33vw, 160px) }
+    .mast .brand { gap: 4px }
+    .mast .brand img:first-child { width: 32px }
+}
+@media (max-width: 430px) {
+    .mast nav { font-size: 13px }
+    .mast .brand img:first-child { width: 28px }
+    .intro .button { padding-inline: 12px }
+    .alerts { min-height: 494px }
+    .mail-paper { padding: 16px }
+    .example:not(.alerts) { padding-inline: 12px }
+    .hint { padding-inline: 4px }
+}
+@media (max-width: 350px) {
+    .mast nav { gap: 10px }
+    .mast .name { width: 97px }
+    .question { padding: 12px }
+    .question button { font-size: 12px; padding-inline: 5px }
+}
+
+.demo-nav { border-block: 1px solid var(--line); padding-block: 8px; margin-bottom: clamp(32px, 5vw, 72px); gap: clamp(22px, 4vw, 64px) }
+.demo-nav a:last-child { color: var(--ember); margin-left: auto; gap: 0 }
+.demo-nav span { margin-left: .27em }
+.demo-nav svg { color: var(--ember); width: 18px; height: 18px }
+.demo-nav a:last-child svg { margin-left: 9px }
+@media (max-width: 680px) {
+    .demo-nav { justify-content: space-between; gap: 6px; font-size: clamp(12px, 3.2vw, 15px); padding-block: 4px }
+    .demo-nav svg, .demo-nav span { display: none }
+    .demo-nav a:last-child { margin-left: 0 }
+}
