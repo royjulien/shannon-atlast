@@ -1,12 +1,11 @@
 # The website
 
-`public/` is the website, as plain files: the home page, and the docs under `docs/`. GitHub Pages puts it online
+`public/` is the website, as plain files: the home page, the feature guide and the docs under `docs/`. GitHub Pages puts it online
 each time something here or in `../docs` changes on `main` (`.github/workflows/website.yml`).
 
 ## The home page
 
-Plain files, written by hand: `public/index.html`, `home.css` and `home.js`. Nothing builds them, and the page can be
-read without the script. Its pictures are in `public/pictures`, and a few come from `../docs/images`, so make the docs
+Edit `public/index.html`, `home.css` and `home.js` directly. The page works without the scripts. Its pictures are in `public/pictures`, and a few come from `../docs/images`, so make the docs
 once before you look at it:
 
     cd site
@@ -14,8 +13,26 @@ once before you look at it:
     npm run docs
     python3 -m http.server -d public
 
-The pictures show the real app, with scripted chats and made-up shops, mail and people. Keep it that way: nothing real
-goes in a picture. A moving picture has a still one next to it, for people who have Reduce Motion on.
+The images use real app captures with scripted chats, shops, mail and people. Keep personal data out of the pictures.
+`workspace.webp` pairs the captured app with an illustrated shop in its browser pane. The mountains, café artwork and decorative backdrop
+are AI-generated. The original storefront is still available through **Play recording**.
+It only plays on request. **Stop** returns to the still.
+
+The shared viewer in `gallery.js` uses the page's `.shot` links in order. Each one needs a direct image link, alt text, `data-title` and
+`data-note`. The `#product-tour` link also opens it. To test, open the tour, try both arrow keys, zoom in,
+press Escape and check that focus returns. With JavaScript off, images open directly and all four workspace
+views stay visible. Keep `public/card.png` and `../brand/social-card.png` in sync for link previews.
+
+## Examples and feature guide
+
+The three examples use `examples.css` and `examples.js`. The accounts and questions are fictional. All state stays
+in memory. Check that edits stay with each project, that both directions of a tab link work in all four layouts
+and that each answer updates the menu bar. Reset each example. Without scripting, the page shows the real captures.
+
+Edit entries directly in `public/features.html`. Each item has a documentation link and searchable terms. It can
+also link to a homepage example or include a screenshot. The screenshot viewer uses the heading and description
+of the same entry. Test the list and `features.html?view=gallery` with category and keyword filters together.
+Check the feature counts on the homepage and in the README after adding or removing entries.
 
 ## The docs
 
