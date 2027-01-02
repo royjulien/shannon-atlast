@@ -116,7 +116,7 @@ struct SearchPalette: View {
         let asking = all.filter { model.status(ofTab: $0) == .needsYou }, rest = all.filter { model.status(ofTab: $0) != .needsYou }
         let sessions = (asking + rest).filter { matches($0.displayTitle, model.project(ofTab: $0)?.name ?? "") }.prefix(text.isEmpty ? 5 : 8).map { tab in
             PaletteItem(id: "s-\(tab.id)", icon: .status(model.status(ofTab: tab)), title: tab.displayTitle, detail: model.project(ofTab: tab)?.name) {
-                if let home = model.windowID(containingTab: tab.id), home != windowID { model.windows?.focusWindow(for: home) }
+                if let home = model.windowID(ofTab: tab.id), home != windowID { model.windows?.bringForward(home) }
                 model.open(tab.id)
             }
         }
@@ -130,7 +130,7 @@ struct SearchPalette: View {
         }
         let written = model.openDrafts.filter { matches($0.words, $0.tab.displayTitle) }.prefix(text.isEmpty ? 3 : 6).map { draft in
             PaletteItem(id: "o-\(draft.pane)", icon: .symbol("pencil.line"), title: Self.line(draft.words), detail: draft.tab.displayTitle) {
-                if let home = model.windowID(containingTab: draft.tab.id), home != windowID { model.windows?.focusWindow(for: home) }
+                if let home = model.windowID(ofTab: draft.tab.id), home != windowID { model.windows?.bringForward(home) }
                 model.open(draft.tab.id)
             }
         }

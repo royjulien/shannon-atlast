@@ -18,7 +18,7 @@ MaxTime == 4
 
 CONSTANTS ByID,     \* a resumed session's file is the one with its id (AISessionMatch.resumed); else found like a new one's
           Rivals,   \* a file begun after another new session started is that one's (OtherAIWatcher.waiting)
-          OpenFiles, \* the file an app has open is its own, and never another's (ProcessInspector.openFiles, OtherAIWatcher.ownFile)
+          OpenFiles, \* the file an app has open is its own, and never another's (MacProcess.openSessions, OtherAIWatcher.ownFile)
           Fallback  \* a new session with no file begun since it started follows one only written to since, for now
 \* (the code now does that only for a session resumed without naming it, `codex resume --last`, not modeled here)
 

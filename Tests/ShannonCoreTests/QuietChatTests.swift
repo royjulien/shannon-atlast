@@ -9,8 +9,8 @@ struct QuietChatTests {
         return QuietChat.rows(c.turns)
     }
 
-    private func you(_ text: String) -> String { #"{"type":"user","message":{"role":"user","content":"\#(text)"}}"# }
-    private func says(_ text: String) -> String { #"{"type":"assistant","message":{"content":[{"type":"text","text":"\#(text)"}]}}"# }
+    private func you(_ text: String) -> String { ChatFile.you(text) }
+    private func says(_ text: String) -> String { ChatFile.claude("m", [ChatFile.says(text)]) }
     private func edits(_ file: String) -> [String] {
         [#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"\#(file)","name":"Edit","input":{"file_path":"/a/\#(file)","old_string":"a","new_string":"b"}}]}}"#,
          #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"\#(file)","content":"ok"}]}}"#]

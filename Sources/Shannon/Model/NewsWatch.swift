@@ -213,7 +213,7 @@ extension AppModel {
     /// You go to a chat, from the circle, the sidebar or a notification.
     func go(toChat chat: UUID) {
         news.went(to: chat)
-        reveal(tabID: chat)
+        reveal( chat)
     }
 
     /// To a profile, from what says how its chats are doing: to the one that needs you or is done, if there is one.
@@ -224,7 +224,7 @@ extension AppModel {
     /// The window comes to you, on what it was on.
     func go(toWindow window: UUID) {
         FrontKeeper.shared.broughtByHand()
-        windows?.focusWindow(for: window)
+        windows?.bringForward( window)
         NSApp.activate()
     }
 

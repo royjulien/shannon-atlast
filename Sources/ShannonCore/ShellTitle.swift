@@ -1,30 +1,27 @@
 import Foundation
 
-/// What a shell-set window title (OSC 0/2) tells us.
+/// What a terminal's title (the one a program sets, with OSC 0 or 2) is worth showing.
 public enum ShellTitle: Equatable, Sendable {
-    /// "user@thismac:path": noise, the cwd already says it.
-    case localPrompt
-    /// "user@server:path": worth showing, the host is the point (ssh).
-    case remote(host: String, path: String)
-    /// Anything else a program chose (vim, htop, claude…).
-    case custom(String)
+    /// Said by this Mac's own shell, `ana@mac:~/shop`: nothing the folder doesn't say.
+    case thisMac
+    /// The same from another computer, over ssh: which one is what matters.
+    case elsewhere(host: String, folder: String)
+    /// A program's own words: vim, htop, an AI.
+    case words(String)
 
-    /// Returns nil for an empty title.
-    public static func classify(_ raw: String, localHostNames: [String]) -> ShellTitle? {
-        let t = raw.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return nil }
-        guard let at = t.firstIndex(of: "@"), let colon = t[at...].firstIndex(of: ":"),
-              !t[..<at].contains(" "), !t[at..<colon].contains(" ") else { return .custom(t) }
-        let host = String(t[t.index(after: at)..<colon])
-        let path = String(t[t.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-        let hostShort = host.components(separatedBy: ".").first ?? host
-        let locals = localHostNames.flatMap { name -> [String] in
-            let short = name.components(separatedBy: ".").first ?? name
-            return [short, short.replacingOccurrences(of: " ", with: "-")]
-        } + ["localhost"]
-        if locals.contains(where: { $0.caseInsensitiveCompare(hostShort) == .orderedSame }) {
-            return .localPrompt
+    /// Nil when it says nothing. `names`: what this Mac is called, in any of its ways ("Ana’s Mac", "Anas-Mac.local").
+    public init?(_ title: String, thisMac names: [String]) {
+        let title = title.trimmingCharacters(in: .whitespaces)
+        if title.isEmpty { return nil }
+        guard let prompt = title.wholeMatch(of: /(?s)[^ @]*@([^ :]+):(.*)/) else { self = .words(title); return }
+        let host = Self.short(String(prompt.1))
+        let isHere = (names + ["localhost"]).map(Self.short).contains { name in
+            [name, name.replacing(" ", with: "-")].contains { $0.caseInsensitiveCompare(host) == .orderedSame }
         }
-        return .remote(host: hostShort, path: path.isEmpty ? "~" : path)
+        let folder = prompt.2.trimmingCharacters(in: .whitespaces)
+        self = isHere ? .thisMac : .elsewhere(host: host, folder: folder.isEmpty ? "~" : folder)
     }
+
+    /// "web1.example.com" is "web1".
+    private static func short(_ host: String) -> String { String(host.prefix { $0 != "." }) }
 }

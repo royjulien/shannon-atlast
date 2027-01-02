@@ -1,6 +1,6 @@
 ---
 name: verify-looks
-description: Model-check that a tab says what really runs in it, now that Shannon looks in the background. Use before and after any change to TerminalSession's poll, look or take, LookGate, ProcessLook, or how ClaudeWatcher and OtherAIWatcher learn which process runs; or when a tab stays "working", keeps an old name, or a closed shell still shows something.
+description: Model-check that a tab says what really runs in it, now that Shannon looks in the background. Use before and after any change to TerminalSession's look, ask or take, LookGate, ProcessLook, or how ClaudeWatcher and OtherAIWatcher learn which process runs; or when a tab stays "working", keeps an old name, or a closed shell still shows something.
 ---
 
 # Verify: what a tab says runs in it

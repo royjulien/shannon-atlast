@@ -87,18 +87,17 @@ Use made-up names in tests: no real people, folders or websites.
 ## Give your build to someone
 
 ```bash
-scripts/beta-dmg.sh
+scripts/bundle.sh --release
+ditto -c -k --keepParent Shannon.app Shannon.zip
 ```
 
-You get a disk image in `dist/`, for Macs with Apple silicon and with Intel. Its name has the version and the word beta. The script runs the tests first and stops if one fails.
+You get `Shannon.zip`, for Macs with the same kind of chip as yours. Close your own Shannon first if you opened it from this folder: the script makes it again.
 
 Apple hasn't checked this one, so macOS stops it the first time. To open it:
 
 1. Drag Shannon to Applications and open it. macOS says it can't check it. Press Done.
 2. Go to **System Settings › Privacy & Security** and scroll down.
 3. Click Open Anyway, and confirm.
-
-The disk image has a note with these steps in it.
 
 `scripts/release.sh` makes the real release: signed, checked by Apple, with the update feed. It needs our certificate and our key, so it only works for us.
 

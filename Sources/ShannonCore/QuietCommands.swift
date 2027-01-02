@@ -100,7 +100,7 @@ public enum CommandLineWords {
                     calls[id] = ClaudeShell(id: id, description: said.isEmpty ? command : said, command: command, startedAt: time)
                 } else if (object["toolUseResult"] as? [String: Any])?["backgroundTaskId"] as? String == task, let id = block["tool_use_id"] as? String, var shell = calls[id] {
                     shell.taskID = task
-                    shell.outputFile = ClaudeUsage.outputFile(in: block["content"])
+                    shell.outputFile = SideWork.outputFile(in: block["content"])
                     if let time { shell.startedAt = time }
                     return shell
                 }

@@ -72,10 +72,10 @@ struct PastChatsTests {
 
     @Test func oneThatStoppedIsOfferedNotStarted() throws {
         var ref = AgentSessionRef(sessionID: "x", title: nil, arguments: ["claude"])
-        #expect(TabRecovery.make(agent: ref, tmux: nil) { _ in false }?.isEnded == false)
+        #expect(TabRecovery(agent: ref, tmux: nil) { _ in false }?.isEnded == false)
         ref.ended = true
         let kept = try JSONDecoder().decode(AgentSessionRef.self, from: JSONEncoder().encode(ref))
-        #expect(TabRecovery.make(agent: kept, tmux: nil) { _ in false }?.isEnded == true)
+        #expect(TabRecovery(agent: kept, tmux: nil) { _ in false }?.isEnded == true)
     }
 }
 

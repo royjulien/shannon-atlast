@@ -12,7 +12,7 @@ enum GitTools {
         // A test copy told of a stand-in never talks to GitHub.
         if let fake = ProcessInfo.processInfo.environment["SHANNON_GH"] { return fake == "none" ? nil : fake }
         #endif
-        return Shell.which("gh")
+        return Shell.path(of: "gh")
     }
 
     private static let environment: [String: String] = {
@@ -68,7 +68,7 @@ enum GitTools {
     }
 
     private static func git(_ args: [String], in folder: String, input: String? = nil, timeout: TimeInterval, extra: [String: String]) -> Output {
-        guard let git = Shell.which("git") else { return Output() }
+        guard let git = Shell.path(of: "git") else { return Output() }
         return run(git, ["-C", folder] + args, in: folder, input: input, timeout: timeout, extra: extra)
     }
 

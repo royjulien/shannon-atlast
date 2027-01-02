@@ -1,5 +1,5 @@
 ------------------------------- MODULE Looks -------------------------------
-(* What a tab says runs in it (TerminalSession.poll, look and take; LookGate, Sources/ShannonCore/LookGate.swift).
+(* What a tab says runs in it (TerminalSession.look, ask and take; LookGate, Sources/ShannonCore/LookGate.swift).
    It's looked at in the background (ProcessLook), so the answer comes back later: the program may have changed since,
    the shell may have ended, another may run in its place.
 

@@ -28,125 +28,108 @@ struct ConversationTests {
         #expect(words(new) == ["one", "two"])
     }
 
-    @Test func groupsATurnIntoPromptWorkAndAnswer() {
-        var c = Conversation()
-        let lines = [
-            #"{"type":"permission-mode","permissionMode":"auto"}"#,
-            #"{"type":"user","timestamp":"2026-10-24T11:33:00.000Z","message":{"role":"user","content":"fix the audience tabs"}}"#,
-            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Let me read the filter code."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm test"}}]}}"#,
-            #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"2239 passed"}]}}"#,
-            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/a/live.tsx","old_string":"a\nb","new_string":"c"}}]}}"#,
-            #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}"#,
-            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Done: **staff** included."}]}}"#,
-            #"{"type":"system","subtype":"turn_duration","durationMs":525754,"timestamp":"2026-10-24T11:42:19.833Z"}"#,
-            // Subagent lines and reminders aren't part of the conversation.
-            #"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent"}]}}"#,
-            #"{"type":"user","message":{"role":"user","content":"<system-reminder>x</system-reminder>"}}"#,
-        ]
-        lines.forEach { c.ingest(line: $0) }
-        #expect(c.permissionMode == "auto")
-        #expect(c.turns.count == 1)
-        let turn = c.turns[0]
-        #expect(turn.kind == .prompt("fix the audience tabs"))
-        #expect(turn.duration == 525.754)
-        #expect(turn.answer == ["Done: **staff** included."])
-        #expect(turn.work.count == 3) // narration, Bash, Edit
-        guard case .tool(let bash) = turn.steps[1], case .tool(let edit) = turn.steps[2] else { Issue.record("no tools"); return }
-        #expect(bash.result == "2239 passed")
-        #expect(edit.removed == 2 && edit.added == 1)
+    private typealias F = ChatFile
+    private func chat(_ lines: String...) -> Conversation {
+        var made = Conversation()
+        lines.forEach { made.ingest(line: $0) }
+        return made
+    }
+
+    @Test("a turn is what you asked, the work, and the answer") func aTurn() throws {
+        let read = chat(
+            F.line("permission-mode", ["permissionMode": "plan"]),
+            F.you("sort the recipes by season", at: 0),
+            F.claude("m1", [F.says("I'll see how they're stored."), F.calls("look", "Bash", ["command": "pytest -q"])]),
+            F.back("look", "31 passed"),
+            F.claude("m2", [F.calls("fix", "Edit", ["file_path": "/kitchen/recipes.py", "old_string": "by_name\nby_date", "new_string": "by_season"])]),
+            F.back("fix"),
+            F.claude("m3", [F.says("They're in order: **soups** come first in winter.")], ends: true),
+            F.system("turn_duration", at: 96.5, ["durationMs": 96_500]),
+            // Not said in this chat: an agent's own line, and a reminder from Claude Code.
+            F.claude("m4", [F.says("from an agent")], ["isSidechain": true]),
+            F.you("<system-reminder>keep it short</system-reminder>"))
+        #expect(read.permissionMode == "plan" && read.turns.count == 1)
+        let turn = try #require(read.turns.first)
+        #expect(turn.kind == .prompt("sort the recipes by season") && turn.duration == 96.5)
+        #expect(turn.work.count == 3 && turn.answer == ["They're in order: **soups** come first in winter."])
         #expect(turn.workSummary == "Ran the tests, changed 1 file")
+        let calls = turn.steps.compactMap { if case .tool(let call) = $0 { call } else { nil } }
+        #expect(calls.map(\.id) == ["look", "fix"] && calls[0].result == "31 passed" && calls[1].removed == 2 && calls[1].added == 1)
     }
 
-    @Test func whatClaudeWroteBeforeAskingStays() {
-        var c = Conversation()
-        c.ingest(line: #"{"type":"user","message":{"role":"user","content":"enter the sales"}}"#)
-        c.ingest(line: #"{"type":"assistant","message":{"content":[{"type":"text","text":"Here is what I will enter."},{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Which store?","options":[{"label":"A"},{"label":"B"}]},{"question":"Which day?","options":[{"label":"Monday"}]}]}}]}}"#)
-        #expect(c.turns[0].asked == [.init(id: "q1", text: ["Here is what I will enter."], answers: [])])
-        c.ingest(line: #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Your questions have been answered: \"Which store?\"=\"A\", \"Which day?\"=\"Monday\". Read the answers carefully."}]}}"#)
-        c.ingest(line: #"{"type":"assistant","message":{"content":[{"type":"text","text":"Entered."}]}}"#)
-        #expect(c.turns[0].asked[0].answers == [.init(question: "Which store?", answer: "A"), .init(question: "Which day?", answer: "Monday")])
-        #expect(c.turns[0].answer == ["Entered."])
+    @Test("what Claude wrote before a question stays with it") func beforeAQuestion() {
+        let questions: [[String: Any]] = [["question": "Which oven?", "options": [["label": "Gas"], ["label": "Wood"]]], ["question": "How many?", "options": [["label": "Six"]]]]
+        var read = chat(F.you("plan the dinner"),
+                        F.claude("m1", [F.says("Two things to settle first."), F.calls("ask", "AskUserQuestion", ["questions": questions])]))
+        #expect(read.turns[0].asked == [.init(id: "ask", text: ["Two things to settle first."], answers: [])])
+        read.ingest(line: F.back("ask", #"Your questions have been answered: "Which oven?"="Wood", "How many?"="Six". Go on with these."#))
+        read.ingest(line: F.claude("m2", [F.says("Six pizzas, then.")], ends: true))
+        #expect(read.turns[0].asked[0].answers == [.init(question: "Which oven?", answer: "Wood"), .init(question: "How many?", answer: "Six")])
+        #expect(read.turns[0].answer == ["Six pizzas, then."])
     }
 
-    @Test func imagesKeepWhereTheyCameFrom() {
-        var c = Conversation()
-        [
-            #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Image #1] look"},{"type":"image","source":{}}]}}"#,
-            #"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"[Image: source: /tmp/a b.png]"}]}}"#,
-            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"#,
-            #"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":[{"type":"text","text":"[Image #2] and this"},{"type":"image"}]}}"#,
-            #"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"[Image: source: /tmp/c.png]"}]}}"#,
-        ].forEach { c.ingest(line: $0) }
-        #expect(c.turns.count == 1)
-        #expect(c.turns[0].images == 1)
-        #expect(c.turns[0].imagePaths == ["/tmp/a b.png"])
-        #expect(c.turns[0].steps.last == .message("[Image #2] and this", images: ["/tmp/c.png"]))
+    @Test("a picture's file is known from the line after it") func picturesFiles() {
+        func file(_ path: String) -> String { F.line("user", ["isMeta": true, "message": ["content": [F.says("[Image: source: \(path)]")]]]) }
+        let read = chat(
+            F.line("user", ["message": ["content": [F.says("[Image #1] the menu"), ["type": "image", "source": [:] as [String: Any]]]]]), file("/menus/first draft.png"),
+            F.claude("m1", [F.calls("list", "Bash", ["command": "ls /menus"])]),
+            F.line("attachment", ["attachment": ["type": "queued_command", "commandMode": "prompt", "prompt": [F.says("[Image #2] with prices"), ["type": "image"]]] as [String: Any]]),
+            file("/menus/prices.png"))
+        #expect(read.turns.count == 1 && read.turns[0].images == 1 && read.turns[0].imagePaths == ["/menus/first draft.png"])
+        #expect(read.turns[0].steps.last == .message("[Image #2] with prices", images: ["/menus/prices.png"]))
     }
 
-    @Test func editsShowClaudesPatchWithLineNumbers() {
-        var c = Conversation()
-        let lines = [
-            #"{"type":"user","message":{"role":"user","content":"rewrite it"}}"#,
-            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"w1","name":"Write","input":{"file_path":"/a/r.tsx","content":"a\nB\nc\nd\n"}}]}}"#,
-            #"{"type":"user","toolUseResult":{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":2,"newStart":1,"newLines":3,"lines":[" a","-b","+B","+c"]},{"oldStart":9,"oldLines":1,"newStart":10,"newLines":1,"lines":[" d"]}]},"message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"ok"}]}}"#,
-        ]
-        lines.forEach { c.ingest(line: $0) }
-        guard case .tool(let write) = c.turns[0].steps[0] else { Issue.record("no tool"); return }
-        // Not four new lines: one changed, one added, with context.
-        #expect(write.added == 2 && write.removed == 1)
-        typealias L = Conversation.DiffLine
-        #expect(write.diff == [L(kind: .context, text: "a", number: 1), L(kind: .removed, text: "b", number: 2),
-                               L(kind: .added, text: "B", number: 2), L(kind: .added, text: "c", number: 3),
-                               L(kind: .gap, text: ""), L(kind: .context, text: "d", number: 10)])
+    @Test("a rewritten file shows what changed in it, with its lines' numbers") func rewrittenFile() throws {
+        let patch: [[String: Any]] = [["oldStart": 4, "oldLines": 2, "newStart": 4, "newLines": 3, "lines": [" flour", "-salt", "+sea salt", "+yeast"]],
+                                      ["oldStart": 20, "oldLines": 1, "newStart": 21, "newLines": 1, "lines": [" bake"]]]
+        let read = chat(F.you("better bread"),
+                        F.claude("m1", [F.calls("w", "Write", ["file_path": "/kitchen/bread.md", "content": "flour\nsea salt\nyeast\nbake\n"])]),
+                        F.back("w", "ok", ["type": "update", "structuredPatch": patch]))
+        guard case .tool(let call)? = read.turns.first?.steps.first else { Issue.record("its call isn't there"); return }
+        #expect(call.added == 2 && call.removed == 1)
+        #expect(call.diff.map(\.kind) == [.context, .removed, .added, .added, .gap, .context])
+        #expect(call.diff.map(\.text) == ["flour", "salt", "sea salt", "yeast", "", "bake"])
+        #expect(call.diff.map(\.number) == [4, 5, 5, 6, nil, 21])
     }
 
-    @Test func aNewFileIsNumberedFromOne() {
-        let call = Conversation.toolCall(id: "w", name: "Write", input: ["file_path": "/a/n.txt", "content": "x\ny\n"])
-        #expect(call.added == 2)
-        #expect(call.diff.map(\.number) == [1, 2])
+    @Test("a new file is numbered from one") func newFile() {
+        let call = Conversation.toolCall(id: "w", name: "Write", input: ["file_path": "/kitchen/list.txt", "content": "eggs\nmilk\n"])
+        #expect(call.added == 2 && call.diff.map(\.number) == [1, 2])
     }
 
-    @Test func slashCommandsNotificationsAndCompaction() {
-        var c = Conversation()
-        let lines = [
-            #"{"type":"user","message":{"role":"user","content":"<command-name>/effort</command-name>\n<command-args>high</command-args>"}}"#,
-            #"{"type":"user","message":{"role":"user","content":"<local-command-stdout>Set effort to high</local-command-stdout>"}}"#,
-            #"{"type":"user","message":{"content":"<task-notification>\n<tool-use-id>t9</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Map\" finished</summary>\n</task-notification>"}}"#,
-            #"{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}"#,
-            #"{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued…"}}"#,
-        ]
-        lines.forEach { c.ingest(line: $0) }
-        #expect(c.turns.map(\.kind) == [.prompt("/effort high"), .notice("Agent \"Map\" finished"), .compacted])
-        // A paste (all Shannon sends) is still a prompt.
-        c.ingest(line: #"{"type":"user","message":{"role":"user","content":"\n\n<pasted_content id=\"055f\">\nI ran this and it failed\n</pasted_content id=\"055f\">"}}"#)
-        #expect(c.turns.last?.kind == .prompt("I ran this and it failed"))
-        var u = ClaudeUsage()
-        u.ingest(line: #"{"type":"user","message":{"role":"user","content":"<pasted_content id=\"1\">go</pasted_content id=\"1\">"}}"#)
-        #expect(u.prompts == 1)
+    @Test("commands, news and a chat summed up are turns of their own") func otherTurns() {
+        var read = chat(
+            F.you("<command-name>/effort</command-name>\n<command-args>low</command-args>"),
+            F.you("<local-command-stdout>Set effort to low</local-command-stdout>"),
+            F.you(F.news(call: "a7", status: "completed", "<summary>Agent \"Taste\" finished</summary>")),
+            F.system("compact_boundary", ["content": "Conversation compacted"]),
+            F.you("This session is being continued…", ["isCompactSummary": true]))
+        #expect(read.turns.map(\.kind) == [.prompt("/effort low"), .notice("Agent \"Taste\" finished"), .compacted])
+        // Something pasted, as all Shannon sends, is still what you said.
+        let pasted = F.you("\n\n<pasted_content id=\"c41\">\nthe oven won't light\n</pasted_content id=\"c41\">")
+        read.ingest(line: pasted)
+        #expect(read.turns.last?.kind == .prompt("the oven won't light"))
+        var usage = ClaudeUsage()
+        usage.ingest(line: pasted)
+        #expect(usage.prompts == 1)
     }
 
-    /// What the terminal shows beside the conversation: commands' results, notices, a connection lost.
-    @Test func whatTheAppSaidIsThereToo() {
-        var c = Conversation()
-        func note(_ i: Int) -> [String] { c.turns[i].notes.map { ($0.isError ? "! " : "") + $0.text } }
-        [
-            #"{"type":"user","message":{"role":"user","content":"<command-name>/effort</command-name>\n<command-args>high</command-args>"}}"#,
-            #"{"type":"user","message":{"role":"user","content":"<local-command-stdout>\u001b[1mSet effort to high\u001b[22m</local-command-stdout>"}}"#,
-            #"{"type":"user","message":{"role":"user","content":"<bash-input>ls</bash-input>"}}"#,
-            #"{"type":"user","message":{"role":"user","content":"<bash-stdout>a.txt\nb.txt</bash-stdout><bash-stderr>oops</bash-stderr>"}}"#,
-            #"{"type":"system","subtype":"local_command","content":"<command-name>/focus</command-name>"}"#,
-            #"{"type":"system","subtype":"local_command","content":"<local-command-stdout>Focus view enabled</local-command-stdout>"}"#,
-            #"{"type":"user","message":{"role":"user","content":"go on"}}"#,
-            #"{"type":"system","subtype":"informational","level":"warning","content":"Limit almost reached"}"#,
-            #"{"type":"system","subtype":"api_error","retryAttempt":1,"maxRetries":10}"#,
-            #"{"type":"system","subtype":"api_error","retryAttempt":2,"maxRetries":10}"#,
-        ].forEach { c.ingest(line: $0) }
-        #expect(c.turns.map(\.kind) == [.prompt("/effort high"), .prompt("! ls"), .prompt("go on")])
-        #expect(note(0) == ["Set effort to high"] && note(1) == ["a.txt\nb.txt", "! oops"])
-        #expect(note(2) == ["Limit almost reached", "! Claude can’t be reached. Trying again (try 2 of 10)"])
-        // Reached again: the answer takes the place of the wait, and the notice doesn't cut the answer off.
-        c.ingest(line: #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}"#)
-        #expect(note(2) == ["Limit almost reached"] && c.turns[2].answer == ["Done."])
+    @Test("what the app said beside the chat shows in it") func whatTheAppSaid() {
+        func lost(_ times: Int) -> String { F.system("api_error", ["retryAttempt": times, "maxRetries": 8]) }
+        var read = chat(
+            F.you("<command-name>/effort</command-name>\n<command-args>low</command-args>"),
+            F.you("<local-command-stdout>\u{1B}[1mSet effort to low\u{1B}[22m</local-command-stdout>"),
+            F.you("<bash-input>ls pantry</bash-input>"),
+            F.you("<bash-stdout>rice\nbeans</bash-stdout><bash-stderr>no jam</bash-stderr>"),
+            F.system("local_command", ["content": "<command-name>/focus</command-name>"]), F.printed("Focus view enabled"),
+            F.you("carry on"), F.system("informational", ["level": "warning", "content": "Nearly at your limit"]), lost(1), lost(2))
+        func notes(_ turn: Int) -> [String] { read.turns[turn].notes.map { ($0.isError ? "! " : "") + $0.text } }
+        #expect(read.turns.map(\.kind) == [.prompt("/effort low"), .prompt("! ls pantry"), .prompt("carry on")])
+        #expect(notes(0) == ["Set effort to low"] && notes(1) == ["rice\nbeans", "! no jam"])
+        #expect(notes(2) == ["Nearly at your limit", "! Claude can’t be reached. Trying again (try 2 of 8)"])
+        // Back again: the answer takes the place of the wait, and the notice doesn't cut it off.
+        read.ingest(line: F.claude("m1", [F.says("Soup it is.")], ends: true))
+        #expect(notes(2) == ["Nearly at your limit"] && read.turns[2].answer == ["Soup it is."])
     }
 
     /// One of the lines Claude Code writes when an agent ends: its report, addressed to Claude.

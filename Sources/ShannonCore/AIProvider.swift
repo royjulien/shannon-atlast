@@ -150,7 +150,7 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable, Identifiable {
         case .google:
             if let model { words += ["-m", model] }
         }
-        return words.map(AgentSessionRef.shellQuote).joined(separator: " ")
+        return words.map(ShellWord.quoted).joined(separator: " ")
     }
 
     /// What a first message goes after: alone, Gemini would answer it and quit, and Antigravity refuses it.

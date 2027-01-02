@@ -99,7 +99,7 @@ final class ProfilePeek {
     }
 
     private var mayOpen: Bool {
-        guard isInShannon, model?.currentDrag == nil, model?.projectDrag == nil else { return false }
+        guard isInShannon, model?.dragging.thing == nil, model?.projectDrag == nil else { return false }
         #if DEBUG
         if DebugUI.shared.pointer != nil { return true }
         #endif

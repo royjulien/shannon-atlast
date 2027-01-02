@@ -22,7 +22,7 @@ extension AppModel {
     func editorState(_ paneID: UUID) -> FileEditorState? { fileEditors[paneID]?.state }
 
     var editorFont: NSFont {
-        NSFont(descriptor: sessions.profile.font.fontDescriptor, size: sessions.fontSize) ?? sessions.profile.font
+        sessions.look.font(size: sessions.fontSize)
     }
 
     /// What a click on a file link does; the others are in its menu (right-click), and "edit" by the
@@ -268,7 +268,7 @@ extension AppModel {
 
     /// A new name for a session; empty gives back the one it makes itself.
     func askName(of tab: TerminalTab) {
-        let window = windowID(containingTab: tab.id).flatMap(nsWindow)
+        let window = windowID(ofTab: tab.id).flatMap(nsWindow)
         Task {
             guard let name = await Dialogs.shared.prompt("Rename session", "Leave it empty for the name it gives itself.",
                                                          initial: tab.customTitle ?? tab.displayTitle, action: "Rename", in: window) else { return }

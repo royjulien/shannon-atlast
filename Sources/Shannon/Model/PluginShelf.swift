@@ -103,7 +103,7 @@ final class PluginShelf {
         change(plugin.id, ["plugin", "install", plugin.id, "--json"], failed: { why in
             // Only when it waits for your approval; anything else is said here.
             if why.contains("-y") || why.lowercased().contains("confirm") || why.lowercased().contains("approve") {
-                needsYou("claude plugin install " + AgentSessionRef.shellQuote(plugin.id))
+                needsYou("claude plugin install " + ShellWord.quoted(plugin.id))
             } else {
                 PluginShelf.shared.problem = "Couldn’t add \(Self.displayName(plugin.name)): \(why)"
             }

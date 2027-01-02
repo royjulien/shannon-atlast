@@ -66,7 +66,7 @@ struct PaneHeader: View {
     /// A chat's project; a terminal's folder, unless its name says it.
     private func about(_ tab: TerminalTab, title: String, claude: Bool) -> String? {
         if claude || tab.pane(paneID)?.filePath != nil { return model.project(ofTab: tab)?.name }
-        guard let folder = tab.pane(paneID)?.cwd, !title.contains(TerminalSession.prettyFolder(folder)) else { return nil }
+        guard let folder = tab.pane(paneID)?.cwd, !title.contains(LoginShell.folderName(folder)) else { return nil }
         return Folder.short(folder)
     }
 
@@ -83,7 +83,7 @@ struct PaneHeader: View {
         Button("Rename…") { model.askName(of: tab) }
         Button(tab.important == true ? "Unpin" : "Pin to the Top of Its Project") { model.setImportant(tab.id, tab.important != true) }
         Menu("Browser Profile") { SessionProfileChoices(tab: tab, model: model) }
-        Button("Open in a New Window") { model.moveTabToNewWindow(tab.id) }.disabled((model.window(windowID)?.tabs.count ?? 0) < 2)
+        Button("Open in a New Window") { model.openInNewWindow(.tab(tab.id)) }.disabled((model.window(windowID)?.tabs.count ?? 0) < 2)
         Divider()
         if tab.isSplit { Button("Close Pane") { model.requestClosePane(paneID) } }
         Button("Close Session") { model.requestCloseTab(tab.id) }

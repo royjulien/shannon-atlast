@@ -3,22 +3,21 @@ import SwiftUI
 import AtlastKit
 import ShannonCore
 
-/// Hosts the active tab's terminal views, one per pane. The views themselves live
-/// in the SessionRegistry; this container only reparents and lays them out, so
-/// shells and scrollback survive tab switches and moves between windows.
+/// The panes of the chat you're on, side by side or one over another. Their terminals belong to `Terminals`: they're
+/// only put here to be seen, and go on as they were when you're on another chat or the chat is in another window.
 struct TerminalContainer: NSViewRepresentable {
-    let tab: TerminalTab?
     let model: AppModel
+    let tab: TerminalTab?
 
-    func makeNSView(context: Context) -> ContainerView { ContainerView() }
+    func makeNSView(context _: Context) -> ContainerView { .init() }
 
-    func updateNSView(_ container: ContainerView, context: Context) {
-        container.marginColor = model.sessions.profile.background
+    func updateNSView(_ container: ContainerView, context _: Context) {
+        container.behind = model.sessions.look.background
         guard let tab else { container.show(nil); return }
         let views = Dictionary(uniqueKeysWithValues: tab.panes.map { pane in
             (pane.id, model.sessions.session(for: pane.id, cwd: pane.cwd).view as NSView)
         })
-        let tabID = tab.id, windowID = model.windowID(containingTab: tab.id)
+        let tabID = tab.id, windowID = model.windowID(ofTab: tab.id)
         container.onRatio = { [weak model] path, ratio in model?.setPaneRatio(ratio, at: path, inTab: tabID) }
         container.makeHeader = { paneID in NSHostingView(rootView: PaneHeader(paneID: paneID, model: model)) }
         container.makeAgentStrip = { paneID in NSHostingView(rootView: AgentStrip(paneID: paneID, model: model)) }
@@ -72,14 +71,13 @@ struct TerminalContainer: NSViewRepresentable {
         private var readers: [UUID: NSView] = [:]
         var makeReader: ((UUID) -> NSView)?
 
-        /// Breathing room around each pane's grid, painted in the profile background.
+        /// Around a terminal's letters, in the color behind them.
         static let margin = NSEdgeInsets(top: 4, left: 6, bottom: 2, right: 2)
         /// Space between panes; the whole gap is the divider's grab area.
         static let divider = 5.0
 
-        var marginColor: NSColor = .textBackgroundColor {
-            didSet { if marginColor != oldValue { needsDisplay = true } }
-        }
+        /// The color behind the terminals.
+        var behind = NSColor.textBackgroundColor { didSet { needsDisplay = needsDisplay || behind != oldValue } }
 
         override var isFlipped: Bool { true }
 
@@ -133,7 +131,7 @@ struct TerminalContainer: NSViewRepresentable {
         /// are not painted twice, then draws a hairline down each gap. The pane you're in
         /// is marked by its header; nothing is drawn over a terminal.
         override func draw(_ dirtyRect: NSRect) {
-            marginColor.setFill()
+            behind.setFill()
             let path = NSBezierPath(rect: bounds)
             paneLayout.panes.forEach { p in
                 let frame = NSRect(p.frame)
@@ -141,7 +139,7 @@ struct TerminalContainer: NSViewRepresentable {
             }
             path.windingRule = .evenOdd
             path.fill()
-            marginColor.setFill()
+            behind.setFill()
             paneLayout.dividers.forEach { NSRect($0.frame).fill() }
             for d in paneLayout.dividers {
                 let f = NSRect(d.frame)
@@ -248,11 +246,11 @@ struct TerminalContainer: NSViewRepresentable {
                 }
                 return
             }
-            guard let target = content.views[content.focused] else { return }
-            // Defer until the view is in a window (first show happens mid-layout).
-            DispatchQueue.main.async { [weak self, weak target] in
-                guard let self, let target, target.superview === self, self.window?.firstResponder !== target else { return }
-                self.window?.makeFirstResponder(target)
+            guard let terminal = content.views[content.focused] else { return }
+            // In a moment: the first time, this is still being put in its window.
+            Task { @MainActor [weak self, weak terminal] in
+                guard let self, let window, let terminal, terminal.superview === self, window.firstResponder !== terminal else { return }
+                window.makeFirstResponder(terminal)
             }
         }
 

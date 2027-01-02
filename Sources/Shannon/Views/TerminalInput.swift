@@ -308,7 +308,7 @@ final class BlockCursorTextView: CoverableTextView {
 
     override func keyDown(with event: NSEvent) {
         if let target = keyTarget as? ShannonTerminalView, !event.modifierFlags.contains(.command) {
-            target.sendKey(event)
+            target.type(event)
             return
         }
         let mods = event.modifierFlags.intersection([.shift, .option, .command, .control])

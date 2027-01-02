@@ -4,9 +4,9 @@ import ShannonCore
 import AtlastKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, WindowManaging {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let model = AppModel()
-    private var controllers: [UUID: WindowController] = [:]
+    private lazy var windows = OpenWindows(model: model)
     private(set) var isTerminating = false
     private var keyWatch: Any?
     /// The Mac switching light/dark: terminals follow when you haven't picked a mode.
@@ -29,8 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         MainActor.assumeIsolated {
             if sender > 1, sender != getpid() {
                 // `open` is usually gone before its link gets here; then the chats themselves say which.
-                let pane = model.sessions.pane(ofProcess: sender) ?? (ProcessInspector.parent(of: sender) == nil ? model.likelyOpener(of: url, sender: sender) : nil)
-                DebugLog.write("link \(url.host() ?? "") from \(sender)\(ProcessInspector.parent(of: sender) == nil ? " (gone)" : ""): chat \(pane.map { String($0.uuidString.prefix(4)) } ?? "none")")
+                let gone = MacProcess(sender).parent == nil
+                let pane = model.sessions.pane(ofProcess: sender) ?? (gone ? model.likelyOpener(of: url, sender: sender) : nil)
+                DebugLog.write("link \(url.host() ?? "") from \(sender)\(gone ? " (gone)" : ""): chat \(pane.map { String($0.uuidString.prefix(4)) } ?? "none")")
                 if let pane, openForChat(url, pane) {
                     FrontKeeper.shared.pageFromChat()
                     return
@@ -82,8 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             DispatchQueue.main.async { self?.model.sessions.applyMode() }
         }
         HangRecorder.shared.start()
-        model.windows = self
-        model.notifier = Notifier(model: model)
+        model.windows = windows
+        _ = model.notifier // there from the start: a notification you click can be what opens Shannon
         model.news.start(model)
         MenuBarCircle.shared.start(model)
         NSApp.mainMenu = MainMenu.build(target: self)
@@ -141,8 +142,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // of the app you had gone back to, and so did a start in the background.
     }
 
-    /// Coming back to the app counts as seeing the front tab of the key window.
-    func applicationDidBecomeActive(_ notification: Notification) {
+    /// Back from another app: the chat in front of you is one you've seen.
+    func applicationDidBecomeActive(_: Notification) {
         if let id = keyWindowID { model.seen(windowID: id, reason: "app activated") }
     }
 
@@ -151,11 +152,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { DebugLog.write("phone: iCloud can wake this Mac") }
     func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { DebugLog.write("phone: iCloud can't wake this Mac: \(error.localizedDescription)") }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    /// With no window it stays, in the Dock; a click there opens one.
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows any: Bool) -> Bool {
         FrontKeeper.shared.broughtByHand()
-        if !flag { model.newWindow() }
+        if !any { model.newWindow() }
         return true
     }
 
@@ -255,53 +256,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    // MARK: - WindowManaging
-
-    func openWindow(for windowID: UUID) {
-        if let c = controllers[windowID] { c.showWindow(nil); return }
-        let c = WindowController(windowID: windowID, model: model)
-        controllers[windowID] = c
-        c.showWindow(nil)
-        c.window?.makeKeyAndOrderFront(nil)
-    }
-
-    func isOpen(_ windowID: UUID) -> Bool { controllers[windowID]?.window?.isVisible == true }
-
-    func openBehind(_ windowID: UUID) {
-        let c = controllers[windowID] ?? WindowController(windowID: windowID, model: model)
-        controllers[windowID] = c
-        c.window?.orderBack(nil)
-    }
-
-    func closeWindow(for windowID: UUID) {
-        guard let c = controllers[windowID] else { return }
-        c.closingProgrammatically = true
-        c.close()
-    }
-
-    func focusWindow(for windowID: UUID) {
-        guard let window = controllers[windowID]?.window else { return openWindow(for: windowID) }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    func moveWindow(for windowID: UUID, to frame: WindowFrame) {
-        controllers[windowID]?.window?.setFrame(
-            NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height), display: true, animate: true)
-    }
-
-    func controllerDidClose(_ controller: WindowController) {
-        controllers[controller.windowID] = nil
-    }
-
-    // MARK: - Menu actions (target the key window's layout)
+    // MARK: - The menus, on the window you're in
 
     @objc func toggleQuitWarning(_ sender: Any?) { QuitWatch.warns.toggle() }
 
     private var keyWindowID: UUID? {
-        (NSApp.keyWindow as? TerminalWindow)?.windowID
-            ?? (NSApp.mainWindow as? TerminalWindow)?.windowID
-            ?? NSApp.orderedWindows.lazy.compactMap { $0 as? TerminalWindow }.first?.windowID
+        // Settings or a page's pop-up can have the keyboard: then the window behind it.
+        ([NSApp.keyWindow, NSApp.mainWindow] + NSApp.orderedWindows).lazy.compactMap { ($0 as? TerminalWindow)?.windowID }.first
     }
 
     /// The key window's browser while it's what you're using: ⌘W, ⌘1–9, ⌘[ ⌘] and zoom act on the page.
@@ -403,7 +364,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func newSession(_ sender: Any?) { model.newSession(in: keyWindowID ?? model.emptyWindow()) }
 
     @objc func newTab(_ sender: Any?) {
-        if let id = keyWindowID { model.newTab(in: id) } else { model.newWindow() }
+        guard let id = keyWindowID else { model.newWindow(); return }
+        model.newTab(in: id)
     }
 
     @objc func newWindow(_ sender: Any?) {
@@ -411,11 +373,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.newWindow(cwd: cwd)
     }
 
-    @objc func reopenClosedWindow(_ sender: Any?) { model.reopenClosedWindow() }
-
-    @objc func resumeAllSessions(_ sender: Any?) { model.resumeAll() }
-
     @objc func toggleResumeOnLaunch(_ sender: Any?) { model.resumeOnLaunch.toggle() }
+    @objc func resumeAllSessions(_ sender: Any?) { model.resumeAll() }
+    @objc func reopenClosedWindow(_ sender: Any?) { model.reopenClosedWindow() }
 
     static let repoURL = URL(string: "https://github.com/royjulien/shannon-atlast")!
 
@@ -428,28 +388,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc func showAbout(_ sender: Any?) {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let credits = NSMutableAttributedString()
-        let body: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-        let center = NSMutableParagraphStyle()
-        center.alignment = .center
-        credits.append(NSAttributedString(string: "By Julien Roy\n\n", attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor,
-        ]))
-        credits.append(NSAttributedString(string: "Your Claude sessions and your browser, in one window.\n\n", attributes: body))
-        credits.append(NSAttributedString(string: "github.com/royjulien/shannon-atlast", attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .link: Self.repoURL,
-        ]))
-        credits.addAttribute(.paragraphStyle, value: center, range: NSRange(location: 0, length: credits.length))
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Shannon",
-            .applicationVersion: info["CFBundleShortVersionString"] as? String ?? "dev",
-            .version: "Build " + (info["CFBundleVersion"] as? String ?? "dev"),
-            .credits: credits,
-        ])
+        let line = NSMutableParagraphStyle()
+        line.alignment = .center
+        var words = AttributeContainer([.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: line])
+        let site = AttributedString("github.com/royjulien/shannon-atlast", attributes: words.merging(AttributeContainer([.link: Self.repoURL])))
+        let about = AttributedString("Your Claude sessions and your browser, in one window.\n\n", attributes: words)
+        words.merge(AttributeContainer([.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor]))
+        let shown = Bundle.main.infoDictionary ?? [:]
+        func version(_ key: String) -> String { shown[key] as? String ?? "dev" }
         NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: NSAttributedString(AttributedString("By Julien Roy\n\n", attributes: words) + about + site),
+            .applicationName: "Shannon", .applicationVersion: version("CFBundleShortVersionString"), .version: "Build " + version("CFBundleVersion"),
+        ])
     }
 
     /// ⌘, opens Settings where you left them, and closes them again, as their button does.
@@ -481,15 +432,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     @objc func importFromTerminal(_ sender: Any?) {
-        let id = keyWindowID ?? model.emptyWindow()
-        let window = model.nsWindow(id)
+        let window = keyWindowID ?? model.emptyWindow()
+        func tell(_ title: String, _ text: String) { Task { await Dialogs.shared.tell(title, text, in: model.nsWindow(window)) } }
         do {
-            let found = try TerminalAppImport.scan()
-            if found.isEmpty { Task { await Dialogs.shared.tell("No tabs in Terminal.app", "Open the ones you want there first, then try again.", in: window) } }
-            else { model.importing = (found, id) }
-        } catch {
-            Task { await Dialogs.shared.tell("Couldn’t read Terminal.app’s tabs", error.localizedDescription, in: window) }
-        }
+            let tabs = try TerminalApp.tabs()
+            if tabs.isEmpty { tell("No tabs in Terminal.app", "Open the ones you want there first, then try again.") } else { model.importing = (tabs, window) }
+        } catch { tell("Couldn’t read Terminal.app’s tabs", error.localizedDescription) }
     }
 
     /// A command for the session under Library, Scheduled and the like shows it first, so you see what it did.
@@ -550,16 +498,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func shiftTabLeft(_ sender: Any?) { showSession(); shiftActive(-1) }
     @objc func shiftTabRight(_ sender: Any?) { showSession(); shiftActive(1) }
 
-    private func shiftActive(_ direction: Int) {
-        guard let wid = keyWindowID, let t = activeTabID else { return }
-        var moved = false
-        model.update(wid) { moved = $0.shift(tab: t, by: direction) }
-        if !moved { NSSound.beep() } // at the group's edge
+    /// Beeps at the group's edge, where it can't go further.
+    private func shiftActive(_ step: Int) {
+        guard let tab = activeTabID else { return }
+        model.change(.tab(tab)) { if !$0.nudge(tab: tab, by: step) { NSSound.beep() } }
     }
 
     @objc func moveTabToNewWindow(_ sender: Any?) {
         showSession()
-        if let t = activeTabID { model.moveTabToNewWindow(t) }
+        if let t = activeTabID { model.openInNewWindow(.tab(t)) }
     }
 
     @objc func selectNextTab(_ sender: Any?) { selectTab(by: 1) }
@@ -590,15 +537,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.sessions.setFontSize(step.map { model.sessions.fontSize + $0 })
     }
 
-    @objc func toggleSidebar(_ sender: Any?) {
-        if let id = keyWindowID { model.toggleSidebar(id) }
-    }
+    @objc func toggleSidebar(_ sender: Any?) { keyWindowID.map(model.toggleSidebar) }
 
     @objc func clearScrollback(_ sender: Any?) {
         showSession()
-        guard let t = activeTab, let s = model.sessions.existing(t.focusedPaneID) else { return }
-        s.view.clear()
-        s.view.send(txt: "\u{0C}") // ^L: let the shell redraw its prompt
+        guard let screen = (activeTab?.focusedPaneID).flatMap(model.sessions.existing)?.view else { return }
+        screen.clear()
+        screen.send(txt: "\u{0C}") // what ^L types: the shell writes its prompt again
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -662,12 +607,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(toggleQuitWarning(_:)):
             item.state = QuitWatch.warns ? .on : .off
             return true
-        case #selector(removeActiveTabFromGroup(_:)), #selector(toggleActiveGroup(_:)):
-            return tab?.groupID != nil
-        case #selector(moveTabToNewWindow(_:)):
-            return (wid.flatMap { model.window($0)?.tabs.count } ?? 0) > 1
-        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)), #selector(selectTabByNumber(_:)):
+        case #selector(selectTabByNumber(_:)), #selector(selectPreviousTab(_:)), #selector(selectNextTab(_:)):
             return wid != nil
+        case #selector(toggleActiveGroup(_:)), #selector(removeActiveTabFromGroup(_:)):
+            return tab?.groupID != nil
+        case #selector(moveTabToNewWindow(_:)): // alone in its window, it has one
+            return wid.flatMap(model.window).map { $0.tabs.count > 1 } == true
         default:
             return true
         }

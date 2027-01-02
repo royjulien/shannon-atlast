@@ -1,116 +1,98 @@
 import Foundation
 
-/// The pane a tmux client is showing, from `tmux list-clients` (the row for that client's tty).
-public struct TmuxPane: Equatable, Sendable {
-    public var session: String
-    public var paneID: String
-    /// The pane's own process (usually a shell, or `zsh -c …` for a command pane).
-    public var panePID: Int32
-    /// What the program in the pane set as its title (Claude's "✳ Fix the bug").
-    public var title: String
-
-    public init(session: String, paneID: String, panePID: Int32, title: String) {
-        self.session = session; self.paneID = paneID; self.panePID = panePID; self.title = title
-    }
-
-    /// Fields for `list-clients -F`, tab-separated, one line per client; parsed by `parse`.
-    /// Not `display-message -c <tty>`: without `-t` its formats describe tmux's most
-    /// recently active client, whichever tty is named, so every tab saw the same pane.
-    public static let format = "#{client_tty}\t#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}"
-
-    /// The pane shown by the client on `clientTTY` (e.g. "/dev/ttys012").
-    public static func parse(_ output: String, clientTTY: String) -> TmuxPane? {
-        for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
-            let f = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 4, f[0] == clientTTY else { continue }
-            guard !f[1].isEmpty, let pid = Int32(f[3]), pid > 0 else { return nil }
-            return TmuxPane(session: f[1], paneID: f[2], panePID: pid, title: f.count > 4 ? f[4] : "")
-        }
-        return nil
-    }
-}
-
-/// A tmux session a tab was attached to, persisted with the layout so the tab can
-/// get back into it after the app restarts (re-attach if the server still has it,
-/// otherwise recreate it and resume the Claude session that ran inside).
+/// A tmux session a terminal is in, and which tmux server has it. Saved, to get back into it.
 public struct TmuxSessionRef: Codable, Hashable, Sendable {
     public var session: String
-    /// `-L name` or `-S path` from the client's command line; empty for the default server.
+    /// How its server is named on a command line, `["-L", "work"]`; none for the usual one.
     public var socketArgs: [String]
 
     public init(session: String, socketArgs: [String] = []) {
-        self.session = session; self.socketArgs = socketArgs
+        self.session = session
+        self.socketArgs = socketArgs
     }
 
-    /// The server-selecting options of a tmux client's argv
-    /// (`tmux -L work attach -t x` → `["-L", "work"]`).
-    public static func socketArgs(fromClientArguments args: [String]) -> [String] {
-        var out: [String] = []
-        var i = 1 // argv[0] is tmux itself
-        while i < args.count {
-            let a = args[i]
-            if a == "-L" || a == "-S", i + 1 < args.count {
-                out += [a, args[i + 1]]; i += 2; continue
-            }
-            if (a.hasPrefix("-L") || a.hasPrefix("-S")), a.count > 2 {
-                out += [String(a.prefix(2)), String(a.dropFirst(2))]
-            }
-            // Global options stop at the command (attach, new-session, …).
-            if !a.hasPrefix("-") { break }
-            i += 1
+    /// Reads the server from the command a client was started with. Only tmux's own options say it: those after the
+    /// command (`new -L x`) are the command's.
+    public static func server(in arguments: [String]) -> [String] {
+        var server: [String] = [], words = arguments.dropFirst()
+        while let word = words.popFirst(), word.hasPrefix("-") {
+            // Letters can go together, and a value right behind its letter: `-2uL work`, `-Lwork`.
+            guard let letter = word.dropFirst().firstIndex(where: "cfLST".contains) else { continue }
+            let rest = String(word[word.index(after: letter)...])
+            guard let value = rest.isEmpty ? words.popFirst() : rest else { break }
+            if "LS".contains(word[letter]) { server += ["-\(word[letter])", value] }
         }
-        return out
+        return server
     }
 
-    private var tmux: String { (["tmux"] + socketArgs).map(AgentSessionRef.shellQuote).joined(separator: " ") }
-    private var target: String { AgentSessionRef.shellQuote(session) }
+    private func command(_ words: String...) -> String { ShellWord.line(["tmux"] + socketArgs + words) }
 
-    /// Shell command that attaches this tab to the still-running session.
-    public var attachCommand: String { "\(tmux) attach -t \(target)" }
+    /// Goes back into it, while its server runs.
+    public var attach: String { command("attach", "-t", session) }
 
-    /// Shell command that recreates the session in `cwd`, starts `command` in it
-    /// (typed into its shell, so the pane survives the command exiting) and attaches.
-    public func recreateCommand(cwd: String?, command: String?) -> String {
-        var new = "\(tmux) new-session -d -s \(target)"
-        if let cwd, !cwd.isEmpty { new += " -c \(AgentSessionRef.shellQuote(cwd))" }
-        var parts = [new]
-        if let command { parts.append("\(tmux) send-keys -t \(target) \(AgentSessionRef.shellQuote(command)) Enter") }
-        parts.append(attachCommand)
-        return parts.joined(separator: " && ")
+    /// Makes it again and goes into it. `start` is typed in its shell, which is still there once that ends.
+    public func recreate(in folder: String?, running start: String?) -> String {
+        let place = folder.flatMap { $0.isEmpty ? nil : " -c " + ShellWord.quoted($0) } ?? ""
+        let typed = start.map { [command("send-keys", "-t", session, $0, "Enter")] } ?? []
+        return ([command("new-session", "-d", "-s", session) + place] + typed + [attach]).joined(separator: " && ")
     }
 }
 
-/// What a tab can offer to get back to after a restart.
-public enum TabRecovery: Equatable, Sendable {
-    /// Claude ran directly in the tab: `claude --resume`.
-    case resume(AgentSessionRef)
-    /// The tab was attached to a tmux session that is still running (Claude inside, if any, never stopped).
-    case reattach(TmuxSessionRef, agent: AgentSessionRef?)
-    /// The tab's tmux session is gone (e.g. after a reboot): recreate it and resume Claude inside.
-    case recreate(TmuxSessionRef, agent: AgentSessionRef?)
+/// What a tmux client shows: tmux says, asked with `list-clients -F` and `format`.
+public struct TmuxPane: Equatable, Sendable {
+    public var session: String
+    /// What the pane was started with, a shell most often.
+    public var pid: Int32
+    /// Given by the program in it.
+    public var title: String
 
-    public var agent: AgentSessionRef? {
-        switch self {
-        case .resume(let a): a
-        case .reattach(_, let a), .recreate(_, let a): a
-        }
+    /// One line per client. The title is last: it can have tabs of its own. (`display-message -c` wouldn't do: it tells
+    /// about the client used last, whichever it's asked about.)
+    public static let format = ["client_tty", "pane_pid", "session_name", "pane_title"].map { "#{\($0)}" }.joined(separator: "\t")
+
+    public init(session: String, pid: Int32, title: String) {
+        (self.session, self.pid, self.title) = (session, pid, title)
     }
 
-    /// The line typed into the tab's shell.
-    public func command(cwd: String?) -> String {
-        switch self {
-        case .resume(let a): a.resumeCommand
-        case .reattach(let t, _): t.attachCommand
-        case .recreate(let t, let a): t.recreateCommand(cwd: a?.cwd ?? cwd, command: a?.resumeCommand)
-        }
+    /// The answer's line for the client in the terminal `tty`; nil when it has none, or one that makes no sense.
+    public init?(answer: String, tty: String) {
+        guard let line = answer.split(separator: "\n").first(where: { $0.hasPrefix(tty + "\t") }) else { return nil }
+        let parts = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count > 2, let pid = Int32(parts[1]), pid > 0, !parts[2].isEmpty else { return nil }
+        self.init(session: parts[2], pid: pid, title: parts.count > 3 ? parts[3] : "")
+    }
+}
+
+/// How a terminal gets back to what it had before Shannon was quit.
+public struct TabRecovery: Equatable, Sendable {
+    public enum Tmux: Equatable, Sendable {
+        /// Still running, and so is whatever was in it.
+        case running(TmuxSessionRef)
+        /// Gone with its server (the Mac was restarted): made again, and the chat resumed inside.
+        case gone(TmuxSessionRef)
     }
 
-    /// Picks the offer for a tab's saved references. `tmuxAlive` asks the tmux server.
-    public static func make(agent: AgentSessionRef?, tmux: TmuxSessionRef?, tmuxAlive: (TmuxSessionRef) -> Bool) -> TabRecovery? {
-        if let tmux { return tmuxAlive(tmux) ? .reattach(tmux, agent: agent) : .recreate(tmux, agent: agent) }
-        return agent.map { .resume($0) }
+    public let agent: AgentSessionRef?
+    /// Nil: the chat was in the terminal itself.
+    public let tmux: Tmux?
+
+    /// Nil when it had neither a chat nor tmux. `isRunning` asks tmux.
+    public init?(agent: AgentSessionRef?, tmux: TmuxSessionRef?, isRunning: (TmuxSessionRef) -> Bool) {
+        if agent == nil, tmux == nil { return nil }
+        self.agent = agent
+        self.tmux = tmux.map { isRunning($0) ? .running($0) : .gone($0) }
+    }
+
+    /// The line to type in its shell, which is in `folder`. A chat's own folder goes first: Claude only finds a
+    /// conversation from there.
+    public func command(in folder: String?) -> String {
+        switch tmux {
+        case .running(let ref): ref.attach
+        case .gone(let ref): ref.recreate(in: agent?.cwd ?? folder, running: agent?.resumeCommand)
+        case nil: agent?.resumeCommand ?? ""
+        }
     }
 
     /// It stopped by itself, or was ended: yours to pick up, never started again as Shannon opens.
-    public var isEnded: Bool { if case .resume(let agent) = self { agent.ended == true } else { false } }
+    public var isEnded: Bool { tmux == nil && agent?.ended == true }
 }

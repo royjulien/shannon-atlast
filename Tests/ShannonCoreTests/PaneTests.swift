@@ -131,10 +131,10 @@ import Testing
         app = try JSONDecoder().decode(AppLayout.self, from: JSONEncoder().encode(app))
         #expect(app.windows[0].tabs[0].unreadChats == [t.id, a])
         // To another window, and with a window that's closed and opened again.
-        _ = app.moveTab(t.id, toWindow: app.windows[1].id, at: .end)
+        app.move(.tab(t.id), toWindow: app.windows[1].id, at: .atEnd)
         let moved = try #require(app.location(ofPane: a))
         #expect(moved.tab.unreadChats == [t.id, a])
-        app.closeWindow(moved.windowID)
+        app.removeWindow(moved.windowID, keep: true)
         #expect(app.reopenClosedWindow() == moved.windowID)
         #expect(app.location(ofPane: a)?.tab.unreadChats == [t.id, a])
 
@@ -195,7 +195,7 @@ import Testing
         let w = WindowLayout(tabs: [t])
         let back = try JSONDecoder().decode(WindowLayout.self, from: JSONEncoder().encode(w))
         #expect(back == w)
-        #expect(back.violations().isEmpty)
+        #expect(back.faults.isEmpty)
         #expect(back.tab(containingPane: a)?.id == t.id)
         // Layouts saved before panes existed still load.
         let old = #"{"id":"\#(t.id.uuidString)","autoTitle":"zsh"}"#

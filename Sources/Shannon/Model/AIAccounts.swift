@@ -285,17 +285,17 @@ final class AIAccounts {
         let program = paths[ai] ?? Self.find(ai)
         var start = ai.startCommand(program: ai == .claude ? nil : program, model: model, effort: effort)
         if let program, program.hasPrefix(AISetup.bin.path) {
-            start = "PATH=" + AgentSessionRef.shellQuote(AISetup.bin.path) + ":\"$PATH\" " + start
+            start = "PATH=" + ShellWord.quoted(AISetup.bin.path) + ":\"$PATH\" " + start
         }
         // Codex takes the browser (Shannon's tools for pages) for this run only; Grok finds it where Claude
         // Code has it.
         if ai == .openai {
             let shim = Bundle.main.bundleURL.appending(path: "Contents/MacOS/atlast-mcp").path
-            start += " -c " + AgentSessionRef.shellQuote("mcp_servers.atlast.command=\"\(shim)\"")
+            start += " -c " + ShellWord.quoted("mcp_servers.atlast.command=\"\(shim)\"")
         }
         guard status(ai) == .apiKey else { return start }
         // For this run only: its own settings keep saying you use your account.
-        if ai == .antigravity { start += " " + AIProvider.antigravityWithKey.map(AgentSessionRef.shellQuote).joined(separator: " ") }
+        if ai == .antigravity { start += " " + AIProvider.antigravityWithKey.map(ShellWord.quoted).joined(separator: " ") }
         if ai == .google { AIProvider.geminiUsesItsKey(home: OtherAIWatcher.home) }
         return "'\(Self.runner())' \(ai.rawValue) " + start
     }

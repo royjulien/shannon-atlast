@@ -105,7 +105,7 @@ extension AppModel {
     /// Claude's own way to bring a cloud chat to this Mac, in a new chat in the same project.
     func continueHere(_ chat: CloudChat) {
         guard let id = CloudChats.shared.session(chat), let pane = pane(ofCloud: chat), let (windowID, tab) = layout.location(ofPane: pane) else { return }
-        let command = AIAccounts.shared.command(.claude) + " --teleport " + AgentSessionRef.shellQuote(id)
+        let command = AIAccounts.shared.command(.claude) + " --teleport " + ShellWord.quoted(id)
         if let project = project(ofTab: tab) { newTab(inProject: project.id, windowID: windowID, command: command); return }
         newTab(in: windowID)
         if let new = window(windowID)?.activeTab?.focusedPaneID, new != pane { enter(command, in: new) }

@@ -1,213 +1,229 @@
 import AppKit
 import ShannonCore
 
+/// The menu bar, written as it reads: each row is its words, what it does, and its keys spelled the way
+/// the menu draws them ("⇧⌘N").
 @MainActor
 enum MainMenu {
-    static func build(target: AppDelegate) -> NSMenu {
-        let main = NSMenu()
-        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Shannon"
-
-        func item(_ title: String, _ action: Selector?, _ key: String = "",
-                  _ mods: NSEvent.ModifierFlags = .command, tag: Int = 0, to t: AnyObject? = target) -> NSMenuItem {
-            let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            i.keyEquivalentModifierMask = mods
-            i.target = t
-            i.tag = tag
-            return i
-        }
-
-        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
-            let m = NSMenu(title: title)
-            items.forEach(m.addItem)
-            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            top.submenu = m
-            main.addItem(top)
-            return top
-        }
-
-        // App
-        _ = submenu(appName, [
-            item("About \(appName)", #selector(AppDelegate.showAbout(_:))),
-        ] + (Updater.available ? [item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)))] : []) + [
-            item("Settings…", #selector(AppDelegate.showSettings(_:)), ","),
-            item("Set Up \(appName)…", #selector(AppDelegate.showSetup(_:))),
-            .separator(),
-            item("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", to: nil),
-            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], to: nil),
-            item("Show All", #selector(NSApplication.unhideAllApplications(_:)), to: nil),
-            .separator(),
-            item("Warn Before Quitting (⌘Q)", #selector(AppDelegate.toggleQuitWarning(_:))),
-            item("Quit \(appName)", #selector(NSApplication.terminate(_:)), "q", to: nil),
-        ])
-
-        // File
-        _ = submenu("File", [
-            item("New Web Tab", #selector(AppDelegate.newPage(_:)), "t"),
-            item("New Private Window", #selector(AppDelegate.newPrivatePage(_:)), "n", [.command, .option]),
-            item("New Session", #selector(AppDelegate.newSession(_:)), "n", [.command, .shift]),
-            item("New Terminal", #selector(AppDelegate.newTab(_:)), "t", [.command, .option]),
-            item("New Window", #selector(AppDelegate.newWindow(_:)), "n"),
-            item("New Routine…", #selector(AppDelegate.newRoutine(_:))),
-            .separator(),
-            item("Search…", #selector(AppDelegate.search(_:)), "k"),
-            .separator(),
-            item("Reopen Closed Window", #selector(AppDelegate.reopenClosedWindow(_:))),
-            item("Resume All Sessions", #selector(AppDelegate.resumeAllSessions(_:))),
-            item("Resume Sessions on Launch", #selector(AppDelegate.toggleResumeOnLaunch(_:))),
-            .separator(),
-            item("Bring Over Terminal.app’s Tabs…", #selector(AppDelegate.importFromTerminal(_:))),
-            .separator(),
-            item("Split Pane Right", #selector(AppDelegate.splitRight(_:)), "d"),
-            item("Split Pane Down", #selector(AppDelegate.splitDown(_:)), "d", [.command, .shift]),
-            .separator(),
-            item("Save File", #selector(CodeTextView.saveFile(_:)), "s", to: nil),
-            .separator(),
-            item("Close Session", #selector(AppDelegate.closeTab(_:)), "w"),
-            item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .shift]),
-        ])
-
-        // Edit: nil targets so the terminal view handles them via the responder chain.
-        let findItem = { (title: String, key: String, tag: NSFindPanelAction, mods: NSEvent.ModifierFlags) in
-            item(title, #selector(NSTextView.performFindPanelAction(_:)), key, mods, tag: Int(tag.rawValue), to: nil)
-        }
-        _ = submenu("Edit", [
-            item("Undo", Selector(("undo:")), "z", to: nil),
-            item("Redo", Selector(("redo:")), "z", [.command, .shift], to: nil),
-            .separator(),
-            item("Cut", #selector(NSText.cut(_:)), "x", to: nil),
-            item("Copy", #selector(NSText.copy(_:)), "c", to: nil),
-            item("Paste", #selector(NSText.paste(_:)), "v", to: nil),
-            item("Select All", #selector(NSText.selectAll(_:)), "a", to: nil),
-            .separator(),
-            item("Clear Terminal", #selector(AppDelegate.clearScrollback(_:)), "k", [.command, .option]),
-            .separator(),
-            findItem("Find…", "f", .showFindPanel, .command),
-            findItem("Find Next", "g", .next, .command),
-            findItem("Find Previous", "g", .previous, [.command, .shift]),
-        ])
-
-        // View
-        _ = submenu("View", [
-            item("Bigger", #selector(AppDelegate.biggerFont(_:)), "+"),
-            item("Bigger", #selector(AppDelegate.biggerFont(_:)), "=", .command).hiddenAlternate(),
-            item("Smaller", #selector(AppDelegate.smallerFont(_:)), "-"),
-            item("Default Size", #selector(AppDelegate.resetFont(_:)), "0"),
-            .separator(),
-            item("Chat", #selector(AppDelegate.pickView(_:)), "1", [.command, .control], tag: 0),
-            item("Side by Side", #selector(AppDelegate.pickView(_:)), "2", [.command, .control], tag: 1),
-            item("Stacked", #selector(AppDelegate.pickView(_:)), "3", [.command, .control], tag: 2),
-            item("Web", #selector(AppDelegate.pickView(_:)), "4", [.command, .control], tag: 3),
-            item("Switch Back to the Last View", #selector(AppDelegate.flipView(_:)), "\\"),
-            item("Show Chat Beside the Page", #selector(AppDelegate.toggleChat(_:)), "j"),
-            item("Show Right Panel", #selector(AppDelegate.toggleSidebar(_:)), "s", [.command, .control]),
-            item("Sessions on the Left", #selector(AppDelegate.toggleTabPlacement(_:))),
-            .separator(),
-        ] + WindowStage.Place.allCases.enumerated().map { i, place in
-            item(place.title, #selector(AppDelegate.showPlace(_:)), tag: i)
-        } + [
-            .separator(),
-            item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control], to: nil),
-        ])
-
-        // Web: the page
-        _ = submenu("Web", [
-            item("Open Location…", #selector(AppDelegate.openLocation(_:)), "l"),
-            item("Reload Page", #selector(AppDelegate.reloadPage(_:)), "r"),
-            item("Back", #selector(AppDelegate.goBackPage(_:))),
-            item("Forward", #selector(AppDelegate.goForwardPage(_:))),
-            item("Find on Page…", #selector(AppDelegate.findOnPage(_:)), "f", [.command, .option]),
-            item("Print…", #selector(AppDelegate.printPage(_:)), "p"),
-            item("Reopen Closed Tab", #selector(AppDelegate.reopenClosedPage(_:)), "t", [.command, .shift]),
-            .separator(),
-            item("History", #selector(AppDelegate.showBrowserHistory(_:)), "y"),
-            item("Bookmarks", #selector(AppDelegate.showBookmarks(_:)), "b", [.command, .option]),
-            item("Downloads", #selector(AppDelegate.showDownloads(_:))),
-            item("See It on Other Screens", #selector(AppDelegate.toggleDevices(_:)), "r", [.command, .option]),
-            .separator(),
-            item("Web Inspector", #selector(AppDelegate.toggleInspector(_:)), "i", [.command, .option]),
-            item("Inspect an Element", #selector(AppDelegate.inspectElement(_:)), "c", [.command, .shift]),
-            item("Console", #selector(AppDelegate.showConsole(_:)), "j", [.command, .option]),
-            .separator(),
-            item("Show Claude’s Web Tab", #selector(AppDelegate.showClaudesTab(_:)), "k", [.command, .shift]),
-        ])
-
-        // Tab
-        let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
-        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
-        var tabItems: [NSMenuItem] = [
-            item("Rename Session…", #selector(AppDelegate.renameTab(_:)), "i", [.command, .shift]),
-            .separator(),
-            item("Add to New Group / Edit Group", #selector(AppDelegate.groupActiveTab(_:)), "g", [.command, .option]),
-            item("Collapse or Expand Group", #selector(AppDelegate.toggleActiveGroup(_:)), "c", [.command, .option]),
-            item("Remove from Group", #selector(AppDelegate.removeActiveTabFromGroup(_:))),
-            .separator(),
-            item("Move Up in Group", #selector(AppDelegate.shiftTabLeft(_:)), left, .control),
-            item("Move Down in Group", #selector(AppDelegate.shiftTabRight(_:)), right, .control),
-            // ⌃←/⌃→ are taken by Mission Control ("Move left/right a space") by default.
-            item("Move Up in Group", #selector(AppDelegate.shiftTabLeft(_:)), left, [.control, .option]).hiddenAlternate(),
-            item("Move Down in Group", #selector(AppDelegate.shiftTabRight(_:)), right, [.control, .option]).hiddenAlternate(),
-            item("Move to New Window", #selector(AppDelegate.moveTabToNewWindow(_:))),
-            .separator(),
-            item("Next", #selector(AppDelegate.selectNextTab(_:)), "]", [.command, .shift]),
-            item("Previous", #selector(AppDelegate.selectPreviousTab(_:)), "[", [.command, .shift]),
-            item("Next", #selector(AppDelegate.selectNextTab(_:)), "\t", .control).hiddenAlternate(),
-            item("Previous", #selector(AppDelegate.selectPreviousTab(_:)), "\t", [.control, .shift]).hiddenAlternate(),
-            .separator(),
-        ]
-        for n in 1...9 {
-            tabItems.append(item(n == 9 ? "Last" : "Number \(n)",
-                                 #selector(AppDelegate.selectTabByNumber(_:)), "\(n)", tag: n))
-        }
-        _ = submenu("Session", tabItems)
-
-        // Panes
-        let up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
-        let down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
-        _ = submenu("Pane", [
-            item("Split Pane Left", #selector(AppDelegate.splitLeft(_:))),
-            item("Split Pane Up", #selector(AppDelegate.splitUp(_:))),
-            .separator(),
-            item("Select Next Pane", #selector(AppDelegate.selectNextPane(_:)), "]"),
-            item("Select Previous Pane", #selector(AppDelegate.selectPreviousPane(_:)), "["),
-            item("Select Pane Left", #selector(AppDelegate.selectPaneLeft(_:)), left, [.command, .option]),
-            item("Select Pane Right", #selector(AppDelegate.selectPaneRight(_:)), right, [.command, .option]),
-            item("Select Pane Above", #selector(AppDelegate.selectPaneUp(_:)), up, [.command, .option]),
-            item("Select Pane Below", #selector(AppDelegate.selectPaneDown(_:)), down, [.command, .option]),
-            .separator(),
-            item("Show as Chat", #selector(AppDelegate.toggleReader(_:)), "r", [.command, .shift]),
-        ])
-
-        // Window
-        let window = submenu("Window", [
-            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", to: nil),
-            item("Zoom", #selector(NSWindow.performZoom(_:)), to: nil),
-            .separator(),
-            item("Next Window", #selector(AppDelegate.nextWindow(_:)), "`"),
-            item("Previous Window", #selector(AppDelegate.previousWindow(_:)), "`", [.command, .shift]),
-            .separator(),
-            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), to: nil),
-        ])
-        NSApp.windowsMenu = window.submenu
-
-        // Help
-        NSApp.helpMenu = submenu("Help", [
-            item("What Shannon Can Do", #selector(AppDelegate.showFeatures(_:))),
-            item("Show Me Around", #selector(AppDelegate.showAround(_:))),
-            item("The First Steps", #selector(AppDelegate.showFirstSteps(_:))),
-            item("Set Up \(appName)…", #selector(AppDelegate.showSetup(_:))),
-        ]).submenu
-        #if DEBUG
-        if FirstRunCopy.on { main.addItem(FirstRunCopy.menu()) }
-        #endif
-        return main
+    enum Row {
+        case line
+        /// Something Shannon does itself.
+        case app(String, Selector, String = "", also: [String] = [], tag: Int = 0)
+        /// Something whatever has the keyboard does: a field, a terminal, a page, the window.
+        case focused(String, Selector, String = "", tag: Int = 0)
     }
-}
 
-private extension NSMenuItem {
-    /// Keeps the shortcut working without showing a duplicate menu row.
-    func hiddenAlternate() -> NSMenuItem {
-        isHidden = true
-        allowsKeyEquivalentWhenHidden = true
-        return self
+    private typealias Do = AppDelegate
+
+    static func build(target: AppDelegate) -> NSMenu {
+        let bar = NSMenu()
+        for (title, rows) in menus {
+            let menu = NSMenu(title: title)
+            for row in rows { items(for: row, target: target).forEach(menu.addItem) }
+            bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
+            // macOS adds its own rows to these two: the open windows, and the search field.
+            if title == "Window" { NSApp.windowsMenu = menu }
+            if title == "Help" { NSApp.helpMenu = menu }
+        }
+        #if DEBUG
+        if FirstRunCopy.on { bar.addItem(FirstRunCopy.menu()) }
+        #endif
+        return bar
+    }
+
+    private static var menus: [(String, [Row])] {
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Shannon"
+        return [(name, shannon(name)), ("File", file), ("Edit", edit), ("View", view), ("Web", web),
+                ("Session", session), ("Pane", pane), ("Window", window), ("Help", help(name))]
+    }
+
+    private static func shannon(_ name: String) -> [Row] {
+        var rows: [Row] = [.app("About \(name)", #selector(Do.showAbout))]
+        if Updater.available { rows.append(.app("Check for Updates…", #selector(Do.checkForUpdates))) }
+        return rows + [
+            .app("Settings…", #selector(Do.showSettings), "⌘,"),
+            .app("Set Up \(name)…", #selector(Do.showSetup)),
+            .line,
+            .focused("Hide \(name)", #selector(NSApplication.hide), "⌘H"),
+            .focused("Hide Others", #selector(NSApplication.hideOtherApplications), "⌥⌘H"),
+            .focused("Show All", #selector(NSApplication.unhideAllApplications)),
+            .line,
+            .app("Warn Before Quitting (⌘Q)", #selector(Do.toggleQuitWarning)),
+            .focused("Quit \(name)", #selector(NSApplication.terminate), "⌘Q"),
+        ]
+    }
+
+    private static var file: [Row] { [
+        .app("New Web Tab", #selector(Do.newPage), "⌘T"),
+        .app("New Private Window", #selector(Do.newPrivatePage), "⌥⌘N"),
+        .app("New Session", #selector(Do.newSession), "⇧⌘N"),
+        .app("New Terminal", #selector(Do.newTab), "⌥⌘T"),
+        .app("New Window", #selector(Do.newWindow), "⌘N"),
+        .app("New Routine…", #selector(Do.newRoutine)),
+        .line,
+        .app("Search…", #selector(Do.search), "⌘K"),
+        .line,
+        .app("Reopen Closed Window", #selector(Do.reopenClosedWindow)),
+        .app("Resume All Sessions", #selector(Do.resumeAllSessions)),
+        .app("Resume Sessions on Launch", #selector(Do.toggleResumeOnLaunch)),
+        .line,
+        .app("Bring Over Terminal.app’s Tabs…", #selector(Do.importFromTerminal)),
+        .line,
+        .app("Split Pane Right", #selector(Do.splitRight), "⌘D"),
+        .app("Split Pane Down", #selector(Do.splitDown), "⇧⌘D"),
+        .line,
+        .focused("Save File", #selector(CodeTextView.saveFile), "⌘S"),
+        .line,
+        .app("Close Session", #selector(Do.closeTab), "⌘W"),
+        .app("Close Window", #selector(Do.closeWindow), "⇧⌘W"),
+    ] }
+
+    private static var edit: [Row] {
+        func find(_ title: String, _ what: NSFindPanelAction, _ keys: String) -> Row {
+            .focused(title, #selector(NSTextView.performFindPanelAction), keys, tag: Int(what.rawValue))
+        }
+        return [
+            .focused("Undo", Selector(("undo:")), "⌘Z"),
+            .focused("Redo", Selector(("redo:")), "⇧⌘Z"),
+            .line,
+            .focused("Cut", #selector(NSText.cut), "⌘X"),
+            .focused("Copy", #selector(NSText.copy(_:)), "⌘C"),
+            .focused("Paste", #selector(NSText.paste), "⌘V"),
+            .focused("Select All", #selector(NSText.selectAll), "⌘A"),
+            .line,
+            .app("Clear Terminal", #selector(Do.clearScrollback), "⌥⌘K"),
+            .line,
+            find("Find…", .showFindPanel, "⌘F"),
+            find("Find Next", .next, "⌘G"),
+            find("Find Previous", .previous, "⇧⌘G"),
+        ]
+    }
+
+    private static var view: [Row] {
+        [
+            .app("Bigger", #selector(Do.biggerFont), "⌘+", also: ["⌘="]),
+            .app("Smaller", #selector(Do.smallerFont), "⌘-"),
+            .app("Default Size", #selector(Do.resetFont), "⌘0"),
+            .line,
+            .app("Chat", #selector(Do.pickView), "⌃⌘1", tag: 0),
+            .app("Side by Side", #selector(Do.pickView), "⌃⌘2", tag: 1),
+            .app("Stacked", #selector(Do.pickView), "⌃⌘3", tag: 2),
+            .app("Web", #selector(Do.pickView), "⌃⌘4", tag: 3),
+            .app("Switch Back to the Last View", #selector(Do.flipView), "⌘\\"),
+            .app("Show Chat Beside the Page", #selector(Do.toggleChat), "⌘J"),
+            .app("Show Right Panel", #selector(Do.toggleSidebar), "⌃⌘S"),
+            .app("Sessions on the Left", #selector(Do.toggleTabPlacement)),
+            .line,
+        ] + WindowStage.Place.allCases.enumerated().map { .app($1.title, #selector(Do.showPlace), tag: $0) } + [
+            .line,
+            .focused("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "⌃⌘F"),
+        ]
+    }
+
+    private static var web: [Row] { [
+        .app("Open Location…", #selector(Do.openLocation), "⌘L"),
+        .app("Reload Page", #selector(Do.reloadPage), "⌘R"),
+        .app("Back", #selector(Do.goBackPage)),
+        .app("Forward", #selector(Do.goForwardPage)),
+        .app("Find on Page…", #selector(Do.findOnPage), "⌥⌘F"),
+        .app("Print…", #selector(Do.printPage), "⌘P"),
+        .app("Reopen Closed Tab", #selector(Do.reopenClosedPage), "⇧⌘T"),
+        .line,
+        .app("History", #selector(Do.showBrowserHistory), "⌘Y"),
+        .app("Bookmarks", #selector(Do.showBookmarks), "⌥⌘B"),
+        .app("Downloads", #selector(Do.showDownloads)),
+        .app("See It on Other Screens", #selector(Do.toggleDevices), "⌥⌘R"),
+        .line,
+        .app("Web Inspector", #selector(Do.toggleInspector), "⌥⌘I"),
+        .app("Inspect an Element", #selector(Do.inspectElement), "⇧⌘C"),
+        .app("Console", #selector(Do.showConsole), "⌥⌘J"),
+        .line,
+        .app("Show Claude’s Web Tab", #selector(Do.showClaudesTab), "⇧⌘K"),
+    ] }
+
+    private static var session: [Row] {
+        [
+            .app("Rename Session…", #selector(Do.renameTab), "⇧⌘I"),
+            .line,
+            .app("Add to New Group / Edit Group", #selector(Do.groupActiveTab), "⌥⌘G"),
+            .app("Collapse or Expand Group", #selector(Do.toggleActiveGroup), "⌥⌘C"),
+            .app("Remove from Group", #selector(Do.removeActiveTabFromGroup)),
+            .line,
+            // Mission Control has ⌃← and ⌃→ unless you turned them off: ⌥ makes them work anyway.
+            .app("Move Up in Group", #selector(Do.shiftTabLeft), "⌃←", also: ["⌃⌥←"]),
+            .app("Move Down in Group", #selector(Do.shiftTabRight), "⌃→", also: ["⌃⌥→"]),
+            .app("Move to New Window", #selector(Do.moveTabToNewWindow)),
+            .line,
+            .app("Next", #selector(Do.selectNextTab), "⇧⌘]", also: ["⌃⇥"]),
+            .app("Previous", #selector(Do.selectPreviousTab), "⇧⌘[", also: ["⌃⇧⇥"]),
+            .line,
+        ] + (1...8).map { .app("Number \($0)", #selector(Do.selectTabByNumber), "⌘\($0)", tag: $0) } + [
+            .app("Last", #selector(Do.selectTabByNumber), "⌘9", tag: 9),
+        ]
+    }
+
+    private static var pane: [Row] { [
+        .app("Split Pane Left", #selector(Do.splitLeft)),
+        .app("Split Pane Up", #selector(Do.splitUp)),
+        .line,
+        .app("Select Next Pane", #selector(Do.selectNextPane), "⌘]"),
+        .app("Select Previous Pane", #selector(Do.selectPreviousPane), "⌘["),
+        .app("Select Pane Left", #selector(Do.selectPaneLeft), "⌥⌘←"),
+        .app("Select Pane Right", #selector(Do.selectPaneRight), "⌥⌘→"),
+        .app("Select Pane Above", #selector(Do.selectPaneUp), "⌥⌘↑"),
+        .app("Select Pane Below", #selector(Do.selectPaneDown), "⌥⌘↓"),
+        .line,
+        .app("Show as Chat", #selector(Do.toggleReader), "⇧⌘R"),
+    ] }
+
+    private static var window: [Row] { [
+        .focused("Minimize", #selector(NSWindow.performMiniaturize), "⌘M"),
+        .focused("Zoom", #selector(NSWindow.performZoom)),
+        .line,
+        .app("Next Window", #selector(Do.nextWindow), "⌘`"),
+        .app("Previous Window", #selector(Do.previousWindow), "⇧⌘`"),
+        .line,
+        .focused("Bring All to Front", #selector(NSApplication.arrangeInFront)),
+    ] }
+
+    private static func help(_ name: String) -> [Row] { [
+        .app("What Shannon Can Do", #selector(Do.showFeatures)),
+        .app("Show Me Around", #selector(Do.showAround)),
+        .app("The First Steps", #selector(Do.showFirstSteps)),
+        .app("Set Up \(name)…", #selector(Do.showSetup)),
+    ] }
+
+    // MARK: - From rows to menu items
+
+    private static func items(for row: Row, target: AppDelegate) -> [NSMenuItem] {
+        func make(_ title: String, _ action: Selector, _ keys: String, _ tag: Int) -> NSMenuItem {
+            let (key, held) = shortcut(keys), made = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            made.keyEquivalentModifierMask = held
+            made.tag = tag
+            return made
+        }
+        switch row {
+        case .line: return [.separator()]
+        case .focused(let title, let action, let keys, let tag): return [make(title, action, keys, tag)]
+        case .app(let title, let action, let keys, let also, let tag):
+            return ([keys] + also).enumerated().map { place, keys in
+                let made = make(title, action, keys, tag)
+                made.target = target
+                // Other keys for the same thing work without a second row in the menu.
+                made.isHidden = place > 0
+                made.allowsKeyEquivalentWhenHidden = place > 0
+                return made
+            }
+        }
+    }
+
+    /// "⌃⌥←" as AppKit wants it: the key, and what's held with it.
+    private static func shortcut(_ keys: String) -> (String, NSEvent.ModifierFlags) {
+        let held: [Character: NSEvent.ModifierFlags] = ["⌘": .command, "⇧": .shift, "⌥": .option, "⌃": .control]
+        let named: [Character: Int] = ["←": NSLeftArrowFunctionKey, "→": NSRightArrowFunctionKey,
+                                       "↑": NSUpArrowFunctionKey, "↓": NSDownArrowFunctionKey, "⇥": NSTabCharacter]
+        guard let key = keys.last else { return ("", []) }
+        let flags = keys.dropLast().reduce(into: NSEvent.ModifierFlags()) { $0.formUnion(held[$1] ?? []) }
+        return (named[key].flatMap(UnicodeScalar.init).map(String.init) ?? key.lowercased(), flags)
     }
 }

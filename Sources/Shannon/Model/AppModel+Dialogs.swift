@@ -344,7 +344,7 @@ extension AppModel {
     func isFocused(_ paneID: UUID) -> Bool {
         if isReading(paneID) { return chatFocus[paneID] ?? startInGodMode }
         return focusRequests[paneID] ?? agents[paneID]?.usage?.focusView
-            ?? ClaudeViewMode.startsFocused(cwd: agents[paneID]?.cwd)
+            ?? ClaudeFiles.startsFocused(cwd: agents[paneID]?.cwd)
     }
 
     /// A Claude that just started in a pane shows in Chat.

@@ -141,7 +141,7 @@ final class AISetup {
         let found: (Data, URLResponse)
         do { found = try await URLSession.shared.data(from: list) } catch is URLError { try Task.checkCancellation(); throw offline }
         guard let release = try? JSONDecoder().decode(Release.self, from: found.0), release.url.scheme == "https" else {
-            return try await runInstaller(ai, "curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir " + AgentSessionRef.shellQuote(Self.bin.path))
+            return try await runInstaller(ai, "curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir " + ShellWord.quoted(Self.bin.path))
         }
         let archive: URL
         do { archive = try await download(release.url, for: ai) } catch { try Task.checkCancellation(); logs[ai, default: ""] += "\(error)\n"; throw offline }
@@ -267,7 +267,7 @@ final class AISetup {
         let script = """
         #!/bin/sh
         # Shannon: a page an AI's app opens to sign you in opens in Shannon's own browser.
-        case "$1" in http://*|https://*) exec \(AgentSessionRef.shellQuote(ClaudeAccount.browserCommand)) "$1";; esac
+        case "$1" in http://*|https://*) exec \(ShellWord.quoted(ClaudeAccount.browserCommand)) "$1";; esac
         exec /usr/bin/open "$@"
 
         """

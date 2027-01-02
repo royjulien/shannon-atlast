@@ -347,7 +347,7 @@ struct ReaderView: View {
             folder: agent?.cwd,
             project: model.projectFolder(ofPane: paneID).flatMap { PullRequestDesk.shared.project(at: $0)?.root },
             agent: { [model, paneID] id in
-                guard let agent = model.agents[paneID], let path = agent.transcriptPath, let found = agent.usage?.subagents.first(where: { $0.id == id }) else { return nil }
+                guard let agent = model.agents[paneID], let path = agent.transcriptPath, let found = agent.usage?.side.agents.first(where: { $0.id == id }) else { return nil }
                 return (found, path)
             },
             showChange: { [model, paneID] in await model.showChange($0, from: paneID) }))

@@ -2,62 +2,59 @@ import Foundation
 import Testing
 @testable import ShannonCore
 
-@Suite struct TmuxTests {
-    @Test func parsesListClients() {
-        let out = "/dev/ttys018\tlucas-xystra\t%9\t22293\t◐ Xystra build\n"
-            + "/dev/ttys012\tlucas-acme\t%5\t38553\t✳ Add Stripe webhook retries\n"
-        // The row for this tab's client, not the first (most recently active) one.
-        #expect(TmuxPane.parse(out, clientTTY: "/dev/ttys012")
-            == TmuxPane(session: "lucas-acme", paneID: "%5", panePID: 38553, title: "✳ Add Stripe webhook retries"))
-        #expect(TmuxPane.parse(out, clientTTY: "/dev/ttys001") == nil)
-        // A title can contain tabs; it's the last field.
-        #expect(TmuxPane.parse("t\ts\t%1\t42\ta\tb", clientTTY: "t")?.title == "a\tb")
-        #expect(TmuxPane.parse("t\ts\t%1\t42", clientTTY: "t")?.title == "")
-        #expect(TmuxPane.parse("", clientTTY: "t") == nil)
-        #expect(TmuxPane.parse("t\ts\t%1\tnot-a-pid\tx", clientTTY: "t") == nil)
+@Suite("Chats in tmux") struct TmuxTests {
+    private let work = TmuxSessionRef(session: "my work", socketArgs: ["-L", "w"])
+    private let shop = TmuxSessionRef(session: "shop")
+
+    @Test("which pane a terminal shows, from what tmux says of all its clients") func panes() {
+        func pane(_ answer: String, _ tty: String) -> TmuxPane? { TmuxPane(answer: answer, tty: tty) }
+        let answer = ["/dev/ttys018\t501\tgarden\t◐ Plant the beans", "/dev/ttys01\t502\tshop\t✳ A cart\tthat works", "/dev/ttys02\t503\tbare", "/dev/ttys03\tsoon\tx\ty"]
+            .joined(separator: "\n") + "\n"
+        #expect(pane(answer, "/dev/ttys018") == TmuxPane(session: "garden", pid: 501, title: "◐ Plant the beans"))
+        #expect(pane(answer, "/dev/ttys01") == TmuxPane(session: "shop", pid: 502, title: "✳ A cart\tthat works"))
+        #expect(pane(answer, "/dev/ttys02")?.title == "")
+        #expect(pane(answer, "/dev/ttys03") == nil && pane(answer, "/dev/ttys0") == nil && pane("", "/dev/ttys01") == nil)
     }
 
-    @Test func socketArgsFromClientCommandLine() {
-        #expect(TmuxSessionRef.socketArgs(fromClientArguments: ["tmux", "attach", "-t", "x"]) == [])
-        #expect(TmuxSessionRef.socketArgs(fromClientArguments: ["tmux", "-L", "work", "attach", "-t", "x"]) == ["-L", "work"])
-        #expect(TmuxSessionRef.socketArgs(fromClientArguments: ["tmux", "-S/tmp/my sock", "a"]) == ["-S", "/tmp/my sock"])
-        #expect(TmuxSessionRef.socketArgs(fromClientArguments: ["tmux", "-2", "-u", "-L", "w", "new", "-s", "x"]) == ["-L", "w"])
-        // Options after the command belong to it, not to the server.
-        #expect(TmuxSessionRef.socketArgs(fromClientArguments: ["tmux", "new", "-L", "x"]) == [])
+    @Test("which server, from the command a client was started with", arguments: [
+        ("tmux attach -t x", []), ("tmux -L work attach -t x", ["-L", "work"]), ("tmux -S/tmp/sock a", ["-S", "/tmp/sock"]),
+        ("tmux -2 -u -L w new -s x", ["-L", "w"]), ("tmux -2uL w", ["-L", "w"]), ("tmux -f my.conf -Lw", ["-L", "w"]),
+        ("tmux new -L x", []), // the command's own option
+    ])
+    func servers(command: String, server: [String]) {
+        #expect(TmuxSessionRef.server(in: command.components(separatedBy: " ")) == server)
     }
 
-    @Test func commands() {
-        let t = TmuxSessionRef(session: "lucas-acme")
-        #expect(t.attachCommand == "tmux attach -t lucas-acme")
-        #expect(TmuxSessionRef(session: "my work", socketArgs: ["-L", "w"]).attachCommand == "tmux -L w attach -t 'my work'")
-        let claude = AgentSessionRef(sessionID: "9b4e-1", title: "Fix", arguments: ["claude", "--dangerously-skip-permissions"],
-                                     cwd: "/Users/me/my app")
-        #expect(t.recreateCommand(cwd: claude.cwd, command: claude.resumeCommand) ==
-                "tmux new-session -d -s lucas-acme -c '/Users/me/my app' && "
-                + "tmux send-keys -t lucas-acme 'claude --dangerously-skip-permissions --resume 9b4e-1' Enter && "
-                + "tmux attach -t lucas-acme")
-        #expect(t.recreateCommand(cwd: nil, command: nil) == "tmux new-session -d -s lucas-acme && tmux attach -t lucas-acme")
+    @Test("the commands that go back into a session, or make it again") func commands() {
+        #expect(shop.attach == "tmux attach -t shop" && work.attach == "tmux -L w attach -t 'my work'")
+        #expect(shop.recreate(in: nil, running: nil) == "tmux new-session -d -s shop && tmux attach -t shop")
+        #expect(work.recreate(in: "/p/my shop", running: "claude --resume 'x y'").components(separatedBy: " && ") == [
+            "tmux -L w new-session -d -s 'my work' -c '/p/my shop'",
+            #"tmux -L w send-keys -t 'my work' 'claude --resume '\''x y'\''' Enter"#,
+            "tmux -L w attach -t 'my work'",
+        ])
     }
 
-    @Test func recoveryPicksTheOffer() {
-        let claude = AgentSessionRef(sessionID: "id", title: nil, arguments: ["claude"], cwd: "/claude/dir")
-        let t = TmuxSessionRef(session: "s")
-        #expect(TabRecovery.make(agent: nil, tmux: nil) { _ in true } == nil)
-        #expect(TabRecovery.make(agent: claude, tmux: nil) { _ in true } == .resume(claude))
-        #expect(TabRecovery.make(agent: claude, tmux: t) { _ in true } == .reattach(t, agent: claude))
-        #expect(TabRecovery.make(agent: nil, tmux: t) { _ in false } == .recreate(t, agent: nil))
-        // Recreated in Claude's folder, which `--resume` needs, not the tab's.
-        let cmd = TabRecovery.recreate(t, agent: claude).command(cwd: "/tab/dir")
-        #expect(cmd.contains("-c /claude/dir") && cmd.contains("--resume id"))
-        #expect(TabRecovery.reattach(t, agent: claude).command(cwd: "/tab/dir") == "tmux attach -t s")
+    @Test("what a terminal gets back, after a restart") func recovery() throws {
+        let chat = AgentSessionRef(sessionID: "9b4e", title: nil, arguments: ["claude"], cwd: "/p/chat")
+        func back(_ agent: AgentSessionRef?, _ tmux: TmuxSessionRef?, runs: Bool = false) -> TabRecovery? { TabRecovery(agent: agent, tmux: tmux) { _ in runs } }
+        #expect(back(nil, nil) == nil)
+        let alone = try #require(back(chat, nil))
+        #expect(alone.tmux == nil && alone.command(in: "/p") == "claude --resume 9b4e")
+        // Still running, whatever was in it is too.
+        let running = try #require(back(chat, shop, runs: true))
+        #expect(running.tmux == .running(shop) && running.agent == chat && running.command(in: "/p") == shop.attach)
+        // Gone: in the chat's folder, where Claude finds it, and else the terminal's.
+        #expect(back(chat, shop)?.command(in: "/p") == shop.recreate(in: "/p/chat", running: "claude --resume 9b4e"))
+        let bare = try #require(back(nil, shop))
+        #expect(bare.tmux == .gone(shop) && bare.command(in: "/p") == shop.recreate(in: "/p", running: nil))
     }
 
-    @Test func layoutsFromOlderVersionsStillDecode() throws {
-        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00CF4FC964FF","autoTitle":"x","agentSession":{"sessionID":"a","arguments":["claude"]}}"#
-        let tab = try JSONDecoder().decode(TerminalTab.self, from: Data(old.utf8))
-        #expect(tab.tmuxSession == nil && tab.agentSession?.cwd == nil && tab.agentSession?.sessionID == "a")
-        var t = tab
-        t.tmuxSession = TmuxSessionRef(session: "s", socketArgs: ["-L", "w"])
-        #expect(try JSONDecoder().decode(TerminalTab.self, from: JSONEncoder().encode(t)) == t)
+    @Test("saved with its terminal, and terminals saved before it was") func saved() throws {
+        func read(_ data: Data) throws -> TerminalTab { try JSONDecoder().decode(TerminalTab.self, from: data) }
+        var tab = try read(Data(#"{"id":"\#(UUID())","autoTitle":"x","agentSession":{"sessionID":"a","arguments":["claude"]}}"#.utf8))
+        #expect(tab.agentSession?.sessionID == "a" && tab.agentSession?.cwd == nil && tab.tmuxSession == nil)
+        tab.tmuxSession = work
+        #expect(try read(JSONEncoder().encode(tab)) == tab)
     }
 }

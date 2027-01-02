@@ -1,44 +1,22 @@
 import AppKit
-import UniformTypeIdentifiers
+import AtlastKit
 import Observation
 import ShannonCore
-import AtlastKit
-
-/// Opens and closes real windows on behalf of the model.
-@MainActor
-protocol WindowManaging: AnyObject {
-    func openWindow(for windowID: UUID)
-    func closeWindow(for windowID: UUID)
-    func focusWindow(for windowID: UUID)
-    func moveWindow(for windowID: UUID, to frame: WindowFrame)
-    func isOpen(_ windowID: UUID) -> Bool
-    /// Opens it behind the other apps' windows, without the keyboard: a routine's run, while you do something else.
-    func openBehind(_ windowID: UUID)
-}
-
-enum DragPayload: Equatable {
-    case tab(UUID)
-    case group(UUID)
-}
+import UniformTypeIdentifiers
 
 struct ProjectDropHint: Equatable {
     let project: UUID
     let after: Bool
 }
 
-struct DropHint: Equatable {
-    let windowID: UUID
-    let target: DropTarget
-}
-
-/// Single source of truth for the UI. Every layout mutation goes through
-/// `mutate`, which also schedules a debounced save.
-@MainActor
-@Observable
+/// Everything Shannon has open and knows of it, for the views to show. The part that's saved is `layout`, which only
+/// changes through `mutate`.
+@MainActor @Observable
 final class AppModel {
     private(set) var layout: AppLayout
 
-    // Transient UI state (not persisted).
+    // From here on, nothing is saved unless it says so.
+
     /// What works, asks and is done in every window, for the circle at the top of the Mac.
     let news = NewsWatch()
     /// What each window shows: the chat, a page, or both.
@@ -82,7 +60,7 @@ final class AppModel {
     @ObservationIgnored var startAnswered: Set<UUID> = []
 
     /// Terminal.app's tabs you can bring over, and the window that asks.
-    var importing: (candidates: [ImportCandidate], windowID: UUID)?
+    var importing: (tabs: [TerminalAppTab], window: UUID)?
     /// The window whose search (⌘K) is open.
     var searching: UUID?
     /// What Search opens with in its field.
@@ -93,15 +71,12 @@ final class AppModel {
     var editingGroupID: UUID?
     /// The project whose editor is open (in the sidebar of the window it was opened from).
     var editingProject: (id: UUID, windowID: UUID)?
-    var currentDrag: DragPayload?
-    var dropHint: DropHint?
+    let dragging = Dragging()
     /// A project being dragged to a new place in the sidebar, and where it would land.
-    /// Apart from `currentDrag`: a project never goes into a tab strip or its own window.
+    /// Apart from `dragging`: a project never goes into a tab strip or its own window.
     var projectDrag: UUID?
     var projectDropHint: ProjectDropHint?
     var activeProjectDropHint: ProjectDropHint? { projectDrag == nil ? nil : projectDropHint }
-    /// What views draw: a hint only counts while a drag is actually in flight.
-    var activeDropHint: DropHint? { currentDrag == nil ? nil : dropHint }
     /// Panes that rang the bell, or whose Claude finished or asked something, while you
     /// weren't looking at them. In a split tab only the focused pane counts as looked at. A chat's is kept with
     /// it (`TerminalPane.unread`), for the next time Shannon opens.
@@ -145,7 +120,7 @@ final class AppModel {
     var attention: Set<UUID> { Set(attentionPanes.compactMap { layout.location(ofPane: $0)?.tab.id }) }
     /// Per pane, the name its shell or Claude gives it (the tab's own name follows the focused pane).
     private(set) var paneTitles: [UUID: String] = [:]
-    /// Tabs that printed output while in the background.
+    /// Chats whose terminal printed something you haven't seen.
     private(set) var activity: Set<UUID> = []
     /// What runs in each terminal: "npm run dev", or "-zsh" when nothing does (not persisted).
     var running: [UUID: String] = [:]
@@ -190,16 +165,17 @@ final class AppModel {
         didSet { UserDefaults.standard.set(resumeOnLaunch, forKey: "resumeOnLaunch") }
     }
 
-    @ObservationIgnored let sessions = SessionRegistry()
-    @ObservationIgnored let clipboard = ClipboardHistory()
+    @ObservationIgnored let sessions = Terminals()
+    @ObservationIgnored let copied = CopiedThings()
     @ObservationIgnored let commands = QuickCommands()
     /// Chat's window on each Claude session's transcript, kept while the session runs:
     /// a tab you come back to shows its conversation at once instead of reading it again.
     @ObservationIgnored private var feeds: [String: ConversationFeed] = [:]
-    @ObservationIgnored weak var windows: WindowManaging?
-    @ObservationIgnored var notifier: Notifier?
+    @ObservationIgnored weak var windows: WindowKeeper?
+    @ObservationIgnored private(set) lazy var notifier = Notifier { [weak self] in self?.reveal($0) }
     @ObservationIgnored private let store: LayoutStore
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// The save on its way.
+    @ObservationIgnored private var saving: Task<Void, Never>?
     /// Where Shannon keeps its files: the layout, the routines, what Claude made.
     var supportFolder: URL { store.url.deletingLastPathComponent() }
 
@@ -214,11 +190,11 @@ final class AppModel {
         attentionPanes = Set(loaded.windows.flatMap(\.tabs).flatMap(\.unreadChats))
         sessions.model = self
         sessions.syncReaderZoom() // a zoom saved from last time
-        clipboard.localSource = { [weak self] in
+        copied.chatInFront = { [weak self] in
             guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
             return self.window(wid)?.activeTab?.displayTitle
         }
-        clipboard.start()
+        copied.watch()
         if migrating { scheduleSave() }
         loadDrafts()
         // Saved before 0.2.14, which left out an AI nothing had been said to.
@@ -518,7 +494,7 @@ final class AppModel {
             for image in images {
                 guard let self, let session = self.sessions.existing(paneID) else { return }
                 let before = session.pastedImageCount()
-                self.send(ShannonTerminalView.shellEscaped(image.path) + " ", toPane: paneID, pressReturn: false, focus: focus)
+                self.send(ShellWord.escaped(image.path) + " ", toPane: paneID, pressReturn: false, focus: focus)
                 // No box to read: a fixed second instead.
                 var waited = 0
                 for _ in 0..<(before == nil ? 10 : 40) {
@@ -692,35 +668,13 @@ final class AppModel {
         if readerPanes.remove(paneID) == nil { readerPanes.insert(paneID); dialogPanes.remove(paneID) }
     }
 
-    // MARK: - Lookup
+    // MARK: - Changing the layout
 
-    func window(_ id: UUID) -> WindowLayout? { layout.window(id) }
-
-    func windowID(containingTab tabID: UUID) -> UUID? { layout.windowID(containingTab: tabID) }
-
-    /// The folder of the tab's focused pane, live from its shell when it has one.
-    func currentDirectory(of tab: TerminalTab) -> String? {
-        sessions.currentDirectory(of: tab.focusedPaneID) ?? tab.pane(tab.focusedPaneID)?.cwd
-    }
-
-    /// The Claude session a tab shows: the most urgent of its panes' (needs you, then
-    /// working, then idle), the focused pane's on a tie.
-    func agent(inTab tab: TerminalTab) -> AgentSnapshot? {
-        func rank(_ a: AgentSnapshot) -> Int {
-            switch a.status { case .waiting: 2; case .busy: 1; case .idle: 0 }
-        }
-        let focused = tab.focusedPaneID
-        return tab.paneIDs.compactMap { id in agents[id].map { (id, $0) } }
-            .max { (rank($0.1), $0.0 == focused ? 1 : 0) < (rank($1.1), $1.0 == focused ? 1 : 0) }?.1
-    }
-
-    // MARK: - Mutation plumbing
-
+    /// The one way to change what's saved.
     @discardableResult
-    func mutate<T>(_ change: (inout AppLayout) -> T) -> T {
-        let result = change(&layout)
-        scheduleSave()
-        return result
+    func mutate<Answer>(_ change: (inout AppLayout) -> Answer) -> Answer {
+        defer { scheduleSave() }
+        return change(&layout)
     }
 
     func update(_ windowID: UUID, _ change: (inout WindowLayout) -> Void) {
@@ -730,35 +684,22 @@ final class AppModel {
         if let left, let routine = left.routineID, window(windowID)?.activeTabID != left.id { Task { foldRuns(of: routine) } }
     }
 
-    func updateTab(_ tabID: UUID, _ change: (inout TerminalTab) -> Void) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.updateTab(tabID, change) }
-    }
-
-    func updatePane(_ paneID: UUID, _ change: (inout TerminalPane) -> Void) {
-        guard let (wid, tab) = layout.location(ofPane: paneID) else { return }
-        update(wid) { $0.updateTab(tab.id) { $0.updatePane(paneID, change) } }
-    }
-
+    /// Saves in a moment: changes come by the dozen.
     func scheduleSave() {
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            self?.saveNow()
-        }
+        saving?.cancel()
+        saving = Task { [weak self] in if (try? await Task.sleep(for: .seconds(0.4))) != nil { self?.saveNow() } }
     }
 
     func saveNow() {
-        saveTask?.cancel()
-        do { try store.save(layout) } catch { NSLog("Shannon: save failed: \(error)") }
+        saving?.cancel()
+        do { try store.save(layout) }
+        catch { NSLog("Shannon: the layout couldn't be saved: \(error)") }
         saveDrafts()
     }
 
     // MARK: - Windows
 
-    /// Makes sure there is at least one window with one tab; opens all windows.
-    /// With none left open at quit, the last one closed comes back.
+    /// Opens the windows there were. With none, the one you closed last, or a new one: Shannon never opens without.
     func restoreOrCreate() {
         if layout.windows.isEmpty, layout.closedWindows.isEmpty == false {
             mutate { $0.reopenClosedWindow() }
@@ -776,13 +717,13 @@ final class AppModel {
         for id in ids {
             // Nothing in it any more (it only had private tabs).
             if window(id)?.isEmpty == true, !atlast(id).hasTabs, layout.windows.count > 1 { mutate { $0.removeWindow(id) }; closeAtlast(id); continue }
-            windows?.openWindow(for: id)
+            windows?.open(id)
         }
         if let front = ids.last {
             // Whatever else comes up while Shannon opens (a page, a session starting) leaves it in front.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.restoringWindows = false
-                if self?.layout.windows.contains(where: { $0.id == front }) == true { self?.windows?.focusWindow(for: front) }
+                if self?.layout.windows.contains(where: { $0.id == front }) == true { self?.windows?.bringForward(front) }
             }
         } else {
             restoringWindows = false
@@ -815,9 +756,9 @@ final class AppModel {
     @discardableResult
     func newWindow(cwd: String? = nil, open: Bool = true) -> UUID {
         var w = WindowLayout()
-        w.addTab(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory))
+        w.add(TerminalTab(cwd: cwd ?? LoginShell.home))
+        defer { if open { windows?.open(w.id) } }
         mutate { $0.windows.append(w) }
-        if open { windows?.openWindow(for: w.id) }
         return w.id
     }
 
@@ -827,17 +768,16 @@ final class AppModel {
         var made = WindowLayout()
         made.view = view?.rawValue
         mutate { $0.windows.append(made) }
-        windows?.openWindow(for: made.id)
+        windows?.open(made.id)
         return made.id
     }
 
-    /// The user closed a window: kill its sessions and keep it for Reopen Closed Window.
+    /// You closed a window: what ran in it ends, and it's kept as it was, to open again.
     func windowClosedByUser(_ windowID: UUID) {
-        guard let w = window(windowID) else { return }
-        w.tabs.flatMap(\.paneIDs).forEach(sessions.terminate)
-        mutate { $0.closeWindow(windowID) }
-        // What's unread in it waits for it to be opened again.
-        attentionPanes.subtract(w.tabs.flatMap(\.paneIDs))
+        let panes = window(windowID)?.tabs.flatMap(\.paneIDs) ?? []
+        panes.forEach(sessions.terminate)
+        mutate { $0.removeWindow(windowID, keep: true) }
+        attentionPanes.subtract(panes) // unread again once it's back
         updateBadge()
     }
 
@@ -847,30 +787,32 @@ final class AppModel {
         guard let id = mutate({ $0.reopenClosedWindow() }) else { return }
         bringBackClouds()
         bringBackUnread(in: id)
-        windows?.openWindow(for: id)
+        windows?.open(id)
     }
 
     func setFrame(_ frame: WindowFrame, for windowID: UUID) {
-        guard window(windowID)?.frame != frame else { return }
-        update(windowID) { $0.frame = frame }
+        if window(windowID)?.frame != frame { update(windowID) { $0.frame = frame } }
     }
 
-    func closeIfEmptied(_ emptied: UUID?) {
-        guard let emptied else { return }
-        mutate { $0.removeWindow(emptied) }
-        windows?.closeWindow(for: emptied)
+    /// Its last chat went to another window.
+    func closeIfEmptied(_ window: UUID?) {
+        if let window {
+            mutate { $0.removeWindow(window) }
+            windows?.close(window)
+        }
     }
 
     // MARK: - Tabs
 
-    func newTab(in windowID: UUID, nextToActive: Bool = true) {
-        let cwd = window(windowID)?.activeTab.flatMap(currentDirectory(of:))
-        update(windowID) { $0.addTab(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), nextToActive: nextToActive) }
+    /// A new chat where the one you're on works, right after it unless it's for the end.
+    func newTab(in windowID: UUID, besideActive: Bool = true) {
+        let folder = window(windowID)?.activeTab.flatMap(currentDirectory(of:)) ?? LoginShell.home
+        update(windowID) { $0.add(TerminalTab(cwd: folder), besideActive: besideActive) }
         showNewChat(in: windowID)
     }
 
     func select(_ tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID) else { return }
+        guard let wid = windowID(ofTab: tabID) else { return }
         update(wid) { $0.select(tabID) }
         // A session you pick is what you see: out of Library, Scheduled and the like. Its page comes with it.
         leavePlace(in: wid)
@@ -884,7 +826,7 @@ final class AppModel {
     /// Clicking a session: shows it, beside the page if both show, in its place if only the page does.
     func open(_ tabID: UUID) {
         select(tabID)
-        if let wid = windowID(containingTab: tabID) { showChat(in: wid) }
+        if let wid = windowID(ofTab: tabID) { showChat(in: wid) }
     }
 
     /// Clicking a pane's segment in the strip: show its tab and go to the pane.
@@ -895,10 +837,10 @@ final class AppModel {
     }
 
     func closeTab(_ tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return }
-        tab.paneIDs.forEach(forgetPane)
+        guard let home = layout.window(with: .tab(tabID)) else { return }
+        home.tab(tabID)?.paneIDs.forEach(forgetPane)
         clearIndicators(tabID, allPanes: true, closing: true)
-        update(wid) { $0.removeTab(tabID) }
+        update(home.id) { $0.removeTab(tabID) }
         // The window stays, with its web tabs and its profile: closing a window is the window's own button.
     }
 
@@ -936,10 +878,10 @@ final class AppModel {
         if let new, heldMessages[new] != nil { sendHeld(new) }
     }
 
-    /// User-initiated close: asks first when a command (vim, ssh…) is running.
+    /// Closes a chat for you: asks first when something runs in it.
     func requestCloseTab(_ tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return }
-        requestClose([tab], in: wid, title: "Close “\(tab.displayTitle)”?")
+        guard let home = layout.window(with: .tab(tabID)), let tab = home.tab(tabID) else { return }
+        requestClose([tab], in: home.id, title: "Close “\(tab.displayTitle)”?")
     }
 
     func requestClose(_ tabs: [TerminalTab], in windowID: UUID, title: String) {
@@ -951,18 +893,12 @@ final class AppModel {
     }
 
     func closeOtherTabs(keeping tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID), let w = window(wid) else { return }
-        let others = w.tabs.filter { $0.id != tabID }
-        requestClose(others, in: wid, title: others.count == 1 ? "Close the other session?" : "Close the other \(others.count) sessions?")
+        guard let home = layout.window(with: .tab(tabID)) else { return }
+        let others = home.tabs.filter { $0.id != tabID }
+        requestClose(others, in: home.id, title: others.count == 1 ? "Close the other session?" : "Close the other \(others.count) sessions?")
     }
 
-    func rename(tab tabID: UUID, to title: String?) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.rename(tab: tabID, to: title) }
-    }
-
-    /// Called by sessions when the shell reports a title or cwd. The tab's name
-    /// follows its focused pane.
+    /// A terminal says what it's called and where it is. A tab goes by the name of the pane you're in.
     func sessionUpdated(paneID: UUID, autoTitle: String?, cwd: String?, inCloud: Bool = false) {
         guard inCloud == (cloud(paneID) != nil) else { return }
         // A file pane's shell is hidden: its title and folder are the file's.
@@ -989,7 +925,7 @@ final class AppModel {
     func splitPane(_ paneID: UUID, toward direction: PaneDirection) -> UUID? {
         guard let (wid, tab) = layout.location(ofPane: paneID) else { return nil }
         let cwd = sessions.currentDirectory(of: paneID) ?? tab.pane(paneID)?.cwd
-        let new = TerminalPane(cwd: cwd ?? TerminalSession.homeDirectory)
+        let new = TerminalPane(cwd: cwd ?? LoginShell.home)
         let (axis, before) = direction.split
         update(wid) {
             $0.select(tab.id)
@@ -1055,98 +991,18 @@ final class AppModel {
 
     /// The tab's automatic name comes from its focused pane's shell.
     func refreshTabTitle(_ tabID: UUID) {
-        if let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) { nameFromShell(tab.focusedPaneID) }
+        if let tab = layout.window(with: .tab(tabID))?.tab(tabID) { nameFromShell(tab.focusedPaneID) }
     }
 
-    func moveTabToNewWindow(_ tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        if let w = window(wid), w.tabs.count == 1 + w.helpers(of: tabID).count { return }
-        let frame = cascadedFrame(from: wid) // read before mutate: no access to layout while it is inout
-        openDetached { $0.detachTab(tabID, frame: frame) }
-    }
+    // MARK: - Dragging a project
 
-    /// Opens the window that what `detach` takes out of another goes in; the other closes if that leaves it empty.
-    private func openDetached(_ detach: (inout AppLayout) -> (newWindow: UUID, emptied: UUID?)?) {
-        guard let result = mutate(detach) else { return }
-        windows?.openWindow(for: result.newWindow)
-        closeIfEmptied(result.emptied)
-    }
-
-    // MARK: - Groups
-
-    func createGroup(with tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        var group: TabGroup?
-        update(wid) { group = $0.createGroup(with: tabID) }
-        editingGroupID = group?.id // open the editor so it can be named right away
-    }
-
-    func addTab(_ tabID: UUID, toGroup groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        closeIfEmptied(mutate { $0.moveTab(tabID, toWindow: wid, at: .intoGroup(groupID)) })
-    }
-
-    func removeFromGroup(_ tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        update(wid) { $0.removeFromGroup(tab: tabID) }
-    }
-
-    func updateGroup(_ groupID: UUID, _ change: (inout TabGroup) -> Void) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        update(wid) { $0.updateGroup(groupID, change) }
-    }
-
-    func toggleCollapsed(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        update(wid) { $0.toggleCollapsed(groupID) }
-    }
-
-    func ungroup(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        update(wid) { $0.ungroup(groupID) }
-    }
-
-    func closeGroup(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else { return }
-        let members = w.tabs(in: groupID)
-        requestClose(members, in: wid, title: members.count == 1 ? "Close this session?" : "Close these \(members.count) sessions?")
-    }
-
-    func moveGroupToNewWindow(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else { return }
-        if w.tabs.allSatisfy({ $0.groupID == groupID }) { return } // already alone
-        let frame = cascadedFrame(from: wid)
-        openDetached { $0.detachGroup(groupID, frame: frame) }
-    }
-
-    // MARK: - Drag and drop
-
-    @ObservationIgnored private var dragWatcher: Timer?
     @ObservationIgnored private var projectDragWatcher: Timer?
-
-    /// Called from onDrag. Released with no accepted drop means cancelled, or, when
-    /// the pointer is outside every window of ours, a tear-off.
-    func beginDrag(_ payload: DragPayload) {
-        currentDrag = payload
-        dragWatcher?.invalidate()
-        dragWatcher = whenReleased { [weak self] in self?.dragEnded(at: NSEvent.mouseLocation) }
-    }
 
     func beginProjectDrag(_ id: UUID) {
         projectDrag = id
         projectDragWatcher?.invalidate()
         // Released outside a project: nothing moves.
-        projectDragWatcher = whenReleased { [weak self] in self?.projectDrag = nil; self?.projectDropHint = nil }
-    }
-
-    /// SwiftUI has no drag-ended callback, so we watch the mouse button.
-    private func whenReleased(_ then: @escaping @MainActor () -> Void) -> Timer {
-        Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { timer in
-            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
-            timer.invalidate()
-            // Give the drop (which clears the drag) a moment to run first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { then() }
-        }
+        projectDragWatcher = Dragging.whenButtonIsUp { [weak self] in self?.projectDrag = nil; self?.projectDropHint = nil }
     }
 
     func dropProject(on target: UUID, after: Bool) {
@@ -1154,55 +1010,6 @@ final class AppModel {
         projectDrag = nil
         projectDropHint = nil
         moveProject(id, nextTo: target, after: after)
-    }
-
-    private func dragEnded(at point: NSPoint) {
-        dropHint = nil
-        guard let payload = currentDrag else { return } // a drop target handled it
-        currentDrag = nil
-        let overOurWindow = NSApp.windows.contains { $0.isVisible && $0.frame.contains(point) }
-        guard !overOurWindow else { return }
-        tearOff(payload, at: point)
-    }
-
-    /// Chrome-style: the dragged tab/group becomes a new window under the pointer.
-    /// Dragging a window's only content just moves that window.
-    func tearOff(_ payload: DragPayload, at point: NSPoint) {
-        let sourceID = switch payload {
-        case .tab(let id): windowID(containingTab: id)
-        case .group(let id): layout.windowID(containingGroup: id)
-        }
-        guard let sourceID, let source = window(sourceID) else { return }
-        let size = source.frame.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: 820, height: 520)
-        let frame = WindowFrame(x: point.x - 80, y: point.y - size.height + 30, width: size.width, height: size.height)
-
-        let movesEverything = switch payload {
-        case .tab(let id): source.tabs.count == 1 + source.helpers(of: id).count
-        case .group(let g): source.tabs.allSatisfy { $0.groupID == g }
-        }
-        if movesEverything {
-            update(sourceID) { $0.frame = frame }
-            windows?.moveWindow(for: sourceID, to: frame)
-            return
-        }
-        openDetached {
-            switch payload {
-            case .tab(let id): $0.detachTab(id, frame: frame)
-            case .group(let id): $0.detachGroup(id, frame: frame)
-            }
-        }
-    }
-
-    func performDrop(_ payload: DragPayload, into windowID: UUID, at target: DropTarget) {
-        dropHint = nil
-        currentDrag = nil
-        closeIfEmptied(mutate {
-            switch payload {
-            case .tab(let id): $0.moveTab(id, toWindow: windowID, at: target)
-            case .group(let id): $0.moveGroup(id, toWindow: windowID, at: target)
-            }
-        })
-        windows?.focusWindow(for: windowID)
     }
 
     // MARK: - Indicators
@@ -1254,8 +1061,7 @@ final class AppModel {
         if let tmux {
             tmuxSession = tmux
         } else if previousTmux != nil {
-            // Detached, or tmux exited, while we watched. A Claude inside lives on in
-            // the tmux server (or is gone with it): either way not this tab's to resume.
+            // You left tmux, or it ended. A Claude in it goes on without this tab, or ended with it: nothing to resume.
             tmuxSession = nil
             agentSession = nil
         }
@@ -1298,7 +1104,7 @@ final class AppModel {
         return true
     }
 
-    /// Claude finished a turn, or hit a permission prompt/question, while you could not see it.
+    /// An AI stopped working, or wants an answer: when you aren't looking at it, you're told.
     private func agentStatusChanged(_ paneID: UUID, from old: AgentStatus?, to agent: AgentSnapshot) {
         var finished = old == .busy && agent.status == .idle
         // Claude starting up (a resumed session loading) works
@@ -1332,7 +1138,7 @@ final class AppModel {
             return updateBadge()
         }
         guard finished, let (tab, title, place) = news(of: paneID, agent) else { return }
-        notifier?.post(.finished, tabID: tab, headline: "\((agent.ai ?? .claude).name) is done", title: title, place: place, detail: agent.asked)
+        notifier.post(.init(kind: .finished, headline: "\((agent.ai ?? .claude).name) is done", chat: title, place: place, asked: agent.asked), tab: tab)
     }
 
     private func tab(ofRun paneID: UUID) -> TerminalTab? {
@@ -1367,15 +1173,15 @@ final class AppModel {
                 guard self?.agents[paneID]?.status == .waiting else { return }
             }
             guard let self, self.attentionPanes.contains(paneID), !self.isVisibleToUser(pane: paneID) else { return }
-            self.notifier?.post(.needsInput, tabID: tab, headline: self.question(ofPane: paneID) ?? "\((agent.ai ?? .claude).name) needs you",
-                                title: title, place: place, detail: agent.asked)
+            let asks = self.question(ofPane: paneID) ?? "\((agent.ai ?? .claude).name) needs you"
+            self.notifier.post(.init(kind: .needsInput, headline: asks, chat: title, place: place, asked: agent.asked), tab: tab)
         }
     }
 
     /// A command it left running looks stuck. Where the circle can't say so, macOS does.
     func tellStuck(_ paneID: UUID, _ command: CommandWatch.Stuck) {
         guard let (wid, tab) = layout.location(ofPane: paneID), !isVisibleToUser(pane: paneID), !news.tells(ofWindow: wid) else { return }
-        notifier?.post(.needsInput, tabID: tab.id, headline: CommandWatch.Stuck.question, title: tab.displayTitle, place: project(ofTab: tab)?.name, detail: command.why)
+        notifier.post(.init(kind: .needsInput, headline: CommandWatch.Stuck.question, chat: tab.displayTitle, place: project(ofTab: tab)?.name, asked: command.why), tab: tab.id)
     }
 
     /// How long after a resumed Claude shows up it's still starting up (loading, and slow
@@ -1392,16 +1198,16 @@ final class AppModel {
     /// The chat is on screen in front of you: app active, its window key, its tab the active one, and the
     /// window showing the chat, not only a page.
     func isTabVisible(_ tabID: UUID) -> Bool {
-        isInFront(tabID) && windowID(containingTab: tabID).map { stage($0).chatOnScreen } == true
+        isInFront(tabID) && windowID(ofTab: tabID).map { stage($0).chatOnScreen } == true
     }
 
     /// Its window is the one you're in and it's the tab you're on, whatever shows there.
     func isInFront(_ tabID: UUID) -> Bool {
-        guard NSApp.isActive, let wid = windowID(containingTab: tabID), window(wid)?.activeTabID == tabID else { return false }
+        guard NSApp.isActive, let wid = windowID(ofTab: tabID), window(wid)?.activeTabID == tabID else { return false }
         return (NSApp.keyWindow as? TerminalWindow)?.windowID == wid
     }
 
-    /// Coming back to a window counts as seeing the chat it shows.
+    /// You came to a window: the chat it shows is read.
     func seen(windowID: UUID, reason: String) {
         if stage(windowID).chatOnScreen, let tab = window(windowID)?.activeTabID { clearIndicators(tab, reason: reason) }
     }
@@ -1409,12 +1215,12 @@ final class AppModel {
     /// You read what a pane's Claude finished, or went on without.
     func markSeen(pane paneID: UUID) { clearAttention(pane: paneID, reason: "read on the page") }
 
-    /// Brings a tab to the front (notification click).
-    func reveal(tabID: UUID) {
-        guard let wid = windowID(containingTab: tabID) else { return }
-        DebugLog.write("notification click \(tabID.uuidString.prefix(4))")
-        open(tabID)
-        windows?.focusWindow(for: wid)
+    /// You clicked a chat's notification.
+    func reveal(_ tab: UUID) {
+        DebugLog.write("notification click \(tab.uuidString.prefix(4))")
+        guard let home = windowID(ofTab: tab) else { return }
+        open(tab)
+        windows?.bringForward(home)
         FrontKeeper.shared.broughtByHand()
         NSApp.activate()
     }
@@ -1451,19 +1257,18 @@ final class AppModel {
 
     // MARK: - Resume
 
-    /// Panes where a resume was just typed; hides the offer until Claude shows up.
+    /// Panes whose AI was just told to go on: it isn't up yet, and no longer offered.
     private(set) var resumeLaunched: Set<UUID> = []
-    /// Per pane, the tmux session its client is showing right now.
+    /// The tmux session each pane is in.
     private(set) var liveTmux: [UUID: TmuxSessionRef] = [:]
-    /// `tmux has-session`, asked once per pane while its offer is up (views read it while drawing).
+    /// Whether the saved one is still there: asked once, as the offer to go back to it reads this each time it's drawn.
     @ObservationIgnored private var tmuxAlive: [UUID: Bool] = [:]
     /// Whether each pane's saved Claude session has a conversation to resume, looked up once.
     @ObservationIgnored private var keptConversation: [UUID: Bool] = [:]
     /// AIs told to quit to start again another way: the command, and since when.
     @ObservationIgnored var startsAgain: [UUID: (line: String, asked: Date)] = [:]
 
-    /// What this pane was running before the app restarted: a Claude session to resume,
-    /// or a tmux session to re-attach (or recreate, with Claude resumed inside).
+    /// What to offer in a pane that had something open when Shannon was quit: its AI's chat, its tmux session, or both.
     func recovery(_ paneID: UUID) -> TabRecovery? {
         guard agents[paneID] == nil, cloud(paneID) == nil, liveTmux[paneID] == nil, !resumeLaunched.contains(paneID),
               let pane = layout.location(ofPane: paneID)?.tab.pane(paneID) else { return nil }
@@ -1475,8 +1280,8 @@ final class AppModel {
             agent?.empty = !kept
         }
         if let ai = agent?.ai, agent?.startsAfresh == true { agent?.launch = AIAccounts.shared.command(ai) }
-        return TabRecovery.make(agent: agent, tmux: pane.tmuxSession) { ref in
-            let alive = tmuxAlive[paneID] ?? TmuxProbe.hasSession(ref)
+        return TabRecovery(agent: agent, tmux: pane.tmuxSession) { ref in
+            let alive = tmuxAlive[paneID] ?? TmuxClient.has(ref)
             tmuxAlive[paneID] = alive
             return alive
         }
@@ -1487,7 +1292,7 @@ final class AppModel {
         resumeLaunched.insert(paneID)
         tmuxAlive[paneID] = nil
         keptConversation[paneID] = nil
-        enter(recovery.command(cwd: pane.cwd), in: paneID)
+        enter(recovery.command(in: pane.cwd), in: paneID)
         // It never came up (its app is gone, or quit at once): offered again.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(20))
@@ -1568,7 +1373,7 @@ final class AppModel {
         }
         if activity.contains(tabID) { activity.remove(tabID) }
         if markedUnread.contains(tabID), !tab.paneIDs.contains(where: attentionPanes.contains) { markedUnread.remove(tabID) }
-        if !tab.paneIDs.contains(where: attentionPanes.contains) { notifier?.clear(tabID: tabID) }
+        if !tab.paneIDs.contains(where: attentionPanes.contains) { notifier.clear(tab: tabID) }
         // A routine's latest run says how it stands now: what its earlier ones said isn't news anymore.
         if !closing, let runs = listedRuns(with: tab), runs.latest.id == tabID {
             for run in runs.earlier where status(ofTab: run) == .finished && !markedUnread.contains(run.id) { clearIndicators(run.id, allPanes: true, reason: "a later run was read") }
@@ -1577,10 +1382,10 @@ final class AppModel {
 
     /// Dock badge: how many panes are waiting for you. Not a schedule's run that's done.
     private func updateBadge() {
-        notifier?.setBadge(attentionPanes.count { pane in
+        notifier.badge = attentionPanes.count { pane in
             guard let tab = tab(ofRun: pane), isQuietRun(tab) else { return true }
             return status(ofPane: pane, in: tab) != .finished
-        })
+        }
     }
 
     // MARK: - Status
@@ -1651,22 +1456,11 @@ final class AppModel {
         if let file = tab.pane(paneID)?.filePath { return (file as NSString).lastPathComponent }
         if paneID == tab.id, let custom = tab.customTitle, !custom.isEmpty { return custom }
         if let agent = agents[paneID], let t = agent.title { return t }
-        return paneTitles[paneID] ?? tab.pane(paneID)?.cwd.map(TerminalSession.prettyFolder) ?? "Terminal"
+        return paneTitles[paneID] ?? tab.pane(paneID)?.cwd.map(LoginShell.folderName) ?? "Terminal"
     }
 
-    /// The tab is the active tab of its window (what the user is looking at).
-    private func isFrontmost(_ tabID: UUID) -> Bool {
-        guard let wid = windowID(containingTab: tabID) else { return false }
-        return window(wid)?.activeTabID == tabID
-    }
-
-    // MARK: - Helpers
-
-    private func cascadedFrame(from windowID: UUID) -> WindowFrame? {
-        guard var f = window(windowID)?.frame else { return nil }
-        f.x += 28; f.y -= 28
-        return f
-    }
+    /// Its window is on it, whichever window you're in.
+    private func isFrontmost(_ tab: UUID) -> Bool { layout.window(with: .tab(tab))?.activeTabID == tab }
 }
 
 /// A scroll position in Chat, away from the end of the conversation.
@@ -1697,9 +1491,14 @@ enum DebugLog {
 
     static func write(_ line: @autoclosure () -> String) {
         guard let path else { return }
-        let stamp = String(format: "%.2f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))
-        let data = Data("\(stamp) \(line())\n".utf8)
-        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(data); try? h.close() }
-        else { FileManager.default.createFile(atPath: path, contents: data) }
+        // The seconds, up to a thousand: enough to tell what came after what.
+        let second = Date().timeIntervalSince1970.remainder(dividingBy: 1000) + 500
+        append(second.formatted(.number.precision(.fractionLength(2)).grouping(.never)) + " " + line(), to: path)
+    }
+
+    static func append(_ line: String, to path: String) {
+        guard let file = fopen(path, "a") else { return }
+        fputs(line + "\n", file)
+        fclose(file)
     }
 }

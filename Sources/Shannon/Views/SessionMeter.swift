@@ -60,7 +60,7 @@ extension AppModel {
         if let cloud = cloud(paneID) { return cloud.ai.name }
         if let ai = ai(ofPane: paneID), ai != .claude { return otherModel(ofPane: paneID, ai: ai)?.name ?? agent?.model ?? ai.name }
         if let picked = pickedClaudeModel(ofPane: paneID) { return ModelChoice.name(of: picked) }
-        return reported ?? agent?.usage?.model.map(ModelName.pretty) ?? agent?.starts?.model.map(ModelChoice.name)
+        return reported ?? agent?.usage?.model.map(ModelChoice.spoken) ?? agent?.starts?.model.map(ModelChoice.name)
     }
 }
 

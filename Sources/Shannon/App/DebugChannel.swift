@@ -9,12 +9,10 @@ import PhoneLink
 import ShannonCore
 import AtlastKit
 
-/// UI state only the debug channel drives (a script can't hover).
-@MainActor
-@Observable
+/// What a script says the pointer does, as it has none.
+@MainActor @Observable
 final class DebugUI {
     static let shared = DebugUI()
-    var subagentPopover: String?
     /// Every edge you can drag, as if the pointer were on it.
     var edges = false
     /// On the screen, for what reads where the pointer is. Nil: where it really is.
@@ -67,43 +65,34 @@ private extension Array {
     subscript(nth n: Int?) -> Element? { n.flatMap { indices.contains($0) ? self[$0] : nil } }
 }
 
-/// Dev-only remote control, enabled with SHANNON_DEBUG=1. Lets scripts
-/// drive the app and snapshot windows without Screen Recording permission:
+/// Lets a script use the app, in debug builds started with SHANNON_DEBUG=1, and see it: a window draws itself into a
+/// file, so no permission to record the screen is needed. `scripts/debug.sh <command> <its words>` says one of `run`'s:
 ///
 ///   scripts/debug.sh snapshot /tmp/out.png
-///   scripts/debug.sh newTab [end] | newTabInGroup | sidebar | restoreClip N | pasteClip N | group Name color | rename Title | collapse | select N
-///   scripts/debug.sh type 'ls -la\n' | dump /tmp/layout.json | moveTabToNewWindow
-///   scripts/debug.sh split [down] | closePane | focusPane next|prev|left|right|up|down
+///   scripts/debug.sh group Shop blue
+///   scripts/debug.sh split down
 @MainActor
 final class DebugChannel {
     /// The clipboard before a `drag`, put back by `pasteboard`.
     private static var savedClipboard: String?
-    /// One channel per instance, so a test instance never receives commands meant for another.
-    static var name: Notification.Name {
-        let id = ProcessInfo.processInfo.environment["SHANNON_DEBUG_ID"] ?? "dev"
-        return Notification.Name("com.julienroy.shannon.debug.\(id)")
-    }
     private let model: AppModel
-    private var debugWindows: [NSWindow] = []
     private weak var app: AppDelegate?
+    /// Those it opened itself, kept while they're up.
+    private var debugWindows: [NSWindow] = []
 
     init?(model: AppModel, app: AppDelegate) {
-        guard ProcessInfo.processInfo.environment["SHANNON_DEBUG"] == "1" else { return nil }
-        self.model = model
-        self.app = app
-        DistributedNotificationCenter.default().addObserver(
-            forName: Self.name, object: nil, queue: .main
-        ) { [weak self] note in
-            let args = (note.object as? String ?? "").components(separatedBy: "\u{1F}")
-            MainActor.assumeIsolated { self?.run(args) }
+        let asked = ProcessInfo.processInfo.environment
+        guard asked["SHANNON_DEBUG"] == "1" else { return nil }
+        (self.model, self.app) = (model, app)
+        // Each copy of the app has its own, so none does what another is told.
+        let mine = Notification.Name("com.julienroy.shannon.debug." + (asked["SHANNON_DEBUG_ID"] ?? "dev"))
+        DistributedNotificationCenter.default().addObserver(forName: mine, object: nil, queue: .main) { [weak self] said in
+            let words = (said.object as? String)?.components(separatedBy: "\u{1F}") ?? []
+            MainActor.assumeIsolated { self?.run(words) }
         }
-        NSLog("Shannon: debug channel enabled")
     }
 
-    private var keyWindowID: UUID? {
-        (NSApp.keyWindow as? TerminalWindow)?.windowID ?? model.layout.windows.last?.id
-    }
-
+    private var keyWindowID: UUID? { (NSApp.keyWindow as? TerminalWindow)?.windowID ?? model.layout.windows.last?.id }
     private var activeTab: TerminalTab? { keyWindowID.flatMap { model.window($0)?.activeTab } }
     private var browser: AtlastWindow? { keyWindowID.map(model.atlast) }
     private var frontWindow: NSWindow? { NSApp.orderedWindows.first { $0 is TerminalWindow } }
@@ -426,7 +415,7 @@ final class DebugChannel {
         case "webTabs?":
             // webTabs? <path>: every window's web tabs, front first, and what's left of a drag.
             var lines = NSApp.orderedWindows.compactMap { $0 as? TerminalWindow }.filter(\.isVisible).map { window in
-                "\(model.layout.windowIndex(window.windowID) ?? -1): \(model.window(window.windowID)?.tabs.count ?? 0) sessions \(model.view(of: window.windowID).rawValue) "
+                "\(model.layout.windows.firstIndex { $0.id == window.windowID } ?? -1): \(model.window(window.windowID)?.tabs.count ?? 0) sessions \(model.view(of: window.windowID).rawValue) "
                     + "\(NSStringFromRect(window.frame)) alpha \(window.alphaValue) saved \(model.window(window.windowID)?.browserTabs ?? "-") "
                     + model.atlast(window.windowID).debugTabs + " title \(window.title)"
             }
@@ -672,7 +661,7 @@ final class DebugChannel {
             if let tab = model.layout.windows[nth: Int(a1)]?.tabs[nth: Int(a2)] { model.select(tab.id) }
         case "inFront":
             // inFront <n>: the nth window (from 0) over this copy's others, as when you click it.
-            if let w = model.layout.windows[nth: Int(a1)] { model.windows?.focusWindow(for: w.id) }
+            if let w = model.layout.windows[nth: Int(a1)] { model.windows?.bringForward(w.id) }
         case "bar":
             // bar <toggle|away|here|full|window|hidden|shown|real <seconds> <path>|click <x> <y>|whole <png>|png>: a click on the circle; as in another app and back; as in
             // full screen and back; as with the circle out of sight and back; the real one, at the top of your Mac for that long; what's under it, drawn.
@@ -739,7 +728,7 @@ final class DebugChannel {
         case "browse":
             if let w = keyWindowID { model.pick(a1 == "off" ? .chat : a1 == "both" ? .both : .web, in: w) }
         case "newTab":
-            if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
+            if let w = keyWindowID { model.newTab(in: w, besideActive: a1 != "end") }
         case "cloud":
             // cloud claude|openai: a new chat in that AI's cloud.
             if let w = keyWindowID, let ai = AIProvider(rawValue: a1) { model.newCloudSession(with: ai, in: w) }
@@ -755,7 +744,7 @@ final class DebugChannel {
             if let side = sides[a1] { model.focusPane(inWindow: w, toward: side) } else { model.focusPane(inWindow: w, by: a1 == "prev" ? -1 : 1) }
         case "newTabInGroup":
             // newTabInGroup [name]: a group's +; with no name, the active tab's group.
-            if let g = model.layout.windows.flatMap(\.groups.values).first(where: { $0.name == a1 })?.id ?? activeTab?.groupID { model.newSession(inGroup: g) }
+            if let g = model.layout.windows.flatMap(\.groups).first(where: { $0.name == a1 })?.id ?? activeTab?.groupID { model.newSession(inGroup: g) }
         case "sidebar":
             // sidebar [window]: opens or closes the right panel, in the nth window or the one with the keyboard.
             if let w = model.layout.windows[nth: Int(a1)]?.id ?? keyWindowID { model.toggleSidebar(w) }
@@ -1023,46 +1012,39 @@ final class DebugChannel {
             // Chat jumps to "top", "bottom", "latest" (as its button does) or a y, as a fast scroll would.
             model.debugScroll = (a1, UUID())
         case "runCommand":
-            // Runs saved command N in the active tab, as clicking its row does.
-            if let w = keyWindowID, let command = model.commands.items[nth: Int(a1)] { model.run(command, inWindow: w) }
+            // runCommand <n>: the nth saved command, where you are.
+            guard let here = keyWindowID, let saved = model.commands.items[nth: Int(a1)] else { return }
+            model.run(saved, inWindow: here)
         case "restoreClip":
-            // Puts history entry N back on the clipboard, as clicking the row does.
-            if let entry = model.clipboard.entries[nth: Int(a1)] { model.clipboard.restore(entry) }
+            // restoreClip <n>: what you copied n things ago is on the clipboard again.
+            model.copied.all[nth: Int(a1)].map(model.copied.copyAgain)
         case "pasteClip":
             // Pastes history entry N (0 = newest) into the active tab: its text, or its files' paths, each with a space after
             // (a picture is saved as a file first).
-            if let t = activeTab, let entry = model.clipboard.entries[nth: Int(a1)] {
-                var text = model.clipboard.files(of: entry).map { AgentSessionRef.shellQuote($0.path) + " " }.joined()
-                if case .text(let copied) = entry.content { text = copied }
+            if let t = activeTab, let one = model.copied.all[nth: Int(a1)] {
+                var text = model.copied.files(of: one).map { ShellWord.quoted($0.path) + " " }.joined()
+                if case .text(let words) = one.thing { text = words }
                 if !text.isEmpty { model.send(text, toPane: t.focusedPaneID, pressReturn: false) }
             }
         case "showSubagent":
-            // Opens a subagent's popover content in a window, to capture it:
-            // showSubagent <session transcript.jsonl> <Agent tool_use id>
-            let agent = ClaudeSubagent(id: a2, description: "Subagent activity", type: "general-purpose",
-                                       background: true, status: .completed, startedAt: nil)
-            let w = NSWindow(contentViewController: NSHostingController(rootView:
-                SubagentPopover(agent: agent, transcriptPath: a1)))
-            w.title = "Subagent"
-            w.makeKeyAndOrderFront(nil)
-            debugWindows.append(w)
-        case "subagentPopover":
-            // Opens (N = 0 is the newest) or closes (no N) a subagent's hover popover.
-            let subs = activeTab.flatMap { model.agents[$0.focusedPaneID]?.usage?.subagents } ?? []
-            DebugUI.shared.subagentPopover = Int(a1).flatMap { n in subs.reversed().dropFirst(n).first?.id }
+            // showSubagent <the chat's file> <the call that started it>: what an agent did, in a window.
+            let agent = ClaudeSubagent(id: a2, description: "What the agent did", background: true, status: .completed)
+            let shown = NSWindow(contentViewController: NSHostingController(rootView: SubagentPopover(agent: agent, transcriptPath: a1)))
+            shown.title = "Agent"
+            shown.makeKeyAndOrderFront(nil)
+            debugWindows.append(shown)
+        case "newWindow": model.newWindow()
         case "activate":
             NSApp.activate()
-            NSApp.windows.first { $0 is TerminalWindow }?.makeKeyAndOrderFront(nil)
-        case "newWindow":
-            model.newWindow()
+            frontWindow?.makeKeyAndOrderFront(nil)
         case "shutWindow":
             // shutWindow <n>: closes the nth window, as its red button does.
             if let w = model.layout.windows[nth: Int(a1)] { model.nsWindow(w.id)?.close() }
         case "select":
-            if let w = keyWindowID, let n = Int(a1) {
-                model.update(w) { $0.selectNumber(n) }
-                if let t = model.window(w)?.activeTabID { model.select(t) } // same path as a click
-            }
+            // select <n>: the nth chat, or the last with 9, as a click on it.
+            guard let digit = Int(a1), var window = keyWindowID.flatMap(model.window) else { return }
+            window.select(digit: digit)
+            if let id = window.activeTabID { model.select(id) }
         case "cmdNumber":
             // ⌘N as the menu does it: the Nth session down the sidebar.
             if let w = keyWindowID, let n = Int(a1) { model.selectSidebarTab(number: n, in: w) }
@@ -1083,72 +1065,55 @@ final class DebugChannel {
                 default: break
                 }
             }
-        case "rename":
-            if let t = activeTab { model.rename(tab: t.id, to: a1) }
-        case "group":
-            guard let t = activeTab else { return }
-            model.createGroup(with: t.id)
+        case "rename": activeTab.map { model.rename(tab: $0.id, to: a1) }
+        case "groupChat":
+            // groupChat <name> [color]: a new group, with the chat you're on.
+            activeTab.map { model.createGroup(with: $0.id) }
             model.editingGroupID = nil
-            if let g = keyWindowID.flatMap({ model.window($0)?.tab(t.id)?.groupID }) {
-                model.updateGroup(g) { g in
-                    g.name = a1
-                    if let c = GroupColor(rawValue: a2) { g.color = c }
+            if let made = activeTab?.groupID { model.updateGroup(made) { ($0.name, $0.color) = (a1, GroupColor(rawValue: a2) ?? $0.color) } }
+        case "joinPrevGroup":
+            // The chat you're on goes into the group of the one before it.
+            let all = keyWindowID.flatMap(model.window)?.tabs ?? []
+            guard let here = activeTab?.id, let i = all.firstIndex(where: { $0.id == here }), i > 0, let group = all[i - 1].groupID else { return }
+            model.put(here, inGroup: group)
+        case "toggleGroup":
+            // toggleGroup [name]: folds it or opens it; without a name, that of the chat you're on.
+            let named = keyWindowID.flatMap(model.window)?.groups.first { $0.name == a1 }?.id
+            (a1.isEmpty ? activeTab?.groupID : named).map(model.toggleCollapsed)
+        case "renaming": model.renamingTabID = activeTab?.id
+        case "editGroup": model.editingGroupID = activeTab?.groupID
+        case "moveTabToNewWindow": activeTab.map { model.openInNewWindow(.tab($0.id)) }
+        case "type", "typeSlow":
+            // In the terminal you're in, `\n` for Return; slowly, a letter at a time, for a film.
+            guard let screen = activeTab.flatMap({ model.sessions.existing($0.focusedPaneID) })?.view else { return }
+            let words = a1.replacing("\\n", with: "\r")
+            if args[0] == "type" { return screen.send(txt: words) }
+            Task {
+                for letter in words {
+                    screen.send(txt: String(letter))
+                    try? await Task.sleep(for: .milliseconds(45))
                 }
             }
-        case "joinPrevGroup":
-            // Moves the active tab into the group of the tab left of it.
-            guard let w = keyWindowID, let win = model.window(w), let t = win.activeTab,
-                  let i = win.index(of: t.id), i > 0, let g = win.tabs[i - 1].groupID else { return }
-            model.addTab(t.id, toGroup: g)
-        case "toggleGroup":
-            // Collapses or expands a group by name, whichever tab is active.
-            if let w = keyWindowID, let g = model.window(w)?.orderedGroups.first(where: { $0.name == a1 }) {
-                model.toggleCollapsed(g.id)
-            }
-        case "collapse":
-            if let g = activeTab?.groupID { model.toggleCollapsed(g) }
-        case "editGroup":
-            model.editingGroupID = activeTab?.groupID
-        case "renaming":
-            model.renamingTabID = activeTab?.id
-        case "moveTabToNewWindow":
-            if let t = activeTab { model.moveTabToNewWindow(t.id) }
-        case "type":
-            if let t = activeTab, let s = model.sessions.existing(t.focusedPaneID) {
-                s.view.send(txt: a1.replacingOccurrences(of: "\\n", with: "\r"))
-            }
-        case "typeSlow":
-            // Types into the active tab one character at a time, like a person (demo recording).
-            guard let t = activeTab, let session = model.sessions.existing(t.focusedPaneID) else { return }
-            let chars = Array(a1.replacingOccurrences(of: "\\n", with: "\r"))
-            for (i, c) in chars.enumerated() {
-                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
-            }
         case "dump":
-            let enc = JSONEncoder()
-            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try? enc.encode(model.layout).write(to: URL(fileURLWithPath: a1))
+            // The layout, as it's saved.
+            try? LayoutStore(url: URL(filePath: a1)).save(model.layout)
         case "probe":
-            // Writes view/layer facts about the active terminal to a file.
-            guard let t = activeTab, let v = model.sessions.existing(t.focusedPaneID)?.view else { return }
-            var lines = ["frame=\(v.frame) superview=\(String(describing: v.superview)) window=\(v.window != nil)",
-                         "wantsLayer=\(v.wantsLayer) layer=\(String(describing: v.layer))",
-                         "layerBG=\(String(describing: v.layer?.backgroundColor))",
-                         "nativeBG=\(v.nativeBackgroundColor) font=\(v.font)",
-                         "shellTitle=\(model.sessions.existing(t.focusedPaneID)?.shellTitle ?? "nil") fg=\(model.sessions.existing(t.focusedPaneID)?.foregroundProcess ?? "nil") fgpid=\(ProcessInspector.foregroundGroup(ptyFD: v.process.childfd) ?? 0)",
-                         "windowOpaque=\(v.window?.isOpaque ?? true) firstResponder=\(v.window?.firstResponder === v)"]
-            lines += v.upward.dropFirst().map { "  ancestor \(type(of: $0)) opaque=\($0.isOpaque) layerBG=\(String(describing: $0.layer?.backgroundColor))" }
-            write(lines, to: a1)
+            // probe <path>: how the terminal you're in is drawn, and what runs in it.
+            guard let session = activeTab.flatMap({ model.sessions.existing($0.focusedPaneID) }) else { return }
+            let screen = session.view, runs = Pty.inFront(screen.process.childfd)
+            func looks(_ view: NSView) -> String { "\(type(of: view)) \(view.frame) opaque=\(view.isOpaque) color=\(view.layer?.backgroundColor.map { "\($0)" } ?? "none")" }
+            write(["title=\(session.title ?? "none") program=\(session.now.program ?? "none") pid=\(runs?.pid ?? 0)",
+                   "background=\(screen.nativeBackgroundColor) font=\(screen.font) keyboard=\(screen.window?.firstResponder === screen) window opaque=\(screen.window?.isOpaque ?? true)"]
+                + screen.upward.map(looks), to: a1)
         case "shift":
-            // Same path as the menu item (⌃←/⌃→).
-            if Int(a1) == -1 { app?.shiftTabLeft(nil) } else { app?.shiftTabRight(nil) }
+            // shift -1|1, by the menu's own actions.
+            a1.hasPrefix("-") ? app?.shiftTabLeft(nil) : app?.shiftTabRight(nil)
         case "key":
-            // key <keyCode> <mods: c=ctrl o=opt s=shift m=cmd>. Goes through the real event queue.
+            // key <code> <held>: a key of the keyboard, with those held (see `flags`), as if you had pressed it.
             guard let code = UInt16(a1), let window = frontWindow else { return }
-            var flags = flags(a2)
-            let arrows: [UInt16: Int] = [123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
-                                         125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
-            if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
+            let arrows: [UInt16: Int] = [126: NSUpArrowFunctionKey, 125: NSDownArrowFunctionKey, 124: NSRightArrowFunctionKey, 123: NSLeftArrowFunctionKey]
+            // A Mac's arrows come with these two held.
+            let flags = arrows[code] == nil ? flags(a2) : flags(a2).union([.numericPad, .function])
             let keys: [UInt16: String] = [51: "\u{7f}", 50: "`", 53: "\u{1b}", 36: "\r", 0: "a", 1: "s", 2: "d", 3: "f", 11: "b", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t", 18: "1", 37: "l",
                                           38: "j", 40: "k", 42: "\\", 45: "n", 5: "g", 21: "4", 43: ",", 49: " "]
             let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? keys[code] ?? ""
@@ -1214,9 +1179,9 @@ final class DebugChannel {
             case "terminal":
                 let ref = AgentSessionRef(sessionID: UUID().uuidString, title: "Discount codes in the cart", arguments: ["claude"])
                 model.importing = ([
-                    ImportCandidate(tty: "/dev/ttys901", terminalWindowID: 1, terminalTabIndex: 0, cwd: "/Users/ana/shop", customTitle: nil, kind: .claude(ref: ref, pid: 1, busy: true)),
-                    ImportCandidate(tty: "/dev/ttys902", terminalWindowID: 1, terminalTabIndex: 1, cwd: "/Users/ana/shop", customTitle: "Tests", kind: .shell(runningCommand: "npm")),
-                    ImportCandidate(tty: "/dev/ttys903", terminalWindowID: 2, terminalTabIndex: 0, cwd: "/Users/ana/books", customTitle: nil, kind: .tmux(session: "server")),
+                    TerminalAppTab(tty: "/dev/ttys901", window: 1, index: 1, folder: "/Users/ana/shop", content: .claude(ref, pid: 1, working: true)),
+                    TerminalAppTab(tty: "/dev/ttys902", window: 1, index: 2, folder: "/Users/ana/shop", title: "Tests", content: .shell(running: "npm")),
+                    TerminalAppTab(tty: "/dev/ttys903", window: 2, index: 1, folder: "/Users/ana/books", content: .tmux(session: "server")),
                 ], w)
             default: model.importing = nil; model.editingGroupID = nil
             }
@@ -1340,54 +1305,51 @@ final class DebugChannel {
             NSApp.windows.compactMap { $0 as? TerminalWindow }.compactMap(\.contentView).forEach(walk)
             write(out, to: a1)
         case "wintitle":
-            // Appends the front window's title to a file (sample it repeatedly to see animation).
-            let t = (frontWindow?.title ?? "-") + "\n"
-            if let h = FileHandle(forWritingAtPath: a1) { h.seekToEndOfFile(); h.write(Data(t.utf8)); try? h.close() }
-            else { write(t, to: a1) }
+            // wintitle <path>: the front window's title, under those written there before.
+            DebugLog.append(frontWindow?.title ?? "-", to: a1)
         case "seen":
             // As when window N comes to the front.
             if let w = model.layout.windows[nth: Int(a1)] { model.seen(windowID: w.id, reason: "debug") }
         case "resume":
             if let t = activeTab { model.resumeAgent(t.focusedPaneID) }
         case "state":
-            // agents, attention and badge, as JSON lines
-            var out = ["badge=\(NSApp.dockTile.badgeLabel ?? "-") attention=\(model.attention.count)"]
-            let titles = Dictionary(model.layout.windows.flatMap(\.tabs).map { ($0.id, $0.displayTitle) }, uniquingKeysWith: { a, _ in a })
-            out.append("activity dots: " + model.activity.compactMap { titles[$0] }.sorted().joined(separator: ", "))
-            for (id, a) in model.agents {
-                let title = model.layout.location(ofPane: id)?.tab.displayTitle ?? "?"
-                out.append("\(title): \(a.status.rawValue) waitingFor=\(a.waitingFor ?? "-") attention=\(model.attentionPanes.contains(id))")
-            }
-            for tab in model.layout.windows.flatMap(\.tabs) {
-                for pane in tab.panes where pane.agentSession != nil || pane.tmuxSession != nil {
-                    let rec = model.recovery(pane.id).map { "\($0)" } ?? "-"
-                    let which = tab.isSplit ? " pane \(pane.id.uuidString.prefix(4))" : ""
-                    out.append("saved \(tab.displayTitle)\(which): claude=\(pane.agentSession?.sessionID ?? "-") cwd=\(pane.agentSession?.cwd ?? "-") tmux=\(pane.tmuxSession?.session ?? "-") \(pane.tmuxSession?.socketArgs ?? []) recovery=\(rec)")
+            // state <path>: whether it may notify, what needs you, each AI, and what's saved to go back to.
+            let path = a1, all = model.layout.windows.flatMap(\.tabs)
+            var lines = ["badge=\(NSApp.dockTile.badgeLabel ?? "-") attention=\(model.attention.count)",
+                         "activity dots: " + all.filter { model.activity.contains($0.id) }.map(\.displayTitle).sorted().joined(separator: ", ")]
+            for tab in all {
+                for pane in tab.panes {
+                    let name = tab.displayTitle + (tab.isSplit ? " pane \(pane.id.uuidString.prefix(4))" : "")
+                    if let agent = model.agents[pane.id] {
+                        lines.append("\(name): \(agent.status.rawValue) waitingFor=\(agent.waitingFor ?? "-") attention=\(model.attentionPanes.contains(pane.id))")
+                    }
+                    if pane.agentSession != nil || pane.tmuxSession != nil {
+                        let back = model.recovery(pane.id).map { "\($0)" } ?? "-", chat = pane.agentSession, tmux = pane.tmuxSession
+                        lines.append("saved \(name): claude=\(chat?.sessionID ?? "-") cwd=\(chat?.cwd ?? "-") tmux=\(tmux?.session ?? "-") \(tmux?.socketArgs ?? []) recovery=\(back)")
+                    }
                 }
             }
-            let path = a1
-            UNUserNotificationCenter.current().getNotificationSettings { settings in
-                out.insert("notifications=\(settings.authorizationStatus.rawValue) (2=authorized, 1=denied, 0=not asked) alerts=\(settings.alertSetting.rawValue)", at: 0)
-                write(out, to: path)
+            Task { [lines] in
+                let allowed = await UNUserNotificationCenter.current().notificationSettings()
+                write(["notifications=\(allowed.authorizationStatus.rawValue) (2=authorized, 1=denied, 0=not asked) alerts=\(allowed.alertSetting.rawValue)"] + lines, to: path)
             }
         case "importScan":
             // Dry run: what an import would do, without touching anything.
-            let text: String
+            var lines: [String] = []
             do {
-                let found = try TerminalAppImport.scan()
-                text = TerminalImportPlan.groups(found).map { g in
-                    "[\(g.name)]\n" + g.members.map { c in
-                        "  \(c.tty) win=\(c.terminalWindowID) sel=\(c.selectedByDefault) title=\(c.tabTitle ?? "-") kind=\(c.kind)"
-                    }.joined(separator: "\n")
-                }.joined(separator: "\n")
-            } catch { text = "error: \(error.localizedDescription)" }
-            write(text, to: a1)
+                for folder in TerminalAppTab.byFolder(try TerminalApp.tabs()) {
+                    lines.append("[\(folder.name)]")
+                    lines += folder.tabs.map { "  \($0.tty) window=\($0.window) picked=\($0.comesByDefault) name=\($0.name ?? "-") \($0.content)" }
+                }
+            } catch { lines = ["error: \(error.localizedDescription)"] }
+            write(lines, to: a1)
         case "importTTYs":
-            // Real import, restricted to the given ttys (comma-separated), for tests on throwaway windows.
-            let ttys = Set(a1.split(separator: ",").map(String.init))
-            if let w = keyWindowID, let found = try? TerminalAppImport.scan() {
-                TerminalAppImport.perform(found.filter { ttys.contains($0.tty) }, into: w, model: model) { r in
-                    DebugLog.write("import done tabs=\(r.tabs) handedOver=\(r.handedOver) tmux=\(r.tmux) failed=\(r.failed)")
+            // importTTYs <tty,tty…>: really brings those over, and no others.
+            let ttys = a1.components(separatedBy: ",")
+            if let w = keyWindowID, let tabs = try? TerminalApp.tabs().filter({ ttys.contains($0.tty) }) {
+                Task {
+                    let troubles = await TerminalApp.bring(tabs, to: w, model)
+                    DebugLog.write("import done tabs=\(tabs.count) troubles=\(troubles)")
                 }
             }
         case "update":
@@ -1508,10 +1470,8 @@ final class DebugChannel {
             guard let main = NSApp.windows.filter({ $0 is TerminalWindow && $0.isVisible }).dropFirst(index).first, let frame = main.contentView?.superview else { return }
             func family(_ w: NSWindow) -> [NSWindow] { [w] + (w.childWindows ?? []).filter { $0.isVisible }.flatMap(family) }
             let scale = main.backingScaleFactor, size = frame.bounds.size
-            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
-                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                  let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return }
+            guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
             ctx.scaleBy(x: scale, y: scale)
             for window in family(main) + (main.attachedSheet.map { [$0] } ?? []) {
                 guard let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { continue }
@@ -1543,7 +1503,7 @@ final class DebugChannel {
                 ctx.restoreGState()
                 pictures.forEach { $0.removeFromSuperlayer() }
             }
-            savePNG(rep, to: path)
+            savePNG(ctx.makeImage().map { NSBitmapImageRep(cgImage: $0) }, to: path)
         }
     }
 

@@ -69,29 +69,29 @@ extension AppModel {
 
     /// The chats linked with this one, in the sidebar's order.
     func linked(with tabID: UUID) -> [TerminalTab] {
-        guard let home = windowID(containingTab: tabID) else { return [] }
+        guard let home = windowID(ofTab: tabID) else { return [] }
         return (window(home)?.thread(of: tabID) ?? []).filter { $0.id != tabID }
     }
 
     /// Chats it could be linked with: of the same project, signed in as the same browser profile.
     func linkable(with tabID: UUID) -> [TerminalTab] {
-        guard let home = windowID(containingTab: tabID), let w = window(home), let tab = w.tab(tabID), WindowLayout.canLink(tab) else { return [] }
+        guard let home = windowID(ofTab: tabID), let w = window(home), let tab = w.tab(tabID), WindowLayout.canLink(tab) else { return [] }
         let own = Set(w.thread(of: tabID).map(\.id))
         return w.tabs.filter { !own.contains($0.id) && $0.projectID == tab.projectID && $0.browserProfile == tab.browserProfile && WindowLayout.canLink($0) && chatPane(of: $0) != nil }
     }
 
     func linkChat(_ tabID: UUID, to other: UUID) {
-        guard let home = windowID(containingTab: tabID), windowID(containingTab: other) == home else { return }
+        guard let home = windowID(ofTab: tabID), windowID(ofTab: other) == home else { return }
         update(home) { $0.link(tabID, to: other) }
     }
 
     func unlinkChat(_ tabID: UUID) {
-        guard let home = windowID(containingTab: tabID) else { return }
+        guard let home = windowID(ofTab: tabID) else { return }
         update(home) { $0.unlink(tabID) }
     }
 
     func setHelpersFolded(_ tabID: UUID, _ folded: Bool) {
-        guard let home = windowID(containingTab: tabID) else { return }
+        guard let home = windowID(ofTab: tabID) else { return }
         update(home) { $0.setHelpersFolded(tabID, folded) }
     }
 
@@ -116,7 +116,7 @@ extension AppModel {
         guard let (home, tab) = layout.location(ofPane: paneID), WindowLayout.canLink(tab), linked(with: tab.id).count < Self.mostLinked else { return nil }
         let project = project(ofTab: tab)
         let folders = [agents[paneID]?.cwd, sessions.currentDirectory(of: paneID), tab.pane(paneID)?.cwd, project?.folder]
-        var made = TerminalTab(cwd: folders.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0) } ?? TerminalSession.homeDirectory)
+        var made = TerminalTab(cwd: folders.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0) } ?? LoginShell.home)
         made.projectID = tab.projectID
         made.browserProfile = tab.browserProfile
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { made.customTitle = String(name.prefix(60)) }
@@ -125,7 +125,7 @@ extension AppModel {
         if message != nil { command += ai.firstMessageFlag }
         let tabMade = made
         update(home) {
-            $0.insert(tabMade, at: .afterTab(tab.id), select: false)
+            $0.insert(tabMade, at: .beside(tab.id, .after), select: false)
             $0.link(tabMade.id, to: tab.id)
         }
         let pane = tabMade.focusedPaneID
@@ -168,7 +168,7 @@ extension AppModel {
     /// Whether a linked chat can take a question now: its AI has nothing else to do, and none of yours waits there.
     private func isFree(_ paneID: UUID) -> Bool {
         guard let agent = agents[paneID], agent.status == .idle, !asksSomething(paneID), !isHolding(paneID) else { return false }
-        return (agent.usage?.runningAgents ?? 0) + (agent.usage?.running(.workflow) ?? 0) == 0
+        return (agent.usage?.side.runningAgents ?? 0) + (agent.usage?.side.running(.workflow) ?? 0) == 0
     }
 
     /// Brings a question to its chat once that's free, then waits for the answer.
@@ -347,7 +347,7 @@ extension AppModel {
             return no("\(helper.name) is waiting for your answer, so it can’t be asked now. Put what you need to know in your answer to it.")
         }
         // The AIs on their own for a while: you say whether it's worth more of your plans.
-        let panes = Set((windowID(containingTab: me.tab.id).flatMap { window($0)?.thread(of: me.tab.id) } ?? []).flatMap(\.paneIDs))
+        let panes = Set((windowID(ofTab: me.tab.id).flatMap { window($0)?.thread(of: me.tab.id) } ?? []).flatMap(\.paneIDs))
         let count = desk.asks.count(among: panes, since: desk.since(lead))
         if count >= LinkedAsks.limit {
             let answer = await approve("Let them go on?", "The chats here have written to each other \(count) times since you last wrote. Each message uses some of your plans.", [Self.goOn, Self.stop])

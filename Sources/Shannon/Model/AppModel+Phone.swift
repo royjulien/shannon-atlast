@@ -16,7 +16,7 @@ extension AppModel {
             guard !browser.isPrivate else { continue }
             let profile = browser.homeProfileID
             if profiles[profile] == nil { profiles[profile] = browser.homeProfileName; order.append(profile) }
-            for group in window.groups.values {
+            for group in window.groups {
                 let color = group.color.nsColor, ink = NSColor(group.color.onColor)
                 groups.append(.init(id: group.id, name: group.name, dark: color.hex(dark: true), light: color.hex(dark: false), inkDark: ink.hex(dark: true), inkLight: ink.hex(dark: false), isFolded: group.isCollapsed))
             }
@@ -83,7 +83,7 @@ extension AppModel {
         let ai = wanted ?? project?.ai.flatMap(AIProvider.init(rawValue:)) ?? AIAccounts.shared.defaultAI
         guard ai == .claude || AIAccounts.shared.status(ai).ready else { return .failure(RoutineProblem(message: "\(ai.name) isn’t signed in on your Mac.")) }
 
-        var tab = TerminalTab(cwd: project?.folder ?? TerminalSession.homeDirectory)
+        var tab = TerminalTab(cwd: project?.folder ?? LoginShell.home)
         tab.projectID = projectID
         var command = AIAccounts.shared.command(ai)
         if ai == .claude { command = project.flatMap(freshClaudeLauncher) ?? command } else { tab.updatePane(tab.focusedPaneID) { $0.ai = ai } }
@@ -94,7 +94,7 @@ extension AppModel {
         } ?? newWindow(profile: profile)
         if windows?.isOpen(windowID) == false { windows?.openBehind(windowID) }
         update(windowID) { window in
-            if let projectID { window.insert(made, at: .intoProject(projectID), select: false) } else { _ = window.addTab(made, nextToActive: false, select: false) }
+            if let projectID { window.insert(made, at: .inProject(projectID), select: false) } else { _ = window.add(made, besideActive: false, select: false) }
         }
         let pane = made.focusedPaneID
         askedAtStart.insert(pane)
@@ -117,7 +117,7 @@ extension AppModel {
     private func runs(_ pane: UUID) -> Bool {
         guard agents[pane] != nil else { return false }
         guard let process = sessions.existing(pane)?.view.process else { return true }
-        return ProcessInspector.foregroundGroup(ptyFD: process.childfd) != process.shellPid
+        return Pty.inFront(process.childfd)?.pid != process.shellPid
     }
 }
 

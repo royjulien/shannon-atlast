@@ -37,8 +37,8 @@ extension AgentSnapshot {
     public func works(onlyServes: Bool = false, at now: Date = Date()) -> Bool {
         if status == .busy { return true }
         if let next = usage?.wakesAt, next > now { return true }
-        let beside = (usage?.runningAgents ?? 0) + (usage?.running(.workflow) ?? 0) + (usage?.running(.monitor) ?? 0)
-        if status == .waiting { return (usage?.runningAgents ?? 0) + (usage?.running(.workflow) ?? 0) > 0 }
+        let beside = (usage?.side.runningAgents ?? 0) + (usage?.side.running(.workflow) ?? 0) + (usage?.side.running(.monitor) ?? 0)
+        if status == .waiting { return (usage?.side.runningAgents ?? 0) + (usage?.side.running(.workflow) ?? 0) > 0 }
         return backgroundWork && (beside > 0 || !onlyServes)
     }
 

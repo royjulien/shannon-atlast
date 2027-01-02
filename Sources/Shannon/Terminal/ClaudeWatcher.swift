@@ -1,98 +1,109 @@
 import Foundation
 import ShannonCore
 
-/// Follows the Claude Code session whose process group is in the foreground of
-/// a tab's pty. Told by TerminalSession what runs there (≈1s, see `ProcessLook`); the transcript is
-/// tailed from a byte offset.
+/// Follows the Claude Code in front in a terminal. `TerminalSession` looks about once a second and tells what it found;
+/// the rest is in Claude's own files.
 @MainActor
 final class ClaudeWatcher {
-    nonisolated static let claudeDir: URL = {
-        if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
-            return URL(fileURLWithPath: dir, isDirectory: true)
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true)
-    }()
-
-    private(set) var pid: pid_t = 0
-    /// argv of the Claude process, captured once per pid (for resuming with the same flags).
+    /// The Claude in front, or whatever else is there.
+    private(set) var process: MacProcess?
+    /// What it was started with, to start it the same way again.
     private(set) var arguments: [String] = []
-    private var record: ClaudeSessionRecord?
-    private var transcriptURL: URL?
-    private var tail = LineTail()
-    private var transcript = ClaudeTranscriptState()
-    /// Token totals. Nil until the one-time background scan of the transcript so far
-    /// finishes; lines tailed meanwhile wait in `pendingUsage`.
-    private var usage: ClaudeUsage?
-    /// What was last said of it: that stands while a new model's window is looked up.
-    private var told: ClaudeUsage?
-    private var pendingUsage: [[String: Any]] = []
-    private var scanGeneration = 0
-    /// Its titles are being looked for in the background: nothing is tailed meanwhile.
-    private var catchingUp = false
-    /// How much the model can hold, as `~/.claude.json` and Claude's model catalog have it: read again once a minute.
-    private var window: (model: String, lastUsed: Int?, catalog: Int?, read: Date)?
-    private var readingWindow = false
-    private var lastLookup = Date.distantPast
 
-    /// Returns the snapshot for the foreground process group (nil: none to follow), or nil when it is not Claude.
-    /// `titleNeedsRecord`: the title alone doesn't prove Claude is running (tmux keeps a
-    /// pane's title after its program exits).
-    func update(_ look: ProcessLook, group: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool) -> AgentSnapshot? {
-        guard group != nil else { reset(); return nil }
-        if look.claudePID != pid { reset(); pid = look.claudePID; arguments = ProcessInspector.arguments(of: pid) ?? [] }
+    /// The chat it has open, as far as its files say.
+    private enum Chat {
+        /// Not there: it's made at the first message.
+        case none
+        /// The one it goes on from. Continued under another id (`--fork-session`), a chat has a file of its own only from
+        /// your first message on, and until then this is what there is to read.
+        case earlier(ClaudeChatFile)
+        case own(ClaudeChatFile)
 
-        record = look.record
-        let osc = titleNeedsRecord && record == nil ? nil : terminalTitle.flatMap(ClaudeTitle.parse)
-        guard record != nil || osc != nil else { return nil }
-
-        if let rec = record {
-            if transcriptURL == nil || !(transcriptURL!.lastPathComponent.hasPrefix(rec.sessionId)) {
-                // Session changed (/clear, /resume) or transcript not created yet (before the first prompt).
-                if Date().timeIntervalSince(lastLookup) > 3 || (transcriptURL != nil && !carriesOn) {
-                    lastLookup = Date()
-                    if let own = Self.transcript(rec.sessionId, cwd: rec.cwd) {
-                        ownSeen = true; carriesOn = false
-                        attachTranscript(own)
-                    } else if !ownSeen, let earlier = resumedTranscript(cwd: rec.cwd) {
-                        // Resumed under a new id (--fork-session): its own file comes with your first message;
-                        // until then the conversation it carries on is there to read.
-                        carriesOn = true
-                        if transcriptURL != earlier { attachTranscript(earlier) }
-                    } else {
-                        carriesOn = false
-                        attachTranscript(nil)
-                    }
-                }
-            } else {
-                tailTranscript()
+        var file: ClaudeChatFile? {
+            switch self {
+            case .none: nil
+            case .earlier(let file), .own(let file): file
             }
         }
-        var snap = AgentSnapshot.make(record: record, transcript: transcriptURL == nil ? nil : transcript,
-                                  terminalTitle: osc,
-                                  // No transcript yet (before the first prompt): nothing to count, not "loading".
-                                  usage: transcriptURL == nil ? ClaudeUsage() : usageWithHints(),
-                                  arguments: arguments)
-        snap?.transcriptPath = transcriptURL?.path
-        let resumed = snap?.resumed == true
-        snap?.readingBack = transcriptURL == nil && !ownSeen && resumed
-            && Date().timeIntervalSince(record?.startDate ?? .distantPast) < 15
-        return snap
+        var isOwn: Bool { if case .own = self { true } else { false } }
+    }
+
+    private var chat = Chat.none
+    /// It has had a chat of its own since it started: with none again (after /clear), an earlier one is no longer it.
+    private var hadOwn = false
+    private var lookedFor = Date.distantPast
+    private let memory = MemorySizes()
+    private var inUse: ModelInUse?
+
+    private func forget() {
+        (process, arguments, chat, hadOwn) = (nil, [], .none, false)
+        (lookedFor, inUse) = (.distantPast, nil)
+        memory.forget()
+    }
+
+    /// How the Claude in front is doing; nil when what's there isn't one. `group`: nil when there's nothing to follow.
+    func update(_ look: ProcessLook, group: MacProcess?, title: ClaudeTitle?) -> AgentSnapshot? {
+        guard group != nil else { forget(); return nil }
+        if look.claude != process {
+            forget()
+            process = look.claude
+            arguments = look.claude?.arguments ?? []
+        }
+        let record = look.record
+        // In tmux a title outlives the program that set it: there only the session's file shows that Claude runs.
+        let title = look.inTmux && record == nil ? nil : title
+        guard record != nil || title != nil else { return nil }
+        if let record { followChat(of: record) }
+
+        // Without a chat there's nothing to count, which isn't the same as not counted yet.
+        let usage = if let file = chat.file { memory.usage(of: file, in: record?.folder) } else { Optional(ClaudeUsage()) }
+        var agent = AgentSnapshot(record: record, transcript: chat.file?.state, terminal: title, usage: usage, arguments: arguments)
+        agent?.transcriptPath = chat.file?.url.path
+        if chat.file == nil, !hadOwn, agent?.resumed == true {
+            agent?.readingBack = Date.now.timeIntervalSince(record?.startedAt ?? .distantPast) < 15
+        }
+        return agent
+    }
+
+    private func followChat(of record: ClaudeSessionRecord) {
+        if let file = chat.file, file.url.lastPathComponent.hasPrefix(record.id) {
+            (chat, hadOwn) = (.own(file), true)
+            return file.readOn()
+        }
+        // Another chat was opened in it (/clear, /resume): looked for at once. Else its file isn't made yet.
+        guard chat.isOwn || mayLook() else { return }
+        lookedFor = .now
+        if let own = ClaudeHome.chat(record.id, folder: record.folder) {
+            (chat, hadOwn) = (.own(ClaudeChatFile(own, claudeStarted: record.startedAt)), true)
+        } else {
+            goOnFromEarlier(folder: record.folder, started: record.startedAt)
+        }
+    }
+
+    private func mayLook() -> Bool { Date.now.timeIntervalSince(lookedFor) > 3 }
+
+    private func goOnFromEarlier(folder: String?, started: Date?) {
+        guard !hadOwn, let id = AISessionMatch.resumed(.claude, arguments: arguments), let earlier = ClaudeHome.chat(id, folder: folder) else {
+            chat = .none
+            return
+        }
+        chat = .earlier(chat.file.flatMap { $0.url == earlier ? $0 : nil } ?? ClaudeChatFile(earlier, claudeStarted: started))
     }
 
     /// Claude asking something before its chat starts (trust this folder, resume a long chat from a summary):
     /// it has no session file yet, only its screen. Chat shows the question under the conversation it's about.
     func asking(cwd: String?) -> AgentSnapshot? {
-        guard pid > 0 else { return nil }
-        if transcriptURL == nil, Date().timeIntervalSince(lastLookup) > 3 {
-            lastLookup = Date()
-            if let earlier = resumedTranscript(cwd: cwd) { carriesOn = true; attachTranscript(earlier) }
+        guard process != nil else { return nil }
+        if chat.file == nil, mayLook() {
+            lookedFor = .now
+            goOnFromEarlier(folder: cwd, started: nil)
         }
-        var snap = AgentSnapshot.make(record: nil, transcript: transcriptURL == nil ? nil : transcript, terminalTitle: (.waiting, ""),
-                                      usage: ClaudeUsage(), arguments: arguments)
-        snap?.sessionID = AISessionMatch.resumed(.claude, arguments: arguments)
-        snap?.cwd = cwd
-        snap?.transcriptPath = transcriptURL?.path
-        return snap
+        var agent = AgentSnapshot(record: nil, transcript: chat.file?.state, terminal: ClaudeTitle(status: .waiting, name: ""),
+                                  usage: ClaudeUsage(), arguments: arguments)
+        agent?.sessionID = AISessionMatch.resumed(.claude, arguments: arguments)
+        agent?.cwd = cwd
+        agent?.transcriptPath = chat.file?.url.path
+        return agent
     }
 
     /// What it answers with before an answer says so: right after it started, and again after /clear.
@@ -107,169 +118,103 @@ final class ClaudeWatcher {
         inUse = ModelInUse.claude(onScreen: rows, before: inUse)
         return inUse?.model != nil || !fieldIsUp ? inUse : ModelChoice.asked(arguments: arguments).map { ModelInUse(model: $0.model, effort: inUse?.effort ?? $0.effort) }
     }
-    private var inUse: ModelInUse?
+}
 
-    /// It has had a conversation file of its own since it started; until then, `transcriptURL` may be the
-    /// one it carries on.
-    private var ownSeen = false
-    private var carriesOn = false
+/// One chat's file, read once and then along as Claude writes in it. It can have hundreds of megabytes: everything
+/// already in it is read in the background, and what comes meanwhile waits.
+@MainActor
+final class ClaudeChatFile {
+    let url: URL
+    private(set) var state = ClaudeTranscriptState()
+    /// Nil until all of it was counted.
+    private(set) var usage: ClaudeUsage?
+    /// The same, with how much its model holds, as last said: it stands while another model is looked up.
+    fileprivate var said: ClaudeUsage?
 
-    private func resumedTranscript(cwd: String?) -> URL? {
-        AISessionMatch.resumed(.claude, arguments: arguments).flatMap { Self.transcript($0, cwd: cwd) }
-    }
-
-    private func reset() {
-        pid = 0; arguments = []; record = nil; inUse = nil; forgetTranscript(); window = nil
-        ownSeen = false; carriesOn = false; lastLookup = .distantPast
-    }
-
-    /// The Claude process of a foreground group: usually its leader, but a wrapper
-    /// (`zsh -c 'claude …; exec bash'`, as tmux panes often run) leads the group with
-    /// Claude as its child.
-    nonisolated static func claudeProcess(inGroup pgid: pid_t) -> pid_t {
-        func hasRecord(_ p: pid_t) -> Bool { access(recordPath(p), F_OK) == 0 }
-        if hasRecord(pgid) { return pgid }
-        return ProcessInspector.children(of: pgid).first { getpgid($0) == pgid && hasRecord($0) } ?? pgid
-    }
-
-    /// `~/.claude/sessions/<pid>.json`, if that pid is a live Claude Code session.
-    nonisolated static func sessionRecord(pid: pid_t) -> ClaudeSessionRecord? {
-        guard let data = FileManager.default.contents(atPath: recordPath(pid)),
-              let rec = try? JSONDecoder().decode(ClaudeSessionRecord.self, from: data),
-              rec.pid == pid else { return nil }
-        return rec
-    }
-
-    private nonisolated static func recordPath(_ pid: pid_t) -> String { "\(claudeDir.path)/sessions/\(pid).json" }
-
-    // MARK: - Transcript
-
-    /// The file of a conversation, by its id.
-    nonisolated static func transcript(_ sessionID: String, cwd: String?) -> URL? {
-        let projects = claudeDir.appendingPathComponent("projects", isDirectory: true)
-        let file = "\(sessionID).jsonl"
-        let fm = FileManager.default
-        // Fast path: Claude's directory naming replaces every non-alphanumeric char with "-".
-        if let cwd {
-            let encoded = String(cwd.map { $0.isLetter || $0.isNumber ? $0 : "-" })
-            let url = projects.appendingPathComponent(encoded).appendingPathComponent(file)
-            if fm.fileExists(atPath: url.path) { return url }
-        }
-        return ((try? fm.contentsOfDirectory(atPath: projects.path)) ?? []).lazy
-            .map { projects.appendingPathComponent($0).appendingPathComponent(file) }
-            .first { fm.fileExists(atPath: $0.path) }
-    }
-
-    private func forgetTranscript() {
-        transcriptURL = nil; tail = LineTail(); transcript = ClaudeTranscriptState()
-        usage = nil; told = nil; pendingUsage = []; scanGeneration += 1; catchingUp = false
-    }
-
-    private func attachTranscript(_ url: URL?) {
-        forgetTranscript()
-        guard let url else { return }
-        transcriptURL = url
-        // Titles can be megabytes back in a transcript of hundreds: looked for in the background, and tailing
-        // waits until then (the app froze while a long session's tab opened).
-        catchingUp = true
-        let generation = scanGeneration
-        Task.detached(priority: .userInitiated) {
-            let (found, size) = ClaudeTranscriptState.latest(in: url.path)
-            await MainActor.run { [weak self] in
-                guard let self, generation == self.scanGeneration else { return }
-                self.catchingUp = false
-                self.transcript = found
-                self.tail = LineTail(at: size)
-                self.scanUsage(url, upTo: size)
-            }
-        }
-    }
-
-    /// Totals need the whole transcript (it can be tens of MB), so it's read once in
-    /// the background; tailing picks up from `offset`.
-    private func scanUsage(_ url: URL, upTo offset: UInt64) {
-        let generation = scanGeneration
-        let processStart = record?.startDate
-        Task {
-            let scanned = await TranscriptScanner.shared.usage(of: url, upTo: offset, processStart: processStart)
-            guard generation == scanGeneration else { return } // session changed meanwhile
-            var u = scanned
-            pendingUsage.forEach { u.ingest($0) } // the message-id set drops repeats
-            pendingUsage = []
-            usage = u
-        }
-    }
-
-    private func usageWithHints() -> ClaudeUsage? {
-        guard var u = usage else { return nil }
-        if u.declaredWindow == nil || u.declaredWindowIsGuess, let model = u.model, let folder = record?.cwd {
-            if window?.model != model || window!.read.timeIntervalSinceNow < -60 { readWindow(of: model, in: folder) }
-            guard let window, window.model == model else { return told } // still loading
-            u.lastUsedWindow = window.lastUsed
-            u.catalogWindow = window.catalog
-        }
-        told = u
-        return u
-    }
-
-    /// In the background: the files are long, and every open chat reads them (16 at once froze Shannon).
-    private func readWindow(of model: String, in folder: String) {
-        guard !readingWindow else { return }
-        readingWindow = true
-        let pid = pid
-        Task {
-            let (lastUsed, catalog) = await Task.detached(priority: .userInitiated) {
-                ((try? Data(contentsOf: Self.claudeJSON)).flatMap { ClaudeUsage.lastUsedWindow(claudeJSON: $0, folder: folder, model: model) },
-                 Self.modelCatalog().flatMap { ClaudeUsage.catalogWindow(catalogJSON: $0, model: model) })
-            }.value
-            readingWindow = false
-            if pid == self.pid { window = (model, lastUsed, catalog, .now) }
-        }
-    }
-
-    /// Claude Code's state file: `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`.
-    nonisolated static var claudeJSON: URL {
-        if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
-            return URL(fileURLWithPath: dir).appendingPathComponent(".claude.json")
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
-    }
-
-    /// The models Claude Code offers this account, as it last fetched them (one file per account).
-    nonisolated static func modelCatalog() -> Data? {
-        let folder = claudeDir.appendingPathComponent("cache/model-catalog", isDirectory: true)
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        func modified(_ url: URL) -> Date {
-            (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-        }
-        return files.filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasSuffix(".badges.json") }
-            .max { modified($0) < modified($1) }
-            .flatMap { try? Data(contentsOf: $0) }
-    }
+    /// Where reading along goes on; nil while its names are being looked for.
+    private var tail: LineTail?
+    private var uncounted: [[String: Any]] = []
 
     private static let words = ClaudeTranscriptState.words + ClaudeUsage.words
+    /// At most, in one go on the main thread.
+    private static let bite: UInt64 = 8 << 20
 
-    private func tailTranscript() {
-        // Gone for a moment (its folder is being moved): it goes on from here when it's back.
-        guard !catchingUp, let path = transcriptURL?.path, let size = LineTail.size(of: path) else { return }
-        if size < tail.offset { tail = LineTail() } // truncated/rewritten
-        tail.read(path, to: min(size, tail.offset + 8 * 1024 * 1024)) { line, _ in
-            guard let line = TranscriptLine.object(line, with: Self.words) else { return }
-            transcript.ingest(line)
-            if usage != nil { usage!.ingest(line) } else { pendingUsage.append(line) }
+    init(_ url: URL, claudeStarted: Date?) {
+        self.url = url
+        Task { [weak self] in
+            // Its name first, which is quick to find near the end; then the count, for which all of it is read.
+            let (state, size) = await Task.detached(priority: .userInitiated) { ClaudeTranscriptState.latest(in: url.path) }.value
+            guard let self else { return }
+            (self.state, tail) = (state, LineTail(at: size))
+            var usage = await ChatCounter.shared.count(url, to: size, claudeStarted: claudeStarted)
+            // One that came both ways counts once: an answer has an id.
+            for line in uncounted { usage.ingest(line) }
+            (self.usage, uncounted) = (usage, [])
         }
+    }
+
+    func readOn() {
+        // Gone for a moment (its folder is being moved): it goes on from here when it's back.
+        guard var tail, let size = LineTail.size(of: url.path) else { return }
+        if size < tail.offset { tail = LineTail() } // written anew
+        tail.read(url.path, to: min(size, tail.offset + Self.bite)) { line, _ in
+            guard let line = TranscriptLine.object(line, with: Self.words) else { return }
+            state.ingest(line)
+            if usage == nil { uncounted.append(line) } else { usage?.ingest(line) }
+        }
+        self.tail = tail
     }
 }
 
-/// Reads transcripts for token totals one at a time, off the main thread, so a
-/// launch with many Claude tabs doesn't parse them all at once.
-actor TranscriptScanner {
-    static let shared = TranscriptScanner()
+/// Counts what chats used, one after the other: many can open at once as Shannon does.
+private actor ChatCounter {
+    static let shared = ChatCounter()
 
-    func usage(of url: URL, upTo offset: UInt64, processStart: Date? = nil) -> ClaudeUsage {
-        var usage = ClaudeUsage(processStart: processStart), tail = LineTail()
-        tail.read(url.path, to: offset) { line, _ in usage.ingest(line: line) }
+    func count(_ url: URL, to end: UInt64, claudeStarted: Date?) -> ClaudeUsage {
+        var usage = ClaudeUsage(processStart: claudeStarted), tail = LineTail()
+        tail.read(url.path, to: end) { line, _ in usage.ingest(line: line) }
         tail.readRest { usage.ingest(line: $0) }
         return usage
+    }
+}
+
+/// How much a chat's model can hold, by Claude's own files, for a chat that doesn't say. Read again once a minute.
+@MainActor
+private final class MemorySizes {
+    private var known: (model: String, last: Int?, catalog: Int?, at: Date)?
+    private var reading = false
+    /// Counts the Claudes: what was read for one before isn't for this one.
+    private var round = 0
+
+    func forget() {
+        known = nil
+        round += 1
+    }
+
+    /// What a chat used, with that in it; nil while either isn't known.
+    func usage(of chat: ClaudeChatFile, in folder: String?) -> ClaudeUsage? {
+        guard var usage = chat.usage else { return nil }
+        if usage.declaredWindow == nil || usage.declaredWindowIsGuess, let model = usage.model, let folder {
+            if known.map({ $0.model != model || $0.at.timeIntervalSinceNow < -60 }) ?? true { read(model, in: folder) }
+            guard let known, known.model == model else { return chat.said }
+            (usage.lastUsedWindow, usage.catalogWindow) = (known.last, known.catalog)
+        }
+        chat.said = usage
+        return usage
+    }
+
+    /// In the background: the files are long, and every open chat reads them (16 at once froze Shannon).
+    private func read(_ model: String, in folder: String) {
+        if reading { return }
+        reading = true
+        let asked = round
+        Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                (last: (try? Data(contentsOf: ClaudeHome.state)).flatMap { ClaudeFiles.window(of: model, lastUsedIn: folder, claudeJSON: $0) },
+                 catalog: ClaudeHome.modelCatalog().flatMap { ClaudeFiles.window(of: model, inCatalog: $0) })
+            }.value
+            reading = false
+            if asked == round { known = (model, found.last, found.catalog, .now) }
+        }
     }
 }

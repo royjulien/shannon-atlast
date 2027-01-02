@@ -122,7 +122,7 @@ extension AppModel {
     }
 
     func openChat(of video: MadeVideo, in windowID: UUID) {
-        openPast(PastChat(ai: video.ai, session: video.session, title: chatTitle(of: video) ?? "", folder: video.folder ?? TerminalSession.homeDirectory, last: video.changed),
+        openPast(PastChat(ai: video.ai, session: video.session, title: chatTitle(of: video) ?? "", folder: video.folder ?? LoginShell.home, last: video.changed),
                  in: windowID)
     }
 }

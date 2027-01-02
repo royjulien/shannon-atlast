@@ -72,10 +72,12 @@ enum Shell {
         return done.ok ? done.out : nil
     }
 
-    /// GUI apps get a minimal PATH; look in the usual places.
-    static func which(_ tool: String) -> String? {
-        ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
-            .map { "\($0)/\(tool)" }
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// Where a program is. An app opened from the Dock isn't told of Homebrew's folders, so they're looked in first.
+    static func path(of program: String) -> String? {
+        for folder in ["/opt/homebrew", "/usr/local", "/usr", ""] {
+            let file = folder + "/bin/" + program
+            if access(file, X_OK) == 0 { return file }
+        }
+        return nil
     }
 }

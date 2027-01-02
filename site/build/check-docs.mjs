@@ -76,6 +76,8 @@ function known(label) {
 const order = K => { const k = K.replace('↩', 'Return'); return [...'⌃⌥⇧⌘'].filter(m => k.includes(m)).join('') + k.replace(/[⌃⌥⇧⌘]/g, '').toUpperCase() }
 const keys = new Set([...Array.from({ length: 9 }, (_, n) => '⌘' + (n + 1)), ...config.keys.map(order)])
 for (const s of said) for (const m of s.matchAll(/[⌃⌥⇧⌘]+(?:Return|Tab|Space|[^\s⌃⌥⇧⌘,.)])/gu)) keys.add(order(m[0]))
+// The menus' own (MainMenu.swift): a text that is all keys, "⌘," and "⌃⇥" too.
+for (const s of said) if (/^[⌃⌥⇧⌘]+\S$/u.test(s)) keys.add(order(s.replace('⇥', 'Tab')))
 for (const code of swift) for (const line of code.split('\n')) {
     const m = line.match(/item\(.*?, ("(?:[^"\\]|\\.)"|left|right|up|down)(?:, (\[[^\]]*\]|\.\w+))?/i)
     if (!m) continue

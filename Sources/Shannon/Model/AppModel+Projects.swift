@@ -129,13 +129,10 @@ extension AppModel {
         updateProject(id) { $0.folder = folder }
     }
 
-    /// Puts a tab (or its whole group) into a project, at the end of that project's tabs.
-    func moveTab(_ tabID: UUID, toProject projectID: UUID?) {
-        guard let wid = layout.windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return }
-        if let g = tab.groupID {
-            update(wid) { $0.moveGroup(g, to: .intoProject(projectID)) }
-        } else {
-            update(wid) { $0.move(tab: tabID, to: .intoProject(projectID)) }
+    /// Puts a chat last in a project, with its group if it's in one.
+    func moveTab(_ tab: UUID, toProject project: UUID?) {
+        change(.tab(tab)) { window in
+            if let group = window.tab(tab)?.groupID { window.moveGroup(group, to: .inProject(project)) } else { window.move(tab: tab, to: .inProject(project)) }
         }
     }
 
@@ -159,7 +156,7 @@ extension AppModel {
         }
         var tab = TerminalTab(cwd: project.folder)
         tab.projectID = id
-        update(windowID) { $0.insert(tab, at: .intoProject(id)) }
+        update(windowID) { $0.insert(tab, at: .inProject(id)) }
         showNewChat(in: windowID)
         if self.project(id)?.isCollapsed == true { updateProject(id) { $0.isCollapsed = false } }
         guard let command, !command.trimmingCharacters(in: .whitespaces).isEmpty else { return tab.focusedPaneID }
@@ -206,12 +203,12 @@ extension AppModel {
     }
 
     /// A group's +: as its last session would start one, at the end of the group.
-    func newSession(inGroup groupID: UUID) {
-        guard let windowID = layout.windowID(containingGroup: groupID), let last = window(windowID)?.tabs(in: groupID).last else { return }
-        if window(windowID)?.activeTabID != last.id { update(windowID) { $0.select(last.id) } }
-        newSession(in: windowID)
-        guard let made = window(windowID)?.activeTab, made.id != last.id else { return }
-        update(windowID) { $0.move(tab: made.id, to: .intoGroup(groupID)) }
+    func newSession(inGroup group: UUID) {
+        guard let home = layout.window(with: .group(group)), let last = home.tabs(in: group).last else { return }
+        if home.activeTabID != last.id { update(home.id) { $0.select(last.id) } }
+        newSession(in: home.id)
+        guard let made = window(home.id)?.activeTabID, made != last.id else { return }
+        update(home.id) { $0.move(tab: made, to: .inGroup(group)) }
     }
 
     /// The project's own way of starting Claude, for a new conversation: not one that picks up an old one
@@ -251,7 +248,7 @@ extension AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: start ?? TerminalSession.homeDirectory)
+        panel.directoryURL = URL(fileURLWithPath: start ?? LoginShell.home)
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         return url.path
     }
@@ -272,14 +269,14 @@ extension AppModel {
             guard let cwd else { return nil }
             if let known = rootOf[cwd] { return known }
             // Not in a repository: the folder itself (but not your home folder).
-            let r = repositoryRoot(cwd) ?? ((cwd as NSString).standardizingPath == TerminalSession.homeDirectory ? nil : cwd)
+            let r = repositoryRoot(cwd) ?? ((cwd as NSString).standardizingPath == LoginShell.home ? nil : cwd)
             rootOf[cwd] = r
             return r
         }
         let allTabs = (layout.windows + layout.closedWindows).flatMap(\.tabs)
         var counts: [String: Int] = [:]
         for t in allTabs { if let r = root(t.cwd) { counts[r, default: 0] += 1 } }
-        counts[TerminalSession.homeDirectory] = nil
+        counts[LoginShell.home] = nil
         let projects = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
             .map { Project(name: projectName($0.key), folder: $0.key, launchers: []) }
         let idOf = Dictionary(uniqueKeysWithValues: projects.map { ($0.folder, $0.id) })
@@ -322,7 +319,7 @@ extension AppModel {
         let moved = Set(needing)
         var ids = needing
         for project in projects where !project.isCollapsed {
-            ids += ProjectCard.blocks(window.stripItems(inProject: project.id).without(moved, in: window)).flatMap(\.tabs).map(\.id)
+            ids += ProjectCard.blocks(window.items(inProject: project.id).without(moved, in: window)).flatMap(\.tabs).map(\.id)
             if isScheduledOpen(project.id) { ids += listedRuns(inProject: project.id, in: windowID).flatMap(rows).map(\.id) }
         }
         for case .tab(let tab) in TabSidebar.itemsInNoProject(window, projects: projects).without(moved, in: window) { ids.append(tab.id) }

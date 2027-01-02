@@ -1,59 +1,45 @@
 import Foundation
 
-/// Reads and writes `AppLayout` as JSON. Writes are atomic.
+/// Where the layout is kept between two runs: a JSON file, and beside it what may be needed to put one back by hand.
 public struct LayoutStore: Sendable {
     public let url: URL
 
     public init(url: URL) { self.url = url }
 
-    /// `~/Library/Application Support/Shannon/layout.json`
-    /// (override the directory with `SHANNON_SUPPORT_DIR` for dev builds).
+    /// `layout.json` in Shannon's own folder; `SHANNON_SUPPORT_DIR` names another one, for the copies used in tests.
     public static func `default`() -> LayoutStore {
-        let dir: URL
-        if let override = ProcessInfo.processInfo.environment["SHANNON_SUPPORT_DIR"] {
-            dir = URL(fileURLWithPath: override, isDirectory: true)
-        } else {
-            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            dir = support.appendingPathComponent("Shannon", isDirectory: true)
-        }
-        return LayoutStore(url: dir.appendingPathComponent("layout.json"))
+        let folder = ProcessInfo.processInfo.environment["SHANNON_SUPPORT_DIR"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+            ?? .applicationSupportDirectory.appending(path: "Shannon", directoryHint: .isDirectory)
+        return LayoutStore(url: folder.appending(path: "layout.json"))
     }
 
-    /// The layout as it was before a save that dropped windows: `layout.json.prev`.
-    public var backupURL: URL { url.appendingPathExtension("prev") }
+    /// The file as it was before a save with fewer windows, in case that was a mistake.
+    public var beforeLosingWindows: URL { url.appendingPathExtension("prev") }
+    /// A file that couldn't be read, out of the way of the next save.
+    public var unreadable: URL { url.appendingPathExtension("corrupt") }
 
-    /// Returns nil when there is no file or it cannot be decoded (a corrupt file
-    /// is kept aside as `layout.json.corrupt` instead of being silently overwritten).
+    /// Nil when there's nothing to bring back. A window without chats is something: it has its profile and its pages.
     public func load() -> AppLayout? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        do {
-            let layout = try JSONDecoder().decode(AppLayout.self, from: data)
-            // A window without chats still counts: it has its profile and its pages.
-            return layout.windows.isEmpty && layout.closedWindows.isEmpty ? nil : layout
-        } catch {
-            let aside = url.appendingPathExtension("corrupt")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: url, to: aside)
+        guard let saved = Self.read(data) else {
+            let files = FileManager.default
+            try? files.removeItem(at: unreadable)
+            try? files.moveItem(at: url, to: unreadable)
             return nil
         }
+        return saved.windows.count + saved.closedWindows.count > 0 ? saved : nil
     }
 
     public func save(_ layout: AppLayout) throws {
+        if let last = try? Data(contentsOf: url), let windows = Self.read(last)?.windows, windows.count > layout.windows.count {
+            try? last.write(to: beforeLosingWindows, options: .atomic)
+        }
+        let json = JSONEncoder()
+        json.outputFormatting = [.sortedKeys, .prettyPrinted]
+        let data = try json.encode(layout.withoutEmptyClosed)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var copy = layout
-        copy.closedWindows.removeAll { $0.isEmpty }
-        backUpIfDroppingWindows(for: copy)
-        try encoder.encode(copy).write(to: url, options: .atomic)
+        try data.write(to: url, options: .atomic)
     }
 
-    /// Copies the file on disk to `backupURL` when the new layout has fewer windows,
-    /// so a layout emptied by mistake can still be put back by hand.
-    private func backUpIfDroppingWindows(for layout: AppLayout) {
-        guard let data = try? Data(contentsOf: url),
-              let old = try? JSONDecoder().decode(AppLayout.self, from: data),
-              old.windows.count > layout.windows.count else { return }
-        try? data.write(to: backupURL, options: .atomic)
-    }
+    private static func read(_ data: Data) -> AppLayout? { try? JSONDecoder().decode(AppLayout.self, from: data) }
 }

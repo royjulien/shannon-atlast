@@ -44,7 +44,7 @@ private struct OneChat: View {
     @State private var answered: (ask: String, said: ChatAsk.Said)?
 
     var body: some View {
-        let chat = model.news.chat(id), window = model.windowID(containingTab: id), tab = window.flatMap { model.window($0)?.tab(id) }
+        let chat = model.news.chat(id), window = model.windowID(ofTab: id), tab = window.flatMap { model.window($0)?.tab(id) }
         let elsewhere = window.map { model.atlast($0).homeProfileID }.flatMap { $0 == model.news.home && MenuBarCircle.shared.profile == nil ? nil : $0 }
         let sent = answered.map { $0.ask == ask?.id || chat?.state != .asking } == true && chat?.state != .done
         let ring: VoiceRing.Mode = sent ? (answered?.said == .stopped ? .quiet : .working) : chat?.state.mode ?? .quiet
@@ -223,7 +223,7 @@ private extension View {
         task(id: chat) {
             var tries = 0
             while !Task.isCancelled {
-                let tab = model.windowID(containingTab: chat).flatMap { model.window($0)?.tab(chat) }
+                let tab = model.windowID(ofTab: chat).flatMap { model.window($0)?.tab(chat) }
                 let asks = tab.flatMap { model.status(ofTab: $0) == .needsYou ? $0 : nil }
                 var now = asks.flatMap(model.chatAsk)
                 tries = asks == nil || now != nil ? 0 : tries + 1

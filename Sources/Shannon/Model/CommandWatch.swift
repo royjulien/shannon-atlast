@@ -69,7 +69,7 @@ final class CommandWatch {
         Task {
             // Off the main thread: with many chats it's hundreds of questions to macOS.
             found = await Task.detached(priority: .utility) {
-                Dictionary(claudes.map { pane, claude in (pane, ProcessInspector.claudeShells(claude).compactMap(Self.read)) }) { a, _ in a }.filter { !$0.value.isEmpty }
+                Dictionary(claudes.map { pane, claude in (pane, MacProcess(claude).claudeShells.compactMap(Self.read)) }) { a, _ in a }.filter { !$0.value.isEmpty }
             }.value
             looking = false
             rules.look(Dictionary(found.values.joined().map { ($0.key, $0.signs) }) { a, _ in a }, at: now)
@@ -78,14 +78,14 @@ final class CommandWatch {
         }
     }
 
-    private nonisolated static func read(_ pid: pid_t) -> Found? {
-        guard let started = ProcessInspector.startTime(of: pid) else { return nil }
-        let output = ProcessInspector.standardOutput(of: pid)
+    private nonisolated static func read(_ shell: MacProcess) -> Found? {
+        guard let started = shell.started else { return nil }
+        let output = shell.output
         let printed = output.flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.size] as? UInt64 } ?? 0
-        let family = ProcessInspector.family(of: pid)
-        return Found(key: .init(pid: pid, started: started), output: output, line: ProcessInspector.arguments(of: pid).flatMap(CommandLineWords.command),
-                     signs: .init(work: Dictionary(family.map { ($0, ProcessInspector.work(of: $0)) }) { a, _ in a }, printed: printed,
-                                  talks: family.contains(where: ProcessInspector.talks), sleeps: family.contains { ProcessInspector.name(of: $0) == "sleep" }))
+        let family = shell.family
+        return Found(key: .init(pid: shell.pid, started: started), output: output, line: shell.arguments.flatMap(CommandLineWords.command),
+                     signs: .init(work: Dictionary(family.map { ($0.pid, $0.work) }) { a, _ in a }, printed: printed,
+                                  talks: family.contains(where: \.talks), sleeps: family.contains { $0.name == "sleep" }))
     }
 
     private nonisolated static func number(_ output: String?) -> String? {
@@ -97,7 +97,7 @@ final class CommandWatch {
         guard let model else { return }
         for (pane, commands) in found {
             guard let agent = model.agents[pane], let path = agent.transcriptPath else { continue }
-            let listed = Set((agent.usage?.shells ?? []).compactMap(\.taskID))
+            let listed = Set((agent.usage?.side.shells ?? []).compactMap(\.taskID))
             for command in commands {
                 guard let number = Self.number(command.output), !listed.contains(number), known[number] == nil, tries[number, default: 0] < 3,
                       Date().timeIntervalSince1970 - command.key.started > 60 else { continue }
@@ -121,7 +121,7 @@ final class CommandWatch {
     /// The command, as the chat knows it, or as its helper does; nil while it's only a step of what the AI does now.
     private func shell(_ command: Found, of agent: AgentSnapshot) -> ClaudeShell? {
         let number = Self.number(command.output)
-        if let number, let listed = agent.usage?.shells.first(where: { $0.taskID == number }) { return listed }
+        if let number, let listed = agent.usage?.side.shells.first(where: { $0.taskID == number }) { return listed }
         if let number, let found = known[number] { return found }
         guard Date().timeIntervalSince1970 - command.key.started > Self.longestInFront else { return nil }
         let line = command.line ?? "A command"
@@ -136,7 +136,7 @@ final class CommandWatch {
         var stuck: [UUID: Stuck] = [:], unlisted: [UUID: [ClaudeShell]] = [:]
         for (pane, commands) in found {
             guard let agent = model.agents[pane] else { continue }
-            let watched = Set((agent.usage?.tasks ?? []).compactMap(\.taskID)), listed = Set((agent.usage?.shells ?? []).map(\.id))
+            let watched = Set((agent.usage?.side.tasks ?? []).compactMap(\.taskID)), listed = Set((agent.usage?.side.shells ?? []).map(\.id))
             for command in commands {
                 guard let shell = shell(command, of: agent) else { continue }
                 if !listed.contains(shell.id) { unlisted[pane, default: []].append(shell) }
@@ -160,9 +160,9 @@ final class CommandWatch {
 
     /// All a Claude left running is servers, or looks stuck: nothing the Mac should stay awake for (KeepAwake).
     func isSettled(_ claude: pid_t) -> Bool {
-        let shells = ProcessInspector.claudeShells(claude)
-        return !shells.isEmpty && shells.allSatisfy { pid in
-            ProcessInspector.listens(pid) || ProcessInspector.startTime(of: pid).map { looksStuck(.init(pid: pid, started: $0)) } == true
+        let shells = MacProcess(claude).claudeShells
+        return !shells.isEmpty && shells.allSatisfy { shell in
+            shell.isServer || shell.started.map { looksStuck(.init(pid: shell.pid, started: $0)) } == true
         }
     }
 
@@ -183,10 +183,9 @@ final class CommandWatch {
         Task {
             let key = await Task.detached { () -> QuietCommands.Key? in
                 for claude in claudes {
-                    for pid in ProcessInspector.claudeShells(claude) {
-                        guard let started = ProcessInspector.startTime(of: pid) else { continue }
-                        let output = ProcessInspector.standardOutput(of: pid)
-                        if shell.id == "\(pid)" || (shell.taskID != nil && Self.number(output) == shell.taskID) { return .init(pid: pid, started: started) }
+                    for one in MacProcess(claude).claudeShells {
+                        guard let started = one.started else { continue }
+                        if shell.id == "\(one.pid)" || (shell.taskID != nil && Self.number(one.output) == shell.taskID) { return .init(pid: one.pid, started: started) }
                     }
                 }
                 return nil
@@ -198,15 +197,16 @@ final class CommandWatch {
     /// All of it at once. With one part gone, the shell would go on with the next step of the command, on nothing.
     private func stop(_ key: QuietCommands.Key) async {
         // The very same process, still one of Claude's shells: macOS uses its numbers again.
-        guard ProcessInspector.startTime(of: key.pid) == key.started, ProcessInspector.isClaudeShell(key.pid), getpgid(key.pid) == key.pid else { return }
-        let family = ProcessInspector.family(of: key.pid).compactMap { pid in ProcessInspector.startTime(of: pid).map { (pid, $0) } }
+        let shell = MacProcess(key.pid)
+        guard shell.started == key.started, shell.isClaudeShell, getpgid(key.pid) == key.pid else { return }
+        let family = shell.family.compactMap { one in one.started.map { (one.pid, $0) } }
         // Its own group, and those a part of it started.
         let groups = Set(family.map { getpgid($0.0) }).filter { group in family.contains { $0.0 == group } }
         DebugLog.write("stopping command \(key.pid), groups \(groups.sorted())")
         // The shell's own first: nothing of it is left to start the next step.
         for group in [key.pid] + groups.filter({ $0 != key.pid }) { killpg(group, SIGTERM) }
         try? await Task.sleep(for: .seconds(3))
-        for (pid, started) in family where ProcessInspector.startTime(of: pid) == started { kill(pid, SIGKILL) }
+        for (pid, started) in family where MacProcess(pid).started == started { kill(pid, SIGKILL) }
         look()
     }
 }

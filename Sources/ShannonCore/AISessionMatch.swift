@@ -62,10 +62,10 @@ public enum AISessionMatch {
     /// what comes before the AI's own program is left out.)
     public static func command(_ arguments: [String]) -> String? {
         // (Started again by its name: the folder has its version in it, gone after an update.)
-        if let own = arguments.first, own == "antigravity" || AIProvider.isAntigravity(own) { return (["agy"] + arguments.dropFirst()).map(AgentSessionRef.shellQuote).joined(separator: " ") }
+        if let own = arguments.first, own == "antigravity" || AIProvider.isAntigravity(own) { return (["agy"] + arguments.dropFirst()).map(ShellWord.quoted).joined(separator: " ") }
         let programs = AIProvider.allCases.flatMap(\.programs)
         guard let own = arguments.prefix(3).firstIndex(where: { programs.contains(($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "")) }) else { return nil }
-        return arguments[own...].map(AgentSessionRef.shellQuote).joined(separator: " ")
+        return arguments[own...].map(ShellWord.quoted).joined(separator: " ")
     }
 
     /// When Codex started the session in a rollout file, from its name (`rollout-2026-12-20T18-58-57-<id>.jsonl`,

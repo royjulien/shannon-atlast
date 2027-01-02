@@ -1,26 +1,13 @@
 import Foundation
 
-/// One window's tabs and groups.
-///
-/// Tabs are a flat ordered list; a tab belongs to a group via `groupID`.
-/// Invariants (checked by `violations()`):
-/// - the tabs of one group are contiguous
-/// - every referenced group exists, and every group has at least one tab
-/// - a chat that helps another (`helps`) comes right after it and its other helpers, in the same group and project;
-///   a helper has no helpers of its own
-/// - `activeTabID` is nil iff there are no tabs, else points at an existing tab
-public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
+/// A window: its chats and their groups, the chat you're on, and how it was left. Saved, and opened again the same way.
+public struct WindowLayout: Identifiable, Hashable, Sendable {
     public let id: UUID
-    public private(set) var tabs: [TerminalTab]
-    public private(set) var groups: [UUID: TabGroup]
-    public private(set) var activeTabID: UUID? {
-        didSet {
-            guard let id = activeTabID, id != oldValue else { return }
-            recent = [id] + ((oldValue.map { [$0] } ?? []) + recent.filter { $0 != oldValue }).filter { $0 != id && tab($0) != nil }
-        }
-    }
+    private var strip: TabStrip
+    /// The chat you're on; nil only in a window without chats.
+    public private(set) var activeTabID: UUID?
     /// The chats you were on, the last one first.
-    private var recent: [UUID] = []
+    private var visited: [UUID] = []
     public var frame: WindowFrame?
     /// The browser profile the window was in, which of its tabs if they're not the profile's own (another window
     /// has those), and its view (chat, both, web): it opens the same way.
@@ -28,564 +15,296 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public var browserTabs: String?
     public var view: String?
 
-    public init(id: UUID = UUID(), tabs: [TerminalTab] = [], groups: [TabGroup] = [],
-                activeTabID: UUID? = nil, frame: WindowFrame? = nil) {
+    public init(id: UUID = UUID(), tabs: [TerminalTab] = [], groups: [TabGroup] = [], on active: UUID? = nil, frame: WindowFrame? = nil) {
         self.id = id
-        self.tabs = tabs
-        self.groups = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
-        self.activeTabID = activeTabID ?? tabs.first?.id
         self.frame = frame
-        normalize()
+        strip = TabStrip(tabs, groups: groups)
+        activeTabID = strip.tabs.first { $0.id == active }?.id ?? (active == nil ? strip.tabs.first?.id : fallback)
     }
 
-    // Groups are stored as an array in JSON; a UUID-keyed dictionary encodes as a flat key/value list.
-    private enum CodingKeys: String, CodingKey { case id, tabs, groups, activeTabID, frame, browserProfile, browserTabs, view, recent }
+    // MARK: - Reading
 
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try c.decode(UUID.self, forKey: .id),
-                  tabs: try c.decode([TerminalTab].self, forKey: .tabs),
-                  groups: try c.decode([TabGroup].self, forKey: .groups),
-                  activeTabID: try c.decodeIfPresent(UUID.self, forKey: .activeTabID),
-                  frame: try c.decodeIfPresent(WindowFrame.self, forKey: .frame))
-        browserProfile = try c.decodeIfPresent(String.self, forKey: .browserProfile)
-        browserTabs = try c.decodeIfPresent(String.self, forKey: .browserTabs)
-        view = try c.decodeIfPresent(String.self, forKey: .view)
-        recent = try c.decodeIfPresent([UUID].self, forKey: .recent) ?? []
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(tabs, forKey: .tabs)
-        try c.encode(orderedGroups, forKey: .groups)
-        try c.encodeIfPresent(activeTabID, forKey: .activeTabID)
-        try c.encodeIfPresent(frame, forKey: .frame)
-        try c.encodeIfPresent(browserProfile, forKey: .browserProfile)
-        try c.encodeIfPresent(browserTabs, forKey: .browserTabs)
-        try c.encodeIfPresent(view, forKey: .view)
-        if !recent.isEmpty { try c.encode(recent, forKey: .recent) }
-    }
-
-    // MARK: - Queries
-
-    public var isEmpty: Bool { tabs.isEmpty }
+    public var tabs: [TerminalTab] { strip.tabs }
+    public var groups: [TabGroup] { strip.runs.compactMap(\.group) }
+    public var isEmpty: Bool { strip.runs.isEmpty }
     public var activeTab: TerminalTab? { activeTabID.flatMap { tab($0) } }
 
-    public func tab(_ id: UUID) -> TerminalTab? { tabs.first { $0.id == id } }
+    public func tab(_ id: UUID) -> TerminalTab? {
+        for run in strip.runs { if let found = run.tabs.first(where: { $0.id == id }) { return found } }
+        return nil
+    }
+
+    public func tab(containingPane pane: UUID) -> TerminalTab? { tabs.first { $0.paneIDs.contains(pane) } }
+    public func group(_ id: UUID) -> TabGroup? { strip.run(ofGroup: id).flatMap { strip.runs[$0].group } }
+    public func tabs(in group: UUID) -> [TerminalTab] { strip.run(ofGroup: group).map { strip.runs[$0].tabs } ?? [] }
+
     /// The one of these you were on last, else the first.
     public func lastUsed(of some: [TerminalTab]) -> TerminalTab? {
-        ([activeTabID].compactMap { $0 } + recent).lazy.compactMap { id in some.first { $0.id == id } }.first ?? some.first
-    }
-    public func tab(containingPane paneID: UUID) -> TerminalTab? { tabs.first { $0.paneIDs.contains(paneID) } }
-    public func index(of id: UUID) -> Int? { tabs.firstIndex { $0.id == id } }
-    public func group(_ id: UUID) -> TabGroup? { groups[id] }
-    public func tabs(in groupID: UUID) -> [TerminalTab] { tabs.filter { $0.groupID == groupID } }
-
-    /// Groups in strip order.
-    public var orderedGroups: [TabGroup] {
-        var seen = Set<UUID>()
-        return tabs.compactMap { t in
-            guard let g = t.groupID, seen.insert(g).inserted else { return nil }
-            return groups[g]
+        for id in [activeTabID].compactMap({ $0 }) + visited {
+            if let one = some.first(where: { $0.id == id }) { return one }
         }
+        return some.first
     }
 
-    /// Tabs not hidden inside a collapsed group.
-    public var visibleTabs: [TerminalTab] {
-        tabs.filter { t in t.groupID.flatMap { groups[$0]?.isCollapsed } != true }
+    /// What the sidebar and the strip draw, in order: each group's name, then its chats unless it's folded.
+    public var items: [SidebarItem] { strip.runs.flatMap(Self.items) }
+
+    private static func items(of run: TabStrip.Run) -> [SidebarItem] {
+        let chats = run.isFolded ? [] : run.tabs.map(SidebarItem.tab)
+        return (run.group.map { [.header($0, count: run.tabs.count)] } ?? []) + chats
     }
 
-    /// Chips and tabs in render order. Collapsed groups contribute only their chip.
-    public var stripItems: [StripItem] {
-        var items: [StripItem] = []
-        var current: UUID?
-        for t in tabs {
-            if let g = t.groupID, g != current, let group = groups[g] {
-                items.append(.chip(group, tabCount: tabs(in: g).count))
-            }
-            current = t.groupID
-            if let g = t.groupID, groups[g]?.isCollapsed == true { continue }
-            items.append(.tab(t))
-        }
-        return items
-    }
+    // MARK: - The chat you're on
 
-    // MARK: - Tabs
-
-    /// Adds a tab. By default it goes right after the active tab and joins the
-    /// active tab's group (Terminal.app/Chrome "new tab next to me" behavior).
-    @discardableResult
-    public mutating func addTab(_ tab: TerminalTab = TerminalTab(), nextToActive: Bool = true, select: Bool = true) -> TerminalTab {
-        var tab = tab
-        if nextToActive, let active = activeTabID, let i = index(of: active) {
-            tab.groupID = tabs[i].groupID
-            tab.projectID = tabs[i].projectID
-            tabs.insert(tab, at: i + 1)
-        } else {
-            tab.groupID = nil
-            tabs.append(tab)
-        }
-        if select { self.select(tab.id) } else if activeTabID == nil { activeTabID = tab.id }
-        normalize()
-        return tab
-    }
-
-    /// Selecting a tab inside a collapsed group expands that group.
+    /// Goes to a chat, and unfolds what it's in: its group, the chats linked with it.
     public mutating func select(_ id: UUID) {
-        guard let t = tab(id) else { return }
+        guard let run = strip.run(ofTab: id) else { return }
+        if strip.runs[run].isFolded, let group = strip.runs[run].group { strip.edit(group: group.id) { $0.isCollapsed = false } }
+        if let lead = tab(id)?.helps { strip.fold(helpersOf: lead, false) }
+        goTo(id)
+    }
+
+    /// By ⌘ and a digit: the first eight that show, and 9 for the last one.
+    public mutating func select(digit: Int) {
+        let showing = strip.showing
+        if digit == 9, let last = showing.last { return select(last.id) }
+        if showing.indices.contains(digit - 1) { select(showing[digit - 1].id) }
+    }
+
+    private mutating func goTo(_ id: UUID?) {
+        guard id != activeTabID else { return }
+        if let id {
+            let latest = [id, activeTabID].compactMap { $0 }
+            visited = (latest + visited.filter { !latest.contains($0) }).filter { tab($0) != nil }
+        }
         activeTabID = id
-        if let g = t.groupID, groups[g]?.isCollapsed == true { groups[g]?.isCollapsed = false }
-        if let lead = t.helps.flatMap({ index(of: $0) }) { tabs[lead].foldsHelpers = nil }
     }
 
-    /// ⌘1…⌘8 pick the nth visible tab; ⌘9 always picks the last.
-    public mutating func selectNumber(_ number: Int) {
-        let visible = visibleTabs
-        guard !visible.isEmpty, number >= 1 else { return }
-        let i = number == 9 ? visible.count - 1 : number - 1
-        guard i < visible.count else { return }
-        select(visible[i].id)
+    /// The chat that shows from this place on, else the last one before it.
+    private func nearest(to place: Int) -> UUID? {
+        let showing = strip.showing.filter { tab($0.id).map(isFolded) == false }
+        return (showing.first { $0.at >= place } ?? showing.last)?.id
     }
 
-    public mutating func updateTab(_ id: UUID, _ change: (inout TerminalTab) -> Void) {
-        guard let i = index(of: id) else { return }
-        let group = tabs[i].groupID, project = tabs[i].projectID, helps = tabs[i].helps
-        change(&tabs[i])
-        tabs[i].groupID = group // membership only changes through move operations
-        tabs[i].helps = helps // and links through link and unlink
-        tabs[i].projectID = project
-    }
+    /// The chat to be on when there's nothing better to go by.
+    private var fallback: UUID? { strip.showing.first?.id ?? strip.tabs.first?.id }
 
-    public mutating func rename(tab id: UUID, to title: String?) {
-        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        updateTab(id) { $0.customTitle = (trimmed?.isEmpty ?? true) ? nil : trimmed }
-    }
+    // MARK: - Chats
 
-    /// Removes a tab and returns it. Picks the right neighbour (else left) as new active.
+    /// Adds a chat right after the one you're on, in its group and its project, or at the end in no group.
     @discardableResult
-    public mutating func removeTab(_ id: UUID) -> TerminalTab? {
-        guard let i = index(of: id) else { return nil }
-        let removed = tabs.remove(at: i)
-        if activeTabID == id {
-            activeTabID = nil
-            let candidates = tabs.indices.filter { !isHidden(tabs[$0]) }
-            if let lead = removed.helps, tab(lead) != nil {
-                activeTabID = lead // back to the chat it helped
-            } else if let right = candidates.first(where: { $0 >= i }) {
-                activeTabID = tabs[right].id
-            } else if let left = candidates.last {
-                activeTabID = tabs[left].id
-            } else if !tabs.isEmpty {
-                select(tabs[min(i, tabs.count - 1)].id)
-            }
-        }
-        normalize()
-        return removed
+    public mutating func add(_ tab: TerminalTab = TerminalTab(), besideActive: Bool = true, select: Bool = true) -> TerminalTab {
+        let spot = besideActive ? activeTabID.map { DropSpot.beside($0, .after) } : nil
+        insert(tab, at: spot ?? .atEnd, select: select)
+        return self.tab(tab.id) ?? tab
     }
 
-    // MARK: - Moving
-
-    /// Moves a tab within this window, with the chats that help it. No-op for targets referencing one of them.
-    /// A helper stays linked only among its lead's others: put anywhere else, it's a chat on its own again.
-    public mutating func move(tab id: UUID, to target: DropTarget) {
-        let beside: UUID? = switch target {
-        case .beforeTab(let t), .afterTab(let t): t
-        default: nil
-        }
-        let with = helpers(of: id)
-        guard beside != id, !with.contains(where: { $0.id == beside }), let i = index(of: id) else { return }
-        var tab = tabs.remove(at: i)
-        if let lead = tab.helps, target != .afterTab(lead), beside.flatMap({ self.tab($0) })?.helps != lead { tab.helps = nil }
-        tabs.removeAll { $0.helps == id }
-        insertRaw(tab, at: target)
-        tabs.insert(contentsOf: with, at: index(of: id)! + 1)
-        normalize()
+    /// One from elsewhere, and those that help it.
+    public mutating func insert(_ tab: TerminalTab, with helpers: [TerminalTab] = [], at spot: DropSpot, select: Bool = true) {
+        strip.put(tab, with: helpers, at: spot)
+        if select { self.select(tab.id) } else if activeTabID == nil { goTo(tab.id) }
     }
 
-    /// Inserts a tab arriving from elsewhere (another window), and those that help it. Keeps it selected if asked.
-    public mutating func insert(_ tab: TerminalTab, with helpers: [TerminalTab] = [], at target: DropTarget, select: Bool = true) {
-        insertRaw(tab, at: target)
-        tabs.insert(contentsOf: helpers, at: index(of: tab.id)! + 1)
-        if select { self.select(tab.id) } else if activeTabID == nil { activeTabID = tab.id }
-        normalize()
+    /// With the chats that help it. A helper put anywhere but among its lead's others is on its own again.
+    public mutating func move(tab id: UUID, to spot: DropSpot) {
+        if case .beside(id, _) = spot { return }
+        strip.move(id, to: spot)
     }
 
-    /// Takes a tab out with the chats that help it, for another window.
-    public mutating func extractThread(_ id: UUID) -> (TerminalTab, [TerminalTab])? {
+    /// One place left (-1) or right (1), without leaving its group or going into one. Whether it could.
+    public mutating func nudge(tab id: UUID, by step: Int) -> Bool { strip.nudge(tab: id, by: step) }
+
+    /// Changes what a chat says of itself. Its group, its project and who it's linked with stay: those change by moving
+    /// and linking it.
+    public mutating func updateTab(_ id: UUID, _ change: (inout TerminalTab) -> Void) { strip.edit(tab: id, change) }
+
+    /// Your own name for a chat; nothing in it gives the automatic one back.
+    public mutating func rename(tab id: UUID, to name: String?) {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        updateTab(id) { $0.customTitle = name.isEmpty ? nil : name }
+    }
+
+    /// From a chat that helped another, you go back to that one.
+    public mutating func removeTab(_ id: UUID) {
+        if activeTabID == id, let lead = tab(id)?.helps { goTo(lead) }
+        remove([id])
+    }
+
+    /// Takes a chat out with those that help it, to put in another window.
+    public mutating func takeOut(thread id: UUID) -> (tab: TerminalTab, helpers: [TerminalTab])? {
         guard let tab = tab(id) else { return nil }
-        let with = helpers(of: id)
-        for one in with + [tab] { removeTab(one.id) }
-        return (tab, with)
+        let helpers = helpers(of: id)
+        if helpers.contains(where: { $0.id == activeTabID }) || activeTabID == id { remove(Set(helpers.map(\.id) + [id])) }
+        else { strip.remove(tabs: Set(helpers.map(\.id) + [id])) }
+        return (tab, helpers)
     }
 
-    /// Inserts without normalizing; resolves the target against the current list.
-    private mutating func insertRaw(_ tab: TerminalTab, at target: DropTarget) {
-        var tab = tab
-        switch target {
-        case .beforeTab(let ref):
-            guard let j = index(of: ref) else { return insertRaw(tab, at: .end) }
-            tab.groupID = tabs[j].groupID
-            tab.projectID = tabs[j].projectID
-            tabs.insert(tab, at: j)
-        case .afterTab(let ref):
-            guard let j = index(of: ref) else { return insertRaw(tab, at: .end) }
-            tab.groupID = tabs[j].groupID
-            tab.projectID = tabs[j].projectID
-            tabs.insert(tab, at: j + 1)
-        case .intoGroup(let g):
-            guard groups[g] != nil else { return insertRaw(tab, at: .end) }
-            tab.groupID = g
-            tab.projectID = project(ofGroup: g) ?? tab.projectID
-            if let last = tabs.lastIndex(where: { $0.groupID == g }) {
-                tabs.insert(tab, at: last + 1)
-            } else {
-                tabs.append(tab) // group emptied by the remove half of a move
-            }
-        case .beforeGroup(let g):
-            tab.groupID = nil
-            if let first = tabs.first(where: { $0.groupID == g }) { tab.projectID = first.projectID }
-            tabs.insert(tab, at: tabs.firstIndex { $0.groupID == g } ?? tabs.endIndex)
-        case .afterGroup(let g):
-            tab.groupID = nil
-            if let first = tabs.first(where: { $0.groupID == g }) { tab.projectID = first.projectID }
-            let last = tabs.lastIndex { $0.groupID == g }
-            tabs.insert(tab, at: last.map { $0 + 1 } ?? tabs.endIndex)
-        case .end:
-            tab.groupID = nil
-            tabs.append(tab)
-        case .intoProject(let p):
-            tab.groupID = nil
-            tab.projectID = p
-            let last = tabs.lastIndex { $0.projectID == p }
-            tabs.insert(tab, at: last.map { $0 + 1 } ?? tabs.endIndex)
-        }
-    }
-
-    /// Swaps a tab with its left (-1) or right (+1) neighbour, but only if that
-    /// neighbour is in the same group (or both are ungrouped). Never changes
-    /// membership. Returns whether it moved. Linked chats go together; a helper stays among its lead's.
-    @discardableResult
-    public mutating func shift(tab id: UUID, by direction: Int) -> Bool {
-        guard direction == 1 || direction == -1, let tab = tab(id) else { return false }
-        let own = tab.helps == nil ? thread(of: id) : [tab]
-        guard let edge = index(of: (direction == 1 ? own.last : own.first)!.id), tabs.indices.contains(edge + direction) else { return false }
-        let next = tabs[edge + direction]
-        guard next.groupID == tab.groupID, tab.helps == nil || next.helps == tab.helps else { return false }
-        let past = tab.helps == nil ? thread(of: next.id) : [next]
-        let start = min(index(of: own[0].id)!, index(of: past[0].id)!)
-        tabs.replaceSubrange(start..<start + own.count + past.count, with: direction == 1 ? past + own : own + past)
-        return true
+    /// Closes chats. If you were on one of them, you're then on the one that comes after, or before when none does.
+    private mutating func remove(_ ids: Set<UUID>) {
+        let place = strip.tabs.firstIndex { ids.contains($0.id) }
+        strip.remove(tabs: ids)
+        guard let place, let active = activeTabID, ids.contains(active) else { return }
+        activeTabID = nil
+        if let next = nearest(to: place) { goTo(next) }
+        // Only folded groups are left: the one there opens.
+        else if !isEmpty { select(tabs[min(place, tabs.count - 1)].id) }
     }
 
     // MARK: - Linked chats
 
-    public func helpers(of id: UUID) -> [TerminalTab] { tabs.filter { $0.helps == id } }
+    public func helpers(of id: UUID) -> [TerminalTab] { strip.helpers(of: id) }
 
     /// A chat and those it's linked with, the one they help first; only itself when it's on its own.
-    public func thread(of id: UUID) -> [TerminalTab] {
-        guard let one = tab(id) else { return [] }
-        let lead = one.helps.flatMap { tab($0) } ?? one
-        return [lead] + helpers(of: lead.id)
-    }
-
+    public func thread(of id: UUID) -> [TerminalTab] { strip.thread(of: id) }
     public func isLinked(_ id: UUID) -> Bool { thread(of: id).count > 1 }
-
-    /// Links two chats: the first goes under the second (or under the one that helps), with those that helped it.
-    @discardableResult
-    public mutating func link(_ id: UUID, to other: UUID) -> Bool {
-        let there = thread(of: other)
-        guard let lead = there.first, let last = there.last, !there.contains(where: { $0.id == id }),
-              let one = tab(id), Self.canLink(one), Self.canLink(lead) else { return false }
-        let moving = [one] + helpers(of: id)
-        tabs.removeAll { tab in moving.contains { $0.id == tab.id } }
-        let under = moving.map { var t = $0; t.helps = lead.id; return t }
-        tabs.insert(contentsOf: under, at: index(of: last.id)! + 1)
-        normalize()
-        return true
-    }
-
-    /// Not a routine's run, which is listed under Scheduled, nor a chat in the cloud, which can't be reached from here.
-    public static func canLink(_ tab: TerminalTab) -> Bool { tab.routineID == nil && !tab.panes.contains { $0.cloud != nil } }
-
-    /// Takes a chat out of its thread; the one the others help leaves them all on their own.
-    public mutating func unlink(_ id: UUID) {
-        for i in tabs.indices where tabs[i].id == id || tabs[i].helps == id { tabs[i].helps = nil }
-        normalize()
-    }
-
-    /// Folding the chats under another while you're on one of them takes you to the one that stays.
-    public mutating func setHelpersFolded(_ id: UUID, _ folded: Bool) {
-        guard let i = index(of: id) else { return }
-        tabs[i].foldsHelpers = folded && !helpers(of: id).isEmpty ? true : nil
-        if folded, activeTab?.helps == id { activeTabID = id }
-    }
 
     /// Folded away under the chat it helps.
     public func isFolded(_ tab: TerminalTab) -> Bool { tab.helps.flatMap { self.tab($0) }?.foldsHelpers == true }
 
+    public static func canLink(_ tab: TerminalTab) -> Bool { TabStrip.canLink(tab) }
+
+    /// Puts the first chat under the second (or under the one that helps), with those that helped it. Whether it could.
+    @discardableResult
+    public mutating func link(_ id: UUID, to other: UUID) -> Bool { strip.link(id, to: other) }
+
+    public mutating func unlink(_ id: UUID) { strip.unlink(id) }
+
+    /// Folding the chats under another while you're on one of them takes you to the one that stays.
+    public mutating func setHelpersFolded(_ id: UUID, _ folded: Bool) {
+        let isOnOne = activeTab?.helps == id
+        strip.fold(helpersOf: id, folded)
+        if folded, isOnOne { goTo(id) }
+    }
+
     // MARK: - Groups
 
-    /// Puts a tab into a brand-new group. A tab leaving another group is first
-    /// moved to just after that group so groups stay contiguous.
+    /// Puts a chat in a new group of its own, in a color the window doesn't use yet. Those it's linked with come too.
     @discardableResult
-    public mutating func createGroup(with tabID: UUID, name: String = "", color: GroupColor? = nil) -> TabGroup? {
-        // A helper goes where the chat it helps goes.
-        guard let t = thread(of: tabID).first else { return nil }
-        let tabID = t.id
-        if let old = t.groupID {
-            move(tab: tabID, to: .afterGroup(old))
-        }
-        // Registered only after the move: normalize() would drop it while still empty.
-        let group = TabGroup(name: name, color: color ?? nextColor())
-        groups[group.id] = group
-        if let i = index(of: tabID) { tabs[i].groupID = group.id }
-        normalize()
+    public mutating func createGroup(with tab: UUID, name: String = "", color: GroupColor? = nil) -> TabGroup? {
+        guard let old = self.tab(tab) else { return nil }
+        let left = groups.filter { $0.id != old.groupID || tabs(in: $0.id).count > thread(of: tab).count }
+        let group = TabGroup(name: name, color: color ?? GroupColor.unused(by: left))
+        strip.wrap(tab: tab, in: group)
         return group
     }
 
     public mutating func updateGroup(_ id: UUID, _ change: (inout TabGroup) -> Void) {
-        guard var g = groups[id] else { return }
-        change(&g)
-        groups[id] = g
-        if g.isCollapsed { moveSelectionOutOfCollapsed() }
+        strip.edit(group: id, change)
+        // Folded over the chat you're on: you go to one that shows, if any does.
+        guard group(id)?.isCollapsed == true, let place = tabs.firstIndex(where: { $0.id == activeTabID }),
+              tabs[place].groupID.flatMap(group)?.isCollapsed == true, let next = nearest(to: place) else { return }
+        goTo(next)
     }
 
-    public mutating func setCollapsed(_ id: UUID, _ collapsed: Bool) {
-        updateGroup(id) { $0.isCollapsed = collapsed }
-    }
+    public mutating func toggleCollapsed(_ id: UUID) { updateGroup(id) { $0.isCollapsed.toggle() } }
 
-    public mutating func toggleCollapsed(_ id: UUID) {
-        guard let g = groups[id] else { return }
-        setCollapsed(id, !g.isCollapsed)
-    }
+    /// Its chats stay where they are, in no group.
+    public mutating func ungroup(_ id: UUID) { strip.unwrap(group: id) }
 
-    /// Dissolves a group; its tabs stay where they are, ungrouped.
-    public mutating func ungroup(_ id: UUID) {
-        for i in tabs.indices where tabs[i].groupID == id { tabs[i].groupID = nil }
-        groups[id] = nil
-    }
-
-    /// Moves a tab out of its group to just after the group.
+    /// Takes a chat out of its group, to right after it.
     public mutating func removeFromGroup(tab id: UUID) {
-        guard let g = tab(id)?.groupID else { return }
-        move(tab: id, to: .afterGroup(g))
+        if let group = tab(id)?.groupID { move(tab: id, to: .besideGroup(group, .after)) }
     }
 
-    /// Closes every tab in the group; returns the closed tabs.
-    public mutating func closeGroup(_ id: UUID) -> [TerminalTab] {
-        let members = tabs(in: id)
-        members.forEach { removeTab($0.id) }
-        groups[id] = nil
-        return members
+    public mutating func insert(_ group: TabGroup, with members: [TerminalTab], at spot: DropSpot) {
+        strip.put(group, with: members, at: spot)
+        if let first = members.first { select(first.id) }
     }
 
-    /// Removes a whole group (for moving it to another window).
-    public mutating func extractGroup(_ id: UUID) -> (TabGroup, [TerminalTab])? {
-        guard let g = groups[id] else { return nil }
-        let members = tabs(in: id)
-        let wasActive = members.contains { $0.id == activeTabID }
-        tabs.removeAll { $0.groupID == id }
-        groups[id] = nil
-        if wasActive { activeTabID = visibleTabs.first?.id ?? tabs.first?.id }
-        normalize()
-        return (g, members)
-    }
-
-    /// Inserts a whole group. A target inside another group snaps to that group's start.
-    public mutating func insertGroup(_ group: TabGroup, tabs members: [TerminalTab], at target: DropTarget, select: Bool = false) {
-        guard !members.isEmpty else { return }
-        groups[group.id] = group
-        let index = groupInsertionIndex(for: target)
-        let project = projectAt(target) ?? members[0].projectID
-        let placed = members.map { var t = $0; t.groupID = group.id; t.projectID = project; return t }
-        tabs.insert(contentsOf: placed, at: index)
-        if select || activeTabID == nil { self.select(placed[0].id) }
-        normalize()
-    }
-
-    /// Moves a whole group within this window.
-    public mutating func moveGroup(_ id: UUID, to target: DropTarget) {
-        switch target {
-        case .intoGroup(id), .beforeGroup(id), .afterGroup(id): return
-        case .beforeTab(let t), .afterTab(let t):
-            if tab(t)?.groupID == id { return }
+    public mutating func moveGroup(_ id: UUID, to spot: DropSpot) {
+        switch spot {
+        case .inGroup(id), .besideGroup(id, _): return
+        case .beside(let tab, _) where self.tab(tab)?.groupID == id: return
         default: break
         }
-        let active = activeTabID
-        guard let (g, members) = extractGroup(id) else { return }
-        insertGroup(g, tabs: members, at: target)
-        if let active, tab(active) != nil { activeTabID = active }
-        normalize()
+        if let group = group(id) { strip.put(group, with: tabs(in: id), at: spot) }
     }
 
-    private func groupInsertionIndex(for target: DropTarget) -> Int {
-        var raw: Int
-        switch target {
-        case .beforeTab(let t): raw = index(of: t) ?? tabs.endIndex
-        case .afterTab(let t): raw = index(of: t).map { $0 + 1 } ?? tabs.endIndex
-        case .beforeGroup(let g), .intoGroup(let g):
-            raw = tabs.firstIndex { $0.groupID == g } ?? tabs.endIndex
-        case .afterGroup(let g):
-            raw = tabs.lastIndex { $0.groupID == g }.map { $0 + 1 } ?? tabs.endIndex
-        case .end: raw = tabs.endIndex
-        case .intoProject(let p): raw = tabs.lastIndex { $0.projectID == p }.map { $0 + 1 } ?? tabs.endIndex
+    /// Takes a group out, chats and all, to put in another window.
+    public mutating func takeOut(group id: UUID) -> (group: TabGroup, tabs: [TerminalTab])? {
+        guard let group = group(id) else { return nil }
+        let members = tabs(in: id)
+        strip.remove(tabs: Set(members.map(\.id)))
+        if members.contains(where: { $0.id == activeTabID }) {
+            activeTabID = nil
+            goTo(fallback)
         }
-        // Never split another group: snap back to its first tab.
-        if raw > 0, raw < tabs.endIndex, let g = tabs[raw].groupID, tabs[raw - 1].groupID == g {
-            raw = tabs.firstIndex { $0.groupID == g }!
+        return (group, members)
+    }
+
+    /// Adds groups of chats at the end, each into the group of that name if there is one.
+    public mutating func add(groups new: [(name: String, tabs: [TerminalTab])]) {
+        for (name, tabs) in new {
+            var home = groups.first { $0.name == name }?.id
+            for tab in tabs {
+                insert(tab, at: home.map(DropSpot.inGroup) ?? .atEnd, select: false)
+                if home == nil { home = createGroup(with: tab.id, name: name)?.id }
+            }
         }
-        return raw
     }
 
     // MARK: - Projects
 
-    /// The project a group's tabs belong to.
-    public func project(ofGroup id: UUID) -> UUID? { tabs.first { $0.groupID == id }?.projectID }
+    public func project(ofGroup id: UUID) -> UUID? { strip.run(ofGroup: id).flatMap { strip.runs[$0].project } }
 
-    /// The project a drop target puts things in; nil for `.end` (they keep theirs) or
-    /// when the target is gone. `.intoProject(nil)` gives `.some(nil)`.
-    private func projectAt(_ target: DropTarget) -> UUID?? {
-        switch target {
-        case .beforeTab(let t), .afterTab(let t): return tab(t).map { $0.projectID }
-        case .intoGroup(let g), .beforeGroup(let g), .afterGroup(let g):
-            return tabs.first { $0.groupID == g }.map { $0.projectID }
-        case .intoProject(let p): return .some(p)
-        case .end: return nil
-        }
-    }
-
-    /// Tabs (in strip order) of a project; nil: those in no project.
+    /// A project's chats, in order; nil: those in none.
     public func tabs(inProject id: UUID?) -> [TerminalTab] { tabs.filter { $0.projectID == id } }
 
-    /// Strip items (chips and tabs) of one project, in order.
-    public func stripItems(inProject id: UUID?) -> [StripItem] {
-        stripItems.filter { item in
-            switch item {
-            case .chip(let g, _): project(ofGroup: g.id) == id
-            case .tab(let t): t.projectID == id && (t.routineID == nil || t.groupID != nil)
-            }
-        }
+    /// What a project lists in the sidebar. The runs of its routines are apart (`routineRuns`), except one you put in
+    /// a group.
+    public func items(inProject id: UUID?) -> [SidebarItem] {
+        strip.runs.filter { $0.project == id && ($0.group != nil || $0.tabs[0].routineID == nil) }.flatMap(Self.items)
     }
 
-    /// The runs of routines in a project (nil: in none), as they came: listed under its Scheduled, not
-    /// with your sessions. One you put in a group stays in the group.
+    /// The runs of routines in a project (nil: in none), as they came: listed under its Scheduled.
     public func routineRuns(inProject id: UUID?) -> [TerminalTab] {
-        tabs.filter { $0.routineID != nil && $0.groupID == nil && $0.projectID == id }
+        strip.runs.filter { $0.group == nil && $0.project == id }.flatMap(\.tabs).filter { $0.routineID != nil }
     }
 
-    /// Takes tabs out of a project that's gone (they stay where they are, in no project).
-    public mutating func removeProject(_ id: UUID) {
-        for i in tabs.indices where tabs[i].projectID == id { tabs[i].projectID = nil }
-    }
+    /// The project is gone; its chats stay, in none.
+    public mutating func removeProject(_ id: UUID) { strip.reassign { $0.project == id ? nil : $0.project } }
 
-    /// Assigns projects wholesale (migration): `pick` gives each tab's project; a group
-    /// goes to the project most of its tabs got.
+    /// Gives every chat the project `pick` says. A group goes whole, where most of its chats would.
     public mutating func assignProjects(_ pick: (TerminalTab) -> UUID?) {
-        for i in tabs.indices { tabs[i].projectID = pick(tabs[i]) }
-        for g in groups.keys {
-            let votes = tabs.filter { $0.groupID == g }.compactMap(\.projectID)
-            let winner = Dictionary(grouping: votes, by: { $0 }).max { $0.value.count < $1.value.count }?.key
-            for i in tabs.indices where tabs[i].groupID == g { tabs[i].projectID = winner }
-        }
-    }
-
-    /// First unused color in this window, else cycles.
-    public func nextColor() -> GroupColor {
-        let used = Set(groups.values.map(\.color))
-        let palette: [GroupColor] = [.blue, .red, .yellow, .green, .pink, .purple, .cyan, .orange, .grey] + GroupColor.deep
-        return palette.first { !used.contains($0) } ?? palette[groups.count % palette.count]
-    }
-
-    // MARK: - Invariants
-
-    private func isHidden(_ t: TerminalTab) -> Bool {
-        t.groupID.flatMap { groups[$0]?.isCollapsed } == true || isFolded(t)
-    }
-
-    private mutating func moveSelectionOutOfCollapsed() {
-        guard let active = activeTab, isHidden(active), let i = index(of: active.id) else { return }
-        let visible = tabs.indices.filter { !isHidden(tabs[$0]) }
-        if let right = visible.first(where: { $0 > i }) { activeTabID = tabs[right].id }
-        else if let left = visible.last { activeTabID = tabs[left].id }
-        // No visible tab at all: keep the hidden one active so content stays on screen.
-    }
-
-    /// Repairs anything a raw edit may have broken. Cheap; called after every mutation.
-    private mutating func normalize() {
-        // Drop references to missing groups.
-        for i in tabs.indices where tabs[i].groupID.map({ groups[$0] == nil }) == true {
-            tabs[i].groupID = nil
-        }
-        putLinkedTogether()
-        // Enforce contiguity by pulling stragglers up to their group's first run.
-        var result: [TerminalTab] = []
-        var placed = Set<UUID>()
-        for t in tabs where !placed.contains(t.id) {
-            if let g = t.groupID {
-                if result.contains(where: { $0.groupID == g }) { continue } // handled with first run
-                for m in tabs where m.groupID == g { result.append(m); placed.insert(m.id) }
-            } else {
-                result.append(t); placed.insert(t.id)
+        strip.reassign { run in
+            var votes: [(project: UUID, count: Int)] = []
+            for project in run.tabs.compactMap(pick) {
+                if let i = votes.firstIndex(where: { $0.project == project }) { votes[i].count += 1 } else { votes.append((project, 1)) }
             }
-        }
-        tabs = result
-        // A group's tabs share its first tab's project.
-        var groupProject: [UUID: UUID?] = [:]
-        for i in tabs.indices {
-            guard let g = tabs[i].groupID else { continue }
-            if let p = groupProject[g] { tabs[i].projectID = p } else { groupProject[g] = tabs[i].projectID }
-        }
-        // Drop empty groups.
-        let used = Set(tabs.compactMap(\.groupID))
-        groups = groups.filter { used.contains($0.key) }
-        // Active tab must exist.
-        if activeTabID.map({ tab($0) == nil }) ?? true { activeTabID = visibleTabs.first?.id ?? tabs.first?.id }
-    }
-
-    /// Puts each helper after the chat it helps, in its group and project; one whose chat is gone is on its own.
-    private mutating func putLinkedTogether() {
-        guard tabs.contains(where: { $0.helps != nil || $0.foldsHelpers != nil }) else { return }
-        let leads = Set(tabs.filter { $0.helps == nil && Self.canLink($0) }.map(\.id))
-        for i in tabs.indices where tabs[i].helps.map({ !leads.contains($0) || !Self.canLink(tabs[i]) }) == true { tabs[i].helps = nil }
-        let helping = Dictionary(grouping: tabs.filter { $0.helps != nil }) { $0.helps! }
-        tabs = tabs.filter { $0.helps == nil }.flatMap { lead -> [TerminalTab] in
-            var lead = lead
-            guard let under = helping[lead.id] else { lead.foldsHelpers = nil; return [lead] }
-            return [lead] + under.map { var t = $0; t.groupID = lead.groupID; t.projectID = lead.projectID; t.foldsHelpers = nil; return t }
+            let most = votes.map(\.count).max()
+            return votes.first { $0.count == most }?.project
         }
     }
+}
 
-    /// Human-readable invariant violations; empty when healthy. Used by tests.
-    public func violations() -> [String] {
-        var out: [String] = []
-        var closed = Set<UUID>()
-        var current: UUID?
-        for t in tabs {
-            if t.groupID != current {
-                if let c = current { closed.insert(c) }
-                if let g = t.groupID, closed.contains(g) { out.append("group \(g) not contiguous") }
-                current = t.groupID
-            }
-            if let g = t.groupID, groups[g] == nil { out.append("tab \(t.id) references missing group") }
-        }
-        for g in groups.keys where Set(tabs.filter { $0.groupID == g }.map(\.projectID)).count > 1 {
-            out.append("group \(g) spans projects")
-        }
-        for g in groups.keys where !tabs.contains(where: { $0.groupID == g }) {
-            out.append("group \(g) is empty")
-        }
-        for (i, t) in tabs.enumerated() {
-            guard let id = t.helps else { continue }
-            guard let lead = tab(id) else { out.append("tab \(t.id) helps a missing one"); continue }
-            if lead.helps != nil { out.append("tab \(t.id) helps a helper") }
-            if lead.groupID != t.groupID || lead.projectID != t.projectID { out.append("tab \(t.id) is apart from the one it helps") }
-            if i == 0 || (tabs[i - 1].id != id && tabs[i - 1].helps != id) { out.append("tab \(t.id) isn't under the one it helps") }
-        }
-        if tabs.isEmpty != (activeTabID == nil) { out.append("activeTabID inconsistent with emptiness") }
-        if let a = activeTabID, tab(a) == nil { out.append("activeTabID points at missing tab") }
-        if Set(tabs.map(\.id)).count != tabs.count { out.append("duplicate tab ids") }
-        out += tabs.flatMap { $0.paneViolations() }
-        return out
+// MARK: - Saving
+
+extension WindowLayout: Codable {
+    private enum Key: String, CodingKey {
+        case id, tabs, groups, active = "activeTabID", visited = "recent", frame, browserProfile, browserTabs, view
+    }
+
+    public init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: Key.self)
+        self.init(id: try saved.decode(UUID.self, forKey: .id), tabs: try saved.decode([TerminalTab].self, forKey: .tabs),
+                  groups: try saved.decode([TabGroup].self, forKey: .groups), on: try saved.decodeIfPresent(UUID.self, forKey: .active),
+                  frame: try saved.decodeIfPresent(WindowFrame.self, forKey: .frame))
+        visited = try saved.decodeIfPresent([UUID].self, forKey: .visited) ?? []
+        browserProfile = try saved.decodeIfPresent(String.self, forKey: .browserProfile)
+        browserTabs = try saved.decodeIfPresent(String.self, forKey: .browserTabs)
+        view = try saved.decodeIfPresent(String.self, forKey: .view)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var out = encoder.container(keyedBy: Key.self)
+        try out.encode(id, forKey: .id)
+        try out.encode(tabs, forKey: .tabs)
+        try out.encode(groups, forKey: .groups)
+        try out.encodeIfPresent(activeTabID, forKey: .active)
+        if !visited.isEmpty { try out.encode(visited, forKey: .visited) }
+        try out.encodeIfPresent(frame, forKey: .frame)
+        try out.encodeIfPresent(browserProfile, forKey: .browserProfile)
+        try out.encodeIfPresent(browserTabs, forKey: .browserTabs)
+        try out.encodeIfPresent(view, forKey: .view)
     }
 }

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What is the same in every copy of the app. scripts/bundle.sh adds its name, its identifier, its version and where it updates from. -->
+<plist version="1.0">
+<dict>
+
+    <!-- The program -->
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>Shannon</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Julien Roy. MIT License.</string>
+
+    <!-- How it looks -->
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>ATSApplicationFontsPath</key><string>Fonts</string>
+    <key>NSHighResolutionCapable</key><true/>
+
+    <!-- It has shells and chats to end properly: macOS never ends it by itself -->
+    <key>NSSupportsAutomaticTermination</key><false/>
+    <key>NSSupportsSuddenTermination</key><false/>
+
+    <!-- What it opens for other apps -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>Web site URL</string>
+            <key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array>
+            <key>LSHandlerRank</key><string>Alternate</string>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Web page</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.html</string><string>public.xhtml</string></array>
+        </dict>
+    </array>
+
+    <!-- Pages without https open, as in any browser -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+    </dict>
+
+    <!-- What macOS says when it asks you -->
+    <key>NSCameraUsageDescription</key><string>Websites you open in Shannon can ask to use your camera.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Websites you open in Shannon can ask to use your microphone.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Websites you open in Shannon can ask to turn what you say into text.</string>
+    <key>NSLocationUsageDescription</key><string>Websites you open in Shannon can ask where you are, for maps and store finders. Each site asks you first.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Websites you open in Shannon can ask where you are, for maps and store finders. Each site asks you first.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Shannon opens pages and servers on your network, like a site you're building on another computer, and your iPhone reaches your chats over it.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Shannon reads your open Terminal.app tabs so it can import them.</string>
+
+    <!-- How the iPhone finds it on the Wi-Fi (PhoneLink) -->
+    <key>NSBonjourServices</key><array><string>_shannon-phone._tcp</string></array>
+
+    <!-- What can be dragged between its windows (CarriedThings.swift) -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.julienroy.shannon.tab</string>
+            <key>UTTypeDescription</key><string>Shannon Tab</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.julienroy.shannon.group</string>
+            <key>UTTypeDescription</key><string>Shannon Tab Group</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.julienroy.shannon.project</string>
+            <key>UTTypeDescription</key><string>Shannon Project</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -58,7 +58,7 @@ enum ModelChoice {
 
     @MainActor private static func savedSettings() -> Data? {
         if settings.map({ $0.read.timeIntervalSinceNow < -5 }) ?? true {
-            settings = (.now, try? Data(contentsOf: ClaudeWatcher.claudeDir.appendingPathComponent("settings.json")))
+            settings = (.now, try? Data(contentsOf: ClaudeHome.folder.appendingPathComponent("settings.json")))
         }
         return settings?.data
     }
@@ -71,7 +71,7 @@ enum ModelChoice {
     /// Claude Code's model list, read again at most every minute.
     @MainActor private static func catalog() -> [ClaudeModelOption] {
         if let cached, cached.read.timeIntervalSinceNow > -60 { return cached.models }
-        let models = ClaudeWatcher.modelCatalog().map(ClaudeModels.catalog) ?? []
+        let models = ClaudeHome.modelCatalog().map(ClaudeModels.catalog) ?? []
         cached = (.now, models)
         return models
     }

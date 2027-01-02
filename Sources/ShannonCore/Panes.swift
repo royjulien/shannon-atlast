@@ -130,9 +130,12 @@ public indirect enum PaneNode: Codable, Hashable, Sendable {
 
 /// A plain rect (Core stays free of CoreGraphics). y grows downwards.
 public struct PaneRect: Codable, Hashable, Sendable {
-    public var x, y, width, height: Double
+    public var x, y: Double
+    public var width, height: Double
+
     public init(x: Double, y: Double, width: Double, height: Double) {
-        self.x = x; self.y = y; self.width = width; self.height = height
+        (self.x, self.y) = (x, y)
+        (self.width, self.height) = (width, height)
     }
     public var maxX: Double { x + width }
     public var maxY: Double { y + height }

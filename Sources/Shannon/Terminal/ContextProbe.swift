@@ -18,7 +18,7 @@ import ShannonCore
         DispatchQueue.global(qos: .utility).async {
             // Asked this way Claude takes the folder as trusted: only once you said it is. Until then, it's looked up again.
             // Your home folder is yours, and Claude never keeps a yes for it.
-            guard folder == NSHomeDirectory() || (try? Data(contentsOf: ClaudeWatcher.claudeJSON)).map({ ClaudeUsage.isTrusted(claudeJSON: $0, folder: folder) }) == true else {
+            guard folder == NSHomeDirectory() || (try? Data(contentsOf: ClaudeHome.state)).map({ ClaudeFiles.isTrusted(claudeJSON: $0, folder: folder) }) == true else {
                 return DispatchQueue.main.async { self.asked[folder] = nil }
             }
             var env = ProcessInfo.processInfo.environment

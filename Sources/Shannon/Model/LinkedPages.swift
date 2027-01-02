@@ -17,7 +17,7 @@ extension AppModel {
 
     /// The chat was picked: its page goes to the front of the browser, beside it if the page shows.
     func followLink(ofChat tabID: UUID) {
-        guard let url = linkedPage(of: tabID), let wid = windowID(containingTab: tabID) else { return }
+        guard let url = linkedPage(of: tabID), let wid = windowID(ofTab: tabID) else { return }
         let browser = atlast(wid)
         guard !AtlastWindow.samePage(browser.shownTab?.address, url) else { return }
         browser.bringUp(url)

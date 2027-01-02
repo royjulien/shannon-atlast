@@ -97,12 +97,12 @@ struct TabSidebar: View {
                         }
                         ForEach(projects) { project in
                             ProjectCard(windowID: windowID, project: project,
-                                        items: (window?.stripItems(inProject: project.id) ?? []).without(moved, in: window), model: model)
+                                        items: (window?.items(inProject: project.id) ?? []).without(moved, in: window), model: model)
                                 .projectDropZone(project.id, model: model, gap: 0)
                         }
                         if projects.isEmpty {
                             VStack(spacing: 0) { StripRows(windowID: windowID, items: others, model: model) }.padding(.top, 14)
-                        } else if !others.isEmpty || model.currentDrag != nil {
+                        } else if !others.isEmpty || model.dragging.thing != nil {
                             LooseTabs(windowID: windowID, items: others, model: model).padding(.top, others.isEmpty ? 10 : 0)
                         }
                         let looseRuns = model.listedRuns(inProject: nil, in: windowID)
@@ -112,9 +112,9 @@ struct TabSidebar: View {
                         NavRow(symbol: "folder", title: "New project", help: "A folder, its sessions, and who Claude browses as", quiet: true) { model.newProject(in: windowID) }
                             .landmark(.project)
                             .padding(.top, 12)
-                        EndDropArea(windowID: windowID, model: model, target: projects.isEmpty ? .end : .intoProject(nil))
+                        RoomBelow(windowID: windowID, model: model, spot: projects.isEmpty ? .atEnd : .inProject(nil))
                     }
-                    .animation(.snappy(duration: 0.18), value: window?.stripItems ?? [])
+                    .animation(.snappy(duration: 0.18), value: window?.items ?? [])
                     .animation(.snappy(duration: 0.18), value: projects.map(\.id))
                     .animation(.snappy(duration: 0.18), value: needing.map(\.id))
                 }
@@ -147,21 +147,21 @@ struct TabSidebar: View {
     }
 
     /// Group chips and sessions in no project (or one that's gone).
-    static func itemsInNoProject(_ window: WindowLayout?, projects: [Project]) -> [StripItem] {
+    static func itemsInNoProject(_ window: WindowLayout?, projects: [Project]) -> [SidebarItem] {
         let known = Set(projects.map(\.id))
-        return (window?.stripItems ?? []).filter { item in
+        return (window?.items ?? []).filter { item in
             switch item {
-            case .chip(let g, _): window?.project(ofGroup: g.id).map { !known.contains($0) } ?? true
+            case .header(let g, _): window?.project(ofGroup: g.id).map { !known.contains($0) } ?? true
             case .tab(let t): (t.projectID.map { !known.contains($0) } ?? true) && t.routineID == nil
             }
         }
     }
 }
 
-extension [StripItem] {
+extension [SidebarItem] {
     /// Without the sessions listed under "Needs you", which move there until you answer; one linked with others keeps
     /// its place among them too. Nor those folded away under the chat they help.
-    func without(_ moved: Set<UUID>, in window: WindowLayout?) -> [StripItem] {
+    func without(_ moved: Set<UUID>, in window: WindowLayout?) -> [SidebarItem] {
         filter { item in
             guard case .tab(let tab) = item else { return true }
             return window?.isFolded(tab) != true && (!moved.contains(tab.id) || window?.isLinked(tab.id) == true)
@@ -325,13 +325,13 @@ struct SidebarTabRow: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // Where a dragged session would land, the rows move apart to make room for it, as in Finder.
-        .opacity(model.currentDrag == .tab(tab.id) ? 0.4 : 1)
-        .padding(.top, hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0)
-        .padding(.bottom, hint == .afterTab(tab.id) ? DropGap.size(compact) : 0)
+        .opacity(model.dragging.thing == .tab(tab.id) ? 0.4 : 1)
+        .padding(.top, hint == .beside(tab.id, .before) ? DropGap.size(compact) : 0)
+        .padding(.bottom, hint == .beside(tab.id, .after) ? DropGap.size(compact) : 0)
         .animation(.snappy(duration: 0.22), value: hint)
         .contentShape(Rectangle())
         .onHover { hovering = $0; if !$0 { overClose = false; overRuns = false } }
-        .onChange(of: model.currentDrag) { _, _ in hovering = false; overClose = false; overRuns = false }
+        .onChange(of: model.dragging.thing) { _, _ in hovering = false; overClose = false; overRuns = false }
         .coordinateSpace(.named(Self.space))
         .onTapGesture(count: 2, coordinateSpace: .named(Self.space)) { if !runsButton.contains($0) { model.renamingTabID = tab.id } }
         .handCursor()
@@ -348,17 +348,16 @@ struct SidebarTabRow: View {
             if case .lead(_, let folded)? = thread { Button(folded ? "Show the linked chats" : "Fold the linked chats") { model.setHelpersFolded(tab.id, !folded) } }
         }
         .onDrag {
-            model.beginDrag(.tab(tab.id))
-            return NSItemProvider(item: tab.id.uuidString as NSString,
-                                  typeIdentifier: UTType.shannonTab.identifier)
+            model.pickUp(.tab(tab.id))
+            return Movable.tab(tab.id).carried
         }
-        .stripDrop(windowID, model) { point in
+        .takesDrops(in: windowID, model) { point in
             // The row itself, not the room opened above it, decides: no flicker as it opens.
-            let above = hint == .beforeTab(tab.id) ? DropGap.size(compact) : 0
-            return point.y < above + height / 2 ? .beforeTab(tab.id) : .afterTab(tab.id)
+            let above = hint == .beside(tab.id, .before) ? DropGap.size(compact) : 0
+            return point.y < above + height / 2 ? .beside(tab.id, .before) : .beside(tab.id, .after)
         }
         .contextMenu {
-            TabContextMenu(tab: tab, windowID: windowID, model: model)
+            SessionMenu(tab: tab, windowID: windowID, model: model)
             if runs != nil || ran != nil, let routine = tab.routineID.flatMap({ RoutineBook.shared.routine($0) }) {
                 Divider()
                 Button("Hide from the Sidebar") { RoutineBook.shared.setHidden([routine.id], true) }
@@ -546,13 +545,13 @@ struct SidebarTabRow: View {
     }
 
     private func dotColor(_ s: AppModel.PaneStatus, focused: Bool) -> Color {
-        if let alert = StatusStyle.alertColor(s) { return alert }
+        if let color = s.callsYou { return color }
         if s == .working { return Color(Theme.claudeOrange) }
         if s == .background { return .look(Look.running) }
         return focused ? Color(Theme.accent) : Color(Theme.dot)
     }
 
-    private var hint: DropTarget? { model.dropTarget(in: windowID) }
+    private var hint: DropSpot? { model.dragging.spot(in: windowID) }
 }
 
 /// A group's chip (click to collapse, double-click to edit, drag to move) with its
@@ -568,7 +567,7 @@ struct GroupRow: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            GroupChipView(windowID: windowID, group: group, tabCount: count, model: model, compact: compact)
+            GroupLabel(windowID: windowID, group: group, count: count, model: model, small: compact)
             Button { withAnimation(.snappy(duration: 0.2)) { model.toggleCollapsed(group.id) } } label: {
                 Image(systemName: group.isCollapsed ? "chevron.right" : "chevron.down")
                     .font(.system(size: 11 * scale, weight: .medium))
@@ -588,22 +587,21 @@ struct GroupRow: View {
     }
 }
 
-/// Space under the last session: drop here to move one to the end; double-click for a new terminal.
-struct EndDropArea: View {
+/// Under the last session: what's dropped there goes last (or in no project), and two clicks start a terminal.
+struct RoomBelow: View {
     let windowID: UUID
     let model: AppModel
-    var target: DropTarget = .end
+    var spot = DropSpot.atEnd
 
     var body: some View {
-        let hinted = model.activeDropHint == DropHint(windowID: windowID, target: target)
-        Rectangle()
-            .fill(Color.clear)
-            .frame(maxWidth: .infinity, minHeight: 80)
-            .contentShape(Rectangle())
-            .padding(.top, hinted ? DropGap.size(false) : 0)
-            .animation(.snappy(duration: 0.22), value: hinted)
-            .onTapGesture(count: 2) { model.newTab(in: windowID, nextToActive: false) }
-            .stripDrop(windowID, model) { _ in target }
+        let opens = model.dragging.spot(in: windowID) == spot
+        Color.clear
+            .frame(minHeight: 80).frame(maxWidth: .infinity)
+            .contentShape(.rect)
+            .padding(.top, opens ? DropGap.size(false) : 0)
+            .animation(.snappy(duration: 0.22), value: opens)
+            .onTapGesture(count: 2) { model.newTab(in: windowID, besideActive: false) }
+            .takesDrops(in: windowID, model) { _ in spot }
     }
 }
 
@@ -612,25 +610,23 @@ enum DropGap {
     static func size(_ compact: Bool) -> CGFloat { compact ? 24 : 32 }
 }
 
-/// Group chips and tabs, in order.
+/// Groups and sessions, a row each.
 struct StripRows: View {
     let windowID: UUID
-    let items: [StripItem]
+    let items: [SidebarItem]
     let model: AppModel
 
     var body: some View {
-        let window = model.window(windowID)
+        // Over a place (Library, Scheduled), no session is the one you're on.
+        let front = model.place(of: windowID) == nil ? model.window(windowID)?.activeTabID : nil
         ForEach(items) { item in
-            switch item {
-            case .chip(let group, let count):
-                GroupRow(windowID: windowID, group: group, count: count, model: model)
-                    .id(group.id)
-            case .tab(let tab):
-                SidebarTabRow(windowID: windowID, tab: tab,
-                              isActive: window?.activeTabID == tab.id && model.place(of: windowID) == nil, model: model,
-                              thread: ThreadPlace.of(tab, in: window))
-                    .id(tab.id)
+            Group {
+                switch item {
+                case .header(let group, let count): GroupRow(windowID: windowID, group: group, count: count, model: model)
+                case .tab(let tab): SidebarTabRow(windowID: windowID, tab: tab, isActive: tab.id == front, model: model, thread: ThreadPlace.of(tab, in: model.window(windowID)))
+                }
             }
+            .id(item.id)
         }
     }
 }

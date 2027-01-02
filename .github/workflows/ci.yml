@@ -1,44 +1,35 @@
-name: CI
+name: Tests
 
+# On each pull request, and on main after it's merged: the tests pass, and the app can be built and signed on a Mac that
+# isn't its author's.
 on:
+  workflow_dispatch:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
-  workflow_dispatch:
+
+# A newer push to the same branch takes the place of the one being tested.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   test:
     name: build & test (macOS 26)
-    # The package targets macOS 26 and needs the macOS 26 SDK / Swift 6.2.
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
-
-      - name: Select the newest Xcode
+      - name: Use the newest Xcode there is
         run: |
-          XCODE="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
-          swift --version
-
-      - name: Core tests
-        run: swift test
-
-      - name: Build the app (debug and release)
-        run: |
-          swift build
-          swift build -c release
-
-      # Everything the app signs, ships or tests must run without the maintainer's machine.
-      - name: Bundle (ad-hoc signed) and verify
-        run: |
-          SHANNON_SIGN_IDENTITY=- scripts/bundle.sh
-          codesign --verify --verbose Shannon.app
-          plutil -lint Shannon.app/Contents/Info.plist
+          sudo xcode-select -s "$(printf '%s\n' /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version && swift --version
+      - run: swift test
+      - run: swift build -c release
+      - name: Make the app, signed as nobody
+        run: scripts/bundle.sh
+        env:
+          SHANNON_SIGN_IDENTITY: "-"
+      - run: codesign --verify --verbose Shannon.app && plutil -lint Shannon.app/Contents/Info.plist

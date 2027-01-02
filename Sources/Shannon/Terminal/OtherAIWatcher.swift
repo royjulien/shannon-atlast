@@ -47,21 +47,21 @@ final class OtherAIWatcher {
 
     /// The snapshot for the foreground group (nil: none to follow), or nil when no other AI runs there. `screen` gives the
     /// terminal's last rows, read only to see if the AI is asking you something.
-    func update(_ look: ProcessLook, group: pid_t?, cwd fallbackCwd: String?, screen: () -> [String]) -> AgentSnapshot? {
+    func update(_ look: ProcessLook, group: MacProcess?, cwd fallbackCwd: String?, screen: () -> [String]) -> AgentSnapshot? {
         guard let group else { reset(); return nil }
         let found: pid_t, which: AIProvider
         switch look.otherAI {
         case .notLooked: return nil
-        case .none: reset(); notAI = (group, Date()); return nil
+        case .none: reset(); notAI = (group.pid, Date()); return nil
         case .found(let pid, let ai): (found, which) = (pid, ai)
         }
         if found != pid {
             reset()
             pid = found
             ai = which
-            started = ProcessInspector.startTime(of: found).map { Date(timeIntervalSince1970: $0) } ?? Date()
-            cwd = ProcessInspector.cwd(of: found) ?? fallbackCwd
-            arguments = ProcessInspector.arguments(of: found) ?? []
+            started = MacProcess(found).started.map { Date(timeIntervalSince1970: $0) } ?? Date()
+            cwd = MacProcess(found).folder ?? fallbackCwd
+            arguments = MacProcess(found).arguments ?? []
             resumed = AISessionMatch.resumed(which, arguments: arguments)
             resumedUnnamed = AISessionMatch.resumesUnnamed(which, arguments: arguments)
             Self.resuming[ObjectIdentifier(self)] = resumed
@@ -80,7 +80,7 @@ final class OtherAIWatcher {
         } else if Date().timeIntervalSince(lastLookup) > 5, let ai {
             // Found by its dates: the file its app has open, once it has one, is the word on it.
             lastLookup = Date()
-            if let own = Self.ownFile(ai, open: ProcessInspector.openFiles(ofTree: pid), resumed: resumed, current: source), own != source { switchTo(own, made: true) }
+            if let own = Self.ownFile(ai, open: MacProcess(pid).openSessions, resumed: resumed, current: source), own != source { switchTo(own, made: true) }
         }
         if source != nil { read() }
         if let plan = reading.mirror.plan { PlanWatch.shared.note(which, plan) }
@@ -182,14 +182,12 @@ final class OtherAIWatcher {
     }
 
     /// The AI's process in the group: its leader, or a child (Codex and Gemini run under node).
-    nonisolated static func process(inGroup pgid: pid_t) -> (pid_t, AIProvider)? {
-        for candidate in [pgid] + ProcessInspector.children(of: pgid) {
-            let args = ProcessInspector.arguments(of: candidate) ?? []
-            if args.first == "antigravity", ProcessInspector.executable(of: candidate).map(AIProvider.isAntigravity) == true {
-                return (candidate, .antigravity)
-            }
+    nonisolated static func process(in leader: MacProcess) -> (pid_t, AIProvider)? {
+        for candidate in [leader] + leader.children {
+            let args = candidate.arguments ?? []
+            if args.first == "antigravity", candidate.program.map(AIProvider.isAntigravity) == true { return (candidate.pid, .antigravity) }
             let line = args.prefix(3).map { ($0 as NSString).lastPathComponent.replacingOccurrences(of: ".js", with: "") }.joined(separator: " ")
-            if let ai = AIProvider.of(command: line), ai != .claude { return (candidate, ai) }
+            if let ai = AIProvider.of(command: line), ai != .claude { return (candidate.pid, ai) }
         }
         return nil
     }
@@ -209,8 +207,8 @@ final class OtherAIWatcher {
         let rivals = Self.waiting.filter { $0.key != me && $0.value.ai == ai && $0.value.cwd == cwd }.map(\.value.start)
         let othersResumed = Set(Self.resuming.filter { $0.key != me }.values)
         // What the apps have open settles it: its own open file is its own; one another's has open is never.
-        let open = ProcessInspector.openFiles(ofTree: pid)
-        let othersOpen = Self.processes.filter { $0.key != me }.values.reduce(into: Set<String>()) { $0.formUnion(ProcessInspector.openFiles(ofTree: $1)) }
+        let open = MacProcess(pid).openSessions
+        let othersOpen = Self.processes.filter { $0.key != me }.values.reduce(into: Set<String>()) { $0.formUnion(MacProcess($1).openSessions) }
         let found: (URL, made: Bool)?
         if let own = Self.ownFile(ai, open: open, resumed: resumed) {
             found = (own, true)
