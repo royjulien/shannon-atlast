@@ -57,6 +57,7 @@ private struct AIAccountRow: View {
     let ai: AIProvider
     let windowID: UUID
     @State private var enteringKey = false
+    @State private var showsPlan = false
     @State private var key = ""
     private var accounts: AIAccounts { .shared }
     private var claude: ClaudeAccount { .shared }
@@ -67,12 +68,13 @@ private struct AIAccountRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
                 AIBadge(ai: ai, size: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(ai.name).font(Look.body).foregroundStyle(.look(Look.text))
-                    if let job { JobLine(job: job) } else { SettingsNote(detail(status)) }
+                WordsAndControl(gap: 14) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ai.name).font(Look.body).foregroundStyle(.look(Look.text))
+                        if let job { JobLine(job: job) } else { SettingsNote(detail(status)) }
+                    }
+                    HStack(spacing: 0) { if let job { jobButtons(job) } else { buttons(status, used: used) } }
                 }
-                Spacer(minLength: 8)
-                if let job { jobButtons(job) } else { buttons(status, used: used) }
             }
             if enteringKey {
                 HStack(spacing: 8) {
@@ -83,27 +85,30 @@ private struct AIAccountRow: View {
                 }
             }
         }
+        .task(id: [status.ready ? 1 : 0, claude.status?.email.hashValue ?? 0]) { PlanWatch.shared.refreshPlan(ai) }
     }
+
+    /// Its plan, as its app told; nil for a key, and until it's asked.
+    private var plan: AIPlan? { PlanWatch.shared.plans[ai] }
 
     private func detail(_ status: AIAccounts.Status) -> String {
         if ai == .claude {
             if claude.state == .notInstalled { return "Your chats run on Claude Code, which isn’t here yet" }
-            if status == .subscription { return ["Signed in with your plan", claude.status?.email].compactMap { $0 }.joined(separator: ", ") }
+            if status == .subscription { return (plan ?? AIPlan(name: nil, email: claude.status?.email)).line(ai) }
         }
+        if status == .subscription, ai != .google { return (plan ?? AIPlan(name: nil)).line(ai) }
         return switch status {
-        case .notInstalled, .signedOut: plan
+        case .notInstalled, .signedOut: takes
         case .checking: "Checking whether you’re signed in"
-        case .subscription where ai == .antigravity: "Signed in with your Google account"
-        case .subscription where ai == .google: "Signed in with your company license"
-        case .subscription: "Signed in with your plan"
+        case .subscription: "Signed in with your company license"
         case .apiKey: "Uses your API key"
         }
     }
 
     /// The plan it signs in with.
-    private var plan: String {
+    private var takes: String {
         switch ai {
-        case .claude: "Pro or Max"
+        case .claude: "Pro, Max or Ultra"
         case .openai: "ChatGPT Plus, Pro or Business"
         case .grok: "SuperGrok or X Premium+"
         case .antigravity: "Your Google account"
@@ -115,7 +120,7 @@ private struct AIAccountRow: View {
         HStack(spacing: 8) {
             if ai == .claude {
                 if claude.state == .notInstalled { Button("Install") { SettingsPanel.shared.close(); claude.install(in: windowID) } }
-                else if status.ready { SettingsValue("Ready"); more(status) }
+                else if status.ready { ready(status); more(status) }
                 else if status == .checking { ProgressView().controlSize(.small) }
                 else { Button("Sign in") { SettingsPanel.shared.close(); claude.signIn() }; more(status) }
             } else {
@@ -126,9 +131,19 @@ private struct AIAccountRow: View {
                     if ai == .google { Button("Add a key") { enteringKey = true } }
                     else { Button("Sign in") { accounts.add(ai); accounts.signIn(ai, in: windowID) }; more(status) }
                 case .subscription, .apiKey:
-                    if used { SettingsValue("Ready"); more(status) } else { Button("Use it here") { accounts.add(ai) } }
+                    if used { ready(status); more(status) } else { Button("Use it here") { accounts.add(ai) } }
                 }
             }
+        }
+    }
+
+    /// With a plan, what you can do about it; a key or a license has none.
+    @ViewBuilder private func ready(_ status: AIAccounts.Status) -> some View {
+        if status == .subscription, AIPlan.page(ai, free: false) != nil {
+            Button(plan?.isYoursToChange == false ? "See plan" : "Change plan") { showsPlan = true }
+                .popover(isPresented: $showsPlan, arrowEdge: .bottom) { PlanUsageDetails(ai: ai) { showsPlan = false } }
+        } else {
+            SettingsValue("Ready")
         }
     }
 

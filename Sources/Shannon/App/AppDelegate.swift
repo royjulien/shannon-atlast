@@ -260,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func toggleQuitWarning(_ sender: Any?) { QuitWatch.warns.toggle() }
 
-    private var keyWindowID: UUID? {
+    var keyWindowID: UUID? {
         // Settings or a page's pop-up can have the keyboard: then the window behind it.
         ([NSApp.keyWindow, NSApp.mainWindow] + NSApp.orderedWindows).lazy.compactMap { ($0 as? TerminalWindow)?.windowID }.first
     }

@@ -27,6 +27,14 @@ enum WebBrowser {
 
     @MainActor static func openHere(_ url: URL) { (NSApp.delegate as? AppDelegate)?.openInAtlast(url) }
 
+    /// In one of your browser's profiles, whichever window that takes.
+    @MainActor static func open(_ url: URL, inProfile id: String) { here?.open(url, for: nil, profile: id) }
+    /// The profile the window in front is in.
+    @MainActor static var profileHere: String? { here?.homeProfileID }
+    @MainActor private static var here: AtlastWindow? {
+        (NSApp.delegate as? AppDelegate).map { $0.model.atlast($0.keyWindowID ?? $0.model.emptyWindow()) }
+    }
+
     /// For SwiftUI links (`Text` with markdown links, `Link`): web links go to `open`.
     @MainActor static let action = OpenURLAction { url in
         open(url)
