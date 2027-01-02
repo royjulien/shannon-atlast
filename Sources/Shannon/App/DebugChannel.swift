@@ -889,9 +889,8 @@ final class DebugChannel {
             // session [close]: the active chat's "This session".
             model.sessionCard = a1 == "close" ? nil : activeTab?.focusedPaneID
         case "planSnapshot":
-            // planSnapshot <path>: draws the popover with every limit of the active chat's plan to a PNG.
-            guard let pane = activeTab?.focusedPaneID else { return }
-            draw(PlanUsageDetails(ai: model.ai(ofPane: pane) ?? .claude) {}.fixedSize(), to: a1)
+            // planSnapshot <path> [ai]: draws the window of a plan, the active chat's if none is named, to a PNG.
+            draw(PlanUsageDetails(ai: AIProvider(rawValue: a2) ?? activeTab.flatMap { model.ai(ofPane: $0.focusedPaneID) } ?? .claude) {}.fixedSize(), to: a1)
         case "plan?":
             // plan? <path>: asks how much of the plan is used, now; then writes what the chat on screen says of it.
             PlanWatch.shared.refresh(ifOlderThan: 0)

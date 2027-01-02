@@ -109,16 +109,18 @@ public struct SettingsLine<Control: View>: View {
 
 /// The words on the left and their control on the right, or under them where the words would be left with
 /// a sliver: a small window's Settings.
-struct WordsAndControl: Layout {
+public struct WordsAndControl: Layout {
     var gap: CGFloat = 22
     var leastWords: CGFloat = 170
+
+    public init(gap: CGFloat = 22) { self.gap = gap }
 
     private func beside(_ width: CGFloat?, _ words: LayoutSubview, _ control: CGSize) -> Bool {
         guard let width, control.width > 0 else { return true }
         return width - control.width - gap >= min(leastWords, words.sizeThatFits(.unspecified).width)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard subviews.count == 2 else { return subviews.first?.sizeThatFits(proposal) ?? .zero }
         let control = subviews[1].sizeThatFits(.unspecified)
         let room = control.width > 0 ? control.width + gap : 0
@@ -131,7 +133,7 @@ struct WordsAndControl: Layout {
         return CGSize(width: proposal.width ?? words.width, height: words.height + 8 + under.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size)); return }
         let control = subviews[1].sizeThatFits(.unspecified)
         let room = control.width > 0 ? control.width + gap : 0

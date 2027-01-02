@@ -36,6 +36,7 @@ All of it, so you can judge for yourself.
   skipped without being parsed. Nothing is sent anywhere.
 - Claude Code's `~/.claude.json`, only each project's `lastModelUsage`, to tell whether a
   folder last used the 1M-context model, at most once a minute per Claude tab, and whether you told Claude you trust the folder.
+  For Settings › AI, from the same file: your plan's name, its account's email, who pays for it and your role there. It holds no sign-in.
 - The look of your default profile in macOS's Terminal (`com.apple.Terminal`): its font and its colors.
 - What macOS says of the processes in its tabs, and of those in Terminal's when you bring tabs over: which one has the
   keyboard, its command, its folder, the files it has open (`libproc`, `sysctl`).
@@ -139,6 +140,8 @@ All of it, so you can judge for yourself.
 - `claude -p … /usage`, now and then while a Claude chat is on screen, for the line that shows how much of your plan is used.
   `/usage` is a local command too: no message is sent. Settings › Chat turns the line off. For Codex the numbers come from
   Codex's own chat files.
+- While Settings › AI or a plan's window is open: `codex app-server`, asked one question (`account/read`: your plan and email) and stopped,
+  and `grok usage --json`. Shannon changes no plan: a button opens the company's own page.
 - `claude -p --model haiku --no-session-persistence …`, with no tools, when you press **Write It for Me** on a new pull request:
   through your own Claude Code, and counted toward your usage: the names of the changed files, up to about
   60,000 characters of the changes, and your commits' messages. The text of files whose names usually hold passwords or keys is left out.

@@ -48,6 +48,34 @@ enum Shell {
         return Output(status: process.terminationStatus, out: printed.text(by: enough), said: said.text(by: enough))
     }
 
+    /// Talks to a program that answers while it's listened to: says `words`, and has what it wrote once `enough` says so,
+    /// it ended, or `timeout` seconds went by. Then it's stopped.
+    static func converse(_ path: String, _ args: [String], environment: [String: String]? = nil, saying words: String,
+                         timeout: TimeInterval, until enough: (String) -> Bool) -> String {
+        let process = Process(), inlet = Pipe(), out = Pipe()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = args
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        if let environment { process.environment = environment }
+        (process.standardInput, process.standardOutput, process.standardError) = (inlet, out, FileHandle.nullDevice)
+        do { try process.run() } catch { return "" }
+        let end = inlet.fileHandleForWriting, from = out.fileHandleForReading.fileDescriptor
+        _ = fcntl(end.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try? end.write(contentsOf: Data(words.utf8))
+        var said = Data()
+        let late = Date(timeIntervalSinceNow: timeout)
+        var room = [UInt8](repeating: 0, count: 16_384)
+        while case let left = late.timeIntervalSinceNow, left > 0 {
+            var wait = pollfd(fd: from, events: Int16(POLLIN), revents: 0)
+            guard poll(&wait, 1, Int32(left * 1000) + 1) > 0, case let count = read(from, &room, room.count), count > 0 else { break }
+            said.append(contentsOf: room[..<count])
+            if enough(String(decoding: said, as: UTF8.self)) { break }
+        }
+        try? end.close()
+        process.terminate()
+        return String(decoding: said, as: UTF8.self)
+    }
+
     /// All that comes out of a pipe, read on the side.
     private final class Reading: @unchecked Sendable {
         private var data = Data()

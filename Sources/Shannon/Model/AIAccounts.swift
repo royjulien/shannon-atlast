@@ -111,6 +111,7 @@ final class AIAccounts {
                     return Self.ask(ai, program: path, key: key)
                 }.value
                 guard let answer else { return }
+                if let before = answers[ai], before != answer.signedIn { PlanWatch.shared.forget(ai) } // signed out, or in as someone
                 answers[ai] = answer.signedIn
                 // Codex's list is its own cache of your account's models: there when it has them.
                 models[ai] = answer.signedIn || hasKey(ai) || ai == .openai ? answer.models : []
@@ -165,15 +166,33 @@ final class AIAccounts {
         }
     }
 
+    /// Asks the app which plan you're on, and how much of it is used where it says. Antigravity's doesn't name it.
+    nonisolated static func plan(_ ai: AIProvider, program: String) -> (plan: AIPlan?, usage: PlanUsage?) {
+        switch ai {
+        case .openai:
+            // It answers as long as it's being listened to: hung up on, it may leave before it has.
+            let said = Shell.converse(program, ["app-server"], environment: environment(program), saying: AIPlan.codexQuestion, timeout: 20) { AIPlan.codexAnswer(in: $0) != nil }
+            return (AIPlan(codex: said), nil)
+        case .grok:
+            guard let json = Shell.output(of: program, ["usage", "--json"], environment: environment(program), timeout: 20).out.data(using: .utf8) else { return (nil, nil) }
+            return (AIPlan(grok: json), PlanUsage(grok: json, at: Date()))
+        case .claude, .antigravity, .google: return (nil, nil)
+        }
+    }
+
     /// Runs an app's own command for at most 20 s, its output and exit status.
     nonisolated private static func run(_ program: String, _ arguments: [String], home: URL? = nil) -> (String, Int32)? {
+        let done = Shell.output(of: program, arguments, environment: environment(program, home: home), timeout: 20, lateCounts: true)
+        return done.status.map { (done.said + "\n" + done.out, $0) }
+    }
+
+    nonisolated private static func environment(_ program: String, home: URL? = nil) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         if let home { env["HOME"] = home.path }
         env["BROWSER"] = "/usr/bin/true"
         env["NO_COLOR"] = "1"
         env["PATH"] = ([URL(fileURLWithPath: program).deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"] + (env["PATH"].map { [$0] } ?? [])).joined(separator: ":")
-        let done = Shell.output(of: program, arguments, environment: env, timeout: 20, lateCounts: true)
-        return done.status.map { (done.said + "\n" + done.out, $0) }
+        return env
     }
 
     // MARK: The browser, for Antigravity

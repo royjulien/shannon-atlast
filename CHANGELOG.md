@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- **Settings › AI** says which plan each of your AIs runs on, and whose account it is: Claude, Codex and Grok. Antigravity doesn't tell which one.
+- **Change plan**, beside it, shows how much is used and opens the company's own page to move to a bigger or smaller plan. Pick the browser profile you're signed in with there. Nothing changes until you confirm it on that page.
+- A team's plan says that its admin changes it, and a Claude plan you pay for through Apple or Google Play that you change it there.
+
 ## 1.0
 
 The first full version of Shannon Atlast: your AIs and your browser in one Mac app.
